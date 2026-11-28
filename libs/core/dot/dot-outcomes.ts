@@ -348,7 +348,7 @@ async function measureKrReadings(
   return out;
 }
 
-async function defaultRecordRegression(c: DotCharter, row: DotOutcomeRow): Promise<void> {
+async function recordMeasuredOutcome(c: DotCharter, row: DotOutcomeRow): Promise<void> {
   const { submitExecutionFeedback } = await import('../knowledge/execution-feedback.js');
   const tenant = Boolean(c.scope.tenant_slug);
   const subject = row.ref.kr_id ?? row.ref.signal ?? 'unknown';
@@ -360,12 +360,12 @@ async function defaultRecordRegression(c: DotCharter, row: DotOutcomeRow): Promi
       surface: 'dot',
       outcome: 'dissatisfied',
       comment: tenant
-        ? `Action ${row.action_ref} regressed an outcome.`
+        ? `Action ${row.action_ref} regressed a measured outcome.`
         : `Action ${row.action_ref} regressed ${subject} (${row.before} -> ${row.after}).`,
-      source: 'operator',
+      source: 'measurement',
       scope: c.scope,
     },
-    { procedureId: `dot:${c.dot_id}` }
+    { procedureId: `dot:${c.dot_id}`, replaceCorrelated: true }
   );
 }
 
@@ -442,11 +442,11 @@ export async function evaluateDueDotOutcomes(
     rows.push(row);
     if (row.verdict === 'regressed') {
       try {
-        await (deps.recordRegression ?? defaultRecordRegression)(c, row);
+        await (deps.recordRegression ?? recordMeasuredOutcome)(c, row);
       } catch (error) {
         logger.warn(
           diag(
-            `regression feedback failed for ${row.action_ref}`,
+            `measured outcome feedback failed for ${row.action_ref}`,
             error,
             'verdict is kept',
             DOT_OUTCOMES_FILE

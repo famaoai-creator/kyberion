@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
+import { venvPythonCandidates } from '../platform-facts.js';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
 import {
   clearToolRuntimeState,
@@ -559,21 +560,13 @@ describe('tool runtime registry', () => {
   });
 
   it('resolves the managed python binary when present on disk', () => {
-    const runtimeRoot = path.join(
-      managedRoot,
-      'tool-runtimes',
-      'mlx-audio',
-      process.platform === 'win32' ? 'Scripts' : 'bin'
-    );
-    safeMkdir(runtimeRoot, { recursive: true });
-    const pythonName = process.platform === 'win32' ? 'python.exe' : 'python';
-    safeWriteFile(path.join(runtimeRoot, pythonName), '', { encoding: 'utf8' });
+    const [pythonPath] = venvPythonCandidates(path.join(managedRoot, 'tool-runtimes', 'agy-sdk'));
+    safeMkdir(path.dirname(pythonPath), { recursive: true });
+    safeWriteFile(pythonPath, '', { encoding: 'utf8' });
 
-    expect(resolveManagedToolPythonBin('mlx_audio')).toBe(path.join(runtimeRoot, pythonName));
-    markToolRuntimeInstalled('mlx_audio');
-    expect(probeToolRuntime('mlx_audio', 'installed', 'darwin').selected_backend?.command).toBe(
-      path.join(runtimeRoot, pythonName)
-    );
+    expect(resolveManagedToolPythonBin('agy_sdk')).toBe(pythonPath);
+    markToolRuntimeInstalled('agy_sdk');
+    expect(probeToolRuntime('agy_sdk', 'installed').selected_backend?.command).toBe(pythonPath);
   });
 
   function addManagedBinaryTool(relativePath = 'bin/panda'): void {

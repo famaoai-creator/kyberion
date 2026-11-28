@@ -46,7 +46,7 @@ export interface ExecutionFeedbackInput {
   outcome: ExecutionFeedbackOutcome;
   comment?: string;
   correction?: string;
-  source?: 'user' | 'operator';
+  source?: 'user' | 'operator' | 'measurement';
   /** Keep the latest record for this key within its intent, scenario, and scope. */
   retention_key?: string;
   /** Explicit canonical scope; omitted legacy records stay unscoped. */
@@ -63,7 +63,7 @@ export interface ExecutionFeedbackRecord extends Required<
   surface?: string;
   comment?: string;
   correction?: string;
-  source: 'user' | 'operator';
+  source: NonNullable<ExecutionFeedbackInput['source']>;
   retention_key?: string;
   recorded_at: string;
   scope?: MemoryScopeEnvelope;

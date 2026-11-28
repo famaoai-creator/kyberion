@@ -360,25 +360,40 @@ export function evaluateDotProposalGate(
   charter: DotCharter,
   proposal: DotProposal,
   deps: DotDispatchDeps = {}
-): { gate: AutonomousOpsGateResult; floor?: DotDecisionLevel; relaxed_by?: string } {
+): {
+  gate: AutonomousOpsGateResult;
+  floor?: DotDecisionLevel;
+  relaxed_by?: string;
+  approval_reasons: string[];
+} {
   const ctx = dotDispatchExtCtx(deps);
   // Floors that can never be relaxed: charter default, the dot's own request,
   // and every registered floor contributor.
-  const hardFloor = strictest(
-    proposal.continuous_work ? 'approve' : undefined,
-    charter.decisions?.default_decision,
-    proposal.requested_decision,
+  const floorInputs = [
+    {
+      decision: proposal.continuous_work ? ('approve' as const) : undefined,
+      reason: 'Continuous Work',
+    },
+    {
+      decision: charter.decisions?.default_decision,
+      reason:
+        'Charter default requires approval. For recurring work, review the permitted scope and decision settings in the Charter',
+    },
+    { decision: proposal.requested_decision, reason: 'Proposal requested approval' },
     ...DOT_FLOOR_CONTRIBUTORS.map((contributor) => {
       try {
-        return contributor.floor(charter, proposal, ctx);
+        return { decision: contributor.floor(charter, proposal, ctx), reason: contributor.id };
       } catch (error) {
         extensionFailure('floor contributor', contributor.id, charter.dot_id, error);
-        // Authorization contributors are load-bearing; an unavailable limit
-        // must never disappear from the strictest floor.
-        return 'approve' as const;
+        // An unavailable authorization contributor still raises the floor.
+        return {
+          decision: 'approve' as const,
+          reason: `safety check unavailable (${contributor.id})`,
+        };
       }
-    })
-  );
+    }),
+  ];
+  const hardFloor = strictest(...floorInputs.map(({ decision }) => decision));
   const learned = learnedDotDecisionFloor(charter.dot_id, {
     scope: charter.scope,
     rootDir: deps.rootDir,
@@ -458,6 +473,18 @@ export function evaluateDotProposalGate(
     },
     ...(floor ? { floor } : {}),
     ...(relaxedBy ? { relaxed_by: relaxedBy } : {}),
+    approval_reasons:
+      gate.decision === 'approve'
+        ? [
+            ...floorInputs
+              .filter(({ decision }) => decision === 'approve')
+              .map(({ reason }) => reason),
+            ...(learned === 'approve' && floor === 'approve'
+              ? ['Learned escalation requires approval']
+              : []),
+            `Operation gate: ${gate.reason}`,
+          ]
+        : [],
   };
 }
 
@@ -984,7 +1011,7 @@ function dispatchDotProposalsUnlocked(
       const escalation = preGate.ok === 'escalate' ? preGate : undefined;
       // An escalation forces an operator decision: the proposal is gated as
       // if the dot itself had asked for approval.
-      const { gate, floor } = evaluateDotProposalGate(
+      const { gate, floor, approval_reasons } = evaluateDotProposalGate(
         charter,
         escalation ? { ...proposal, requested_decision: 'approve' } : proposal,
         deps
@@ -1055,11 +1082,15 @@ function dispatchDotProposalsUnlocked(
         accountability = { payloadHash: effect.payloadHash, effectBinding: effect.effectBinding };
       }
       const question = `${charter.title} proposes: ${proposal.title} — ${proposal.continuous_work ? proposal.objective : proposal.objective.slice(0, 500)}`;
+      const approvalReason = approval_reasons.length
+        ? `Human decision required. ${approval_reasons.join(', ')}.`
+        : undefined;
       const routed = (deps.route ?? routeAutonomousDecision)({
         role: GOVERNED_STORE_ROLE,
         gate,
         title: `[${actor}] ${proposal.title}`,
         question: escalation ? `${question}\n\n${escalation.card_context}` : question,
+        ...(approval_reasons.length ? { riskReasons: approval_reasons } : {}),
         recommendation: proposal.rationale ?? proposal.objective,
         requestedBy: actor,
         ...(charter.work_binding
@@ -1141,7 +1172,11 @@ function dispatchDotProposalsUnlocked(
         );
         records.push(
           appendActionRecord(
-            { ...decided, status: 'parked', reason: `awaiting operator (${routed.level})` },
+            {
+              ...decided,
+              status: 'parked',
+              reason: approvalReason ?? `awaiting operator (${routed.level})`,
+            },
             deps
           )
         );

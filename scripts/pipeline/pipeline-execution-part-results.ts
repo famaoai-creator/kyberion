@@ -3,14 +3,8 @@ import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation/e
 import { baseRoleEnvText } from '@agent/core/foundation';
 import { createHash } from 'node:crypto';
 import { currentExecutionScope } from '@agent/core/foundation';
-import {
-  currentScopeEnvelope,
-  runtimeScopeIdentity,
-  mintScopeEnvelope,
-  narrowScopeEnvelope,
-  withScopeEnvelope,
-} from '@agent/core/scope-envelope';
-import { resolveIdentityContext, withExecutionContextAsync } from '@agent/core/authority';
+import { currentScopeEnvelope, runtimeScopeIdentity } from '@agent/core/scope-envelope';
+import { resolveIdentityContext } from '@agent/core/authority';
 import { nowIso } from '@agent/core/foundation/time';
 import { parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
 import { TraceContext, finalizeAndPersist } from '@agent/core/analysis/trace';
@@ -48,7 +42,7 @@ import {
   pipelineRunSessionOf,
   warnDroppedBrowserOptions,
 } from './pipeline-execution-part-session.js';
-import { safeExistsSync, safeReadFile } from '@agent/core/secure-io';
+import { safeExistsSync } from '@agent/core/secure-io';
 
 import * as nodePath from 'node:path';
 import { type PipelineStepResult } from '@agent/core/pipeline/pipeline-contract';
@@ -75,10 +69,7 @@ import {
   withDelegatedExecutionFrame,
   withDelegatedExecutionOptions,
 } from '@agent/core/governance/delegated-execution';
-import {
-  assertSuspendedApprovalBinding,
-  assertSuspendedApprovalSettled,
-} from './pipeline-approval-resume-binding.js';
+import { resumeProtectedLibraryPipelineRun } from './pipeline-library-continuation.js';
 import { registerPipelineFileRunner } from '../lib/pipeline-file-runner.js';
 import {
   assertDiagnosticPipelineProfile,
@@ -380,20 +371,51 @@ async function executePipelineFileOnce(
   };
   const derivedPayload = runScopePayload(String(autoContext.mission_tier || ''), runScope);
   const payloadTier = derivedPayload.tier;
+  const ambientScope = currentScopeEnvelope()?.identity ?? runtimeScopeIdentity();
+  const identity = resolveIdentityContext();
+  const delegated = options.delegatedExecution === 'require';
+  const ordinary =
+    !delegated &&
+    !options.executionMode &&
+    !options.collectorExecution &&
+    !options.delegatedWorkItem &&
+    !options.journalRunId &&
+    (options.resumeState?.started?.library_execution?.execution_mode === 'ordinary' ||
+      (!options.assertExecutionCurrent && !options.validateLoadedPipeline)) &&
+    options.manifestBinding !== false &&
+    Object.keys(options.context ?? {}).length === 0 &&
+    steps.some((step) => step.op === 'core:await_decision') &&
+    identity.role !== 'unknown' &&
+    !!identity.role;
   const effectivePayloadScope: ReasoningPayloadScope = withPipelineTrainingUse({
     purpose: `pipeline ${pipelineId}`,
     ...(options.payloadScope ?? {
       tier: payloadTier,
       tenant_slug: derivedPayload.tenant_slug,
     }),
+    ...(ordinary &&
+    ambientScope.tenant_slug &&
+    !(options.payloadScope ?? derivedPayload).tenant_slug
+      ? { tenant_slug: ambientScope.tenant_slug }
+      : {}),
   });
   const tierRank = { public: 0, confidential: 1, personal: 2 };
   if (tierRank[effectivePayloadScope.tier] < tierRank[payloadTier]) {
     throw new Error('Pipeline payload scope cannot be lower than its mission tier.');
   }
-  if (options.delegatedExecution === 'require' && !options.executionMode) {
+  const ordinaryJournalTier =
+    tierRank[ambientScope.tier] > tierRank[effectivePayloadScope.tier]
+      ? ambientScope.tier
+      : effectivePayloadScope.tier;
+  if (
+    ambientScope.tenant_slug &&
+    effectivePayloadScope.tenant_slug &&
+    ambientScope.tenant_slug !== effectivePayloadScope.tenant_slug
+  ) {
+    throw new Error('[PIPELINE_JOURNAL] Payload tenant contradicts the execution scope');
+  }
+  if ((delegated || ordinary) && !options.executionMode) {
     const scope = currentExecutionScope();
-    const identity = resolveIdentityContext();
     const sourceHash = createHash('sha256').update(loadedSource).digest('hex');
     const resumed = options.resumeState?.started?.library_execution;
     if (options.resumeState) {
@@ -420,7 +442,10 @@ async function executePipelineFileOnce(
           '[PIPELINE_RESUME_DENIED] Redacted completed outputs require explicit recovery; effects are never replayed'
         );
       }
-      mergedContext = structuredClone(resumed.initial_context);
+      // Ordinary continuations rebuild the input from the exact source hash.
+      // Their initial caller data is never newly copied into a journal.
+      if (resumed.execution_mode !== 'ordinary')
+        mergedContext = structuredClone(resumed.initial_context);
       for (const node of options.resumeState.completed_nodes.values()) {
         Object.assign(
           mergedContext,
@@ -437,7 +462,12 @@ async function executePipelineFileOnce(
       if (!role || role === 'unknown')
         throw new Error('[PIPELINE_JOURNAL] Trusted execution role is required');
       const originalRunId = newPipelineRunId();
-      const scopeIdentity = currentScopeEnvelope()?.identity ?? runtimeScopeIdentity();
+      const journalScope = {
+        tier: delegated ? effectivePayloadScope.tier : ordinaryJournalTier,
+        tenantSlug: delegated
+          ? effectivePayloadScope.tenant_slug
+          : (ambientScope.tenant_slug ?? effectivePayloadScope.tenant_slug),
+      };
       libraryJournal = createPipelineRunJournal(
         originalRunId,
         {
@@ -449,8 +479,10 @@ async function executePipelineFileOnce(
           step_ids: steps.map((step) => step.id),
           library_execution: {
             ...(options.resumeOwner ? { resume_owner: options.resumeOwner } : {}),
+            ...(ordinary ? { execution_mode: 'ordinary' as const } : {}),
+            journal_scope: journalScope,
             source_sha256: sourceHash,
-            initial_context: structuredClone(mergedContext),
+            initial_context: ordinary ? {} : structuredClone(mergedContext),
             payload_scope: effectivePayloadScope,
             identity: {
               role,
@@ -461,10 +493,12 @@ async function executePipelineFileOnce(
               organization_id: scope?.organizationId,
             },
             scope_identity: {
-              ...scopeIdentity,
-              session_id: scopeIdentity.session_id ?? `pipeline:${originalRunId}`,
-              tenant_slug: scope?.tenantSlug ?? effectivePayloadScope.tenant_slug,
-              tier: effectivePayloadScope.tier,
+              ...ambientScope,
+              session_id: ambientScope.session_id ?? `pipeline:${originalRunId}`,
+              tenant_slug: ordinary
+                ? ambientScope.tenant_slug
+                : (scope?.tenantSlug ?? effectivePayloadScope.tenant_slug),
+              tier: delegated ? effectivePayloadScope.tier : ambientScope.tier,
             },
             work_item: options.delegatedWorkItem,
             trust_resolved: effectiveTrustResolved,
@@ -472,7 +506,7 @@ async function executePipelineFileOnce(
           },
         },
         missionId,
-        { tier: effectivePayloadScope.tier, tenantSlug: effectivePayloadScope.tenant_slug }
+        journalScope
       );
     }
   }
@@ -594,243 +628,18 @@ async function executePipelineFileOnce(
 
 type Print = (value: unknown) => void;
 
-/** Resume the protected original library run, never a reconstructed command. */
-export async function resumeLibraryPipelineRun(
+export function resumeLibraryPipelineRun(
   runId: string,
   scope: PipelineJournalScope,
   assertCallerCurrent?: () => void,
   validateSource?: (source: string) => void
 ) {
-  assertCallerCurrent?.();
-  const state = loadPipelineRunJournal(runId, undefined, scope);
-  if (state.started?.collector_execution)
-    throw new Error(
-      '[PIPELINE_RESUME_DENIED] Collector runs require Continuous Operations reconciliation'
-    );
-  const snapshot = state.started?.library_execution;
-  if (
-    !snapshot ||
-    state.finished ||
-    !state.suspended ||
-    snapshot.payload_scope.tier !== scope.tier ||
-    snapshot.payload_scope.tenant_slug !== scope.tenantSlug ||
-    snapshot.identity.tenant_slug !== scope.tenantSlug
-  ) {
-    throw new Error('[PIPELINE_RESUME_DENIED] Original scoped library execution is not resumable');
-  }
-  if (!snapshot.scope_identity)
-    throw new Error('[PIPELINE_RESUME_DENIED] Original scope identity is missing');
-  if (snapshot.resume_owner === 'task' && (!assertCallerCurrent || !validateSource))
-    throw new Error(
-      '[PIPELINE_RESUME_DENIED] Task-owned continuation requires its live task tool binding'
-    );
-  validateSource?.(
-    String(safeReadFile(pathResolver.rootResolve(state.started!.input_path), { encoding: 'utf8' }))
-  );
-  assertCallerCurrent?.();
-  const continuationPolicy = {
-    read_tiers: [scope.tier],
-    write_tier: scope.tier,
-    purpose: snapshot.payload_scope.purpose ?? 'original pipeline continuation',
-  };
-  const originalPolicy = state.started?.execution_authority?.scope_policy;
-  const originalEnvelope = originalPolicy
-    ? mintScopeEnvelope({
-        identity: snapshot.scope_identity,
-        env: {},
-        policy: originalPolicy,
-      })
-    : undefined;
-  const originalContinuation = originalEnvelope
-    ? narrowScopeEnvelope(originalEnvelope, {
-        identity: snapshot.scope_identity,
-        policy: continuationPolicy,
-      })
-    : undefined;
-  const parentEnvelope = currentScopeEnvelope();
-  const envelope = parentEnvelope
-    ? narrowScopeEnvelope(parentEnvelope, {
-        identity: snapshot.scope_identity,
-        policy: originalContinuation?.policy ?? continuationPolicy,
-      })
-    : (originalContinuation ??
-      mintScopeEnvelope({
-        identity: snapshot.scope_identity,
-        env: {},
-        policy: continuationPolicy,
-      }));
-  return withScopeEnvelope(envelope, () =>
-    withExecutionContextAsync(
-      snapshot.identity.role,
-      async () => {
-        const coordination = await import('@agent/core/workforce/work-coordination');
-        const owner = snapshot.work_item;
-        const { loadApprovalRequest } = await import('@agent/core/governance/approval-store');
-        const approval = loadApprovalRequest(
-          state.suspended!.storage_channel,
-          state.suspended!.approval_request_id
-        );
-        assertSuspendedApprovalBinding(approval, runId, state.suspended!, scope);
-        if (
-          approval.status === 'rejected' ||
-          approval.status === 'cancelled' ||
-          approval.status === 'expired'
-        ) {
-          // This path never invokes the runner, acquires an execution lease, or grants an effect.
-          const journal = openPipelineRunJournal(state);
-          journal.append('run_finished', {
-            status: 'aborted',
-            error: `Human authorization ${approval.status}: ${approval.id}`,
-          });
-          if (owner)
-            await coordination.finalizeDeniedSuspendedPipelineWorkItem({
-              itemId: owner.id,
-              runId,
-              approvalRequestId: approval.id,
-              storageChannel: approval.storageChannel,
-              actorPeerId: owner.agentId,
-              expectedAttemptId: owner.attemptId ?? '',
-              tenantSlug: owner.tenantSlug,
-              sourceHash: snapshot.source_sha256,
-            });
-          return {
-            status: 'aborted' as const,
-            results: [],
-            context: snapshot.initial_context,
-            runId,
-          };
-        }
-        assertSuspendedApprovalSettled(approval);
-        const dotCharters = owner?.agentId.startsWith('dot:')
-          ? await import('@agent/core/dot/dot-charter')
-          : undefined;
-        const dotExecutor = dotCharters ? await import('@agent/core/dot/dot-executor') : undefined;
-        const validateDot = () => {
-          if (!dotCharters || !owner) return undefined;
-          const dot = dotCharters.findDotCharter(owner.agentId.slice(4))?.charter;
-          if (
-            !dot ||
-            dot.status !== 'active' ||
-            dot.authority.authority_role !== snapshot.identity.role ||
-            dot.scope.tenant_slug !== owner.tenantSlug ||
-            dot.scope.organization_id !== snapshot.identity.organization_id ||
-            !(dot.authority.allowed_pipelines ?? []).includes(state.started!.input_path)
-          ) {
-            throw new Error(
-              '[PIPELINE_RESUME_DENIED] Current Dot authority no longer permits this original pipeline'
-            );
-          }
-          dotExecutor!.assertDotAccountabilityCharter(dot);
-          return dot;
-        };
-        validateDot();
-        const continuation = owner
-          ? await coordination.resumeSuspendedPipelineWorkItem({
-              itemId: owner.id,
-              runId,
-              approvalRequestId: state.suspended!.approval_request_id,
-              storageChannel: state.suspended!.storage_channel,
-              actorPeerId: owner.agentId,
-              expectedAttemptId: owner.attemptId ?? '',
-              tenantSlug: owner.tenantSlug,
-              sourceHash: snapshot.source_sha256,
-            })
-          : undefined;
-        const assertCurrent = (): void => {
-          assertCallerCurrent?.();
-          validateDot();
-          if (!owner || !continuation) return;
-          const latest = coordination.getWorkItem(owner.id);
-          if (
-            !latest ||
-            latest.status !== 'in_progress' ||
-            latest.lease_id !== continuation.lease.lease_id ||
-            latest.current_attempt_id !== owner.attemptId ||
-            latest.claimed_by_peer_id !== owner.agentId
-          ) {
-            throw new Error('[PIPELINE_RESUME_DENIED] Continuation lease or attempt changed');
-          }
-        };
-        const release = (
-          status: 'done' | 'blocked',
-          awaiting?: { runId: string; approvalRequestId: string; storageChannel: string }
-        ): void => {
-          if (!owner || !continuation) return;
-          assertCurrent();
-          const latest = coordination.getWorkItem(owner.id)!;
-          const previous = latest.metadata?.dot_executor;
-          coordination.releaseWorkItem({
-            itemId: owner.id,
-            leaseId: continuation.lease.lease_id,
-            actorPeerId: owner.agentId,
-            nextStatus: status,
-            ...(status === 'done' ? { effectDisposition: 'completed' as const } : {}),
-            summary:
-              status === 'done'
-                ? `Pipeline ${runId} completed after approval`
-                : `Pipeline ${runId} remains held`,
-            metadata: {
-              ...latest.metadata,
-              dot_executor: {
-                ...(previous && typeof previous === 'object' ? previous : {}),
-                mode: 'pipeline',
-                status,
-                awaiting_approval: Boolean(awaiting),
-                pipeline_run_id: runId,
-                ...(awaiting
-                  ? {
-                      approval_request_id: awaiting.approvalRequestId,
-                      storage_channel: awaiting.storageChannel,
-                    }
-                  : {}),
-              },
-            },
-          });
-        };
-        try {
-          const result = await executePipelineFile(
-            pathResolver.rootResolve(state.started!.input_path),
-            {
-              delegatedExecution: 'require',
-              delegatedWorkItem: owner,
-              resumeState: state,
-              assertExecutionCurrent: assertCurrent,
-              validateLoadedPipeline: (_pipeline, source) => validateSource?.(source),
-              payloadScope: snapshot.payload_scope,
-              trustResolved: snapshot.trust_resolved,
-              projectTrustApprovalId: snapshot.project_trust_approval_id,
-              hasHuman: false,
-              quiet: true,
-            }
-          );
-          const currentDot = validateDot();
-          if (owner && continuation && currentDot && result.status !== 'suspended') {
-            dotExecutor!.recordDotPipelineContinuation(currentDot, continuation.item, {
-              runId,
-              succeeded: !result.results.some((row) => row.status === 'failed'),
-            });
-          }
-          if (result.status === 'suspended')
-            release('blocked', {
-              runId: result.runId,
-              approvalRequestId: result.approvalRequestId,
-              storageChannel: result.storageChannel,
-            });
-          else release(result.results.some((row) => row.status === 'failed') ? 'blocked' : 'done');
-          return result;
-        } catch (error) {
-          try {
-            release('blocked');
-          } catch {
-            /* the durable lease/hold remains for recovery */
-          }
-          throw error;
-        }
-      },
-      snapshot.identity.base_role as Parameters<typeof withExecutionContextAsync>[2],
-      snapshot.identity.tenant_slug,
-      snapshot.identity.organization_id
-    )
+  return resumeProtectedLibraryPipelineRun(
+    executePipelineFile,
+    runId,
+    scope,
+    assertCallerCurrent,
+    validateSource
   );
 }
 

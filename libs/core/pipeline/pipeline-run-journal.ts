@@ -10,6 +10,7 @@ import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { currentScopeEnvelope, type ScopePolicy } from '../scope-envelope.js';
 import { capturePipelineResumePolicyEnvironment } from './pipeline-resume-policy-env.js';
+export { capturePipelineResumePolicyEnvironment } from './pipeline-resume-policy-env.js';
 import * as path from 'node:path';
 import {
   PARTITIONED_RUNTIME_STATE_ROOTS,
@@ -89,6 +90,9 @@ export interface PipelineRunStartedPayload {
   collector_execution?: { dot_id: string; attempt_id: string };
   library_execution?: {
     resume_owner?: 'task';
+    /** Absent on legacy delegated journals. */
+    execution_mode?: 'ordinary';
+    journal_scope?: PipelineJournalScope;
     source_sha256: string;
     initial_context: Record<string, unknown>;
     payload_scope: { tier: StorageDataTier; tenant_slug?: string; purpose?: string };
@@ -325,6 +329,10 @@ const pipelineStartedFieldsSchema = z.object({
   library_execution: z
     .object({
       resume_owner: z.literal('task').optional(),
+      execution_mode: z.literal('ordinary').optional(),
+      journal_scope: z
+        .object({ tier: z.enum(KNOWLEDGE_TIERS), tenantSlug: z.string().optional() })
+        .optional(),
       source_sha256: z.string().regex(/^[a-f0-9]{64}$/),
       initial_context: z.record(z.string(), z.unknown()),
       payload_scope: z.object({

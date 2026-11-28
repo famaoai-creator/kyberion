@@ -295,6 +295,21 @@ describe('dispatchDotProposals — decision and delegation', () => {
     expect(second.admission?.semantic_hash).not.toBe(first.admission?.semantic_hash);
     expect(h.routed[1]?.evidence?.[0]?.label).toContain(second.admission!.semantic_hash);
   });
+  it('explains the binding source of a human decision without raising the gate', () => {
+    const h = harness();
+    const charter = {
+      ...CHARTER,
+      decisions: { ...CHARTER.decisions, default_decision: 'approve' as const },
+    };
+    const { records } = dispatchDotProposals(charter, [PROPOSAL], h.deps);
+
+    expect(records[0]).toMatchObject({
+      status: 'parked',
+      reason: expect.stringContaining('Charter default'),
+    });
+    expect(h.routed[0]?.riskReasons).toContainEqual(expect.stringContaining('Charter default'));
+  });
+
   it('admits tenant planning into WorkItems without granting planned external effects', () => {
     const h = harness();
     const { records } = dispatchDotProposals(

@@ -8,7 +8,8 @@
 
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
 import { spawnManagedProcess } from '../tool/managed-process.js';
-import { loadPipelineRunJournal } from './pipeline-run-journal.js';
+import { loadPipelineRunJournal, type PipelineJournalScope } from './pipeline-run-journal.js';
+import { KNOWLEDGE_TIERS, KNOWLEDGE_TIER_RANK } from '../foundation/knowledge-tier.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath } from '../secure-io.js';
 import { buildSystemRoleLaunchEnv } from '../authority.js';
@@ -144,7 +145,7 @@ export function resumePipelineRunAfterApproval(
 
   // The journal partition is <tier>/<tenant|shared>: a tier-only scope still
   // names the right partition (tenant-less records live under 'shared').
-  const journalScope = record.scope?.tier
+  let journalScope: PipelineJournalScope | undefined = record.scope?.tier
     ? { tier: record.scope.tier, tenantSlug: record.scope.tenant_slug }
     : undefined;
   let state: ReturnType<typeof loadPipelineRunJournal>;
@@ -159,23 +160,48 @@ export function resumePipelineRunAfterApproval(
         reason: 'approval is not bound to a suspended pipeline run',
         resumeExpected: false,
       };
-    // The record's declared scope is a locate hint, not an access decision —
-    // journals written before scoped requests existed (or under a partition
-    // the record can't name) are found by the unbounded candidate scan, and
-    // approvalBindsToSuspendedRun still enforces every durable binding.
-    try {
-      state = loadPipelineRunJournal(runId);
-    } catch (fallbackError) {
-      if (
-        fallbackError instanceof Error &&
-        fallbackError.message.startsWith('[PIPELINE_JOURNAL] run not found')
-      )
+    // A higher storage tier can protect original runtime metadata even when
+    // the approved payload is lower tier. Probe exact run IDs in that same
+    // tenant only, under the current principal's normal journal permissions.
+    let partitioned: typeof state | undefined;
+    for (const tier of KNOWLEDGE_TIERS) {
+      if (KNOWLEDGE_TIER_RANK[tier] <= KNOWLEDGE_TIER_RANK[journalScope.tier]) continue;
+      const candidate = { tier, tenantSlug: journalScope.tenantSlug };
+      try {
+        const found = loadPipelineRunJournal(runId, missionId, candidate);
+        const snapshot = found.started?.library_execution;
+        if (
+          snapshot?.journal_scope?.tier === tier &&
+          snapshot.journal_scope.tenantSlug === candidate.tenantSlug &&
+          snapshot.payload_scope.tier === record.scope?.tier &&
+          snapshot.payload_scope.tenant_slug === record.scope?.tenant_slug &&
+          !approvalBindsToSuspendedRun(record, runId, missionId, found)
+        ) {
+          partitioned = found;
+          journalScope = candidate;
+          break;
+        }
+      } catch {
+        // Optional lookup: an inaccessible or invalid candidate is not proof
+        // of a resumable run and must not disclose why it could not be read.
+      }
+    }
+    if (partitioned) state = partitioned;
+    else {
+      try {
+        state = loadPipelineRunJournal(runId);
+      } catch (fallbackError) {
+        if (!(
+          fallbackError instanceof Error &&
+          fallbackError.message.startsWith('[PIPELINE_JOURNAL] run not found')
+        ))
+          throw fallbackError;
         return {
           status: 'not_applicable',
           reason: 'approval is not bound to a suspended pipeline run',
           resumeExpected: false,
         };
-      throw fallbackError;
+      }
     }
   }
   if (record.status !== 'approved' && (!journalScope || !state.started?.library_execution)) {
@@ -194,7 +220,21 @@ export function resumePipelineRunAfterApproval(
   }
   const mismatch = approvalBindsToSuspendedRun(record, runId, missionId, state);
   if (mismatch) return { status: 'not_applicable', reason: mismatch };
-  if (state.started?.library_execution?.resume_owner === 'task') {
+  const library = state.started?.library_execution;
+  if (
+    library?.journal_scope &&
+    (!journalScope ||
+      library.journal_scope.tier !== journalScope.tier ||
+      library.journal_scope.tenantSlug !== journalScope.tenantSlug ||
+      library.payload_scope.tier !== record.scope?.tier ||
+      library.payload_scope.tenant_slug !== record.scope?.tenant_slug)
+  ) {
+    return {
+      status: 'not_applicable',
+      reason: 'approval does not bind the original library payload',
+    };
+  }
+  if (library?.resume_owner === 'task') {
     return {
       status: 'already_running',
       reason: 'task dispatch owns the lease-fenced continuation',
