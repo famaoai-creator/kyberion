@@ -101,6 +101,7 @@ import {
   withDelegatedExecutionOptions,
 } from '@agent/core/governance/delegated-execution';
 import { evaluateVetoWindow } from '@agent/core/governance/approval-veto-window';
+import { isOperationsHalted } from '@agent/core/governance/operations-halt';
 import { registerPipelineFileRunner } from '../lib/pipeline-file-runner.js';
 import {
   assertDiagnosticPipelineProfile,
@@ -741,12 +742,19 @@ export async function resumeLibraryPipelineRun(
         }
         // A pending veto whose window elapsed is approved-equivalent — the
         // external gate evaluates it on re-dispatch (it never decides records).
+        // Silent consent stays frozen while operations are halted.
         const settledForResume =
           approval.status === 'approved' ||
           (approval.status === 'pending' &&
             approval.veto !== undefined &&
-            evaluateVetoWindow(approval.veto) === 'elapsed');
-        if (!settledForResume) throw new Error('[PIPELINE_RESUME_DENIED] Approval is not decided');
+            evaluateVetoWindow(approval.veto) === 'elapsed' &&
+            !isOperationsHalted());
+        if (!settledForResume)
+          throw new Error(
+            approval.status === 'pending' && approval.veto
+              ? `[PIPELINE_RESUME_DENIED] Veto window is still counting (proceeds at ${approval.veto.proceedsAt ?? 'after delivery'} unless objected) — resume again once it elapses, or decide the request`
+              : '[PIPELINE_RESUME_DENIED] Approval is not decided'
+          );
         const dotCharters = owner?.agentId.startsWith('dot:')
           ? await import('@agent/core/dot/dot-charter')
           : undefined;
@@ -1570,7 +1578,9 @@ async function runPipelineInput({
         `   [PIPELINE] Suspended: ${nodePath.relative(pathResolver.rootDir(), persisted.path) || persisted.path}`
       );
       logger.warn(
-        `⏸️ [PIPELINE] Awaiting decision ${err.suspension.approval_request_id}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
+        err.suspension.storage_channel === 'external-operation' && err.suspension.reason
+          ? `⏸️ [PIPELINE] Suspended on external approval ${err.suspension.approval_request_id}: ${err.suspension.reason}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
+          : `⏸️ [PIPELINE] Awaiting decision ${err.suspension.approval_request_id}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
       );
       if (argv.failOnSuspend) throw new ScriptExitError(3, '', true);
       return;

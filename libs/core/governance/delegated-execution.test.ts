@@ -413,7 +413,7 @@ describe('operation-bound delegated execution', () => {
         step_id: 'sign',
         approval_request_id: 'req-external-1',
         storage_channel: 'external-operation',
-        approval_correlation_id: 'external:corr-1',
+        approval_correlation_id: `external:${'a'.repeat(64)}`,
         on_timeout: 'deny',
       },
     });

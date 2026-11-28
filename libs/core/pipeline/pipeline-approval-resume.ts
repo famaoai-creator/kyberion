@@ -78,13 +78,17 @@ function approvalBindsToSuspendedRun(
     return 'approval requester is not bound to the pipeline run';
   }
   const externalCorrelation = state.suspended.approval_correlation_id;
+  // Veto-tier requests carry no accountability block (veto + human_only is a
+  // policy violation); their binding surface lives under veto.* instead.
+  const bound = record.veto
+    ? record.veto.effectBinding && record.veto.payloadHash
+    : record.accountability?.effectBinding && record.accountability?.payloadHash;
   if (
     externalCorrelation &&
     (state.suspended.storage_channel !== 'external-operation' ||
       record.channel !== 'external-operation' ||
       !/^external:[a-f0-9]{64}$/u.test(externalCorrelation) ||
-      !record.accountability?.effectBinding ||
-      !record.accountability?.payloadHash)
+      !bound)
   ) {
     return 'external approval binding is incomplete';
   }

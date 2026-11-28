@@ -157,8 +157,20 @@ export async function runVcsMutationWithApproval(
     );
   } catch (error) {
     if (error instanceof ExternalOperationApprovalRequired && error.approval.requestId) {
-      const rerun = mutation.operation === 'pr_create' ? 'pr create' : mutation.operation;
-      if (error.approval.requestStatus === 'veto_window') {
+      const rerun =
+        mutation.operation === 'pr_create'
+          ? 'pr create'
+          : mutation.operation === 'pr_merge'
+            ? 'pr merge'
+            : mutation.operation;
+      if (error.approval.requestStatus === 'rejected') {
+        // A veto/denial is sticky for this exact payload — the record matches
+        // until it expires. A changed payload announces a new request.
+        print(`${label} Publication was denied: ${error.approval.requestId}`);
+        print(
+          `${label} The same ${rerun} payload stays blocked; a changed payload opens a new bounded request.`
+        );
+      } else if (error.approval.requestStatus === 'veto_window') {
         // HOTL notify tier: the request proceeds once its veto window elapses —
         // it is bounded-pending, not a blocking human gate. An operator may
         // approve to skip the wait or deny to veto the publication.
@@ -166,7 +178,7 @@ export async function runVcsMutationWithApproval(
         if (review) print(`${label} Review full publication: ${review.absolute_path}`);
         print(`${label} ${error.approval.message}`);
         print(
-          `${label} Proceed now: pnpm kyberion approvals --approve ${error.approval.requestId} — veto: --deny. Silence consents once the window elapses; rerun the same ${rerun} command then.`
+          `${label} Proceed now: pnpm kyberion approvals --approve ${error.approval.requestId} — veto: pnpm kyberion approvals --deny ${error.approval.requestId}. Once the notification is delivered, silence consents when the window elapses; rerun the same ${rerun} command then.`
         );
       } else {
         print(`${label} Human decision required: ${error.approval.requestId}`);

@@ -701,14 +701,29 @@ export async function runDelegatedExecution<T>(
 
 /**
  * Pipeline suspension errors live in scripts/pipeline (libs cannot import
- * them); the external-operation suspension carries `approval_correlation_id`,
- * which only the admission-blocked path sets — never a mid-effect crash.
+ * them). Only the admission-blocked observer path writes this exact shape —
+ * a governed correlation (`external:<sha256>`) on the external-operation
+ * channel with the suspended step and request pinned — so a mid-effect crash
+ * or a smuggled error payload cannot launder the permit back to 'issued'.
  */
 function isExternalAdmissionSuspension(error: unknown): boolean {
-  const suspension = (error as { suspension?: { approval_correlation_id?: unknown } })?.suspension;
+  const suspension = (
+    error as {
+      suspension?: {
+        approval_correlation_id?: unknown;
+        step_id?: unknown;
+        approval_request_id?: unknown;
+        storage_channel?: unknown;
+      };
+    }
+  )?.suspension;
   return (
     typeof suspension === 'object' &&
     suspension !== null &&
-    typeof suspension.approval_correlation_id === 'string'
+    typeof suspension.step_id === 'string' &&
+    typeof suspension.approval_request_id === 'string' &&
+    suspension.storage_channel === 'external-operation' &&
+    typeof suspension.approval_correlation_id === 'string' &&
+    /^external:[a-f0-9]{64}$/u.test(suspension.approval_correlation_id)
   );
 }

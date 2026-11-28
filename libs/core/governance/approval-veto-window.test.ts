@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   approvalStoreRoots,
   createApprovalRequest,
@@ -102,7 +102,11 @@ describe('veto windows on the approval store', () => {
   });
 
   function createVetoRequest(options: { shadow?: boolean; now?: number } = {}) {
-    return createApprovalRequest('mission_controller', {
+    // requestedAt must sit on the same fictional timeline as the deliveredAt
+    // stamps below — a stamp before the request existed is refused.
+    vi.useFakeTimers();
+    vi.setSystemTime(options.now ?? NOON_JST);
+    const record = createApprovalRequest('mission_controller', {
       channel: 'chat-1',
       storageChannel: CHANNEL,
       threadTs: '',
@@ -115,6 +119,8 @@ describe('veto windows on the approval store', () => {
         now: options.now ?? NOON_JST,
       }),
     });
+    vi.useRealTimers();
+    return record;
   }
 
   function tick(now: number) {

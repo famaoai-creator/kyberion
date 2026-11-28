@@ -325,7 +325,9 @@ export function routeAutonomousDecision(input: RouteAutonomousDecisionInput): Ro
         markApprovalNotificationDelivered(input.role, {
           storageChannel: record.storageChannel,
           requestId: record.id,
-          deliveredAt: new Date(now).toISOString(),
+          // Stamp the actual hand-off time, not the routing entry `now` —
+          // a stamp before the request's requestedAt is refused.
+          deliveredAt: new Date().toISOString(),
         }) ?? record;
       card = viewDecisionCard(record, { now, locale: input.locale });
     }

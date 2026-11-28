@@ -82,6 +82,13 @@ export function markApprovalNotificationDelivered(
     if (!record.veto || record.status !== 'pending' || record.veto.deliveredAt) return record;
     const deliveredMs = parseInstant(params.deliveredAt ?? nowIso());
     if (!Number.isFinite(deliveredMs)) return record;
+    // A stamp before the request existed is invalid — backdating would
+    // collapse the whole window into 'elapsed'. Leave the clock unset
+    // (fail-closed: undelivered falls back to a human decision). A stamp in
+    // the future is harmless — it can only delay proceedsAt, never consent
+    // early — so no upper bound is enforced here.
+    const requestedMs = parseInstant(record.requestedAt);
+    if (deliveredMs < requestedMs) return record;
     if (evaluateVetoWindow(record.veto, deliveredMs) === 'undelivered') {
       return fallBackToDecisionUnlocked(role, located, record);
     }

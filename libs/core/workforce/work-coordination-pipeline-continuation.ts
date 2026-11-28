@@ -80,6 +80,7 @@ export async function continueSuspendedPipelineWorkItem(
     { loadApprovalRequest },
     { assertApprovalUsable },
     { evaluateVetoWindow },
+    { isOperationsHalted },
     registry,
     scopes,
   ] = await Promise.all([
@@ -87,6 +88,7 @@ export async function continueSuspendedPipelineWorkItem(
     import('../governance/approval-store-reader.js'),
     import('../governance/approval-separation-of-duties.js'),
     import('../governance/approval-veto.js'),
+    import('../governance/operations-halt.js'),
     import('../governance/accountability-charter-registry.js'),
     import('../scope-envelope.js'),
   ]);
@@ -147,11 +149,14 @@ export async function continueSuspendedPipelineWorkItem(
     // (approved-equivalent once elapsed) or a system-settled decision carries
     // neither field, so it is validated on its own terms.
     const humanExecutionBound = Boolean(approval?.requestedByContext?.executionBindingHash);
+    // Silent consent stays frozen while operations are halted — the pending
+    // record does not count as settled until the halt clears.
     const settledForResume =
       approval?.status === 'approved' ||
       (approval?.status === 'pending' &&
         approval.veto !== undefined &&
-        evaluateVetoWindow(approval.veto) === 'elapsed');
+        evaluateVetoWindow(approval.veto) === 'elapsed' &&
+        !isOperationsHalted());
     if (
       !approval ||
       (action === 'resume'

@@ -54,6 +54,7 @@ import {
 } from './approval-veto.js';
 import { DEFAULT_NOTIFY_VETO_WINDOW_MINUTES } from './autonomy-tier-profile.js';
 import { getAutonomousOpsPolicy } from './autonomous-ops-policy.js';
+import { isOperationsHalted } from './operations-halt.js';
 
 export interface ApprovalGateParams {
   /** Trusted operation boundary floor; a charter may satisfy it, payload flags cannot remove it. */
@@ -561,7 +562,13 @@ export function enforceApprovalGate(
     renewableExpiresAt === undefined
       ? sameCorrelation.find(
           (r: ApprovalRequestRecord) =>
-            r.status !== 'expired' && isUsableCandidate(r) && vetoBindingCovers(r)
+            r.status !== 'expired' &&
+            // A pending veto whose own deadline lapsed is dead — skipping it
+            // opens a fresh bounded request instead of diverging between the
+            // gate (elapsed → allowed) and the commit proof (expired → throw).
+            !(r.status === 'pending' && r.veto && isApprovalRequestExpired(r, now)) &&
+            isUsableCandidate(r) &&
+            vetoBindingCovers(r)
         )
       : sameCorrelation.find(
           (r: ApprovalRequestRecord) =>
@@ -644,7 +651,10 @@ export function enforceApprovalGate(
     // undelivered one becomes an ordinary human decision below.
     if (matched.status === 'pending' && matched.veto) {
       const vetoState = evaluateVetoWindow(matched.veto, now);
-      if (vetoState === 'elapsed') {
+      // P1-9: while the operator has halted operations, silent consent must not
+      // turn into action — the record stays bounded-pending exactly as
+      // tickVetoWindows leaves it.
+      if (vetoState === 'elapsed' && !isOperationsHalted()) {
         auditChain.record({
           agentId,
           action: 'approval_gate',
@@ -741,7 +751,12 @@ export function enforceApprovalGate(
       allowed: false,
       status: 'pending',
       requestId: matched.id,
-      message: `Approval request ${matched.id} is ${effectiveStatus}`,
+      message:
+        matched.status === 'pending' &&
+        matched.veto &&
+        evaluateVetoWindow(matched.veto, now) === 'elapsed'
+          ? `Veto window elapsed but operations are halted; silent consent is frozen until the halt clears (request ${matched.id})`
+          : `Approval request ${matched.id} is ${effectiveStatus}`,
       ...(effectiveStatus === 'pending' ||
       effectiveStatus === 'rejected' ||
       effectiveStatus === 'expired' ||

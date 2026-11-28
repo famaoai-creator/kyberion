@@ -575,6 +575,14 @@ export async function hasBoundExecutionAuthorization(
     // gate admit the settled or veto-elapsed record, or re-suspend.
     if (!opts.resumeState.suspended.approval_correlation_id)
       await awaitHumanExecutionAuthorization(step, target, opts);
+    else
+      opts.trace?.addEvent('delegated_execution.authorization', {
+        step_id: step.id,
+        mode: 'external_operation_redispatch',
+        approval_request_id: opts.resumeState.suspended.approval_request_id,
+        approval_correlation_id: opts.resumeState.suspended.approval_correlation_id,
+        allowed: true,
+      });
     return true;
   }
   if (target && authorizeDelegatedExecution(target).allowed) return true;
@@ -670,6 +678,13 @@ export async function requestHumanExecutionAuthorization<T>(
   if (!explicit && suspended?.step_id === step.id && suspended.approval_correlation_id) {
     // This step is held by an external-operation request, not a human-execution
     // one — re-dispatch so the external gate evaluates the settled record.
+    opts.trace?.addEvent('delegated_execution.authorization', {
+      step_id: step.id,
+      mode: 'external_operation_redispatch',
+      approval_request_id: suspended.approval_request_id,
+      approval_correlation_id: suspended.approval_correlation_id,
+      allowed: true,
+    });
     return effect();
   }
   const { record, channel } = await awaitHumanExecutionAuthorization(step, target, opts, explicit);

@@ -572,8 +572,12 @@ describe('approval store tenant partitions — review round 1', () => {
 
   it('runs veto-window transitions on the fresh tenant record under its lock', () => {
     const NOON = Date.parse('2026-09-28T03:00:00Z');
-    const veto = (now: number) =>
-      createApprovalRequest('mission_controller', {
+    const veto = (now: number) => {
+      // requestedAt must share the fictional timeline — a deliveredAt stamp
+      // before the request existed is refused.
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const record = createApprovalRequest('mission_controller', {
         channel: CHANNEL,
         threadTs: '',
         correlationId: 'veto-tenant',
@@ -582,6 +586,9 @@ describe('approval store tenant partitions — review round 1', () => {
         scope: { scope_kind: 'tenant', tier: 'confidential', tenant_slug: TENANT_A },
         veto: buildVetoWindow({ windowMinutes: 60, now }),
       });
+      vi.useRealTimers();
+      return record;
+    };
     const delivered = veto(NOON);
     expect(
       markApprovalNotificationDelivered('mission_controller', {
