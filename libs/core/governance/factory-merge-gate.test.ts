@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalVetoWindow } from './approval-veto-window.js';
 import {
   createFactoryDeliveryEnvelope,
@@ -7,6 +7,13 @@ import {
 } from './factory-delivery-envelope.js';
 import { evaluateFactoryMergeGate } from './factory-merge-gate.js';
 import type { FactoryAutonomyPolicy } from './factory-policy.js';
+// Pin the pre-profile (HITL) verdicts: the shipped default profile 'hotl_default' intentionally relaxes these escalations to notify.
+beforeEach(() => {
+  vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const graduatedPolicy: FactoryAutonomyPolicy = {
   version: '1.0.0',

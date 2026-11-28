@@ -1496,7 +1496,9 @@ async function dispatchResolvedActuatorOperation(
     const approval = block.approval;
     if (
       approval.requestId &&
-      (approval.requestStatus === 'created' || approval.requestStatus === 'pending') &&
+      (approval.requestStatus === 'created' ||
+        approval.requestStatus === 'pending' ||
+        approval.requestStatus === 'veto_window') &&
       opts.runId
     ) {
       throw new PipelineSuspendedError({

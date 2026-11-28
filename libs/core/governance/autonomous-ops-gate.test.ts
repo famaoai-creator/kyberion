@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeWriteFile } from '@agent/core/secure-io';
 import { applyAutonomyOverride } from './autonomy-action-state.js';
@@ -15,6 +15,13 @@ import {
 describe('autonomous-ops-gate', () => {
   const tmpDir = pathResolver.sharedTmp('autonomous-ops-policy-tests');
   const overridePath = `${tmpDir}/autonomous-ops-policy.json`;
+
+  // These tests pin the pre-profile (HITL) behavior: the shipped default
+  // profile 'hotl_default' intentionally relaxes several escalations to
+  // notify, so legacy verdicts run under 'baseline'.
+  beforeEach(() => {
+    vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+  });
 
   it('preserves the tenant boundary when consulting learned autonomy', () => {
     evaluateAutonomousOpsAction({ actionId: 'baseline_health_scan', tenantSlug: 'acme' });

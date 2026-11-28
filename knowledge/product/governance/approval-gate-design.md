@@ -16,6 +16,10 @@ last_updated: 2026-11-25
 4. **Explicit machine gate**: 承認ゲートは `command_succeeds` で strict な判定コマンドを実行する。コマンドは approval-store、ハッシュ、必要な認証強度を確認し、失敗時にミッションを進めない。
 5. **Do not widen legacy behavior**: 既存の `reviewer_approved` や `human_override` の `humanConfirmed` 自動充足を、既存ゲート全体で一括変更しない。新しいゲートは command-based な証拠を選び、既存挙動の段階的な移行は別の変更として扱う。
 
+## 自律ティア・プロファイル（HOTL）
+
+intent ルールが `requires_approval` を要求しても、`autonomy-tier-policy.json` のアクティブ・プロファイルはそのルールに `auto` / `notify` / `approve` のティアを割り当て直せる（詳細は [autonomy-tier-profiles](./autonomy-tier-profiles.md)）。`notify` はゲート内で `finalDecision: human_only` のブロッキング・リクエストではなく、配信確認つきの **veto-window リクエスト**を作る — 窓が経過すればポリシー（`policy:veto-window`）自身が approved に決裁し、オペレーターの異議は窓内で拒否できる。`hard_gate`（秘匿・権限付与・vault・ガバナンス設定・dangerous fallback）とランタイム・フロア（injection 疑い・strict posture・mandatoryApproval・職務分離・payloadHash）はどのプロファイルよりも強い。プロファイルが何も言わなければ従来どおり人間承認であり、HITL を完全に戻す場合は `baseline` プロファイルを選択する。
+
 ## Mission alignment への適用
 
 `mission_controller create` は planned 状態のミッション容器を作るライフサイクル操作であり、承認そのものでも実行開始でもない。既存の `mission_controller start` は active 化する操作なので、この承認フローでは使わない。`ALIGNMENT_APPROVED` の `command_succeeds` ゲートが最初に成功したときだけ planned から active へ遷移する。ブラウザや UI から create/start を直接呼び出さない。

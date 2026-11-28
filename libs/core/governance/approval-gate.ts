@@ -20,6 +20,7 @@ import { resolveGoldenRulePriorityOrder, resolveVision } from '../organization/v
 import {
   createApprovalRequest,
   computeApprovalPayloadHash,
+  decideApprovalRequest,
   expireApprovalRequest,
   evaluateApprovalUsability,
   isApprovalRequestExpired,
@@ -45,6 +46,15 @@ import {
   runCharterGate,
   type ApprovalGateCharterInput,
 } from './approval-gate-charter.js';
+import {
+  approvalDeliveryCorrelationId,
+  buildVetoWindow,
+  computeVetoDeadline,
+  evaluateVetoWindow,
+  VETO_WINDOW_DECIDER,
+} from './approval-veto-window.js';
+import { DEFAULT_NOTIFY_VETO_WINDOW_MINUTES } from './autonomy-tier-profile.js';
+import { getAutonomousOpsPolicy } from './autonomous-ops-gate.js';
 
 export interface ApprovalGateParams {
   /** Trusted operation boundary floor; a charter may satisfy it, payload flags cannot remove it. */
@@ -135,7 +145,14 @@ export interface ApprovalGateResult {
    * `human_required` (non-interactive boundary, no request opened).
    */
   requestStatus?:
-    'created' | 'pending' | 'rejected' | 'expired' | 'effect_mismatch' | 'human_required';
+    | 'created'
+    | 'pending'
+    | 'rejected'
+    | 'expired'
+    | 'effect_mismatch'
+    | 'human_required'
+    /** HOTL notify tier: a bounded veto-window request awaits its window. */
+    | 'veto_window';
 }
 
 function toStringList(value: unknown): string[] {
@@ -433,6 +450,14 @@ export function enforceApprovalGate(
         }
       : resolvedPolicy;
 
+  // HOTL tier profile: a 'notify' intent takes the bounded veto-window path —
+  // the request is created as a veto request (silence=consent) instead of a
+  // human_only block. Runtime floors (mandatoryApproval) and forced approvals
+  // (charter outside envelope, decision-rights escalation, requireApproval)
+  // still produce real human gates.
+  const vetoTierActive =
+    policy.profileTier === 'notify' && !policy.mandatoryApproval && !forceApproval;
+
   if (!policy.requiresApproval) {
     auditChain.record({
       agentId,
@@ -440,12 +465,22 @@ export function enforceApprovalGate(
       operation: operationId,
       result: 'allowed',
       reason: 'No approval required by policy',
-      metadata: { correlationId, intentId, matchedRuleId: policy.matchedRuleId },
+      metadata: {
+        correlationId,
+        intentId,
+        matchedRuleId: policy.matchedRuleId,
+        ...(policy.profileId ? { profileId: policy.profileId } : {}),
+        // Distinguishes "policy never required approval" from "profile
+        // demoted this intent to auto" — the strongest HOTL relaxation.
+        ...(policy.profileTier ? { profileTier: policy.profileTier } : {}),
+      },
     });
     trace?.addEvent('approval.not_required', {
       operation_id: operationId,
       agent_id: agentId,
       matched_rule_id: policy.matchedRuleId ?? '',
+      ...(policy.profileId ? { profile_id: policy.profileId } : {}),
+      ...(policy.profileTier ? { profile_tier: policy.profileTier } : {}),
     });
     recordGovernanceAction(agentId, 'approval_gate', `${operationId}:allowed`, false);
     return { allowed: true, status: 'not_required', message: 'No approval required' };
@@ -579,6 +614,94 @@ export function enforceApprovalGate(
       };
     }
 
+    // HOTL notify tier: a pending request carrying a veto window settles
+    // itself. An elapsed window is decided 'approved' by the policy (same
+    // transition tickVetoWindows performs — done inline so the bounded wait
+    // holds even without a sweeper); a counting window stays bounded-pending;
+    // an undelivered one becomes an ordinary human decision below.
+    if (matched.status === 'pending' && matched.veto) {
+      const vetoState = evaluateVetoWindow(matched.veto, now);
+      if (vetoState === 'elapsed') {
+        try {
+          const decided = decideApprovalRequest(role, {
+            channel: matched.channel,
+            storageChannel: matched.storageChannel,
+            requestId: matched.id,
+            decision: 'approved',
+            decidedBy: VETO_WINDOW_DECIDER,
+            decidedByType: 'service',
+            authenticated: false,
+            note: `veto window elapsed without objection (profile '${policy.profileId ?? 'unknown'}')`,
+          });
+          auditChain.record({
+            agentId,
+            action: 'approval_gate',
+            operation: operationId,
+            result: 'allowed',
+            reason: 'Veto window elapsed without objection',
+            metadata: {
+              correlationId,
+              intentId,
+              requestId: decided.id,
+              profileId: policy.profileId,
+              profileTier: policy.profileTier,
+            },
+          });
+          trace?.addEvent('approval.granted', {
+            operation_id: operationId,
+            agent_id: agentId,
+            request_id: decided.id,
+            decided_by: VETO_WINDOW_DECIDER,
+            decided_at: decided.decidedAt ?? 'unknown',
+          });
+          recordGovernanceAction(agentId, 'approval_gate', `${operationId}:allowed`, false);
+          return {
+            allowed: true,
+            status: 'approved',
+            requestId: decided.id,
+            message: 'Veto window elapsed without objection; auto-approved by policy',
+          };
+        } catch {
+          /* a concurrent transition wins; fall through to the pending report */
+        }
+      }
+      if (vetoState === 'awaiting_delivery' || vetoState === 'counting') {
+        auditChain.record({
+          agentId,
+          action: 'approval_gate',
+          operation: operationId,
+          result: 'denied',
+          reason: `Veto window ${vetoState} (proceedsAt: ${matched.veto.proceedsAt ?? 'pending delivery'})`,
+          metadata: {
+            correlationId,
+            intentId,
+            requestId: matched.id,
+            vetoState,
+            profileId: policy.profileId,
+            profileTier: policy.profileTier,
+          },
+        });
+        trace?.addEvent('approval.blocked', {
+          operation_id: operationId,
+          agent_id: agentId,
+          request_id: matched.id,
+          request_status: 'veto_window',
+          reason: `veto window ${vetoState}`,
+        });
+        recordGovernanceAction(agentId, 'approval_gate', `${operationId}:pending`, true);
+        return {
+          allowed: false,
+          status: 'pending',
+          requestId: matched.id,
+          requestStatus: 'veto_window',
+          message:
+            vetoState === 'awaiting_delivery'
+              ? `Veto notification not yet delivered; window starts on delivery (request ${matched.id})`
+              : `Veto window counting; proceeds at ${matched.veto.proceedsAt ?? 'unknown'} unless objected`,
+        };
+      }
+    }
+
     // Pending, expired, rejected, or approved-but-expired — block execution.
     const effectiveStatus = bindingMismatch
       ? 'effect_mismatch'
@@ -701,7 +824,9 @@ export function enforceApprovalGate(
   const draft =
     params.draft ?? buildApprovalDraft({ operationId, agentId, correlationId, payload, intentId });
 
-  if (hasHuman(params) === false && params.enqueueRequest !== true) {
+  // A veto-tier request is bounded-pending, not human-required — it proceeds
+  // on its own once the delivery-confirmed window elapses.
+  if (hasHuman(params) === false && params.enqueueRequest !== true && !vetoTierActive) {
     const reason =
       'Human approval is required, but this execution boundary has no interactive human present.';
     auditChain.record({
@@ -731,12 +856,36 @@ export function enforceApprovalGate(
   // operation id otherwise), so routing/measurement resolve through the
   // unified registry. Storage domain still comes from the caller's channel —
   // declared `approvalDomain` values engage once subjects declare one.
+  const vetoWindow = vetoTierActive
+    ? buildVetoWindow({
+        windowMinutes: policy.profileVetoWindowMinutes ?? DEFAULT_NOTIFY_VETO_WINDOW_MINUTES,
+        activeHours: gateActiveHours(),
+        now,
+      })
+    : undefined;
+  // A veto request must outlive its own window: expiry = worst-case proceeds
+  // (delivery at the grace deadline, then the full window of active minutes)
+  // + margin, or the caller-requested expiry if later. An uncomputable
+  // deadline keeps the caller's expiry — that window falls back to a human
+  // decision anyway.
+  const vetoExpiresAt = (() => {
+    if (!vetoWindow) return renewableExpiresAt;
+    const bound = computeVetoDeadline(
+      Date.parse(vetoWindow.deliveryDeadlineAt),
+      vetoWindow.windowMinutes,
+      vetoWindow.activeHours
+    );
+    const boundMs = bound ? bound.getTime() + 30 * 60_000 : 0;
+    const requestedMs = renewableExpiresAt ? Date.parse(renewableExpiresAt) : 0;
+    const chosen = Math.max(boundMs, requestedMs);
+    return chosen > 0 ? new Date(chosen).toISOString() : undefined;
+  })();
   const record = createApprovalRequest(role, {
     subject: intentId ? `intent:${intentId}` : operationId,
     channel,
     threadTs: nowIso(),
     correlationId,
-    ...(renewableExpiresAt !== undefined ? { expiresAt: renewableExpiresAt } : {}),
+    ...(vetoExpiresAt !== undefined ? { expiresAt: vetoExpiresAt } : {}),
     requestedBy:
       params.kind === 'mission_gate' && params.requestedByContext
         ? params.requestedByContext.actorId
@@ -747,18 +896,27 @@ export function enforceApprovalGate(
     draft,
     ...(params.requestScope ? { scope: params.requestScope } : {}),
     source: params.source,
-    accountability: {
-      finalDecision: 'human_only',
-      min_assurance: strongerAssurance(
-        policy.missingRequirements.includes('dual_key_confirmation')
-          ? DUAL_KEY_MIN_ASSURANCE
-          : DEFAULT_HUMAN_ONLY_MIN_ASSURANCE,
-        policy.minAssurance ?? DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
-      ),
-      ...(policy.matchedRuleId ? { policy_rule_id: policy.matchedRuleId } : {}),
-      payloadHash: computeApprovalPayloadHash(payload),
-      effectBinding: operationId,
-    },
+    // A veto request carries no accountability block at all — finalDecision
+    // is required to be 'human_only' there, and a veto+human_only pair is a
+    // policy violation (approval-request-create.ts). The correlation id and
+    // veto window are the binding surface, as with every veto request.
+    ...(vetoWindow
+      ? {}
+      : {
+          accountability: {
+            finalDecision: 'human_only' as const,
+            min_assurance: strongerAssurance(
+              policy.missingRequirements.includes('dual_key_confirmation')
+                ? DUAL_KEY_MIN_ASSURANCE
+                : DEFAULT_HUMAN_ONLY_MIN_ASSURANCE,
+              policy.minAssurance ?? DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
+            ),
+            ...(policy.matchedRuleId ? { policy_rule_id: policy.matchedRuleId } : {}),
+            payloadHash: computeApprovalPayloadHash(payload),
+            effectBinding: operationId,
+          },
+        }),
+    ...(vetoWindow ? { veto: vetoWindow } : {}),
   });
 
   auditChain.record({
@@ -766,32 +924,55 @@ export function enforceApprovalGate(
     action: 'approval_gate',
     operation: operationId,
     result: 'denied',
-    reason: 'New approval request created; awaiting decision',
-    metadata: { correlationId, intentId, requestId: record.id },
+    reason: vetoWindow
+      ? `Veto-tier request created; proceeds after ${vetoWindow.windowMinutes} delivered active minutes (profile '${policy.profileId ?? 'unknown'}')`
+      : 'New approval request created; awaiting decision',
+    metadata: {
+      correlationId,
+      intentId,
+      requestId: record.id,
+      ...(vetoWindow ? { vetoState: 'awaiting_delivery' as const } : {}),
+      ...(policy.profileId ? { profileId: policy.profileId } : {}),
+      ...(policy.profileTier ? { profileTier: policy.profileTier } : {}),
+    },
   });
   trace?.addEvent('approval.blocked', {
     operation_id: operationId,
     agent_id: agentId,
     request_id: record.id,
-    request_status: 'pending_new',
-    reason: 'new approval request created; awaiting decision',
+    request_status: vetoWindow ? 'veto_window' : 'pending_new',
+    reason: vetoWindow
+      ? 'veto-tier request created; bounded pending'
+      : 'new approval request created; awaiting decision',
   });
   recordGovernanceAction(agentId, 'approval_gate', `${operationId}:pending`, true);
   void notifyOperator('approval_required', {
     title: draft.title || `Approval required: ${operationId}`,
     body: draft.summary || `Agent ${agentId} requested ${operationId}.`,
     link_hint: `approval request ${record.id}`,
-    correlation_id: record.id,
+    // Veto requests use the delivery-tracked correlation id so an outbox
+    // delivery receipt starts their clock (recordApprovalDeliveryReceipt).
+    correlation_id: vetoWindow ? approvalDeliveryCorrelationId(record) : record.id,
   });
 
   return {
     allowed: false,
     status: 'pending',
     requestId: record.id,
-    requestStatus: 'created',
-    message:
-      decisionRightsEvaluation?.escalationReason && decisionRightsEvaluation.requiresEscalation
+    requestStatus: vetoWindow ? 'veto_window' : 'created',
+    message: vetoWindow
+      ? `Veto-tier request ${record.id} created; proceeds after ${vetoWindow.windowMinutes} delivered active minutes unless objected (profile '${policy.profileId ?? 'unknown'}')`
+      : decisionRightsEvaluation?.escalationReason && decisionRightsEvaluation.requiresEscalation
         ? `Approval request ${record.id} created; ${decisionRightsEvaluation.escalationReason}`
         : `Approval request ${record.id} created; awaiting decision`,
   };
+}
+
+/** Active-hours config for veto clocks; an unreadable ops policy reads as always-active. */
+function gateActiveHours(): ReturnType<typeof getAutonomousOpsPolicy>['active_hours'] {
+  try {
+    return getAutonomousOpsPolicy().active_hours;
+  } catch {
+    return undefined;
+  }
 }

@@ -12,6 +12,11 @@ import {
   type AuthorityRequirement,
   type SubjectAxisEntry,
 } from '../foundation/authorization-registry.js';
+import {
+  notifyVetoWindowMinutes,
+  resolveIntentTier,
+  type AutonomyTier,
+} from './autonomy-tier-profile.js';
 
 const logger = createLogger('approval-policy');
 
@@ -89,6 +94,16 @@ export interface ApprovalPolicyResolution {
   charterEligible?: boolean;
   /** The matched rule's `min_assurance` (HA-07). */
   minAssurance?: ApprovalAssuranceLevel;
+  /** Active autonomy-tier profile id, when one adjusted this resolution. */
+  profileId?: string;
+  /**
+   * The tier the profile assigned: 'approve' = human gate; 'notify' =
+   * bounded veto window (the gate creates a veto request, silence=consent);
+   * 'auto' = agent-closed, audit only. Absent = no profile spoke.
+   */
+  profileTier?: AutonomyTier;
+  /** Veto-window minutes for 'notify' resolutions (profile-configured). */
+  profileVetoWindowMinutes?: number;
 }
 
 const approvalPolicyCatalog = defineCatalog<ApprovalPolicyFile>({
@@ -357,11 +372,78 @@ export function resolvePolicyAssuranceFloor(input: {
   return floor;
 }
 
+function firstPayloadString(
+  payload: Record<string, unknown> | undefined,
+  ...keys: string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = payload?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+/**
+ * Autonomy-tier profile overlay (HOTL): applied to the base resolution BEFORE
+ * the runtime floors (injection suspicion, strict posture) so a profile can
+ * never weaken a runtime floor. 'approve' raises; 'notify' keeps
+ * requiresApproval=true but marks the resolution so the gate creates a
+ * bounded veto-window request instead of a human_only block; 'auto' drops
+ * the requirement. Hard-gate rules resolve 'approve' inside resolveIntentTier
+ * and can never be demoted. A rule pinned to A3 assurance or
+ * dual_key_confirmation is also un-demotable — a service decider can never
+ * satisfy a human-attestation requirement, no matter what a profile says.
+ */
+function applyAutonomyTierProfile(
+  base: ApprovalPolicyResolution,
+  tenantSlug?: string
+): ApprovalPolicyResolution {
+  const resolved = resolveIntentTier(base.matchedRuleId, tenantSlug);
+  if (!resolved) return base;
+  // A rule pinned to any assurance level (A3/dual-key today) is un-demotable:
+  // a service decider can never satisfy a human-attestation requirement.
+  const demotionBlocked =
+    base.minAssurance !== undefined || base.missingRequirements.includes('dual_key_confirmation');
+  if (resolved.tier === 'approve' || demotionBlocked) {
+    if (base.requiresApproval) {
+      return { ...base, profileId: resolved.profileId, profileTier: 'approve' };
+    }
+    return {
+      ...base,
+      requiresApproval: true,
+      missingRequirements: Array.from(
+        new Set([...base.missingRequirements, 'approval_confirmation'])
+      ),
+      profileId: resolved.profileId,
+      profileTier: 'approve',
+    };
+  }
+  if (resolved.tier === 'notify') {
+    return {
+      ...base,
+      requiresApproval: true,
+      profileId: resolved.profileId,
+      profileTier: 'notify',
+      profileVetoWindowMinutes: notifyVetoWindowMinutes(tenantSlug),
+    };
+  }
+  return {
+    ...base,
+    requiresApproval: false,
+    profileId: resolved.profileId,
+    profileTier: 'auto',
+  };
+}
+
 export function resolveApprovalPolicy(input: {
   intentId?: string;
   payload?: Record<string, unknown>;
 }): ApprovalPolicyResolution {
-  const base = applyInjectionFloor(input, resolveBaseApprovalPolicy(input));
+  const tenantSlug = firstPayloadString(input.payload, 'tenant_slug', 'tenantSlug', 'company_id');
+  const base = applyInjectionFloor(
+    input,
+    applyAutonomyTierProfile(resolveBaseApprovalPolicy(input), tenantSlug)
+  );
   // QM-04: strict posture = every intent pauses for a human. The floor is a
   // MONOTONE tightening applied on top of the base resolution: a base rule
   // that already requires approval keeps its rule id and its (possibly
@@ -385,6 +467,8 @@ export function resolveApprovalPolicy(input: {
       matchedRuleId: 'strict-posture-floor',
       mandatoryApproval: true,
       charterEligible: false,
+      ...(base.profileId ? { profileId: base.profileId } : {}),
+      ...(base.profileTier ? { profileTier: base.profileTier } : {}),
     };
   }
   return base;
@@ -438,6 +522,8 @@ function applyInjectionFloor(
         mandatoryApproval: true,
         charterEligible: false,
         ...(base.minAssurance ? { minAssurance: base.minAssurance } : {}),
+        ...(base.profileId ? { profileId: base.profileId } : {}),
+        ...(base.profileTier ? { profileTier: base.profileTier } : {}),
       };
     }
   }

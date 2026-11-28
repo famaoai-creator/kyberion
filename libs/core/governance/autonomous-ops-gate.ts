@@ -7,6 +7,7 @@ import { assertSafeRepositoryPath } from '../secure-io.js';
 import { resolveIdentityContext } from '../authority.js';
 import { applyAutonomyOverride, recordAutonomyOutcome } from './autonomy-action-state.js';
 import { isFactoryActionGraduated, type FactoryAutonomyPolicy } from './factory-policy.js';
+import { isHardGateClass, resolveAutonomousOpsAdjustments } from './autonomy-tier-profile.js';
 
 export type AutonomousOpsDecision = 'auto' | 'notify' | 'approve';
 export type AutonomousOpsMode = 'apply' | 'dry_run';
@@ -78,6 +79,8 @@ export interface AutonomousOpsGateResult {
   escalations: string[];
   highRiskPathMatches: string[];
   actionClass?: string;
+  /** Autonomy-tier profile that adjusted this verdict, when one is active. */
+  appliedProfile?: string;
   vetoWindowMinutes?: number;
   maxAttempts?: number;
   requiredEvidence?: AutonomousOpsRequiredEvidence[];
@@ -277,15 +280,40 @@ export function evaluateAutonomousOpsAction(
   const escalations: string[] = [];
   const reasons = [`autonomous ops score ${score}/${maxScore} for ${input.actionId}`];
   let highRiskPathMatches: string[] = [];
-  const scoreDecision: AutonomousOpsDecision =
+  // HOTL tier profile: adjust the effective policy before evaluating. The
+  // profile's never_auto set already re-unions hard-gate classes, so a
+  // profile can never demote them — and hard-class hits escalate
+  // unrelaxed even when the profile relaxes 'never_auto' generally.
+  const profileAdjustments = resolveAutonomousOpsAdjustments(policy.never_auto, tenantSlug);
+  const relaxedEscalations: ReadonlySet<string> =
+    profileAdjustments?.relaxedEscalations ?? new Set();
+  let scoreDecision: AutonomousOpsDecision =
     executionMode === 'dry_run' ? 'auto' : decisionFromScore(policy, score);
+  if (scoreDecision === 'approve' && relaxedEscalations.has('score')) {
+    scoreDecision = 'notify';
+    reasons.push(`profile '${profileAdjustments?.profileId}' relaxed score-based approve→notify`);
+  }
   let decision = scoreDecision;
+  /** Highest fired escalation the profile did not relax — a forced action tier cannot go below it. */
+  let unrelaxedEscalationFloor: AutonomousOpsDecision = 'auto';
 
-  const escalate = (to: AutonomousOpsDecision, rule: string, detail: string) => {
-    if (to !== 'approve' && DECISION_RANK[to] <= DECISION_RANK[scoreDecision]) return;
-    if (DECISION_RANK[to] > DECISION_RANK[decision]) decision = to;
-    escalations.push(rule);
-    reasons.push(detail);
+  const escalate = (
+    to: AutonomousOpsDecision,
+    rule: string,
+    detail: string,
+    opts?: { noRelax?: boolean }
+  ) => {
+    const relaxed = !opts?.noRelax && to === 'approve' && relaxedEscalations.has(rule);
+    const effective: AutonomousOpsDecision = relaxed ? 'notify' : to;
+    // The floor records every unrelaxed escalation that fired — including
+    // ones that do not raise the decision past the score band — so a forced
+    // action tier can never drop below a floor the policy actually required.
+    if (!relaxed && DECISION_RANK[effective] > DECISION_RANK[unrelaxedEscalationFloor])
+      unrelaxedEscalationFloor = effective;
+    if (effective !== 'approve' && DECISION_RANK[effective] <= DECISION_RANK[scoreDecision]) return;
+    if (DECISION_RANK[effective] > DECISION_RANK[decision]) decision = effective;
+    escalations.push(relaxed ? `profile_relaxed:${rule}` : rule);
+    reasons.push(relaxed ? `${detail} (profile relaxed approve→notify)` : detail);
   };
 
   if (executionMode !== 'dry_run') {
@@ -300,13 +328,16 @@ export function evaluateAutonomousOpsAction(
       escalate('notify', 'irreversible', 'reversibility >= 2 requires at least notify');
     }
 
-    const neverAuto = new Set(policy.never_auto ?? []);
+    const neverAuto = profileAdjustments?.neverAuto ?? new Set(policy.never_auto ?? []);
     const classes = [action.action_class, ...(input.detectedClasses ?? [])].filter(
       (value): value is string => Boolean(value)
     );
     const neverAutoHits = classes.filter((value) => neverAuto.has(value));
     if (neverAutoHits.length > 0) {
-      escalate('approve', 'never_auto', `never-auto class: ${neverAutoHits.join(', ')}`);
+      const hardHits = neverAutoHits.filter(isHardGateClass);
+      escalate('approve', 'never_auto', `never-auto class: ${neverAutoHits.join(', ')}`, {
+        noRelax: hardHits.length > 0,
+      });
     }
 
     highRiskPathMatches = matchHighRiskPaths(
@@ -357,6 +388,26 @@ export function evaluateAutonomousOpsAction(
     decision = override.decision;
   }
 
+  // Profile-forced action tier (HOTL): applied after every rule and the
+  // learned override; it may raise or demote but never below the highest
+  // unrelaxed escalation fired this call.
+  const forcedTier = profileAdjustments?.actionTiers?.[input.actionId];
+  if (forcedTier) {
+    const floored =
+      DECISION_RANK[forcedTier] < DECISION_RANK[unrelaxedEscalationFloor]
+        ? unrelaxedEscalationFloor
+        : forcedTier;
+    if (floored !== decision) {
+      reasons.push(
+        `profile '${profileAdjustments?.profileId}' forces tier ${floored}` +
+          (floored !== forcedTier
+            ? ` (requested ${forcedTier}, floor ${unrelaxedEscalationFloor})`
+            : '')
+      );
+      decision = floored;
+    }
+  }
+
   // Every verdict is autonomy evidence (apply-mode only; never in tests).
   if (executionMode === 'apply' && !process.env.VITEST) {
     try {
@@ -385,6 +436,7 @@ export function evaluateAutonomousOpsAction(
     escalations,
     highRiskPathMatches,
     actionClass: action.action_class,
+    ...(profileAdjustments ? { appliedProfile: profileAdjustments.profileId } : {}),
     vetoWindowMinutes: action.veto_window_minutes,
     maxAttempts: action.max_attempts,
     requiredEvidence: action.required_evidence,

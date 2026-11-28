@@ -32,6 +32,10 @@ CLI へのテキスト委任では、実際に選ばれる候補ごとに既存�
 - `autonomy-learning-policy.json`（`autonomy-action-state.ts`）: 実績に基づいてアクションの自律レベルを昇格・降格させる学習境界。観測窓・cooldown・最小決定数・成功率・事故数上限を定め、`notify → auto` の昇格を検証済み結果だけで行う。
 - `factory-autonomy-policy.json`（`factory-policy.ts`）: factory アクション群の shadow 解除をテナント単位で opt-in する昇格ポリシー。既定は全テナント shadow で、ポリシーが許すアクションだけが上記二層の判定に進む。
 
+この三層の上に、展開（デプロイ）単位でティア割当を事前設定するオーバーレイが載る:
+
+- `autonomy-tier-policy.json`（`autonomy-tier-profile.ts`）: intent ルール・アクション・エスカレーション規則を `auto` / `notify` / `approve` の3段に割り当て直すプロファイル群。`KYBERION_AUTONOMY_PROFILE` → `tenant_profiles` → `default_profile` の順で選択され、未知の名前やファイル欠落はベースポリシー（現行挙動）に戻る。`hard_gate` に列挙した主体（秘匿・権限付与・vault・ガバナンス設定、dangerous fallback、tenant/階層境界クラス）はどのプロファイルも `approve` 未満に下げられない。通知（notify）は既存の veto-window 機構を再利用し、配信確認後のアクティブ時間だけで沈黙=同意とする。規制業種向けの厳格プロファイル（`financial_services`）や現行挙動の再現用（`baseline`）も同梱する。詳細は [autonomy-tier-profiles](./autonomy-tier-profiles.md)。
+
 既存の precheck / floor contributor / decision relaxer はこの境界を保って利用する。認可の判定が例外で失敗した場合に、許可とみなして処理を続けてはならない。
 
 ## 人間が見るものと残す証跡
