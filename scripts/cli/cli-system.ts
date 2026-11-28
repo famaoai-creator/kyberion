@@ -30,6 +30,8 @@ import {
   safeRmSync,
 } from '@agent/core/secure-io';
 import { writeJson } from '@agent/core/foundation/json';
+import { isRecord } from '@agent/core/foundation/primitives';
+import { redactActiveSecretsForHostLog } from '@agent/core/secret/secret-guard';
 import { loadOpDomain } from '../lib/actuator-op-registry.js';
 import { ScriptExitError } from '../lib/harness.js';
 
@@ -123,6 +125,53 @@ function buildParams(parsed: ParsedArgs): Record<string, unknown> {
   return params;
 }
 
+function readFailureReceipt(stdout: string): string | undefined {
+  let receipt: unknown;
+  try {
+    receipt = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  if (
+    !isRecord(receipt) ||
+    (receipt.status !== 'failed' && receipt.status !== 'denied') ||
+    typeof receipt.code !== 'string' ||
+    !isRecord(receipt.disposition) ||
+    typeof receipt.disposition.delivery !== 'string' ||
+    typeof receipt.disposition.retry !== 'string'
+  ) {
+    return undefined;
+  }
+
+  const recovery = isRecord(receipt.recovery) ? receipt.recovery : {};
+  const redact = (text: string) => redactActiveSecretsForHostLog(text, '[REDACTED_SECRET]');
+  return JSON.stringify(
+    {
+      status: receipt.status,
+      code: redact(receipt.code),
+      disposition: {
+        delivery: redact(receipt.disposition.delivery),
+        retry: redact(receipt.disposition.retry),
+      },
+      ...(isRecord(receipt.recovery)
+        ? {
+            recovery: {
+              strategy:
+                typeof recovery.strategy === 'string' ? redact(recovery.strategy) : undefined,
+              retryable: typeof recovery.retryable === 'boolean' ? recovery.retryable : undefined,
+              requires_fresh_observation:
+                typeof recovery.requires_fresh_observation === 'boolean'
+                  ? recovery.requires_fresh_observation
+                  : undefined,
+            },
+          }
+        : {}),
+    },
+    null,
+    2
+  );
+}
+
 function runActuator(
   input: Record<string, unknown>,
   tag: string,
@@ -150,13 +199,15 @@ function runActuator(
       timeoutMs: 300_000,
     });
     const stdout = result.stdout.trim();
-    if (stdout) print(stdout);
     if (result.status !== 0) {
+      const receipt = result.status === null ? undefined : readFailureReceipt(stdout);
+      if (receipt) print(receipt);
       throw new ScriptExitError(
         result.status ?? 1,
-        stdout ? '' : result.error?.message || result.stderr.trim() || 'system actuator failed'
+        receipt ? '' : result.error?.message || result.stderr.trim() || 'system actuator failed'
       );
     }
+    if (stdout) print(stdout);
   } finally {
     // One-shot input — the failing command line is in the error, the file is not.
     try {
