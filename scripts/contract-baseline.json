@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-26T10:58:15.427Z",
+  "generated_at": "2026-11-28T20:23:41.056Z",
   "generator_note": "Baseline of actuator extension-point surfaces for semver enforcement. See docs/developer/EXTENSION_POINTS.md. Update via `pnpm check:contract-semver -- --rebaseline`.",
   "actuators": [
     {
@@ -285,7 +285,7 @@
     },
     {
       "actuator_id": "system-actuator",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "ops": [
         "apple_capabilities",
         "ask_screen",
@@ -303,6 +303,7 @@
         "list_shortcuts",
         "list_tool_runtimes",
         "macos_automation_probe",
+        "macos_observe_document",
         "narrated_report_preflight",
         "partition_surface_health",
         "pipeline",
@@ -328,7 +329,7 @@
         "validate_audio_artifact"
       ],
       "contract_schema": "knowledge/product/schemas/system-pipeline.schema.json",
-      "contract_schema_sha256": "98c6486f04373c04ef47cc321cc300347cecea0a112499d17b9836e04fd68c87"
+      "contract_schema_sha256": "0d1f9ae3a315dfa44f9e13db986ccdadb93d8ff70eba13c89d1292289513dc23"
     },
     {
       "actuator_id": "terminal-actuator",

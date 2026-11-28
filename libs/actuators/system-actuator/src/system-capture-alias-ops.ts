@@ -9,6 +9,7 @@ export const SYSTEM_ACTUATOR_CAPTURE_ALIAS_OPS = new Set<string>([
   'get_focused_input',
   'get_screen_size',
   'macos_automation_probe',
+  'macos_observe_document',
   'window_list',
   'chrome_tab_list',
   'read_file',

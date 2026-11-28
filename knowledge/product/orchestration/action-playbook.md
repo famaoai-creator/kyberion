@@ -101,6 +101,16 @@ For example, `TOOL_UNAVAILABLE` identifies a missing runtime and includes its
 recovery strategy. After opening or revealing a file, an independent observation
 of the target window is needed to confirm what the user sees.
 
+For a local document, `pnpm kyberion system macos_observe_document --params
+'{"path":"active/shared/tmp/report.pdf"}'` uses the default app's macOS
+accessibility metadata. It reports an exact file match when the app exposes
+one. A match means a window exposed the document path during the scan.
+When window enumeration or document metadata is incomplete, the result
+states that observation was unavailable. A completed scan with no match
+means the path was absent from the default app's observed windows. The
+command outputs only the observation status, handler identifier, and any
+availability reason.
+
 ## 4. Converse (会話する)
 
 | Need                                     | Use                                                                                                                                                                                                                                                                                                                                              |

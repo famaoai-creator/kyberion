@@ -414,6 +414,21 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
       },
     };
   },
+  macos_observe_document: async ({ params, ctx, resolve }) => {
+    const file = resolve(params.path);
+    if (typeof file !== 'string' || !file.trim()) {
+      throw new Error('macos_observe_document requires path');
+    }
+    const filePath = resolveSystemPath(file, false);
+    if (!safeLstat(filePath).isFile()) {
+      throw new Error('macos_observe_document requires a regular file');
+    }
+    return {
+      ...ctx,
+      [String(params.export_as ?? 'macos_document_observation')]:
+        macosAutomationBridge.observeDocument(filePath),
+    };
+  },
   window_list: async ({ params, ctx }) => {
     const application =
       typeof params.application === 'string' && params.application.trim()

@@ -1,4 +1,8 @@
-import { probeMacOSNativeAutomation } from './macos-native-automation.js';
+import {
+  observeMacOSDocument,
+  probeMacOSNativeAutomation,
+  type MacOSDocumentObservation,
+} from './macos-native-automation.js';
 import { hostNodePlatform, isMacOS } from '../platform-facts.js';
 import { activateApplication } from './apple-event-bridge.js';
 import { listKnownAppCapabilities, type KnownAppCapability } from './os-app-adapters.js';
@@ -39,6 +43,7 @@ export interface MacOSAutomationActivationResult {
 export interface MacOSAutomationBridge {
   probe(): MacOSAutomationProbe;
   listCapabilities(): KnownAppCapability[];
+  observeDocument(filePath: string): MacOSDocumentObservation;
   activateKnownApplication(application: string): MacOSAutomationActivationResult;
 }
 
@@ -115,5 +120,6 @@ function activateKnownApplication(application: string): MacOSAutomationActivatio
 export const macosAutomationBridge: MacOSAutomationBridge = {
   probe,
   listCapabilities: listKnownAppCapabilities,
+  observeDocument: observeMacOSDocument,
   activateKnownApplication,
 };

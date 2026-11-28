@@ -239,8 +239,8 @@
       "path": "libs/actuators/system-actuator",
       "d": "OS-level control plane for diagnostics, input toggles, and short-lived OS actions",
       "s": "implemented",
-      "version": "1.14.0",
-      "capability_count": 39
+      "version": "1.15.0",
+      "capability_count": 40
     },
     {
       "n": "terminal-actuator",
