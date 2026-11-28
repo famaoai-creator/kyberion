@@ -20,7 +20,6 @@ import { resolveGoldenRulePriorityOrder, resolveVision } from '../organization/v
 import {
   createApprovalRequest,
   computeApprovalPayloadHash,
-  decideApprovalRequest,
   expireApprovalRequest,
   evaluateApprovalUsability,
   isApprovalRequestExpired,
@@ -52,9 +51,9 @@ import {
   computeVetoDeadline,
   evaluateVetoWindow,
   VETO_WINDOW_DECIDER,
-} from './approval-veto-window.js';
+} from './approval-veto.js';
 import { DEFAULT_NOTIFY_VETO_WINDOW_MINUTES } from './autonomy-tier-profile.js';
-import { getAutonomousOpsPolicy } from './autonomous-ops-gate.js';
+import { getAutonomousOpsPolicy } from './autonomous-ops-policy.js';
 
 export interface ApprovalGateParams {
   /** Trusted operation boundary floor; a charter may satisfy it, payload flags cannot remove it. */
@@ -543,13 +542,24 @@ export function enforceApprovalGate(
     unusable.push(r);
     return false;
   };
+  const expectedPayloadHash = computeApprovalPayloadHash(payload);
+  // A veto request announces one exact payload: silence consents to the hash
+  // the notification carried. A different payload is a different announcement
+  // — the record never matches this call (it neither satisfies nor vetoes it),
+  // so the call opens its own bounded-pending request below.
+  const vetoBindingCovers = (r: ApprovalRequestRecord): boolean =>
+    r.veto?.payloadHash === undefined ||
+    (r.veto.payloadHash === expectedPayloadHash &&
+      (r.veto.effectBinding === undefined || r.veto.effectBinding === operationId));
   const matched =
     renewableExpiresAt === undefined
       ? sameCorrelation.find(
-          (r: ApprovalRequestRecord) => r.status !== 'expired' && isUsableCandidate(r)
+          (r: ApprovalRequestRecord) =>
+            r.status !== 'expired' && isUsableCandidate(r) && vetoBindingCovers(r)
         )
       : sameCorrelation.find(
-          (r: ApprovalRequestRecord) => !isLapsedRequest(r, now) && isUsableCandidate(r)
+          (r: ApprovalRequestRecord) =>
+            !isLapsedRequest(r, now) && isUsableCandidate(r) && vetoBindingCovers(r)
         );
   // Audit the refusal once — only when no usable candidate remains, i.e. on
   // the call that opens the replacement request — and for the most recently
@@ -583,7 +593,6 @@ export function enforceApprovalGate(
     // with no expiresAt keep prior behavior.
     const approvalExpired = matched.status === 'approved' && isApprovalRequestExpired(matched, now);
 
-    const expectedPayloadHash = computeApprovalPayloadHash(payload);
     const bindingMismatch =
       (params.requireApproval === true || matched.accountability?.finalDecision === 'human_only') &&
       (matched.accountability?.payloadHash !== expectedPayloadHash ||
@@ -614,56 +623,44 @@ export function enforceApprovalGate(
       };
     }
 
-    // HOTL notify tier: a pending request carrying a veto window settles
-    // itself. An elapsed window is decided 'approved' by the policy (same
-    // transition tickVetoWindows performs — done inline so the bounded wait
-    // holds even without a sweeper); a counting window stays bounded-pending;
-    // an undelivered one becomes an ordinary human decision below.
+    // HOTL notify tier: a pending request carrying a veto window has already
+    // settled its outcome once the window elapsed — silence consented to the
+    // announced payload. The gate evaluates, never decides: the record stays
+    // pending and is formally decided by tickVetoWindows or a human through
+    // the approval-store choke point (decisions are never written here — that
+    // path pulls the whole mission-steering/LLM-provider subgraph into every
+    // caller's reachability). A counting window stays bounded-pending; an
+    // undelivered one becomes an ordinary human decision below.
     if (matched.status === 'pending' && matched.veto) {
       const vetoState = evaluateVetoWindow(matched.veto, now);
       if (vetoState === 'elapsed') {
-        try {
-          const decided = decideApprovalRequest(role, {
-            channel: matched.channel,
-            storageChannel: matched.storageChannel,
+        auditChain.record({
+          agentId,
+          action: 'approval_gate',
+          operation: operationId,
+          result: 'allowed',
+          reason: 'Veto window elapsed without objection',
+          metadata: {
+            correlationId,
+            intentId,
             requestId: matched.id,
-            decision: 'approved',
-            decidedBy: VETO_WINDOW_DECIDER,
-            decidedByType: 'service',
-            authenticated: false,
-            note: `veto window elapsed without objection (profile '${policy.profileId ?? 'unknown'}')`,
-          });
-          auditChain.record({
-            agentId,
-            action: 'approval_gate',
-            operation: operationId,
-            result: 'allowed',
-            reason: 'Veto window elapsed without objection',
-            metadata: {
-              correlationId,
-              intentId,
-              requestId: decided.id,
-              profileId: policy.profileId,
-              profileTier: policy.profileTier,
-            },
-          });
-          trace?.addEvent('approval.granted', {
-            operation_id: operationId,
-            agent_id: agentId,
-            request_id: decided.id,
-            decided_by: VETO_WINDOW_DECIDER,
-            decided_at: decided.decidedAt ?? 'unknown',
-          });
-          recordGovernanceAction(agentId, 'approval_gate', `${operationId}:allowed`, false);
-          return {
-            allowed: true,
-            status: 'approved',
-            requestId: decided.id,
-            message: 'Veto window elapsed without objection; auto-approved by policy',
-          };
-        } catch {
-          /* a concurrent transition wins; fall through to the pending report */
-        }
+            profileId: policy.profileId,
+            profileTier: policy.profileTier,
+          },
+        });
+        trace?.addEvent('approval.granted', {
+          operation_id: operationId,
+          agent_id: agentId,
+          request_id: matched.id,
+          decided_by: VETO_WINDOW_DECIDER,
+        });
+        recordGovernanceAction(agentId, 'approval_gate', `${operationId}:allowed`, false);
+        return {
+          allowed: true,
+          status: 'approved',
+          requestId: matched.id,
+          message: 'Veto window elapsed without objection; auto-approved by policy',
+        };
       }
       if (vetoState === 'awaiting_delivery' || vetoState === 'counting') {
         auditChain.record({
@@ -857,11 +854,17 @@ export function enforceApprovalGate(
   // unified registry. Storage domain still comes from the caller's channel —
   // declared `approvalDomain` values engage once subjects declare one.
   const vetoWindow = vetoTierActive
-    ? buildVetoWindow({
-        windowMinutes: policy.profileVetoWindowMinutes ?? DEFAULT_NOTIFY_VETO_WINDOW_MINUTES,
-        activeHours: gateActiveHours(),
-        now,
-      })
+    ? {
+        ...buildVetoWindow({
+          windowMinutes: policy.profileVetoWindowMinutes ?? DEFAULT_NOTIFY_VETO_WINDOW_MINUTES,
+          activeHours: gateActiveHours(),
+          now,
+        }),
+        // The window announces this exact payload — silence consents to it
+        // alone, so a later call with different content opens its own request.
+        payloadHash: expectedPayloadHash,
+        effectBinding: operationId,
+      }
     : undefined;
   // A veto request must outlive its own window: expiry = worst-case proceeds
   // (delivery at the grace deadline, then the full window of active minutes)

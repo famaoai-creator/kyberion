@@ -87,8 +87,10 @@ unattended" from the record alone.
 - Intent axis: `resolveApprovalPolicy` applies the tier between the base rule
   resolution and the runtime floors. `notify` keeps `requiresApproval=true`;
   `enforceApprovalGate` then creates a **veto-window request** (no
-  `finalDecision: human_only`) that `tickVetoWindows` — or the gate itself on
-  re-evaluation — settles as `approved` by `policy:veto-window`.
+  `finalDecision: human_only`). On re-evaluation an elapsed window reads
+  `allowed` — the gate evaluates, never decides — and `tickVetoWindows` (or a
+  human) formally settles the record `approved` by `policy:veto-window`
+  through the approval-store choke point.
 - Action axis: `evaluateAutonomousOpsAction` applies adjustments to the
   effective policy before scoring/escalation; forced tiers respect the
   unrelaxed-escalation floor.
@@ -96,7 +98,10 @@ unattended" from the record alone.
   (pipeline suspension, `continueExternalOperationApproval`): the operation
   parks until the window settles, then resumes — it is not a terminal denial.
 - Veto requests do not carry `accountability` (veto + `human_only` is a
-  policy violation); the correlation id is the binding surface — same as all
-  existing veto requests. Their expiry is computed to outlive the worst-case
-  window (delivery at the grace deadline + the full active-minute window +
-  margin), so a request can never lapse mid-window.
+  policy violation); the binding rides inside the window itself:
+  `veto.payloadHash` + `veto.effectBinding` announce the exact payload the
+  silence consents to, and a call with different content opens its own
+  request — an elapsed or human-approved veto never covers edited content.
+  Their expiry is computed to outlive the worst-case window (delivery at the
+  grace deadline + the full active-minute window + margin), so a request can
+  never lapse mid-window.
