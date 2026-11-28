@@ -100,8 +100,10 @@ import {
   withDelegatedExecutionFrame,
   withDelegatedExecutionOptions,
 } from '@agent/core/governance/delegated-execution';
-import { evaluateVetoWindow } from '@agent/core/governance/approval-veto-window';
-import { isOperationsHalted } from '@agent/core/governance/operations-halt';
+import {
+  assertSuspendedApprovalBinding,
+  assertSuspendedApprovalSettled,
+} from './pipeline-approval-resume-binding.js';
 import { registerPipelineFileRunner } from '../lib/pipeline-file-runner.js';
 import {
   assertDiagnosticPipelineProfile,
@@ -693,25 +695,7 @@ export async function resumeLibraryPipelineRun(
           state.suspended!.storage_channel,
           state.suspended!.approval_request_id
         );
-        // External-operation suspensions carry the admission correlation
-        // (`external:*`); pipeline-internal mission gates use `pipeline:*`.
-        const expectedCorrelation =
-          state.suspended!.approval_correlation_id ??
-          `pipeline:${runId}:${state.suspended!.step_id}`;
-        if (
-          !approval ||
-          approval.kind !== 'mission_gate' ||
-          approval.requestedBy !== `pipeline:${runId}` ||
-          approval.requestedByContext?.pipelineRunId !== runId ||
-          approval.requestedByContext?.stepId !== state.suspended!.step_id ||
-          approval.correlationId !== expectedCorrelation ||
-          approval.scope?.tier !== scope.tier ||
-          approval.scope?.tenant_slug !== scope.tenantSlug
-        ) {
-          throw new Error(
-            '[PIPELINE_RESUME_DENIED] Approval does not bind the original scoped suspension'
-          );
-        }
+        assertSuspendedApprovalBinding(approval, runId, state.suspended!, scope);
         if (
           approval.status === 'rejected' ||
           approval.status === 'cancelled' ||
@@ -741,21 +725,7 @@ export async function resumeLibraryPipelineRun(
             runId,
           };
         }
-        // A pending veto whose window elapsed is approved-equivalent — the
-        // external gate evaluates it on re-dispatch (it never decides records).
-        // Silent consent stays frozen while operations are halted.
-        const settledForResume =
-          approval.status === 'approved' ||
-          (approval.status === 'pending' &&
-            approval.veto !== undefined &&
-            evaluateVetoWindow(approval.veto) === 'elapsed' &&
-            !isOperationsHalted());
-        if (!settledForResume)
-          throw new Error(
-            approval.status === 'pending' && approval.veto
-              ? `[PIPELINE_RESUME_DENIED] Veto window is still counting (proceeds at ${approval.veto.proceedsAt ?? 'after delivery'} unless objected) — resume again once it elapses, or decide the request`
-              : '[PIPELINE_RESUME_DENIED] Approval is not decided'
-          );
+        assertSuspendedApprovalSettled(approval);
         const dotCharters = owner?.agentId.startsWith('dot:')
           ? await import('@agent/core/dot/dot-charter')
           : undefined;

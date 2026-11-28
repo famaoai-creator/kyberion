@@ -151,13 +151,32 @@ export function resumePipelineRunAfterApproval(
   try {
     state = loadPipelineRunJournal(runId, missionId, journalScope);
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('[PIPELINE_JOURNAL] run not found'))
+    if (!(error instanceof Error && error.message.startsWith('[PIPELINE_JOURNAL] run not found')))
+      throw error;
+    if (!journalScope)
       return {
         status: 'not_applicable',
         reason: 'approval is not bound to a suspended pipeline run',
         resumeExpected: false,
       };
-    throw error;
+    // The record's declared scope is a locate hint, not an access decision —
+    // journals written before scoped requests existed (or under a partition
+    // the record can't name) are found by the unbounded candidate scan, and
+    // approvalBindsToSuspendedRun still enforces every durable binding.
+    try {
+      state = loadPipelineRunJournal(runId);
+    } catch (fallbackError) {
+      if (
+        fallbackError instanceof Error &&
+        fallbackError.message.startsWith('[PIPELINE_JOURNAL] run not found')
+      )
+        return {
+          status: 'not_applicable',
+          reason: 'approval is not bound to a suspended pipeline run',
+          resumeExpected: false,
+        };
+      throw fallbackError;
+    }
   }
   if (record.status !== 'approved' && (!journalScope || !state.started?.library_execution)) {
     return {

@@ -21,8 +21,7 @@ import {
   selectJudgeRoute,
 } from '@agent/core/contracts/judge-route';
 import { compactStepOutputContext } from '@agent/core/output-artifacts';
-import { getReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
-import { resolveScopeContext } from '@agent/core/scope-context';
+import { awaitDecisionRequestScope } from './pipeline-approval-resume-binding.js';
 import {
   executeAdfSteps,
   skipAdfStep,
@@ -105,26 +104,6 @@ export function readPipelineIncludeTextFile(filePath: string): string {
     throw new Error(`${filePath} must be a regular file`);
   }
   return readTextFile(filePath);
-}
-
-/** Internal await_decision/escalation records bind to the run's declared
- * payload scope (opts.payloadScope — the scope the journal snapshot records)
- * so resume validation agrees; the ALS payload scope covers non-public runs,
- * and the ambient scope is the last-resort fallback. Scope-less records fail
- * every tier/tenant check downstream. */
-function awaitDecisionRequestScope(
-  opts: RunStepsOptions,
-  concreteTarget:
-    { tenantSlug?: string; source?: { missionId?: string; taskId?: string } } | undefined
-): Record<string, unknown> {
-  const runScope = opts.payloadScope ?? getReasoningPayloadScope() ?? resolveScopeContext();
-  const tenant = concreteTarget?.tenantSlug ?? runScope.tenant_slug;
-  return {
-    tier: runScope.tier,
-    ...(tenant ? { tenant_slug: tenant } : {}),
-    ...(concreteTarget?.source?.missionId ? { mission_id: concreteTarget.source.missionId } : {}),
-    ...(concreteTarget?.source?.taskId ? { task_id: concreteTarget.source.taskId } : {}),
-  };
 }
 
 export async function runSteps(
