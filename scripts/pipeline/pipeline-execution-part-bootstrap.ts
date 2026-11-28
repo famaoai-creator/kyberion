@@ -558,6 +558,10 @@ export interface RunStepsOptions {
   trustResolved?: boolean;
   /** Durable human approval for the exact project-local resource being loaded. */
   projectTrustApprovalId?: string;
+  /** The run's declared payload scope — approval records must bind this so
+   * resume validation (which compares record scope to the journal snapshot)
+   * agrees. Falls back to the ambient scope when unset. */
+  payloadScope?: { tier: string; tenant_slug?: string };
   runJournal?: PipelineRunJournalHandle;
   resumeState?: PipelineRunJournalState;
   runId?: string;

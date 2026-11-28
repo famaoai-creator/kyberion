@@ -381,6 +381,7 @@ async function executePipelineFileOnce(
             runId: libraryJournal?.runId,
             trustResolved: effectiveTrustResolved,
             projectTrustApprovalId: options.projectTrustApprovalId,
+            payloadScope: effectivePayloadScope,
             runPipelineFile: (nestedPath, nestedOptions = {}) =>
               nestedPipelineRun(() =>
                 executePipelineFile(nestedPath, {
@@ -1368,6 +1369,7 @@ async function runPipelineInput({
             runId,
             trustResolved: effectiveTrustResolved,
             projectTrustApprovalId,
+            payloadScope: { tier: payloadTier, tenant_slug: payload.tenant_slug },
             runPipelineFile: (nestedPath, nestedOptions = {}) =>
               nestedPipelineRun(() =>
                 executePipelineFile(nestedPath, {

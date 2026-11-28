@@ -21,6 +21,7 @@ import {
   selectJudgeRoute,
 } from '@agent/core/contracts/judge-route';
 import { compactStepOutputContext } from '@agent/core/output-artifacts';
+import { getReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
 import { resolveScopeContext } from '@agent/core/scope-context';
 import {
   executeAdfSteps,
@@ -106,14 +107,17 @@ export function readPipelineIncludeTextFile(filePath: string): string {
   return readTextFile(filePath);
 }
 
-/** Internal await_decision/escalation records bind to the run's own scope so
- * resume validators can verify the journal partition — scope-less records
- * fail every tier/tenant check downstream. */
+/** Internal await_decision/escalation records bind to the run's declared
+ * payload scope (opts.payloadScope — the scope the journal snapshot records)
+ * so resume validation agrees; the ALS payload scope covers non-public runs,
+ * and the ambient scope is the last-resort fallback. Scope-less records fail
+ * every tier/tenant check downstream. */
 function awaitDecisionRequestScope(
+  opts: RunStepsOptions,
   concreteTarget:
     { tenantSlug?: string; source?: { missionId?: string; taskId?: string } } | undefined
 ): Record<string, unknown> {
-  const runScope = resolveScopeContext();
+  const runScope = opts.payloadScope ?? getReasoningPayloadScope() ?? resolveScopeContext();
   const tenant = concreteTarget?.tenantSlug ?? runScope.tenant_slug;
   return {
     tier: runScope.tier,
@@ -546,7 +550,7 @@ export async function runStepsInternal(
                 requestedBy: `pipeline:${opts.runId || 'pending'}`,
                 kind: 'mission_gate',
                 expiresAt: new Date(Date.now() + escalationTimeoutMs).toISOString(),
-                scope: awaitDecisionRequestScope(concreteTarget),
+                scope: awaitDecisionRequestScope(opts, concreteTarget),
                 ...(concreteTarget && executionBindingHash
                   ? {
                       accountability: {
@@ -620,7 +624,7 @@ export async function runStepsInternal(
           requestedBy: `pipeline:${opts.runId || 'pending'}`,
           kind: 'mission_gate',
           expiresAt: timeoutAt,
-          scope: awaitDecisionRequestScope(concreteTarget),
+          scope: awaitDecisionRequestScope(opts, concreteTarget),
           ...(concreteTarget && executionBindingHash
             ? {
                 accountability: {

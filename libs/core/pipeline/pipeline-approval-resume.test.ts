@@ -250,6 +250,37 @@ describe('pipeline approval resume', () => {
     }
   );
 
+  it('resumes a tier-only scoped record into its tier partition (shared tenant)', () => {
+    const tierOnly = {
+      ...record,
+      status: 'approved' as const,
+      scope: { tier: 'confidential' as const },
+    };
+    const state = mocks.loadPipelineRunJournal();
+    state.started.library_execution = { source_sha256: 'a'.repeat(64) };
+    expect(resumePipelineRunAfterApproval(tierOnly).status).toBe('started');
+    expect(mocks.loadPipelineRunJournal).toHaveBeenCalledWith(
+      'run-1',
+      'MSN-1',
+      expect.objectContaining({ tier: 'confidential', tenantSlug: undefined })
+    );
+    expect(mocks.spawnManagedProcess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: [
+          '--input-type=module',
+          '-e',
+          expect.any(String),
+          'file:///repo/dist/scripts/run_pipeline.js',
+          expect.any(String),
+          '--resume',
+          'run-1',
+          '--journal-tier',
+          'confidential',
+        ],
+      })
+    );
+  });
+
   it('starts the canonical runner only for the exact suspended approval', () => {
     expect(resumePipelineRunAfterApproval(record)).toMatchObject({
       status: 'started',
