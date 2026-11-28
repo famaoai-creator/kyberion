@@ -20,6 +20,8 @@ last_updated: 2026-11-25
 
 intent ルールが `requires_approval` を要求しても、`autonomy-tier-policy.json` のアクティブ・プロファイルはそのルールに `auto` / `notify` / `approve` のティアを割り当て直せる（詳細は [autonomy-tier-profiles](./autonomy-tier-profiles.md)）。`notify` はゲート内で `finalDecision: human_only` のブロッキング・リクエストではなく、配信確認つきの **veto-window リクエスト**を作る — 窓が経過すればポリシー（`policy:veto-window`）自身が approved に決裁し、オペレーターの異議は窓内で拒否できる。`hard_gate`（秘匿・権限付与・vault・ガバナンス設定・dangerous fallback）とランタイム・フロア（injection 疑い・strict posture・mandatoryApproval・職務分離・payloadHash）はどのプロファイルよりも強い。プロファイルが何も言わなければ従来どおり人間承認であり、HITL を完全に戻す場合は `baseline` プロファイルを選択する。
 
+**ゲートは評価器であり、決裁者ではない**（MSN-HOTL-TIERS の教訓）。`enforceApprovalGate` から `decideApprovalRequest` を呼ぶと、その決裁経路（held-effect ステアリング → mission-system → LLM プロバイダーの spawn 群）が `enforceApprovalGate` に到達する全システムロールの reachability に乗る — `role-assumption-reachability` ゲートが役割ごとの未解決 spawn サイトを監視しているのはこのためである。ゲートは評価（`allowed` / `pending` / `veto_window`）だけを返し、レコードの決裁は `tickVetoWindows` や人間など approval-store の choke point 経由の決裁者に委ねる。同じ理由で、approval-gate は approval-store 系の重いモジュールを直接 import しない — 値 import 一本でランタイム SCC（`module-boundaries` のベースライン24）に引き込まれるため、窓の計算やポリシー読み出しのような純粋部は軽量モジュール（`approval-veto.ts`、`autonomous-ops-policy.ts`）に分離してある。veto リクエストは `accountability` を持てない（veto + `human_only` はポリシー違反）ので、ペイロード束縛は `veto.payloadHash` / `veto.effectBinding` が担う — 通知した内容と違うペイロードは別のアナウンスであり、経過・人間承認を問わずそのリクエストの効力外である。
+
 ## Mission alignment への適用
 
 `mission_controller create` は planned 状態のミッション容器を作るライフサイクル操作であり、承認そのものでも実行開始でもない。既存の `mission_controller start` は active 化する操作なので、この承認フローでは使わない。`ALIGNMENT_APPROVED` の `command_succeeds` ゲートが最初に成功したときだけ planned から active へ遷移する。ブラウザや UI から create/start を直接呼び出さない。
