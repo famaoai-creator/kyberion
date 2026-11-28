@@ -23,7 +23,12 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pathResolver } from '@agent/core/path-resolver';
-import { assertSafeRepositoryPath, safeExec, safeMkdir, safeRmSync } from '@agent/core/secure-io';
+import {
+  assertSafeRepositoryPath,
+  safeExecResult,
+  safeMkdir,
+  safeRmSync,
+} from '@agent/core/secure-io';
 import { writeJson } from '@agent/core/foundation/json';
 import { loadOpDomain } from '../lib/actuator-op-registry.js';
 import { ScriptExitError } from '../lib/harness.js';
@@ -118,7 +123,12 @@ function buildParams(parsed: ParsedArgs): Record<string, unknown> {
   return params;
 }
 
-function runActuator(input: Record<string, unknown>, tag: string, dryRun: boolean): string {
+function runActuator(
+  input: Record<string, unknown>,
+  tag: string,
+  dryRun: boolean,
+  print: (line: string) => void
+): void {
   const dir = pathResolver.sharedTmp('cli-system');
   safeMkdir(dir);
   const inputPath = assertSafeRepositoryPath(path.join(dir, `${Date.now()}-${tag}.json`), {
@@ -135,7 +145,18 @@ function runActuator(input: Record<string, unknown>, tag: string, dryRun: boolea
     ...(dryRun ? ['--dry-run'] : []),
   ];
   try {
-    return safeExec('node', args, { cwd: pathResolver.rootDir(), timeoutMs: 300_000 });
+    const result = safeExecResult('node', args, {
+      cwd: pathResolver.rootDir(),
+      timeoutMs: 300_000,
+    });
+    const stdout = result.stdout.trim();
+    if (stdout) print(stdout);
+    if (result.status !== 0) {
+      throw new ScriptExitError(
+        result.status ?? 1,
+        stdout ? '' : result.error?.message || result.stderr.trim() || 'system actuator failed'
+      );
+    }
   } finally {
     // One-shot input — the failing command line is in the error, the file is not.
     try {
@@ -197,8 +218,7 @@ export async function runSystemCommand(
         fail('--target is not valid JSON');
       }
     }
-    const out = runActuator(input, `interact-${type}`, parsed.options['dry-run'] === true);
-    if (out.trim()) print(out.trim());
+    runActuator(input, `interact-${type}`, parsed.options['dry-run'] === true, print);
     return;
   }
 
@@ -217,6 +237,5 @@ export async function runSystemCommand(
     action: 'pipeline',
     steps: [{ type: kind, op, params }],
   };
-  const out = runActuator(input, op, parsed.options['dry-run'] === true);
-  if (out.trim()) print(out.trim());
+  runActuator(input, op, parsed.options['dry-run'] === true, print);
 }
