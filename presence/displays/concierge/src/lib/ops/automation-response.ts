@@ -16,6 +16,15 @@ export type ClientScheduleTrigger =
   | { type: 'cron'; cron: string; timezone?: string }
   | { type: 'interval'; intervalMs: number; timezone?: string };
 
+const scheduleRunStatuses = ['succeeded', 'failed', 'suspended', 'delivery_failed'] as const;
+const scheduleDeliveryStates = [
+  'queued',
+  'delivered',
+  'confirmation_required',
+  'rejected',
+  'unverified',
+] as const;
+
 export interface ClientSchedule {
   id: string;
   name: string;
@@ -26,7 +35,8 @@ export interface ClientSchedule {
   optIn?: boolean;
   managedBy?: string;
   lastRun?: string;
-  lastStatus?: 'succeeded' | 'failed';
+  lastStatus?: (typeof scheduleRunStatuses)[number];
+  deliveryState?: (typeof scheduleDeliveryStates)[number];
   consecutiveFailures?: number;
   disabledReason?: string;
   /** Fires on the next scheduler tick right now. */
@@ -116,8 +126,12 @@ function parseSchedule(value: unknown): ClientSchedule | undefined {
   if (typeof value.enabled !== 'boolean') return undefined;
   if (typeof value.dueNow !== 'boolean' || typeof value.operatorExcluded !== 'boolean')
     return undefined;
-  const lastStatus = value.lastStatus;
-  if (lastStatus !== undefined && lastStatus !== 'succeeded' && lastStatus !== 'failed')
+  const lastStatus = scheduleRunStatuses.find((status) => status === value.lastStatus);
+  const deliveryState = scheduleDeliveryStates.find((state) => state === value.deliveryState);
+  if (
+    (value.lastStatus !== undefined && !lastStatus) ||
+    (value.deliveryState !== undefined && !deliveryState)
+  )
     return undefined;
   const consecutiveFailures = value.consecutiveFailures;
   if (
@@ -136,7 +150,8 @@ function parseSchedule(value: unknown): ClientSchedule | undefined {
     dueNow: value.dueNow as boolean,
     operatorExcluded: value.operatorExcluded as boolean,
     ...optionalStrings,
-    ...(lastStatus !== undefined ? { lastStatus: lastStatus as 'succeeded' | 'failed' } : {}),
+    ...(lastStatus ? { lastStatus } : {}),
+    ...(deliveryState ? { deliveryState } : {}),
     ...(consecutiveFailures !== undefined
       ? { consecutiveFailures: consecutiveFailures as number }
       : {}),

@@ -135,6 +135,20 @@ describe('secret-introduction façade', () => {
 });
 
 describe('describeIntroductionReadiness', () => {
+  it('checks only the requested secret without reading sibling identities', async () => {
+    getSecret.mockClear().mockReturnValue('fixture-value');
+    fetchSecretSync.mockClear().mockReturnValue(null);
+    const { describeIntroductionReadiness } = await import('./secret-introduction.js');
+    const result = describeIntroductionReadiness('kyberion-typesafe', 'api_key');
+    expect(result.identities).toHaveLength(1);
+    expect(result.identities[0]).toMatchObject({
+      identity: { envName: 'KYBERION_TYPESAFE_API_KEY' },
+      present: true,
+    });
+    expect(getSecret.mock.calls).toEqual([['KYBERION_TYPESAFE_API_KEY']]);
+    expect(fetchSecretSync).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('fixture-value');
+  });
   it('lists missing env names without values', async () => {
     getSecret.mockReturnValue(null);
     fetchSecretSync.mockReturnValue(null);

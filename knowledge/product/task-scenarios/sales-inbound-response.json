@@ -1,0 +1,45 @@
+{
+  "id": "sales-inbound-response",
+  "title": "営業問い合わせへの返信準備",
+  "description": "問い合わせの見込み度と、提案・返信の下書きを作成する。",
+  "trigger": {
+    "type": "manual",
+    "prompt": "問い合わせの見込み度と返信案を作って"
+  },
+  "input": {
+    "sources": ["inquiry_text"],
+    "required_params": ["inquiry_path", "lead_criteria", "reply_tone", "proposal_scope"]
+  },
+  "first_run": {
+    "reasoning_required": true,
+    "questions": [
+      "見込み度を判定する条件は何か",
+      "返信の文体はどうするか",
+      "提案できる範囲はどこまでか"
+    ],
+    "profile_output": "knowledge/personal/task-profiles/sales-inbound-response.json"
+  },
+  "repeat_run": {
+    "pipeline_template": "knowledge/product/pipeline-templates/sales-inbound-response.json",
+    "params_from_profile": true,
+    "profile_input": "knowledge/personal/task-profiles/sales-inbound-response.json",
+    "personal_artifact_inputs": ["inquiry_path"],
+    "output_bindings": {
+      "score_path": "lead-score.json",
+      "proposal_path": "proposal-draft.md",
+      "reply_path": "reply-draft.md"
+    },
+    "reviewed_pipeline_sha256": "88c88beefdca5929bbb66e3887d5e224f79a6e9ccc51f530458f8663ddd5695b"
+  },
+  "result": {
+    "artifacts": ["lead-score.json", "proposal-draft.md", "reply-draft.md"],
+    "summary_format": "markdown",
+    "json_required_fields": {
+      "lead-score.json": ["fit", "evidence", "missing_information"]
+    }
+  },
+  "approval_boundary": {
+    "required_for": ["external_delivery", "proposal_finalization"],
+    "default_action": "draft-only"
+  }
+}

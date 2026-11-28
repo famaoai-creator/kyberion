@@ -5,9 +5,29 @@ import {
   normalizeSurfaceRuntimeArgs,
   parseSurfaceRegisterArgs,
   stopRecordedProcess,
+  verifyGuidedSurfaceRecovery,
 } from './surface_runtime.js';
 
 describe('surface runtime entrypoint', () => {
+  it('requires a healthy post-repair probe and distinguishes an already healthy surface', async () => {
+    const probe = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'unhealthy' })
+      .mockResolvedValueOnce({ status: 'healthy' });
+    await expect(verifyGuidedSurfaceRecovery('already_healthy', probe)).resolves.toBe(
+      'already_healthy'
+    );
+    await expect(verifyGuidedSurfaceRecovery('stop_requested', probe)).resolves.toBe(
+      'not_verified'
+    );
+    await expect(verifyGuidedSurfaceRecovery('started', probe, 'healthy')).resolves.toBe(
+      'already_healthy'
+    );
+    expect(probe).not.toHaveBeenCalled();
+    await expect(verifyGuidedSurfaceRecovery('started', probe)).resolves.toBe('not_verified');
+    await expect(verifyGuidedSurfaceRecovery('started', probe)).resolves.toBe('recovered');
+  });
+
   it('signals only an identified process and waits for evidence of exit before reporting stopped', () => {
     const alive = vi.spyOn(identity, 'isPidAlive').mockReturnValue(true);
     const marker = vi.spyOn(identity, 'processStartMarker').mockReturnValue('matching-marker');

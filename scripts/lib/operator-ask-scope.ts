@@ -1,10 +1,18 @@
+import {
+  detectCliAgentPrincipal,
+  resolveCliOperatorIdentity,
+} from '@agent/core/governance/cli-operator-principal';
 import { parseExecutionFeedbackText } from '@agent/core/execution-feedback';
 import { currentScope } from '@agent/core/scope-context';
 import { nowIso } from '@agent/core/foundation';
 import type { SupportedLocale } from '@agent/core/locale';
 import { t } from '@agent/core/t';
 import { normalizeEventScope } from '@agent/core/event-scope';
-import { ingestAskIntake, type AskIntakeResult } from '@agent/core/dot/dot-event-intake';
+import {
+  dotAskRequesterBinding,
+  ingestAskIntake,
+  type AskIntakeResult,
+} from '@agent/core/dot/dot-event-intake';
 import type { runSurfaceMessageConversation } from '@agent/core/surface/surface-runtime-orchestrator';
 
 /** Scope options must never be silently ignored in favor of ambient selection. */
@@ -44,19 +52,34 @@ export function assertAskScopeOptionsSupported(args: string[]): void {
   }
 }
 
+export function resolveAskRequesterBinding(tenantSlug: string): string | undefined {
+  if (detectCliAgentPrincipal()) return undefined;
+  const identity = resolveCliOperatorIdentity({ tenantSlug });
+  if (!identity.principalId || !identity.tenantRole) return undefined;
+  return dotAskRequesterBinding(tenantSlug, identity.principalId);
+}
+
 /**
  * Scoped non-feedback ask → one intake event for the selected organization's
  * active dot. Tenant/organization come from the selected scope only. Returns
  * null when no charter accepts it, so the caller keeps refusing the ask.
  */
-export function ingestScopedAskIntake(
-  text: string
-): Exclude<AskIntakeResult, { status: 'no_intake' }> | null {
+function ingestScopedAskIntake(text: string): {
+  intake: Exclude<AskIntakeResult, { status: 'no_intake' }>;
+  requesterVerified: boolean;
+} | null {
   const selected = currentScope();
   if (!selected.tenant_slug || !selected.organization_id) return null;
   if (parseExecutionFeedbackText(text)) return null;
-  const receipt = ingestAskIntake({ text, scope: normalizeEventScope(selected) });
-  return receipt.status === 'no_intake' ? null : receipt;
+  const requesterBinding = resolveAskRequesterBinding(selected.tenant_slug);
+  const receipt = ingestAskIntake({
+    text,
+    scope: normalizeEventScope(selected),
+    requesterBinding,
+  });
+  return receipt.status === 'no_intake'
+    ? null
+    : { intake: receipt, requesterVerified: Boolean(requesterBinding) };
 }
 
 /** The printed receipt for a scoped ask taken as a dot intake event, or null. */
@@ -65,13 +88,32 @@ export function scopedAskIntakeReceipt(
   json: boolean,
   locale: SupportedLocale
 ): string | null {
-  const intake = ingestScopedAskIntake(text);
-  if (!intake) return null;
-  if (json) return JSON.stringify({ dotIntake: intake }, null, 2);
-  return t(
-    intake.status === 'duplicate' ? 'dot_ask:intake_duplicate' : 'dot_ask:intake_accepted',
-    { dot_id: intake.dot_id, event_id: intake.event_id },
-    locale
+  const received = ingestScopedAskIntake(text);
+  if (!received) return null;
+  const { intake, requesterVerified } = received;
+  const statusArgv = ['pnpm', 'kyberion', 'dot', 'intake', intake.dot_id, intake.event_id];
+  const watchArgv = requesterVerified ? [...statusArgv, '--watch'] : undefined;
+  const historyArgv = requesterVerified ? [...statusArgv.slice(0, -1), '--mine'] : undefined;
+  if (json) {
+    return JSON.stringify(
+      {
+        dotIntake: {
+          ...intake,
+          status_argv: statusArgv,
+          ...(watchArgv ? { watch_argv: watchArgv, history_argv: historyArgv } : {}),
+        },
+      },
+      null,
+      2
+    );
+  }
+  return (
+    t(
+      intake.status === 'duplicate' ? 'dot_ask:intake_duplicate' : 'dot_ask:intake_accepted',
+      { dot_id: intake.dot_id, event_id: intake.event_id },
+      locale
+    ) +
+    `\n${statusArgv.join(' ')}${watchArgv ? `\n${watchArgv.join(' ')}` : ''}${historyArgv ? `\n${historyArgv.join(' ')}` : ''}`
   );
 }
 

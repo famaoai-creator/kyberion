@@ -7,6 +7,7 @@ export interface AskReply {
   ok: boolean;
   text: string;
   intentResolution?: IntentResolutionContract;
+  reviewArgv?: string[];
 }
 
 /**
@@ -36,6 +37,7 @@ export async function askKyberion(text: string, locale?: SupportedLocale): Promi
       ok: true,
       text: reply,
       intentResolution: result.intentResolution,
+      reviewArgv: result.executionFeedbackReviewArgv,
     };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

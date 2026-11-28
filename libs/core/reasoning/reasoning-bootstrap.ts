@@ -186,6 +186,8 @@ export interface InstallReasoningOptions {
   requestTimeout?: 'route' | 'caller';
   /** Pre-built Anthropic client (applies only to `anthropic` mode). */
   anthropicClient?: Anthropic;
+  /** Explicit federation supplied by the trusted installation host. */
+  openAiWorkloadIdentity?: import('openai/auth').WorkloadIdentity;
   /** Force install even if stub would be chosen otherwise (for tests). */
   force?: boolean;
   /** Re-scan provider availability instead of using the cached discovery snapshot. */
@@ -307,6 +309,7 @@ function buildReasoningRuntimeBundle(
     model: options.model,
     force: options.force,
     anthropicClient: options.anthropicClient,
+    openAiWorkloadIdentity: options.openAiWorkloadIdentity,
     samplingParams: options.samplingParams,
     toolsEnabled: options.toolsEnabled,
     allowedTools: options.allowedTools,

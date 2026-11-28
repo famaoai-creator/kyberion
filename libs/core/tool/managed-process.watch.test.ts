@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { isWindows } from '../platform-facts.js';
+import { runtimeSupervisor } from './runtime-supervisor.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   armWatch,
@@ -46,6 +49,38 @@ describe('managed process watch (QM-02)', () => {
     });
 
     expect(output).toContain('qm02-ready');
+  });
+
+  it.skipIf(isWindows())('retains a child that has not exited and confirms the retry', async () => {
+    const resourceId = 'stop-retry-' + randomUUID();
+    const { child } = spawnManagedProcess({
+      resourceId,
+      kind: 'service',
+      ownerId: 'test',
+      ownerType: 'test',
+      command: process.execPath,
+      args: [
+        '-e',
+        `let signals = 0;
+        process.on('SIGTERM', () => { if (++signals === 2) process.exit(0); });
+        process.stdout.write('ready');
+        setInterval(() => {}, 1000);`,
+      ],
+      spawnOptions: { stdio: ['ignore', 'pipe', 'pipe'] },
+    });
+    try {
+      await once(child.stdout!, 'data');
+      await expect(runtimeSupervisor.cleanup(resourceId)).resolves.toBe('retained');
+      expect(runtimeSupervisor.get(resourceId)?.lastCleanupError?.error).toContain(
+        'exit was not confirmed'
+      );
+      await expect(runtimeSupervisor.cleanup(resourceId)).resolves.toBe('removed');
+      expect(child.exitCode).toBe(0);
+      expect(runtimeSupervisor.get(resourceId)).toBeUndefined();
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      runtimeSupervisor.unregister(resourceId);
+    }
   });
 
   it('reports a lost process instead of throwing or spawning a replacement', async () => {

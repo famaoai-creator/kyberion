@@ -13,6 +13,7 @@ import {
   strictViewerScopeProjectIds,
   withViewerExecutionContext,
 } from '../../../../../../lib/ops/ops-viewer';
+import { withCompanyFanoutInvalidation } from '../../../../../../lib/company-fanout-cache';
 import { readChronosJsonObject } from '../../../../../../lib/ops/request-input';
 import {
   conciergeDecisionDenied,
@@ -26,7 +27,7 @@ export const dynamic = 'force-dynamic';
  * Surfaces never settle disposition through approval-store binary decide.
  * Authz mirrors other /api/ops/workitems mutations (viewer + decision role).
  */
-export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+async function handlePost(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const denied = guardOpsRequest(req);
   if (denied) return denied;
   const requiresAccess = requireOpsAccess(req, 'localadmin');
@@ -120,3 +121,5 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return viewerErrorResponse(error);
   }
 }
+
+export const POST = withCompanyFanoutInvalidation(handlePost);

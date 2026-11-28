@@ -17,6 +17,21 @@
       "note": "natural-language lifecycle guidance, feedback, and Judgment behavior"
     },
     {
+      "change": "scripts/dot/dot_charters.ts",
+      "docs": ["docs/user/COMMANDS_GUIDE.md"],
+      "note": "Dot results and operator feedback commands"
+    },
+    {
+      "change": "scripts/surface/surface_runtime.ts",
+      "docs": ["docs/user/COMMANDS_GUIDE.md"],
+      "note": "surface lifecycle and recovery guidance"
+    },
+    {
+      "change": "scripts/operator/operator-home-secondary-actions.ts",
+      "docs": ["knowledge/product/architecture/judgment-backend-seam.md"],
+      "note": "operator execution feedback and review intake"
+    },
+    {
       "change": "scripts/setup/setup_report.ts",
       "docs": ["docs/user/COMMANDS_GUIDE.md"],
       "note": "setup report and first-request readiness output"

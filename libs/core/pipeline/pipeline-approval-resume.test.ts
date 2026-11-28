@@ -281,6 +281,35 @@ describe('pipeline approval resume', () => {
     );
   });
 
+  it('launches a lower-tier approved payload using the actual bound journal partition', () => {
+    const approval = { ...record, scope: { tier: 'public' as const, tenant_slug: 'original' } };
+    const state = mocks.loadPipelineRunJournal();
+    state.started.library_execution = {
+      execution_mode: 'ordinary',
+      journal_scope: { tier: 'confidential', tenantSlug: 'original' },
+      payload_scope: { tier: 'public', tenant_slug: 'original' },
+    };
+    mocks.loadPipelineRunJournal.mockImplementation((_runId, _missionId, scope) => {
+      if (scope?.tier === 'confidential' && scope.tenantSlug === 'original') return state;
+      throw new Error('[PIPELINE_JOURNAL] run not found: run-1');
+    });
+    expect(resumePipelineRunAfterApproval(approval).status).toBe('started');
+    expect(mocks.spawnManagedProcess.mock.lastCall?.[0].args.slice(-4)).toEqual([
+      '--journal-tier',
+      'confidential',
+      '--journal-tenant',
+      'original',
+    ]);
+    resetPipelineApprovalResumeState();
+    expect(
+      resumePipelineRunAfterApproval({
+        ...approval,
+        scope: { tier: 'public', tenant_slug: 'another' },
+      }).status
+    ).toBe('not_applicable');
+    expect(mocks.spawnManagedProcess).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the canonical runner only for the exact suspended approval', () => {
     expect(resumePipelineRunAfterApproval(record)).toMatchObject({
       status: 'started',

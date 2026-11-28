@@ -2,18 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * IT-02 / S7: the turn's reply locale is scoped to the turn (AsyncLocalStorage
- * run(), not enterWith()) and is already in effect when the HA-01 background
- * review fork is triggered.
+ * run(), not enterWith()) and is in effect when feedback is recorded.
  */
 const mocks = vi.hoisted(() => ({
   recordExecutionFeedback: vi.fn(),
   parseExecutionFeedbackText: vi.fn(),
   triggerBackgroundReviewFork: vi.fn(),
-  localeSeenByFork: [] as Array<string | undefined>,
+  localeSeenByIntake: [] as Array<string | undefined>,
 }));
 
 vi.mock('../knowledge/execution-feedback.js', () => ({
-  recordExecutionFeedback: mocks.recordExecutionFeedback,
+  submitExecutionFeedback: (input: unknown) => ({
+    feedback: mocks.recordExecutionFeedback(input),
+    improvement: null,
+  }),
   parseExecutionFeedbackText: mocks.parseExecutionFeedbackText,
 }));
 
@@ -33,19 +35,14 @@ describe('surface runtime orchestrator — turn-scoped reply locale', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
-    mocks.localeSeenByFork.length = 0;
+    mocks.localeSeenByIntake.length = 0;
     // The operator locale is Japanese; replies must still follow the user.
     process.env.KYBERION_LOCALE = 'ja';
     mocks.parseExecutionFeedbackText.mockReturnValue(null);
-    mocks.recordExecutionFeedback.mockImplementation((input: typeof FEEDBACK) => ({
-      ...input,
-      feedback_id: 'FB-1',
-      recorded_at: '2026-10-01T00:00:00.000Z',
-    }));
     const { getReplyLocale } = await import('../localization/locale.js');
-    mocks.triggerBackgroundReviewFork.mockImplementation(() => {
-      mocks.localeSeenByFork.push(getReplyLocale());
-      return { review_due: false };
+    mocks.recordExecutionFeedback.mockImplementation((input: typeof FEEDBACK) => {
+      mocks.localeSeenByIntake.push(getReplyLocale());
+      return { ...input, feedback_id: 'FB-1', recorded_at: '2026-10-01T00:00:00.000Z' };
     });
   });
 
@@ -70,7 +67,7 @@ describe('surface runtime orchestrator — turn-scoped reply locale', () => {
     expect(getReplyLocale()).toBeUndefined();
   });
 
-  it('enters the reply locale before the HA-01 fork and ends it with the turn', async () => {
+  it('enters the reply locale before recording feedback and skips the HA-01 fork', async () => {
     mocks.parseExecutionFeedbackText.mockReturnValue(FEEDBACK);
     const { runSurfaceMessageConversation } = await import('./surface-runtime-orchestrator.js');
     const { getReplyLocale } = await import('../localization/locale.js');
@@ -84,8 +81,8 @@ describe('surface runtime orchestrator — turn-scoped reply locale', () => {
       agentId: 'slack-surface-agent',
     });
 
-    expect(mocks.triggerBackgroundReviewFork).toHaveBeenCalledTimes(1);
-    expect(mocks.localeSeenByFork).toEqual(['en']);
+    expect(mocks.triggerBackgroundReviewFork).not.toHaveBeenCalled();
+    expect(mocks.localeSeenByIntake).toEqual(['en']);
     expect(result.text).not.toMatch(/[぀-ヿ]/);
     expect(getReplyLocale()).toBeUndefined();
   });

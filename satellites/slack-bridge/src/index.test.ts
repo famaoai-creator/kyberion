@@ -10,6 +10,11 @@ import { runSurfaceMessageConversation } from '@agent/core/surface/channel-surfa
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeReadFile } from '@agent/core/secure-io';
 
+vi.mock('@agent/core/execution-feedback', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/execution-feedback')>()),
+  recordExecutionFeedback: () => ({ feedback_id: '3ed71e20-c4d4-4cae-b905-0dab2bf78ce2' }),
+}));
+
 vi.mock('@slack/bolt', () => ({
   App: class MockApp {},
   LogLevel: {},
@@ -186,7 +191,7 @@ describe('slack bridge channel turn', () => {
     // No explicit turn locale: the orchestrator derives it (user text > scope > operator).
     expect(captured.conversationInputs[0].locale).toBeUndefined();
     expect(result.text).toBe('ok');
-    expect(sent).toEqual(['ok']);
+    expect(sent).toEqual([expect.stringMatching(/^ok\n\n.*feedback satisfied /u)]);
   });
 
   it('runs the post-turn envelope callback before the typing reaction clears', async () => {

@@ -33,7 +33,11 @@ export interface ScheduledPipeline {
    */
   optIn?: boolean;
   lastRun?: string;
-  lastStatus?: 'succeeded' | 'failed';
+  lastStatus?: 'succeeded' | 'failed' | 'suspended' | 'delivery_failed';
+  lastRunId?: string;
+  lastRunOwnerHash?: string;
+  lastRunDeliveryHash?: string;
+  lastRunRequiresDelivery?: boolean;
   consecutiveFailures?: number;
   /** First failure of the current failing streak; cleared on success. */
   failingSince?: string;
@@ -240,6 +244,10 @@ export function registerScheduledPipeline(
       ...pipeline,
       lastRun: pipeline.lastRun ?? existing.lastRun,
       lastStatus: pipeline.lastStatus ?? existing.lastStatus,
+      lastRunId: pipeline.lastRunId ?? existing.lastRunId,
+      lastRunOwnerHash: pipeline.lastRunOwnerHash ?? existing.lastRunOwnerHash,
+      lastRunDeliveryHash: pipeline.lastRunDeliveryHash ?? existing.lastRunDeliveryHash,
+      lastRunRequiresDelivery: pipeline.lastRunRequiresDelivery ?? existing.lastRunRequiresDelivery,
       runLock: pipeline.runLock ?? existing.runLock,
     };
     logger.info(`[PIPELINE-SCHEDULER] Updated schedule: ${pipeline.id}`);
@@ -303,6 +311,10 @@ export function reconcileScheduledPipelines(
       ...wanted,
       lastRun: wanted.lastRun ?? existing.lastRun,
       lastStatus: wanted.lastStatus ?? existing.lastStatus,
+      lastRunId: wanted.lastRunId ?? existing.lastRunId,
+      lastRunOwnerHash: wanted.lastRunOwnerHash ?? existing.lastRunOwnerHash,
+      lastRunDeliveryHash: wanted.lastRunDeliveryHash ?? existing.lastRunDeliveryHash,
+      lastRunRequiresDelivery: wanted.lastRunRequiresDelivery ?? existing.lastRunRequiresDelivery,
       runLock: wanted.runLock ?? existing.runLock,
     };
     schedules.push(reconciled);
@@ -510,27 +522,72 @@ export const SCHEDULE_LAST_ERROR_MAX_CHARS = 500;
 export function completeScheduledPipelineRun(
   id: string,
   token: string,
-  status: 'succeeded' | 'failed',
-  options: PipelineSchedulerOptions & { error?: string } = {}
+  status: NonNullable<ScheduledPipeline['lastStatus']>,
+  options: PipelineSchedulerOptions & {
+    error?: string;
+    runId?: string;
+    ownerHash?: string;
+    deliveryHash?: string;
+  } = {}
 ): ScheduledPipeline | null {
   const registry = loadScheduleRegistry(options);
   const schedule = registry.schedules.find((entry) => entry.id === id);
   if (!schedule || !schedule.runLock || schedule.runLock.token !== token) return null;
 
   schedule.runLock = undefined;
+  schedule.lastRunId = options.runId;
+  schedule.lastRunOwnerHash = options.ownerHash;
+  schedule.lastRunDeliveryHash = options.deliveryHash;
+  schedule.lastRunRequiresDelivery = status === 'suspended' && Boolean(schedule.deliver_to);
+  applyScheduledRunResult(schedule, status, options);
+  saveScheduleRegistry(registry, options);
+  return schedule;
+}
+
+/** Settle the same recorded occurrence after a durable resume has finished. */
+export function reconcileSuspendedScheduledRun(
+  id: string,
+  runId: string,
+  status: 'succeeded' | 'failed',
+  options: PipelineSchedulerOptions & {
+    ownerHash?: string;
+    deliveryReceipt?: { binding: string; messageId: string };
+  } = {}
+): boolean {
+  const registry = loadScheduleRegistry(options);
+  const schedule = registry.schedules.find((entry) => entry.id === id);
+  if (
+    schedule?.lastStatus !== 'suspended' ||
+    schedule.lastRunId !== runId ||
+    schedule.lastRunOwnerHash !== options.ownerHash ||
+    schedule.runLock ||
+    ((schedule.deliver_to || schedule.lastRunRequiresDelivery) &&
+      status === 'succeeded' &&
+      (!options.deliveryReceipt?.messageId ||
+        schedule.lastRunDeliveryHash !== options.deliveryReceipt.binding))
+  )
+    return false;
+  applyScheduledRunResult(schedule, status, options);
+  saveScheduleRegistry(registry, options);
+  return true;
+}
+
+function applyScheduledRunResult(
+  schedule: ScheduledPipeline,
+  status: NonNullable<ScheduledPipeline['lastStatus']>,
+  options: PipelineSchedulerOptions & { error?: string }
+) {
   schedule.lastStatus = status;
-  if (status === 'failed') {
+  if (status === 'failed' || status === 'delivery_failed') {
     schedule.consecutiveFailures = (Number(schedule.consecutiveFailures) || 0) + 1;
     schedule.failingSince ??= nowValue(options).toISOString();
     const error = options.error?.trim();
     if (error) schedule.lastError = error.slice(0, SCHEDULE_LAST_ERROR_MAX_CHARS);
-  } else {
+  } else if (status === 'succeeded') {
     schedule.consecutiveFailures = 0;
     delete schedule.failingSince;
     delete schedule.lastError;
   }
-  saveScheduleRegistry(registry, options);
-  return schedule;
 }
 
 /** "step <op>: <error>" for the first failed step of a run, if any. */

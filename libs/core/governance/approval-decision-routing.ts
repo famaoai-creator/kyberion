@@ -71,6 +71,8 @@ export interface RouteAutonomousDecisionInput {
   /** What the agent recommends, and why. */
   recommendation: string;
   evidence?: DecisionCardEvidence[];
+  /** Caller-specific policy constraints displayed before the common gate reasons. */
+  riskReasons?: string[];
   requestedBy: string;
   operationBinding?: { operation_id: string; actor_role: string };
   source?: ApprovalRequestSource;
@@ -287,6 +289,7 @@ export function routeAutonomousDecision(input: RouteAutonomousDecisionInput): Ro
       question: input.question,
       recommendation: input.recommendation,
       gate: input.gate,
+      riskReasons: input.riskReasons,
       level,
       evidence: input.evidence,
       shadow,

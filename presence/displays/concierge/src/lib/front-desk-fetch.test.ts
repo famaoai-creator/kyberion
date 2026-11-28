@@ -6,6 +6,7 @@ import {
   getStoredFrontDeskToken,
   storeFrontDeskToken,
 } from './front-desk-auth-token';
+import { postWorkflowDisposition } from './needs-you-client';
 const storage = new Map<string, string>();
 beforeEach(() => {
   storage.clear();
@@ -36,6 +37,32 @@ describe('member API transport', () => {
       'Bearer synthetic-owner'
     );
     for (const path of ['/api/governance-overview/nested', '/api/governance-overview-other']) {
+      await expect(frontDeskFetch(path)).rejects.toThrow('Unsupported member API path');
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('posts workflow disposition through the member transport and excludes adjacent operations', async () => {
+    const request = mockRequest();
+    storeFrontDeskToken('synthetic-owner');
+    await postWorkflowDisposition('WI-example-1', 'reassign', {
+      newOwnerId: 'operator-2',
+      note: 'Hand off review',
+    });
+    const [url, init] = request.mock.calls[0]!;
+    expect(url).toBe('/api/ops/workitems/WI-example-1/disposition');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer synthetic-owner');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      disposition: 'reassign',
+      newOwnerId: 'operator-2',
+      note: 'Hand off review',
+    });
+    for (const path of [
+      '/api/ops/workitems',
+      '/api/ops/workitems/WI-example-1',
+      '/api/ops/workitems/WI-example-1/disposition/extra',
+      '/api/ops/workitems/WI-example%2F1/disposition',
+    ]) {
       await expect(frontDeskFetch(path)).rejects.toThrow('Unsupported member API path');
     }
     expect(request).toHaveBeenCalledTimes(1);

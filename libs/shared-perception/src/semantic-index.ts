@@ -17,7 +17,10 @@ import {
   safeReadFileRange,
   safeReaddir,
 } from '@agent/core/secure-io';
-import { resolveManagedToolPythonBin } from '@agent/core/tool/tool-runtime-registry';
+import {
+  assertToolRuntimeEnabled,
+  resolveManagedToolPythonBin,
+} from '@agent/core/tool/tool-runtime-registry';
 
 export interface SemanticScope {
   tier: 'public' | 'confidential' | 'personal';
@@ -286,6 +289,7 @@ export function createLocalMultimodalEmbeddingProvider(
   return {
     identity,
     async embed(inputs) {
+      assertToolRuntimeEnabled('semantic_embeddings');
       if (inputs.length < 1 || inputs.length > 32)
         throw new Error('[SEMANTIC_INVALID] Embedding batch must contain 1..32 entries');
       const active = currentScopeEnvelope()?.identity ?? currentScope();

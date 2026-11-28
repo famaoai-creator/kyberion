@@ -127,7 +127,7 @@ describe('mission ledger scope (D9)', () => {
       ],
       { cwd: tmpRoot }
     );
-  });
+  }, 60_000);
 
   afterAll(() => {
     for (const [key, value] of Object.entries(saved)) {

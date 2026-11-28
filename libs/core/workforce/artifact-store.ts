@@ -1352,6 +1352,7 @@ function prepareScopedArtifactPublication(
       tier,
       artifact_class: input.artifact_class,
       scope_kind: kind,
+      content_sha256: createHash('sha256').update(data).digest('hex'),
     },
   });
   return publication.artifact_id ? mergeIntoExistingRecord(record) : record;

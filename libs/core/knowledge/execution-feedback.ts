@@ -4,7 +4,7 @@ import {
   executionFeedbackScopeKey,
   executionFeedbackScopeRoot,
   listExecutionFeedbackCandidates,
-  saveExecutionFeedbackCandidate,
+  reviseUnreviewedExecutionFeedbackCandidate,
 } from './execution-feedback-candidates.js';
 export {
   executionFeedbackScopeKey,
@@ -32,6 +32,8 @@ const FEEDBACK_SCHEMA_PATH = pathResolver.knowledge(
 );
 const FEEDBACK_STORE_PATH = pathResolver.shared('runtime/execution-feedback.json');
 const MAX_FEEDBACK_ENTRIES = 500;
+const MAX_REPLY_RECEIPTS = 100;
+export const CHANNEL_REPLY_RECEIPT_INTENT = 'channel-reply-receipt';
 const MAX_FEEDBACK_TEXT_LENGTH = 2000;
 
 export type ExecutionFeedbackOutcome = 'satisfied' | 'partially_satisfied' | 'dissatisfied';
@@ -44,7 +46,7 @@ export interface ExecutionFeedbackInput {
   outcome: ExecutionFeedbackOutcome;
   comment?: string;
   correction?: string;
-  source?: 'user' | 'operator';
+  source?: 'user' | 'operator' | 'measurement';
   /** Keep the latest record for this key within its intent, scenario, and scope. */
   retention_key?: string;
   /** Explicit canonical scope; omitted legacy records stay unscoped. */
@@ -61,7 +63,7 @@ export interface ExecutionFeedbackRecord extends Required<
   surface?: string;
   comment?: string;
   correction?: string;
-  source: 'user' | 'operator';
+  source: NonNullable<ExecutionFeedbackInput['source']>;
   retention_key?: string;
   recorded_at: string;
   scope?: MemoryScopeEnvelope;
@@ -115,19 +117,23 @@ export function materializeExecutionFeedbackCandidate(input: {
   procedureId?: string;
   /** Resolved working-memory hypotheses are reviewable lessons even when confirmed. */
   resolvedLearningEvidence?: string[];
+  replaceCorrelated?: boolean;
   /** Capture scope when it differs from the feedback store scope. */
   scope?: MemoryScopeEnvelope;
 }): ExecutionFeedbackCandidateResult {
-  const summary = summarizeExecutionFeedback({
+  const scenario = {
     scenarioId: input.feedback.scenario_id,
     intentId: input.feedback.intent_id,
     scope: input.feedback.scope,
-  });
-  if (summary.improvement_status !== 'candidate' && !input.resolvedLearningEvidence?.length) {
-    return { summary, candidate: null };
-  }
+  };
+  const entries = entriesForScenario(scenario);
+  const summary = summarizeExecutionFeedbackEntries(scenario, entries);
+  const shouldPropose =
+    summary.improvement_status === 'candidate' || Boolean(input.resolvedLearningEvidence?.length);
+  if (!shouldPropose && !input.replaceCorrelated) return { summary, candidate: null };
   const captureScope = input.scope || input.feedback.scope;
   if (!captureScope) {
+    if (!shouldPropose) return { summary, candidate: null };
     const reason = `[MEMORY_SCOPE_REQUIRED] feedback ${input.feedback.feedback_id} has no scope — its improvement proposal is not captured (scope is never inferred)`;
     logger.warn(
       `[execution-feedback] ${reason} | next: record the feedback with an explicit scope | evidence: scenario ${input.feedback.scenario_id}`
@@ -147,10 +153,22 @@ export function materializeExecutionFeedbackCandidate(input: {
       metadata.intent_id === input.feedback.intent_id
     );
   });
+  if (!shouldPropose) {
+    // Queued evidence remains reviewable against its immutable snapshot.
+    // Close an unqueued proposal when no current negative sample supports it.
+    if (existing) reviseUnreviewedExecutionFeedbackCandidate({ ...existing, status: 'archived' });
+    return { summary, candidate: null };
+  }
+  const negative = input.replaceCorrelated
+    ? entries.filter((entry) => entry.outcome !== 'satisfied')
+    : [];
+  const sample =
+    input.feedback.outcome === 'satisfied' ? (negative.at(-1) ?? input.feedback) : input.feedback;
+  const evidence = negative.length ? negative : [sample];
   const correction =
     summary.common_corrections[0] ||
-    input.feedback.correction ||
-    input.feedback.comment ||
+    sample.correction ||
+    sample.comment ||
     t('recorder:recorder_default_correction', undefined, 'en');
   // Persist a locale-neutral canonical representation. The CLI translates its
   // surrounding state, but a candidate must not change identity or content
@@ -158,19 +176,19 @@ export function materializeExecutionFeedbackCandidate(input: {
   const title = t(
     'recorder:recorder_candidate_title',
     {
-      id: input.procedureId || input.feedback.intent_id,
+      id: input.procedureId || sample.intent_id,
     },
     'en'
   );
   const candidateInput = {
     source_type: 'task_session' as const,
     scope: assertMemoryScope(captureScope),
-    ...(input.feedback.correlation_id ? { task_session_id: input.feedback.correlation_id } : {}),
+    ...(sample.correlation_id ? { task_session_id: sample.correlation_id } : {}),
     title,
     summary: t(
       'recorder:recorder_candidate_summary',
       {
-        outcome: input.feedback.outcome,
+        outcome: sample.outcome,
         correction,
       },
       'en'
@@ -179,33 +197,43 @@ export function materializeExecutionFeedbackCandidate(input: {
     status: 'proposed' as const,
     target_kind: 'procedure' as const,
     evidence_refs: [
-      `execution-feedback:${input.feedback.feedback_id}`,
-      `intent:${input.feedback.intent_id}`,
-      ...(input.feedback.correlation_id ? [`correlation:${input.feedback.correlation_id}`] : []),
+      ...evidence.flatMap((entry) => [
+        `execution-feedback:${entry.feedback_id}`,
+        ...(entry.correlation_id ? [`correlation:${entry.correlation_id}`] : []),
+      ]),
+      `intent:${sample.intent_id}`,
       ...(input.resolvedLearningEvidence ?? []),
     ],
     metadata: {
       improvement_kind: 'execution_feedback',
-      scenario_id: input.feedback.scenario_id,
-      intent_id: input.feedback.intent_id,
+      scenario_id: sample.scenario_id,
+      intent_id: sample.intent_id,
       ...(input.procedureId ? { procedure_id: input.procedureId } : {}),
-      latest_outcome: input.feedback.outcome,
+      latest_outcome: sample.outcome,
       common_corrections: summary.common_corrections,
       review_required: true,
       recommended_action: 'review and update the procedure before the next run',
     },
   };
   const candidate = existing
-    ? saveExecutionFeedbackCandidate({
+    ? reviseUnreviewedExecutionFeedbackCandidate({
         ...existing,
         title: candidateInput.title,
         summary: candidateInput.summary,
+        ...(input.replaceCorrelated ? { task_session_id: candidateInput.task_session_id } : {}),
         evidence_refs: [
-          ...new Set([...(existing.evidence_refs || []), ...candidateInput.evidence_refs]),
+          ...new Set([
+            ...(existing.evidence_refs || []).filter(
+              (ref) =>
+                !input.replaceCorrelated ||
+                (!ref.startsWith('execution-feedback:') && !ref.startsWith('correlation:'))
+            ),
+            ...candidateInput.evidence_refs,
+          ]),
         ],
         metadata: { ...(existing.metadata || {}), ...candidateInput.metadata },
       })
-    : saveExecutionFeedbackCandidate(candidateInput);
+    : reviseUnreviewedExecutionFeedbackCandidate(candidateInput);
   return { summary, candidate };
 }
 
@@ -325,8 +353,11 @@ export function loadExecutionFeedbackStore(scope?: MemoryScopeEnvelope): Executi
 function retainExecutionFeedback(entries: ExecutionFeedbackRecord[]): ExecutionFeedbackRecord[] {
   const settings = new Map<string, number>();
   const history: number[] = [];
+  const replyReceipts: number[] = [];
   entries.forEach((entry, index) => {
-    if (entry.retention_key) {
+    if (entry.intent_id === CHANNEL_REPLY_RECEIPT_INTENT) {
+      replyReceipts.push(index);
+    } else if (entry.retention_key) {
       settings.set(
         JSON.stringify([entry.intent_id, entry.scenario_id, entry.retention_key]),
         index
@@ -340,13 +371,15 @@ function retainExecutionFeedback(entries: ExecutionFeedbackRecord[]): ExecutionF
   const retained = [
     ...settings.values(),
     ...history.slice(Math.max(0, history.length - remaining)),
+    ...replyReceipts.slice(-MAX_REPLY_RECEIPTS),
   ];
   return retained.sort((left, right) => left - right).map((index) => entries[index]!);
 }
 
 export function recordExecutionFeedback(
   input: ExecutionFeedbackInput,
-  check?: (entries: readonly ExecutionFeedbackRecord[]) => void
+  check?: (entries: readonly ExecutionFeedbackRecord[]) => void,
+  options: { replaceCorrelated?: boolean } = {}
 ): ExecutionFeedbackRecord {
   executionFeedbackScopeKey(input.scope);
   const scope = input.scope ? assertMemoryScope(input.scope) : undefined;
@@ -378,9 +411,33 @@ export function recordExecutionFeedback(
       const key = executionFeedbackScopeKey(scope);
       check(store.entries.filter((entry) => executionFeedbackScopeKey(entry.scope) === key));
     }
+    const matches =
+      options.replaceCorrelated && record.correlation_id
+        ? store.entries.filter(
+            (entry) =>
+              entry.correlation_id === record.correlation_id &&
+              entry.scenario_id === record.scenario_id &&
+              entry.intent_id === record.intent_id &&
+              entry.source === record.source &&
+              entry.surface === record.surface &&
+              executionFeedbackScopeKey(entry.scope) === executionFeedbackScopeKey(scope)
+          )
+        : [];
+    const latest = matches.at(-1);
+    if (
+      matches.length === 1 &&
+      latest?.outcome === record.outcome &&
+      latest.comment === record.comment &&
+      latest.correction === record.correction
+    )
+      return latest;
+    const superseded = new Set(matches);
     const nextStore = validateStore({
       version: '1.0.0',
-      entries: retainExecutionFeedback([...store.entries, record]),
+      entries: retainExecutionFeedback([
+        ...store.entries.filter((entry) => !superseded.has(entry)),
+        record,
+      ]),
     });
     safeMkdir(path.dirname(filePath), { recursive: true });
     safeWriteFile(filePath, JSON.stringify(nextStore, null, 2));
@@ -388,14 +445,105 @@ export function recordExecutionFeedback(
   });
 }
 
-export function summarizeExecutionFeedback(input: {
+export type FeedbackIntakeOutcome = ExecutionFeedbackOutcome | 'withdrawn';
+
+/**
+ * Persist through the domain's authorized store and acknowledge only after it
+ * succeeds. Domain adapters must bind and authorize the subject before calling.
+ */
+export function acceptFeedback<T, Domain extends string>(
+  feedback: { domain: Domain; subject_ref: string; outcome: FeedbackIntakeOutcome },
+  persist: () => T
+) {
+  const record = persist();
+  return { record, receipt: { status: 'recorded' as const, ...feedback } };
+}
+
+export type ExecutionFeedbackReceipt = ReturnType<
+  typeof acceptFeedback<ExecutionFeedbackRecord, 'execution'>
+>['receipt'];
+
+type ExecutionFeedbackReview = Pick<
+  Parameters<typeof materializeExecutionFeedbackCandidate>[0],
+  'procedureId' | 'resolvedLearningEvidence'
+> & { replaceCorrelated?: boolean };
+type ExecutionFeedbackCheck = Parameters<typeof recordExecutionFeedback>[1];
+
+type ExecutionFeedbackSubmission = {
+  feedback: ExecutionFeedbackRecord;
+  receipt: ExecutionFeedbackReceipt;
+  review_argv?: string[];
+};
+
+/** Record an evaluation and optionally assess it for review in the same scope. */
+export function submitExecutionFeedback(
+  input: ExecutionFeedbackInput,
+  review: ExecutionFeedbackReview,
+  check?: ExecutionFeedbackCheck
+): {
+  improvement: ExecutionFeedbackCandidateResult;
+} & ExecutionFeedbackSubmission;
+export function submitExecutionFeedback(
+  input: ExecutionFeedbackInput,
+  review?: ExecutionFeedbackReview,
+  check?: ExecutionFeedbackCheck
+): {
+  improvement: ExecutionFeedbackCandidateResult | null;
+} & ExecutionFeedbackSubmission;
+export function submitExecutionFeedback(
+  input: ExecutionFeedbackInput,
+  review?: ExecutionFeedbackReview,
+  check?: ExecutionFeedbackCheck
+) {
+  const submit = () => {
+    const { record: feedback, receipt } = acceptFeedback(
+      {
+        domain: 'execution',
+        subject_ref: input.correlation_id?.trim() || input.scenario_id,
+        outcome: input.outcome,
+      },
+      () => recordExecutionFeedback(input, check, { replaceCorrelated: review?.replaceCorrelated })
+    );
+    const improvement = review
+      ? materializeExecutionFeedbackCandidate({ feedback, ...review })
+      : null;
+    const candidateId = improvement?.candidate?.candidate_id;
+    return {
+      feedback,
+      receipt,
+      improvement,
+      ...(candidateId
+        ? { review_argv: ['pnpm', 'kyberion', 'improvements', '--review', candidateId] }
+        : {}),
+    };
+  };
+  if (!review || !input.scope) return submit();
+  // Serialize the read/decide/write of the proposal with its feedback update.
+  // The feedback store and promotion queue retain their own narrower locks.
+  const key = createHash('sha256').update(resolveExecutionFeedbackPath(input.scope)).digest('hex');
+  return withLockSync(`execution-feedback-review:${key}`, submit);
+}
+
+type FeedbackScenario = {
   scenarioId: string;
   intentId: string;
   scope?: MemoryScopeEnvelope;
-}): ExecutionFeedbackSummary {
-  const entries = loadExecutionFeedbackStore(input.scope).entries.filter(
+};
+
+function entriesForScenario(input: FeedbackScenario): ExecutionFeedbackRecord[] {
+  return loadExecutionFeedbackStore(input.scope).entries.filter(
     (entry) => entry.scenario_id === input.scenarioId && entry.intent_id === input.intentId
   );
+}
+
+export function summarizeExecutionFeedback(input: FeedbackScenario): ExecutionFeedbackSummary {
+  return summarizeExecutionFeedbackEntries(input, entriesForScenario(input));
+}
+
+function summarizeExecutionFeedbackEntries(
+  input: FeedbackScenario,
+  entries: ExecutionFeedbackRecord[]
+): ExecutionFeedbackSummary {
   const outcomeCounts: Record<ExecutionFeedbackOutcome, number> = {
     satisfied: 0,
     partially_satisfied: 0,

@@ -56,6 +56,7 @@ export function isFrontDeskMemberApiPath(path: string): boolean {
     return false;
   return (
     pathname === '/api/governance-overview' ||
+    /^\/api\/ops\/workitems\/[^/]+\/disposition$/u.test(pathname) ||
     MEMBER_PATHS.some((root) => pathname === root || pathname.startsWith(root + '/'))
   );
 }

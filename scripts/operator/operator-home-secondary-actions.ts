@@ -1,3 +1,4 @@
+import { verifiedPersonalFeedbackScope } from '../lib/personal-feedback-scope.js';
 import {
   ingestAudioIntoDealRequirements,
   readDealRequirementsCapture,
@@ -11,8 +12,7 @@ import {
   recordContractReview,
 } from '@agent/core/deal-documents';
 import {
-  materializeExecutionFeedbackCandidate,
-  recordExecutionFeedback,
+  submitExecutionFeedback,
   listExecutionFeedbackCandidates,
   inspectExecutionFeedbackLearning,
   queueExecutionFeedbackLearning,
@@ -93,22 +93,27 @@ export function handleFeedbackSubcommand(
     print(ui('recorder:recorder_feedback_usage'));
     throw new ScriptExitError(1, '', true);
   }
-  const feedback = recordExecutionFeedback({
-    scenario_id: argv.scenarioId || `use-case-${intentId}`,
-    intent_id: intentId,
-    outcome,
-    comment: argv.comment,
-    correction: argv.correction,
-    correlation_id: argv.correlationId,
-    source: 'operator',
-    surface: 'cli',
-    scope: argv.scope || selectedFeedbackScope(),
-  });
-  const improvement = materializeExecutionFeedbackCandidate({
+  const { feedback, receipt, improvement, review_argv } = submitExecutionFeedback(
+    {
+      scenario_id: argv.scenarioId || `use-case-${intentId}`,
+      intent_id: intentId,
+      outcome,
+      comment: argv.comment,
+      correction: argv.correction,
+      correlation_id: argv.correlationId,
+      source: 'operator',
+      surface: 'cli',
+      scope: argv.scope || selectedFeedbackScope(),
+    },
+    { procedureId: argv.procedureId || intentId }
+  );
+  const payload = {
     feedback,
-    procedureId: argv.procedureId || intentId,
-  });
-  const payload = { feedback, summary: improvement.summary, candidate: improvement.candidate };
+    feedback_receipt: receipt,
+    review_argv,
+    summary: improvement.summary,
+    candidate: improvement.candidate,
+  };
   if (argv.json) {
     print(JSON.stringify(payload, null, 2));
     return;
@@ -145,6 +150,7 @@ export function improvementsArgsFromArgv(argv: Record<string, unknown>): Improve
   return {
     review: text('review'),
     legacy: Boolean(argv.legacy),
+    personal: Boolean(argv.personal),
     queue: text('queue'),
     migrate: Boolean(argv.migrate),
     write: Boolean(argv.write),
@@ -166,6 +172,7 @@ export function handleImprovements(
     json?: boolean;
     scope?: MemoryScopeEnvelope;
     legacy?: boolean;
+    personal?: boolean;
     /** D8 (one release): import pending legacy proposals onto the memory queue. */
     migrate?: boolean;
     write?: boolean;
@@ -177,6 +184,12 @@ export function handleImprovements(
   }
   if (argv.write && !argv.migrate)
     throw new ScriptExitError(1, '--write is only supported with --migrate.');
+  const personalScope = argv.personal ? verifiedPersonalFeedbackScope() : undefined;
+  if (argv.personal && (!personalScope || argv.legacy || argv.scope || argv.migrate))
+    throw new ScriptExitError(
+      1,
+      'Personal improvements require your verified local operator identity and a personal-only selection.'
+    );
   if (argv.migrate) {
     const migrationScope = argv.scope || selectedFeedbackScope();
     const report = migrateLegacyExecutionFeedbackCandidates({
@@ -195,7 +208,7 @@ export function handleImprovements(
       1,
       '--legacy is only supported for explicit read-only --review without a scope override.'
     );
-  const scope = argv.legacy ? undefined : argv.scope || selectedFeedbackScope();
+  const scope = argv.legacy ? undefined : personalScope || argv.scope || selectedFeedbackScope();
   const id = argv.review || argv.queue;
   if (id) {
     const review = argv.queue

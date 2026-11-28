@@ -11430,6 +11430,11 @@
         "ja": "dot の段階的自律レベル・指標・シャドー判定を表示",
         "qps-ploc": "⟦Şħőẇ ȧ řėşïḓėñŧ ḓőŧ'ş ɠřȧḓůȧŧėḓ-ȧůŧőñőɱẏ ŀėṽėŀ, ɱėŧřïƈş ȧñḓ şħȧḓőẇ ḓėƈïşïőñş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ⟧"
       },
+      "cli_cmd_script_dot_feedback": {
+        "en": "Evaluate a measured Dot outcome for review",
+        "ja": "測定済みの Dot の結果を評価し、レビューにつなげる",
+        "qps-ploc": "⟦Ėṽȧŀůȧŧė ȧ ɱėȧşůřėḓ Ḓőŧ őůŧƈőɱė ƒőř řėṽïėẇ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
       "cli_cmd_script_dot_outcomes": {
         "en": "Show the recorded outcome evaluations of a resident dot's actions",
         "ja": "dot の行動に対する成果評価の記録を表示",
@@ -11876,6 +11881,21 @@
         "en": "browser-actuator is unavailable. Run pnpm build:actuators first: {error}",
         "ja": "browser-actuator が利用できません。先に pnpm build:actuators を実行してください: {error}",
         "qps-ploc": "⟦ƀřőẇşėř-ȧƈŧůȧŧőř ïş ůñȧṽȧïŀȧƀŀė. Řůñ ṗñṗɱ ƀůïŀḓ:ȧƈŧůȧŧőřş ƒïřşŧ: {error} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "recorder_guidance_feedback_prompt": {
+        "en": "Did this route help?",
+        "ja": "この案内は役立ちましたか？",
+        "qps-ploc": "⟦Ḓïḓ ŧħïş řőůŧė ħėŀṗ? ŀőřėɱ ⟧"
+      },
+      "recorder_guidance_feedback_helpful": {
+        "en": "Helpful",
+        "ja": "役立った",
+        "qps-ploc": "⟦Ħėŀṗƒůŀ ŀőř⟧"
+      },
+      "recorder_guidance_feedback_missed": {
+        "en": "Did not help",
+        "ja": "合わなかった",
+        "qps-ploc": "⟦Ḓïḓ ñőŧ ħėŀṗ ŀőř⟧"
       },
       "recorder_feedback_recorded": {
         "en": "Feedback recorded: {id} ({outcome})",
@@ -13126,6 +13146,21 @@
       }
     },
     "bridge": {
+      "reply_feedback_title": {
+        "en": "Rate this reply",
+        "ja": "この回答の評価",
+        "qps-ploc": "⟦Řȧŧė ŧħïş řėṗŀẏ ŀőřė⟧"
+      },
+      "reply_feedback_recorded": {
+        "en": "Reply feedback recorded.",
+        "ja": "回答の評価を記録しました。",
+        "qps-ploc": "⟦Řėṗŀẏ ƒėėḓƀȧƈķ řėƈőřḓėḓ. ŀőřėɱ ï⟧"
+      },
+      "reply_feedback_unavailable": {
+        "en": "No matching reply is available to rate in this thread.",
+        "ja": "このスレッドで評価できる回答が見つかりませんでした。",
+        "qps-ploc": "⟦Ñő ɱȧŧƈħïñɠ řėṗŀẏ ïş ȧṽȧïŀȧƀŀė ŧő řȧŧė ïñ ŧħïş ŧħřėȧḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
       "thread_context": {
         "en": "Recent {channel} thread context:",
         "ja": "{channel} スレッドの最近の文脈:",
@@ -21947,6 +21982,36 @@
         "en": "Every {minutes} min",
         "ja": "{minutes} 分ごと",
         "qps-ploc": "⟦Ėṽėřẏ {minutes} ɱïñ ŀőřėɱ ⟧"
+      },
+      "automation_schedule_delivery_queued": {
+        "en": "Delivery queued",
+        "ja": "配信待ち",
+        "qps-ploc": "⟦Ḓėŀïṽėřẏ ɋůėůėḓ ŀőřė⟧"
+      },
+      "automation_schedule_delivery_delivered": {
+        "en": "Provider accepted delivery",
+        "ja": "配信先が受領",
+        "qps-ploc": "⟦Ṗřőṽïḓėř ȧƈƈėṗŧėḓ ḓėŀïṽėřẏ ŀőřėɱ ïṗ⟧"
+      },
+      "automation_schedule_delivery_confirmation_required": {
+        "en": "Confirm delivery",
+        "ja": "配信結果を確認",
+        "qps-ploc": "⟦Ƈőñƒïřɱ ḓėŀïṽėřẏ ŀőřėɱ⟧"
+      },
+      "automation_schedule_delivery_rejected": {
+        "en": "Delivery rejected",
+        "ja": "配信拒否",
+        "qps-ploc": "⟦Ḓėŀïṽėřẏ řėĵėƈŧėḓ ŀőřėɱ⟧"
+      },
+      "automation_schedule_delivery_unverified": {
+        "en": "Delivery unverified",
+        "ja": "配信未確認",
+        "qps-ploc": "⟦Ḓėŀïṽėřẏ ůñṽėřïƒïėḓ ŀőřėɱ ⟧"
+      },
+      "automation_schedule_suspended": {
+        "en": "Run suspended",
+        "ja": "実行中断中",
+        "qps-ploc": "⟦Řůñ şůşṗėñḓėḓ ŀőřė⟧"
       },
       "automation_schedule_never_run": {
         "en": "Never run",

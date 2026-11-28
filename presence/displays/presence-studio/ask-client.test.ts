@@ -12,6 +12,30 @@ import {
 } from './ask-client-test-harness.js';
 
 describe('Ask durable browser behavior (DOM doubles, no visual claim)', () => {
+  it('shows reply rating controls only for the server-bound result', async () => {
+    const h = harness({
+      post: async (body) =>
+        response({
+          ok: true,
+          reply: 'Prepared',
+          mode: 'orchestrator',
+          feedback_action: {
+            method: 'PATCH',
+            href: '/api/conversation?tenant=alpha',
+            request_id: body.request_id,
+          },
+        }),
+    });
+    await flush();
+    h.input.value = 'Prepare a report';
+    h.form.fire('submit');
+    await vi.waitFor(() => {
+      const markup = h.elements.get('turns')?.innerHTML;
+      expect(markup).toContain('data-reply-rating="helpful"');
+      expect(markup).toContain('data-reply-rating="missed"');
+    });
+  });
+
   it.each([
     ['pipeline', 'front_desk:shape_pipeline'],
     ['browser_session', 'front_desk:shape_browser_session'],

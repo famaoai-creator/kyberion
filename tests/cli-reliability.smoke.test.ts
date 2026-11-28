@@ -331,6 +331,10 @@ describe('cli-reliability smoke — probes', () => {
         const { result } = await runProbe(probe);
         expect(result.timedOut, `${probe.id} timed out`).toBe(false);
         expect(
+          result.signal,
+          `${probe.id} stopped by ${result.signal} after ${result.durationMs} ms`
+        ).toBeNull();
+        expect(
           probe.allowed_exits,
           `exit ${result.exit} not in allowed set (stderr tail: ${result.stderr.slice(-300)})`
         ).toContain(result.exit!);

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pathResolver } from '../path-resolver.js';
 import { runInExecutionScope } from '../foundation/execution-scope.js';
 import { withTaskCredentialBinding } from '../foundation/credential-binding.js';
 import {
@@ -17,6 +18,7 @@ import {
   matchesReasoningCredentialVersion,
 } from './reasoning-api-credentials.js';
 const mock = vi.hoisted(() => ({
+  readSnapshot: vi.fn(),
   environment: vi.fn((descriptor: { mode: string }) => ({
     [descriptor.mode === 'openai-api' ? 'OPENAI_API_KEY' : 'unused']: 'test-private-key',
   })),
@@ -24,6 +26,11 @@ const mock = vi.hoisted(() => ({
 vi.mock('./reasoning-provider-registry.js', async (original) => ({
   ...(await original<typeof import('./reasoning-provider-registry.js')>()),
   resolveReasoningProviderEnvironment: mock.environment,
+}));
+
+vi.mock('../secure-io.js', async (original) => ({
+  ...(await original<typeof import('../secure-io.js')>()),
+  safeReadFileSnapshot: mock.readSnapshot,
 }));
 
 beforeEach(() => {
@@ -34,6 +41,46 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe('API credential proofs', () => {
+  it('requires paid consent and verifies federation through the same bounded Responses transport', async () => {
+    vi.stubEnv('KYBERION_OPENAI_WIF_IDENTITY_PROVIDER_ID', 'idp_fixture');
+    vi.stubEnv('KYBERION_OPENAI_WIF_SERVICE_ACCOUNT_ID', 'svcacct_fixture');
+    vi.stubEnv(
+      'KYBERION_OPENAI_WIF_TOKEN_FILE',
+      pathResolver.rootResolve('vault/secrets/projected.jwt')
+    );
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ access_token: 'fixture-access', expires_in: 3600 })
+      .mockResolvedValueOnce({
+        status: 'completed',
+        output: [
+          { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] },
+        ],
+      });
+    const options = { provider: 'openai', model: 'test-model' };
+    expect(await verifyReasoningApiCredential(options, request)).toMatchObject({
+      status: 'failed',
+      code: 'consent_required',
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(mock.readSnapshot).not.toHaveBeenCalled();
+    mock.readSnapshot.mockReturnValueOnce(Buffer.from('fixture.subject.jwt'));
+    const result = await verifyReasoningApiCredential({ ...options, allowPaid: true }, request);
+    expect(result).toMatchObject({
+      authentication: 'workload_identity',
+      status: 'success',
+      code: 'verified',
+    });
+    expect(result.credential_version).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('fixture');
+    expect(mock.environment).not.toHaveBeenCalled();
+    expect(request.mock.calls[1][0]).toMatchObject({
+      url: 'https://api.openai.com/v1/responses',
+      maxRedirects: 0,
+      maxContentLength: 64 * 1024,
+      data: { max_output_tokens: 128, store: false },
+    });
+  });
   it('uses independently salted, serializable verifiers and rejects changed keys and legacy proofs', () => {
     const first = reasoningCredentialVersion('synthetic-key');
     const second = reasoningCredentialVersion('synthetic-key');

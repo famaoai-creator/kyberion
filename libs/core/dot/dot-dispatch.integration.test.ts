@@ -113,7 +113,9 @@ describe('dot dispatch through the real gate and approval store', () => {
     const settled = settleDotParkedActions(CHARTER, deps(items));
     expect(settled[0].status).toBe('declined');
     expect(items).toHaveLength(0);
-    expect(learnedDotDecisionFloor('org-ops', { rootDir: TEST_ROOT })).toBe('approve');
+    expect(learnedDotDecisionFloor('org-ops', { rootDir: TEST_ROOT, scope: CHARTER.scope })).toBe(
+      'approve'
+    );
   });
 
   it('forces approve when a proposal touches a high-risk path', () => {

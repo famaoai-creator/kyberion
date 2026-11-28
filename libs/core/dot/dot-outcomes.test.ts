@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appendJsonLine } from '../foundation/json.js';
+import * as executionFeedback from '../knowledge/execution-feedback.js';
 import { createDotReportMarker, projectDotResultRecords } from './dot-result-records.js';
 import { safeMkdir, safeRmSync } from '../secure-io.js';
 import type { DotCharter } from './dot-charter.js';
@@ -188,6 +189,34 @@ describe('dot outcomes', () => {
       success_rate: 0.5,
     });
     expect(dotOutcomesPromptLines(c, { rootDir: TEST_ROOT, now: () => at(60) }).length).toBe(3);
+  });
+
+  it('submits a measured regression without recording an operator decision', async () => {
+    const submit = vi.spyOn(executionFeedback, 'submitExecutionFeedback').mockImplementation(() => {
+      throw new Error('isolated feedback sink');
+    });
+    try {
+      const c = charter();
+      seed(c, [result('improved'), result('regressed', { kr_snapshot: { errors: 2, cov: 50 } })]);
+      const deps = base(at(60), {
+        measureKrs: async () => ({ errors: 4, cov: 50 }),
+        recordRegression: undefined,
+      });
+      scheduleDotOutcomeChecks(c, deps);
+      await evaluateDueDotOutcomes(c, deps);
+      await evaluateDueDotOutcomes(c, deps);
+      expect(submit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          source: 'measurement',
+          scope: c.scope,
+          correlation_id: 'regressed',
+          outcome: 'dissatisfied',
+        }),
+        { procedureId: 'dot:ops', replaceCorrelated: true }
+      );
+    } finally {
+      submit.mockRestore();
+    }
   });
 
   it('expected_effect direction overrides the KR direction', async () => {

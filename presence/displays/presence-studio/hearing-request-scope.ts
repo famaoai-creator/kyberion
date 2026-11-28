@@ -28,8 +28,14 @@ export function resolveHearingRequestViewer(req: Request): PresenceStudioViewerC
       throw new PresenceStudioViewerError(403, 'Invalid hearing scope selection.');
     return selected || undefined;
   };
+  const tenant = selection('tenant');
+  if (resolved.loopbackDefaultTenant && tenant && tenant !== resolved.loopbackDefaultTenant)
+    throw new PresenceStudioViewerError(
+      403,
+      'Hearing tenant differs from the active server tenant.'
+    );
   const viewer = narrowPresenceStudioScope(resolved, {
-    tenant: selection('tenant'),
+    tenant,
     organizationId: selection('organizationId'),
     projectId: selection('projectId'),
   });

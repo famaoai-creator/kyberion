@@ -9,7 +9,7 @@ import {
   resolveRegistryDirectory,
   type RegistryDirectoryOptions,
 } from '../foundation/registry-directory.js';
-import { probeToolRuntime } from '../tool/tool-runtime-registry.js';
+import { getToolRuntimeLaunchBackend, probeToolRuntime } from '../tool/tool-runtime-registry.js';
 import { probeServiceRuntime } from '../service/service-runtime-registry.js';
 import { probeAppleImageGeneration } from '../provider/apple-intelligence-bridge.js';
 import { getAdapterDefault } from '../actuator/adapter-default-preferences.js';
@@ -364,11 +364,9 @@ async function probeMediaBackendAvailabilityUncached(
   }
   if (probeKind === 'tool_runtime') {
     const resolution = probeToolRuntime(backend.probe?.ref || backend.provider, 'trial', platform);
-    const command = resolution.selected_backend?.command;
+    const command = getToolRuntimeLaunchBackend(resolution)?.command;
     const launchable =
       resolution.tool.tool_id === (backend.probe?.ref || backend.provider) &&
-      resolution.tool.status !== 'disabled' &&
-      resolution.selected_action !== 'install' &&
       Boolean(command && resolution.available_commands.includes(command));
     const healthcheck = resolution.tool.healthcheck_backend;
     const available =

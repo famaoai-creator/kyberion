@@ -196,9 +196,7 @@ describe('pipeline promotion resource boundaries', () => {
     const target = `${knowledgeRoot}/pipelines/ledger-flow.json`;
     const ledger = async () => readAssetLedger(tenant, { knowledgeRoot });
     const journals: string[] = [];
-    const journalSandbox = pathResolver.rootResolve(
-      VITEST_LIVE_SANDBOX_ROOT + '/pool-pipeline-ledger-' + process.pid
-    );
+    let journalSandbox: string | undefined;
     let runId: string;
     const writeSource = (message: string) => {
       const absolute = pathResolver.rootResolve(sourcePath);
@@ -264,6 +262,11 @@ describe('pipeline promotion resource boundaries', () => {
       // missing journal ancestors and masking fixture setup omissions.
       vi.stubEnv('VITEST_POOL_ID', 'pipeline-ledger-' + process.pid);
       vi.stubEnv('KYBERION_BASE_ROLE', 'vitest-promoter');
+      const sandbox = pathResolver.shared('runtime/pipeline-library-runs');
+      expect(
+        sandbox.startsWith(pathResolver.rootResolve(VITEST_LIVE_SANDBOX_ROOT) + nodePath.sep)
+      ).toBe(true);
+      journalSandbox = sandbox;
       writeSource('one');
     });
 
@@ -271,7 +274,8 @@ describe('pipeline promotion resource boundaries', () => {
       vi.unstubAllEnvs();
       safeRmSync(pathResolver.rootResolve(fixture), { recursive: true, force: true });
       for (const file of journals.splice(0)) safeRmSync(file, { force: true });
-      safeRmSync(journalSandbox, { recursive: true, force: true });
+      if (journalSandbox) safeRmSync(journalSandbox, { recursive: true, force: true });
+      journalSandbox = undefined;
     });
 
     it('writes no ledger record on --dry-run', async () => {

@@ -206,7 +206,8 @@ export function collectFailedSchedules(
     const raw = schedule as unknown as Record<string, unknown>;
     const consecutiveFailures = Number(raw.consecutiveFailures ?? 0) || 0;
     const disabledReason = typeof raw.disabledReason === 'string' ? raw.disabledReason : undefined;
-    const failedLastRun = schedule.lastStatus === 'failed';
+    const failedLastRun =
+      schedule.lastStatus === 'failed' || schedule.lastStatus === 'delivery_failed';
     const autoDisabled = !schedule.enabled && disabledReason !== undefined;
     if (!failedLastRun && consecutiveFailures === 0 && !autoDisabled) continue;
     findings.push({

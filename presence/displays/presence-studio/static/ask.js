@@ -575,6 +575,75 @@
     }
   }
 
+  function feedbackHtml(turn) {
+    if (!turn.feedbackAction) return '';
+    return (
+      ['helpful', 'missed']
+        .map(function (rating) {
+          var key =
+            rating === 'helpful'
+              ? 'surface:feedback_outcome_satisfied'
+              : 'surface:feedback_outcome_dissatisfied';
+          return (
+            '<button type="button" class="kb-button" data-reply-rating="' +
+            rating +
+            '" data-turn-id="' +
+            escapeHtml(turn.id) +
+            '" aria-pressed="' +
+            String(turn.savedRating === rating) +
+            '"' +
+            (turn.savingRating ? ' disabled' : '') +
+            '>' +
+            escapeHtml(vt(state.vocab, key)) +
+            '</button>'
+          );
+        })
+        .join('') +
+      (turn.ratingFailed
+        ? '<span role="status">' +
+          escapeHtml(vt(state.vocab, 'concierge:dock.history.unsaved')) +
+          '</span>'
+        : '')
+    );
+  }
+
+  function wireFeedback() {
+    Array.prototype.forEach.call(
+      document.querySelectorAll('#turns [data-reply-rating]'),
+      function (button) {
+        button.addEventListener('click', function () {
+          var turn = state.turns.find(function (item) {
+            return item.id === button.dataset.turnId;
+          });
+          if (!turn || turn.savingRating || !turn.feedbackAction) return;
+          var action = turn.feedbackAction;
+          var url = new URL(action.href, window.location.href);
+          if (url.origin !== window.location.origin || url.pathname !== '/api/conversation') return;
+          var rating = button.dataset.replyRating;
+          turn.savingRating = true;
+          turn.ratingFailed = false;
+          renderTurns();
+          fetch(url.pathname + url.search, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ request_id: action.request_id, outcome: rating }),
+          })
+            .then(function (response) {
+              if (!response.ok) throw new Error('feedback_unavailable');
+              turn.savedRating = rating;
+            })
+            .catch(function () {
+              turn.ratingFailed = true;
+            })
+            .finally(function () {
+              turn.savingRating = false;
+              if (state.turns.indexOf(turn) !== -1) renderTurns();
+            });
+        });
+      }
+    );
+  }
+
   function turnHtml(turn) {
     var roleClass = turn.role === 'user' ? 'ask-turn-user' : 'ask-turn-companion';
     var shapeLabel = vt(state.vocab, turnShapeLabelKey(turn.shape)) || humanizeSlug(turn.shape);
@@ -593,6 +662,7 @@
       '</div>' +
       shapeHtml +
       actionsHtml +
+      feedbackHtml(turn) +
       readRecovery.renderNavigation(turn) +
       '</li>'
     );
@@ -621,6 +691,7 @@
     emptyEl.classList.add('hidden');
     listEl.innerHTML = state.turns.map(turnHtml).join('');
     if (nextActions) nextActions.wire();
+    wireFeedback();
     if (selectedRequest() && state.focusedRequest !== selectedRequest()) focusSelectedRequest();
     else scrollConversationToBottom();
   }
@@ -1145,6 +1216,13 @@
           intent_resolution: body.replayed ? undefined : body.intent_resolution,
           intent_label: body.intent_label,
           intent_label_source: body.intent_label_source,
+          feedbackAction:
+            body.feedback_action &&
+            body.feedback_action.method === 'PATCH' &&
+            typeof body.feedback_action.href === 'string' &&
+            body.feedback_action.request_id === request.id
+              ? body.feedback_action
+              : undefined,
         };
         pushTurn(replyTurn);
         if (nextActions) nextActions.bind(body, request, replyTurn, actionAttempt);

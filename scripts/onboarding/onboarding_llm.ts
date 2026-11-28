@@ -1031,6 +1031,12 @@ const CLI_CHECK_FAILURE_HINTS: Record<NonNullable<AccountReading['cli_failure']>
 };
 
 const ACCOUNT_FAILURE_HINTS: Record<NonNullable<AccountReading['account_failure']>, string> = {
+  interactive_required:
+    'Open Grok in a trusted directory and run /usage inside its interactive session.',
+  terminal_unavailable:
+    'The account check could not open a local terminal. Verify that the CLI can start interactively in this environment.',
+  terminal_exited:
+    'The local CLI closed before reporting an account. Open it interactively and check whether it requires setup, login or directory trust.',
   timeout: 'The account check timed out. Retry in the same environment where the CLI is signed in.',
   output_limit:
     'The account check exceeded its output limit. Check the CLI installation and configuration.',
@@ -1237,7 +1243,12 @@ async function showProviderAccounts(argv: readonly string[], print: Print): Prom
     (provider ? [provider] : ACCOUNT_PROVIDERS).map((item) => inspectProviderAccount(item))
   );
   if (hasCliFlag(argv, '--json')) {
-    print(JSON.stringify(provider ? accounts[0] : accounts, null, 2));
+    const readings = accounts.map((account) =>
+      account.account_failure
+        ? { ...account, next_action: ACCOUNT_FAILURE_HINTS[account.account_failure] }
+        : account
+    );
+    print(JSON.stringify(provider ? readings[0] : readings, null, 2));
   } else {
     print(
       [

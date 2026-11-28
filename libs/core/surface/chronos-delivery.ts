@@ -1,5 +1,14 @@
-import { enqueueSurfaceOutboxMessage } from './surface-coordination-store.js';
+import { createHash } from 'node:crypto';
+import {
+  enqueueSurfaceOutboxMessage,
+  readScheduledOutboxDeliveryState,
+} from './surface-coordination-store.js';
+import { CHANNEL_IDENTITY_ISSUERS } from './channel-speaker-principal.js';
+import { resolveMemberByPrincipal } from '../organization/member-registry.js';
+import { resolveChannelModePolicy } from './channel-mode-policy.js';
 import type { SurfaceAsyncChannel } from './channel-surface-types.js';
+import type { ScheduledPipeline } from '../pipeline/pipeline-scheduler.js';
+import type { EventScopeInput } from '../event/event-scope.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 
 const ALLOWED_DELIVERY_SURFACES = new Set<SurfaceAsyncChannel>([
@@ -35,6 +44,7 @@ export interface ChronosDeliveryInput {
   status: 'succeeded' | 'failed';
   context?: Record<string, unknown>;
   target: ChronosDeliveryTarget;
+  scope?: EventScopeInput;
 }
 
 function text(value: unknown, fallback = ''): string {
@@ -51,7 +61,9 @@ function text(value: unknown, fallback = ''): string {
 function resolvePath(root: Record<string, unknown>, key: string): unknown {
   return key.split('.').reduce<unknown>((current, segment) => {
     if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined;
-    return (current as Record<string, unknown>)[segment];
+    return Object.hasOwn(current, segment)
+      ? (current as Record<string, unknown>)[segment]
+      : undefined;
   }, root);
 }
 
@@ -139,6 +151,168 @@ export function renderChronosDeliveryMessage(input: {
   return rendered.trim();
 }
 
+export function assertChronosScopedDestination(
+  target: Pick<ChronosDeliveryTarget, 'surface' | 'channel' | 'thread_ts'>,
+  scope?: EventScopeInput
+): void {
+  if (!scope || (scope.tier === 'public' && !scope.tenant_slug) || target.surface === 'chronos')
+    return;
+  if (
+    scope.tier === 'personal' &&
+    !scope.tenant_slug &&
+    !scope.organization_id &&
+    !scope.project_id &&
+    !scope.mission_id &&
+    !scope.task_id &&
+    !scope.session_id &&
+    scope.nhi_id === 'user:owner' &&
+    target.surface === 'slack' &&
+    !target.thread_ts
+  ) {
+    const approved = getRegisteredEnvText('KYBERION_OPERATOR_SLACK_DM')?.trim();
+    const channel = resolveChronosDeliveryChannel(target.channel);
+    const issuer = CHANNEL_IDENTITY_ISSUERS[target.surface];
+    if (approved === channel && /^[UW][A-Z0-9]+$/u.test(channel) && issuer) {
+      const member = resolveMemberByPrincipal({ source: 'loopback' });
+      const policy = resolveChannelModePolicy(target.surface, channel);
+      if (
+        member?.external_identities?.some(
+          (identity) => identity.issuer === issuer && identity.subject === channel
+        ) &&
+        policy.mode === 'owner_direct' &&
+        policy.source !== 'invalid'
+      )
+        return;
+    }
+  }
+  if (
+    scope.tier === 'confidential' &&
+    scope.tenant_slug &&
+    !scope.organization_id &&
+    !scope.project_id &&
+    !scope.mission_id &&
+    !scope.task_id &&
+    !scope.session_id &&
+    !target.channel.startsWith(ENV_CHANNEL_PREFIX)
+  ) {
+    const policy = resolveChannelModePolicy(target.surface, target.channel);
+    if (
+      policy.source === 'configured' &&
+      policy.mode === 'team' &&
+      policy.scheduledDelivery &&
+      policy.maxTier === 'confidential' &&
+      policy.tenantSlug === scope.tenant_slug
+    )
+      return;
+  }
+  throw new Error(
+    '[POLICY_VIOLATION] Scoped schedule delivery requires the local Chronos inbox, an enabled same-tenant team destination, or a verified owner DM'
+  );
+}
+
+/** Bind the original delivery target and enumerate the context it needs. */
+export function resumableChronosDelivery(
+  name: string,
+  target: ChronosDeliveryTarget,
+  scope?: EventScopeInput
+) {
+  const validated = validateChronosDeliveryTarget(target);
+  assertChronosScopedDestination(validated, scope);
+  const stableKeys = new Set(['schedule_id', 'pipeline_name', 'status']);
+  const keys = [...(validated.template ?? '').matchAll(PLACEHOLDER_PATTERN)].map(
+    (match) => match[1]
+  );
+  const contextKeys = keys.filter((key) => !stableKeys.has(key));
+  if (
+    contextKeys.some(
+      (key) =>
+        !/^context\.[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/u.test(key) ||
+        key.split('.').some((part) => ['__proto__', 'prototype', 'constructor'].includes(part))
+    )
+  )
+    return undefined;
+  const resolved = { ...validated, channel: resolveChronosDeliveryChannel(validated.channel) };
+  if (resolved.channel.startsWith(ENV_CHANNEL_PREFIX)) return undefined;
+  return {
+    target: resolved,
+    binding: createHash('sha256')
+      .update(
+        JSON.stringify([
+          name,
+          resolved,
+          ...(scope?.tenant_slug && resolved.surface !== 'chronos' ? [scope.tenant_slug] : []),
+        ])
+      )
+      .digest('hex'),
+    contextKeys,
+  };
+}
+
+/** Recover only declared, non-redacted output channels read from a completed journal. */
+export function scopeChronosDeliveryContext(
+  contextKeys: readonly string[],
+  nodes: Iterable<{
+    output_channels_snapshot: Record<string, unknown>;
+    redacted_channels?: string[];
+  }>
+): Record<string, unknown> | undefined {
+  const roots = new Set(contextKeys.map((key) => key.split('.')[1]));
+  const context: Record<string, unknown> = Object.create(null);
+  for (const node of nodes) {
+    for (const key of roots) {
+      if (node.redacted_channels?.includes(key)) delete context[key];
+      else if (Object.hasOwn(node.output_channels_snapshot, key))
+        context[key] = node.output_channels_snapshot[key];
+    }
+  }
+  let size = 0;
+  for (const key of contextKeys) {
+    const value = resolvePath(context, key.slice('context.'.length));
+    if (value == null || !['string', 'number', 'boolean'].includes(typeof value)) return undefined;
+    size += String(value).length;
+    if (size > 8_000) return undefined;
+  }
+  return context;
+}
+
+export function readChronosScheduledDeliveryState(input: {
+  scheduleId: string;
+  runId: string;
+  pipelineName: string;
+  target: ChronosDeliveryTarget;
+  binding: string;
+  scope?: EventScopeInput;
+}) {
+  const delivery = resumableChronosDelivery(input.pipelineName, input.target, input.scope);
+  if (!delivery || delivery.binding !== input.binding) return 'unverified';
+  return readScheduledOutboxDeliveryState(
+    delivery.target.surface,
+    input.scope,
+    `chronos:${input.scheduleId}:${input.runId}`
+  );
+}
+
+export function readChronosScheduleEntryDeliveryState(
+  schedule: ScheduledPipeline,
+  scope?: EventScopeInput
+) {
+  if (!schedule.lastRunId || (!schedule.deliver_to && !schedule.lastRunRequiresDelivery))
+    return undefined;
+  if (!schedule.deliver_to || !schedule.lastRunDeliveryHash) return 'unverified';
+  try {
+    return readChronosScheduledDeliveryState({
+      scheduleId: schedule.id,
+      runId: schedule.lastRunId,
+      pipelineName: schedule.name,
+      binding: schedule.lastRunDeliveryHash,
+      target: schedule.deliver_to as ChronosDeliveryTarget,
+      scope,
+    });
+  } catch {
+    return 'unverified';
+  }
+}
+
 /** Enqueue one validated schedule result directly into the selected surface outbox. */
 export function enqueueChronosDelivery(input: ChronosDeliveryInput): string {
   const scheduleId = String(input.scheduleId || '').trim();
@@ -148,6 +322,7 @@ export function enqueueChronosDelivery(input: ChronosDeliveryInput): string {
     throw new Error('scheduleId, pipelineName, and runId are required for Chronos delivery.');
   }
   const target = validateChronosDeliveryTarget(input.target);
+  assertChronosScopedDestination(target, input.scope);
   const channel = resolveChronosDeliveryChannel(target.channel);
   const rendered = renderChronosDeliveryMessage({
     scheduleId,
@@ -166,6 +341,7 @@ export function enqueueChronosDelivery(input: ChronosDeliveryInput): string {
     threadTs: target.thread_ts || '',
     text: rendered,
     source: 'system',
+    ...(input.scope ? { scope: input.scope } : {}),
     // A daemon retry for the same claimed run must reuse the existing outbox
     // record instead of creating a second provider delivery.
     deduplicationKey: `chronos:${scheduleId}:${runId}`,

@@ -272,7 +272,7 @@ describe('SD-07 tenant comes from the server-side viewer scope', () => {
     else process.env.KYBERION_TENANT = savedTenant;
   });
 
-  it('ignores tenant/stance query parameters and answers for the server tenant (empty ledger → open 0)', () => {
+  it('rejects a foreign tenant hint and reads the agenda in the active tenant', () => {
     const { app, handlers } = createFakeApp();
     registerHearingLedgerRoutes(app);
     const handler = handlers.get('GET /api/hearing/decisions/agenda') as Handler;
@@ -283,8 +283,14 @@ describe('SD-07 tenant comes from the server-side viewer scope', () => {
       }),
       res
     );
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toMatchObject({
+    expect(res.statusCode).toBe(403);
+    const activeRes = fakeResponse();
+    handler(
+      fakeRequest({ query: { case: 'case-a', stance: 'engagement', actor: 'product' } }),
+      activeRes
+    );
+    expect(activeRes.statusCode).toBe(200);
+    expect(activeRes.body).toMatchObject({
       ok: true,
       open: 0,
       scenario: { id: 'decisions-case-a-product', requirements: [] },

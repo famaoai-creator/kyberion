@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
 import { safeAppendFileSync, safeMkdir, safeRmSync } from '../secure-io.js';
 import * as pathResolver from '../path-resolver.js';
@@ -33,7 +33,7 @@ import {
  */
 const ROOT = pathResolver.rootDir();
 const TENANT = `pgate-${process.pid}`;
-const base = path.join(ROOT, 'active/shared/tmp/metrics-ledger-persona-gate-test');
+const base = path.join(ROOT, 'active/shared/tmp', `metrics-ledger-persona-gate-${process.pid}`);
 const metricsDir = path.join(base, 'metrics');
 const usageRoot = path.join(ROOT, RESOURCE_USAGE_LEDGER_ROOT);
 const executionRoot = path.join(ROOT, EXECUTION_METRICS_LEDGER_ROOT);
@@ -44,7 +44,13 @@ const collector = () =>
     executionMetricsRoot: executionRoot,
     costRegistry: { models: {}, aliases: {}, default: { prompt: 0, completion: 0 } },
   });
-const ENV_KEYS = ['KYBERION_BASE_ROLE', 'MISSION_ROLE', 'KYBERION_TENANT', 'MISSION_ID'] as const;
+const ENV_KEYS = [
+  'KYBERION_BASE_ROLE',
+  'MISSION_ROLE',
+  'KYBERION_TENANT',
+  'MISSION_ID',
+  'VITEST_POOL_ID',
+] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 function setIdentity(persona: string, role?: string): void {
@@ -103,6 +109,12 @@ const usageSeen = () =>
     .sort();
 
 describe('metrics ledgers follow the knowledge-tier persona read rules (real tier-guard)', () => {
+  beforeAll(() => {
+    // The fixtures exercise whole ledgers, including public rows. Pool IDs
+    // are reused across files, but this isolated Vitest worker PID is unique.
+    process.env.VITEST_POOL_ID = String(process.pid);
+  });
+
   beforeEach(() => {
     debugLines.length = 0;
     delete process.env.KYBERION_TENANT;

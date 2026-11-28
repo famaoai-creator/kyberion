@@ -40,7 +40,7 @@ last_updated: 2026-07-13
 - Input sources: meeting URL, meeting operations profile, mission context, meeting environment
 - First-run reasoning / setup questions: URL、参加時の役割、発言許可（既定は聞くだけ・発言なし）
 - Repeat-run behavior: 保存済み profile を使って preflight と参加準備を再利用する
-- Output artifacts: participation brief, transcript, action items, follow-up summary
+- Output artifacts: `meeting-participation-brief.json`。承認済みの brief で参加し、キャプチャが有効な場合は、参加後にトランスクリプトと会議後処理の成果物を個人領域に保存する。
 - Approval boundary: 会議中の発言と外部共有は要承認、既定は `notify-only`
 - Existing pipeline-template: `knowledge/product/pipeline-templates/meeting-proxy-workflow.json`
 - Implementation status: scenario + user-facing guided intake を追加済み
@@ -61,13 +61,13 @@ last_updated: 2026-07-13
 
 - User phrase example: `会議が終わったらTODOをまとめて`
 - Business outcome: 会議 transcript から action item を抽出して次アクションを整える
-- Input sources: meeting transcript, notes, attendee list
+- Input sources: 個人 Artifact 領域に保存済みの会議トランスクリプト
 - First-run reasoning / setup questions: 何を action item とみなすか、責任者と期限の扱い、共有先
-- Repeat-run behavior: 会議終了イベント後に postprocess を回し、抽出結果を保存する
-- Output artifacts: `action-items.json`, `follow-up-summary.md`
-- Approval boundary: 外部共有前の要約編集は要確認、既定は `notify-only`
+- Repeat-run behavior: 会議後に `pnpm task:run meeting-action-items --execute` を実行し、抽出結果を保存する
+- Output artifacts: `action-items-extracted.json`、`speaker-fairness.json`（話者情報がない旨の記録）
+- Approval boundary: 要約共有とフォローアップ送信は要承認。CLI 実行は個人向け下書きの生成まで
 - Existing pipeline-template: `knowledge/product/pipeline-templates/meeting-facilitation-postprocess.json`
-- Implementation status: scenario + workflow MVP を追加済み
+- Implementation status: CLI から個人向け下書きを生成可能。会議終了イベントからの自動起動は未接続
 
 ### 4. `email-filter-and-organize`
 
@@ -88,10 +88,10 @@ last_updated: 2026-07-13
 - Input sources: meeting notes, client context, deck preference profile
 - First-run reasoning / setup questions: デッキの目的、対象読者、ブランド適用、修正許容範囲
 - Repeat-run behavior: profile 化された deck preference を使って同じ構成で生成する
-- Output artifacts: `proposal-deck.pptx`, `deck-brief.json`
+- Output artifacts: `proposal-deck.pptx`, `deck-brief.json`, `presentation-approval-gate.json`
 - Approval boundary: 顧客送付前の編集、外部共有、最終送信は要承認
 - Existing pipeline-template: `knowledge/product/pipeline-templates/meeting-to-pptx-workflow.json`
-- Implementation status: TaskScenario contract を追加済み
+- Implementation status: 選択テナントの所属を確認して CLI から個人領域に下書きを生成可能。確定・送付は要承認
 
 ### 6. `sales-inbound-response`
 
@@ -103,7 +103,7 @@ last_updated: 2026-07-13
 - Output artifacts: `lead-score.json`, `proposal-draft.md`, `reply-draft.md`
 - Approval boundary: 外部送信と提案の最終化は要承認、既定は `draft-only`
 - Existing pipeline-template: `knowledge/product/pipeline-templates/sales-inbound-lead-workflow.json`
-- Implementation status: workflow は既存。repeatable task の profile 化が必要
+- Implementation status: CLI でプロファイルを保存し、問い合わせを個人 Artifact から読み込んで判定・提案・返信の下書きを個人領域に生成可能。確定・送付は要承認。
 
 ### 7. `weekly-executive-digest`
 
@@ -112,22 +112,22 @@ last_updated: 2026-07-13
 - Input sources: project updates, alerts, milestones, review notes
 - First-run reasoning / setup questions: 重要指標、強調順、受け手別の粒度、非公開情報の扱い
 - Repeat-run behavior: 毎週月曜に profile ベースで要約を生成し、同じフォーマットで配信準備する
-- Output artifacts: `weekly-digest.md`, `digest-brief.json`
+- Output artifacts: `weekly-executive-digest.md`, `weekly-executive-risks.json`
 - Approval boundary: 配信前の公開範囲確認は要承認、既定は `notify-only`
 - Existing pipeline-template: `knowledge/product/pipeline-templates/weekly-executive-digest.json`
-- Implementation status: scenario + workflow MVP を追加済み
+- Implementation status: CLI から個人 Artifact の入力を使い、ダイジェストとリスク確認用データを個人領域に生成可能。外部共有は別途承認
 
-### 7. `aws-cost-estimate-from-vendor-docs`
+### 8. `aws-cost-estimate-from-vendor-docs`
 
 - User phrase example: `このベンダー提案書と要件定義書を読んでAWS費用の見積りを出してください`
 - Business outcome: ベンダーのシステム提案書・要件定義書から独立したAWS原価見積り(割引・サポート・為替シナリオ込み)をテナントブランドのHTMLとして作成する
 - Input sources: vendor proposal PDF, requirements doc PDF, tenant design system
 - First-run reasoning / setup questions: 正とするアーキテクチャ資料、外部接続有無の扱い、割引条件(EDP/Savings Plans)、サポートプラン/Shield Advancedの契約主体、為替レート前提、適用するテナントブランドテーマ、社外提示を想定するか(mission化・CUSTOMER_SIGNOFFゲート要否の判断材料)
 - Repeat-run behavior: 保存済み profile の割引・サポート・為替前提を使って同じ構成の見積りを再生成する
-- Output artifacts: `aws-cost-estimate.html`, `cost-buildup-summary.md`
+- Output artifacts: `aws-cost-estimate.html`, `cost-buildup-summary.md`, `aws-workload.json`
 - Approval boundary: `external_delivery` と `customer_signoff` は要承認、既定は `draft-only`
 - Existing task-scenario: `knowledge/product/task-scenarios/aws-cost-estimate-from-vendor-docs.json`
-- Implementation status: TaskScenario定義+contract testを追加済み。pipeline-templateと反復実行の自動化は未実装(現状はチャットセッション内での手動実行のみ)。対外提示を伴う場合はCLAUDE.mdのdog-food ruleに従いミッション化・`CUSTOMER_SIGNOFF`ゲートの適用を検討すること。
+- Implementation status: CLI から個人 Artifact 領域の資料を読み、費用の内訳を Markdown に保存可能。HTML には同じ内訳と前提を表示し、選択スコープで利用できるデザインを適用する。個人領域の AWS Price List Bulk API JSON を任意で入力し、SKU・リージョン・課金単位が一致するオンデマンド USD 単価を照合する。段階料金はゼロから上限なしまで連続する場合に、帯ごとの使用量で計算する。未確認の単価は見積りに算入せず、社外提示には別途承認が必要。
 
 ## 次の実装順
 

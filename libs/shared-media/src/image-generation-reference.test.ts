@@ -21,7 +21,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@agent/core/service/service-engine', () => ({
   executeServicePreset: mocks.executeServicePreset,
 }));
-vi.mock('@agent/core/tool/tool-runtime-registry', () => ({
+vi.mock('@agent/core/tool/tool-runtime-registry', async (load) => ({
+  ...(await load<typeof import('@agent/core/tool/tool-runtime-registry')>()),
   probeToolRuntime: mocks.probeToolRuntime,
 }));
 vi.mock('@agent/core/service/service-runtime-registry', () => ({ probeServiceRuntime: vi.fn() }));
@@ -468,7 +469,7 @@ describe('host bridge reference hand-off', () => {
 describe('mflux img2img', () => {
   it('passes the consistency reference as --image-path', async () => {
     mocks.probeToolRuntime.mockReturnValue({
-      selected_action: 'use',
+      selected_action: 'run_trial',
       selected_backend: { command: 'mflux-generate', args: [] },
     });
     mocks.safeExecResult.mockReturnValue({ status: 0, stdout: '', stderr: '' });

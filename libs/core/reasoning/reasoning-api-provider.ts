@@ -1,6 +1,7 @@
 /** DH-04: governed provider module for hosted API reasoning runtimes. */
 
 import Anthropic from '@anthropic-ai/sdk';
+import type { WorkloadIdentity } from 'openai/auth';
 import { credentialExecutionIdentity } from '../foundation/credential-binding.js';
 import { AnthropicIntentExtractor } from '../provider/anthropic-intent-extractor.js';
 import { AnthropicReasoningBackend } from '../provider/anthropic-reasoning-backend.js';
@@ -8,7 +9,10 @@ import { AnthropicVoiceBridge } from '../provider/anthropic-voice-bridge.js';
 import { buildGeminiApiBackendFromEnv } from '../provider/gemini-api-backend.js';
 import { buildGrokApiBackendFromEnv } from '../provider/grok-api-backend.js';
 import { buildOpenRouterBackendFromEnv } from '../provider/openrouter-backend.js';
-import { OpenAiResponsesBackend } from '../provider/openai-responses-backend.js';
+import {
+  OpenAiResponsesBackend,
+  resolveOpenAiWorkloadIdentityFromEnv,
+} from '../provider/openai-responses-backend.js';
 import { maybeWrapWithDispatcher } from '../agent/agent-dispatch.js';
 import type { ReasoningToolName, SamplingParams } from './reasoning-route-resolver.js';
 import type { ReasoningBackendMode } from './reasoning-backend-policy.js';
@@ -27,6 +31,8 @@ export interface ApiProviderBuildOptions {
   model?: string;
   force?: boolean;
   anthropicClient?: Anthropic;
+  /** Trusted installation runtime input. Subject tokens are supplied on demand. */
+  openAiWorkloadIdentity?: WorkloadIdentity;
   samplingParams?: SamplingParams;
   toolsEnabled?: boolean;
   allowedTools?: ReasoningToolName[];
@@ -35,7 +41,8 @@ export interface ApiProviderBuildOptions {
 
 type ApiAdapterBuilder = (
   options: ApiProviderBuildOptions,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  resolveCredentialEnvironment: () => NodeJS.ProcessEnv
 ) => ReasoningProviderRuntimeBundle | null;
 
 /**
@@ -44,15 +51,26 @@ type ApiAdapterBuilder = (
  * one builder here.
  */
 const API_ADAPTER_BUILDERS: Partial<Record<ReasoningProviderAdapterId, ApiAdapterBuilder>> = {
-  'openai-responses': (options, env) => {
+  'openai-responses': (options, env, resolveCredentialEnvironment) => {
     const descriptor = getReasoningProviderDescriptor(options.mode);
     const keys = descriptor?.secret_refs?.[0]?.env_keys ?? [];
-    const key = keys.map((name) => env[name]?.trim()).find(Boolean);
+    const federation = options.openAiWorkloadIdentity
+      ? undefined
+      : resolveOpenAiWorkloadIdentityFromEnv(env);
+    if (federation?.status === 'invalid_configuration') {
+      throw new Error(
+        '[OPENAI_WIF_CONFIGURATION_INVALID] Set both workload IDs and an absolute projected JWT file path under vault/secrets'
+      );
+    }
+    const workloadIdentity = options.openAiWorkloadIdentity ?? federation?.identity;
+    const credentialEnv = workloadIdentity ? undefined : resolveCredentialEnvironment();
+    const key = keys.map((name) => credentialEnv?.[name]?.trim()).find(Boolean);
     const model =
       options.model || descriptor?.model_env_keys?.map((name) => env[name]?.trim()).find(Boolean);
-    if ((!key && !credentialExecutionIdentity().tenantSlug) || !model) return null;
+    if ((!key && !workloadIdentity && !credentialExecutionIdentity().tenantSlug) || !model)
+      return null;
     const backend = new OpenAiResponsesBackend({
-      apiKey: key ?? '',
+      ...(workloadIdentity ? { workloadIdentity } : { apiKey: key ?? '' }),
       model,
       credentialKeys: keys,
       endpoint: descriptor?.api_proof
@@ -64,7 +82,8 @@ const API_ADAPTER_BUILDERS: Partial<Record<ReasoningProviderAdapterId, ApiAdapte
       backend: { backend, provider: options.provider, label: options.mode },
     };
   },
-  'anthropic-api': (options, env) => {
+  'anthropic-api': (options, _env, resolveCredentialEnvironment) => {
+    const env = resolveCredentialEnvironment();
     const { mode, provider } = options;
     const tenant = credentialExecutionIdentity().tenantSlug;
     if (tenant && options.anthropicClient) {
@@ -99,7 +118,8 @@ const API_ADAPTER_BUILDERS: Partial<Record<ReasoningProviderAdapterId, ApiAdapte
       },
     };
   },
-  'gemini-api': (options, env) => {
+  'gemini-api': (options, _env, resolveCredentialEnvironment) => {
+    const env = resolveCredentialEnvironment();
     const { mode, provider } = options;
     const backend = buildGeminiApiBackendFromEnv(env, options.model, options.samplingParams);
     if (!backend) return null;
@@ -108,7 +128,8 @@ const API_ADAPTER_BUILDERS: Partial<Record<ReasoningProviderAdapterId, ApiAdapte
       backend: { backend: maybeWrapWithDispatcher(backend), provider, label: mode },
     };
   },
-  'grok-api': (options, env) => {
+  'grok-api': (options, _env, resolveCredentialEnvironment) => {
+    const env = resolveCredentialEnvironment();
     const { mode, provider } = options;
     const backend = buildGrokApiBackendFromEnv(env, {
       model: options.model,
@@ -119,7 +140,8 @@ const API_ADAPTER_BUILDERS: Partial<Record<ReasoningProviderAdapterId, ApiAdapte
     if (!backend) return null;
     return { mode, backend: { backend, provider, label: mode } };
   },
-  'openrouter-api': (options, env) => {
+  'openrouter-api': (options, _env, resolveCredentialEnvironment) => {
+    const env = resolveCredentialEnvironment();
     const { mode, provider } = options;
     const backend = buildOpenRouterBackendFromEnv(env, options.model, {
       toolsEnabled: options.toolsEnabled,
@@ -149,5 +171,5 @@ export function buildApiProviderBundle(
       `[REASONING_API_ADAPTER_UNSUPPORTED] ${options.mode}: adapter ${descriptor.adapter} has no hosted-API builder`
     );
   }
-  return builder(options, resolveReasoningProviderEnvironment(descriptor, env));
+  return builder(options, env, () => resolveReasoningProviderEnvironment(descriptor, env));
 }

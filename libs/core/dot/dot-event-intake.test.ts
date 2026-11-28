@@ -474,7 +474,69 @@ describe('evaluateDotEventTriggers', () => {
       expect(evaluateDotEventTriggers(orgA, deps).map((d) => d.key)).toEqual([
         `event:${events[0].event_id}`,
       ]);
-      expect(ask('org-a').status).toBe('duplicate');
+      expect(ask('org-a')).toMatchObject({ status: 'duplicate', event_id: events[0].event_id });
+    });
+
+    it('keeps identical requests from distinct verified callers separate', () => {
+      const request = {
+        text: 'Draft the weekly summary.',
+        scope: orgA.scope,
+        charters: [orgA],
+        policy: POLICY,
+        rootDir: TEST_ROOT,
+      };
+      const first = ingestAskIntake({ ...request, requesterBinding: 'first' });
+      const second = ingestAskIntake({ ...request, requesterBinding: 'second' });
+      expect(first).toMatchObject({ status: 'accepted' });
+      expect(second).toMatchObject({ status: 'accepted' });
+      expect(ingestAskIntake({ ...request, requesterBinding: 'first' })).toMatchObject({
+        ...first,
+        status: 'duplicate',
+      });
+      expect(
+        readDotInboundEvents('acme', { rootDir: TEST_ROOT }).map((event) => event.requester_binding)
+      ).toEqual(['first', 'second']);
+    });
+
+    it('routes a project Ask to exactly one matching Dot', () => {
+      const projectDot = (dotId: string, projectId: string) =>
+        charter({
+          ...orgA,
+          dot_id: dotId,
+          scope: { ...orgA.scope, project_id: projectId },
+        });
+      const selected = projectDot('project-dot', 'project-a');
+      const sibling = projectDot('sibling-dot', 'project-b');
+      const receipt = ingestAskIntake({
+        text: 'Draft a project summary.',
+        scope: selected.scope,
+        charters: [orgA, sibling, selected],
+        policy: POLICY,
+        rootDir: TEST_ROOT,
+        now: new Date(now.getTime() - 1000),
+      });
+      expect(receipt).toMatchObject({ status: 'accepted', dot_id: selected.dot_id });
+      expect(readDotInboundEvents('acme', { rootDir: TEST_ROOT })[0]).toMatchObject({
+        target_dot_id: selected.dot_id,
+        project_id: 'project-a',
+      });
+      expect(evaluateDotEventTriggers(selected, deps)).toHaveLength(1);
+      expect(evaluateDotEventTriggers(orgA, deps)).toHaveLength(0);
+      expect(evaluateDotEventTriggers(sibling, deps)).toHaveLength(0);
+
+      const fallback = ingestAskIntake({
+        text: 'Draft a project summary.',
+        scope: selected.scope,
+        charters: [orgA, sibling],
+        policy: POLICY,
+        rootDir: TEST_ROOT,
+        now: new Date(now.getTime() - 1000),
+      });
+      expect(fallback).toMatchObject({ status: 'accepted', dot_id: orgA.dot_id });
+      expect(evaluateDotEventTriggers(orgA, deps).map((event) => event.key)).toEqual([
+        `event:${fallback.status === 'no_intake' ? '' : fallback.event_id}`,
+      ]);
+      expect(evaluateDotEventTriggers(selected, deps)).toHaveLength(1);
     });
 
     it('never delivers to another organization of the same tenant', () => {

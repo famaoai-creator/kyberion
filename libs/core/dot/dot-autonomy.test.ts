@@ -140,7 +140,7 @@ function feedback(outcome: DotFeedbackEntry['outcome'], at: Date, ref: string, h
       outcome,
       ...(human ? { decided_by: 'famao', decided_by_type: 'human' as const } : {}),
     },
-    { rootDir: TEST_ROOT, now: () => at, onRejection: () => {} }
+    { rootDir: TEST_ROOT, scope: CHARTER.scope, now: () => at, onRejection: () => {} }
   );
 }
 

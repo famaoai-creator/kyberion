@@ -535,6 +535,10 @@ describe('durable diagnostic intake vertical slice', () => {
     ).toBeLessThan(DOT_SUPERVISOR_STEPS.findIndex((s) => s.id === 'dot-executor'));
   });
   it('runs actual pipeline, verifies artifact, and durably reports once after duplicate/restart reads', async () => {
+    const learning = vi.spyOn(
+      await import('@agent/core/governance/autonomy-action-state'),
+      'recordAutonomyExecution'
+    );
     const { binding, item } = await admitAndApprove();
     const prepared = prepareReceipt(charter, item, deps());
     const rows = await runExecutor();
@@ -544,6 +548,7 @@ describe('durable diagnostic intake vertical slice', () => {
         front_desk_verification: { request_digest: binding.request_digest, revision: 1 },
       },
     ]);
+    expect(learning).not.toHaveBeenCalled();
     expect(safeReadFile(prepared.artifactPath)).toBe(prepared.expectedContent);
     expect(getWorkItem(item.item_id)?.status).toBe('done');
     expect(
@@ -653,6 +658,10 @@ describe('durable diagnostic intake vertical slice', () => {
     );
   }, 60000);
   it('rechecks diagnostic tenant status before publication after the pipeline returns', async () => {
+    const learning = vi.spyOn(
+      await import('@agent/core/governance/autonomy-action-state'),
+      'recordAutonomyExecution'
+    );
     charter.runtime.execution_mode = 'front_desk_diagnostic';
     charter.attention.triggers = [];
     charter.decisions = { default_decision: 'approve' };
@@ -683,6 +692,7 @@ describe('durable diagnostic intake vertical slice', () => {
     expect(rows[0].summary).toContain('first_job_tenant_status_unavailable');
     expect(assertTenant.mock.calls.length).toBeGreaterThan(1);
     expect(safeExistsSync(prepared.artifactPath)).toBe(false);
+    expect(learning).not.toHaveBeenCalled();
     expect(rows[0].front_desk_verification).toBeUndefined();
   }, 60000);
   it.each(['paused', 'removed', 'revised'] as const)(

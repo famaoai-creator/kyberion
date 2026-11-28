@@ -7,7 +7,11 @@ import {
   engineRuntimePreferencesReadiness,
   type EngineRuntimePreferences,
 } from '../voice/engine-runtime-preferences.js';
-import { findInstalledManagedBinary, getToolRuntimeRecord } from './tool-runtime-registry.js';
+import {
+  findInstalledManagedBinary,
+  getToolRuntimeRecord,
+  toolRuntimeDisabledReason,
+} from './tool-runtime-registry.js';
 
 /**
  * Governed external-tool binary resolvers (WS1).
@@ -32,6 +36,14 @@ function enginePreferenceBin(key: keyof EngineRuntimePreferences): string | null
   const readiness = engineRuntimePreferencesReadiness();
   const value = readiness.status === 'ready' ? readiness.preferences[key] : undefined;
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function disabledToolReason(toolId: string): string | undefined {
+  try {
+    return toolRuntimeDisabledReason(toolId);
+  } catch {
+    return undefined;
+  }
 }
 
 function registryCommand(toolId: string): string | null {
@@ -59,6 +71,8 @@ export function resolveExternalToolBin(
   literalFallback: string,
   preferenceKey?: keyof EngineRuntimePreferences
 ): string {
+  const disabled = disabledToolReason(toolId);
+  if (disabled) throw new Error(disabled);
   return (
     firstConfiguredEnv(...envNames) ??
     (preferenceKey ? enginePreferenceBin(preferenceKey) : null) ??
@@ -89,6 +103,7 @@ export function isExternalToolBinResolvable(spec: {
   envNames: readonly string[];
   binary: string;
 }): boolean {
+  if (disabledToolReason(spec.toolId)) return false;
   if (firstConfiguredEnv(...spec.envNames)) return true;
   if (managedBinary(spec.toolId) || registryCommand(spec.toolId)) return true;
   return hasPathBinary(spec.binary);

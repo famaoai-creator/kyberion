@@ -143,6 +143,103 @@ describe('protected library execution approval continuation', () => {
       vi.stubEnv(key, '');
     vi.useRealTimers();
   });
+  it('resumes a public payload from its confidential ordinary journal without replay', async () => {
+    const id = randomUUID();
+    vi.stubEnv('KYBERION_TIER', 'confidential');
+    vi.stubEnv('KYBERION_NON_INTERACTIVE', '0');
+    const file = pathResolver.rootResolve(`active/shared/tmp/library-resume-${id}.json`);
+    paths.push(file);
+    const before = `before-mixed-${id}`;
+    const after = `after-mixed-${id}`;
+    safeWriteFile(
+      file,
+      JSON.stringify({
+        action: 'pipeline',
+        name: 'Mixed scope continuation',
+        version: '1.0.0',
+        steps: [
+          { id: 'before', role: 'sink', op: 'system:log', params: { message: before } },
+          {
+            id: 'decision',
+            role: 'source',
+            op: 'core:await_decision',
+            params: {
+              approval: { title: 'Mixed scope decision', summary: 'Continue scoped fixture' },
+              non_interactive: 'allow',
+            },
+          },
+          { id: 'after', role: 'sink', op: 'system:log', params: { message: after } },
+        ],
+      })
+    );
+    const log = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+    await withExecutionContextAsync(
+      'mission_controller',
+      async () => {
+        const pending = await executePipelineFile(file, {
+          payloadScope: { tier: 'public' },
+          trustResolved: true,
+          hasHuman: false,
+          quiet: true,
+        });
+        expect(pending.status, JSON.stringify(pending.results)).toBe('suspended');
+        if (pending.status !== 'suspended') throw new Error('expected approval suspension');
+        const partition = { tier: 'confidential' as const };
+        const journal = loadPipelineRunJournal(pending.runId, undefined, partition);
+        expect(journal.started?.library_execution).toMatchObject({
+          execution_mode: 'ordinary',
+          journal_scope: partition,
+          payload_scope: { tier: 'public' },
+          initial_context: {},
+        });
+        await expect(resumeLibraryPipelineRun(pending.runId, { tier: 'public' })).rejects.toThrow();
+        await expect(resumeLibraryPipelineRun(pending.runId, partition)).rejects.toThrow(
+          'Approval is not decided'
+        );
+        const approval = loadApprovalRequest(pending.storageChannel, pending.approvalRequestId)!;
+        expect(approval.scope?.tier).toBe('public');
+        decideApprovalRequest('mission_controller', {
+          channel: pending.storageChannel,
+          requestId: approval.id,
+          decision: 'approved',
+          decidedBy: 'user:owner',
+          decidedByType: 'human',
+          authenticated: true,
+          authMethod: 'terminal_attested',
+          decidedVia: 'cli_tty_challenge',
+          deciderIdentitySource: 'server_resolved',
+        });
+        const first = resumeLibraryPipelineRun(pending.runId, partition);
+        const second = resumeLibraryPipelineRun(pending.runId, partition);
+        const attempts = await Promise.allSettled([first, second]);
+        expect(attempts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              status: 'fulfilled',
+              value: expect.objectContaining({ status: 'succeeded' }),
+            }),
+            expect.objectContaining({
+              status: 'rejected',
+              reason: expect.objectContaining({
+                message: expect.stringContaining('not resumable'),
+              }),
+            }),
+          ])
+        );
+        for (const message of [before, after]) {
+          expect(log.mock.calls.filter(([line]) => String(line).includes(message))).toHaveLength(1);
+        }
+        await expect(resumeLibraryPipelineRun(pending.runId, partition)).rejects.toThrow(
+          'not resumable'
+        );
+      },
+      'ecosystem_architect',
+      ''
+    );
+    vi.stubEnv('KYBERION_TIER', '');
+    vi.stubEnv('KYBERION_NON_INTERACTIVE', '');
+  });
+
   it.each(['approved', 'rejected', 'cancelled', 'expired'] as const)(
     'settles original %s attempt without replaying completed nodes',
     async (decision) => {

@@ -1,0 +1,45 @@
+{
+  "action": "pipeline",
+  "name": "Meeting participation request brief",
+  "version": "1.0.0",
+  "description": "Prepare a private review brief for the governed meeting coordinator.",
+  "context": {
+    "meeting_url": "",
+    "meeting_role_boundary": "",
+    "meeting_purpose": "",
+    "platform": "",
+    "transport_mode": "",
+    "speaking_authority": "",
+    "meeting_title": "",
+    "capture_summary": "",
+    "follow_up_channel": "",
+    "brief_path": ""
+  },
+  "steps": [
+    {
+      "id": "write_participation_brief",
+      "role": "sink",
+      "op": "system:write_file",
+      "params": {
+        "path": "{{brief_path}}",
+        "content": {
+          "kind": "meeting-participation-review",
+          "status": "pending_operator_review",
+          "meeting_url": "{{meeting_url}}",
+          "requested_role": "{{meeting_role_boundary}}",
+          "purpose": "{{meeting_purpose}}",
+          "requested_platform": "{{platform}}",
+          "requested_transport": "{{transport_mode}}",
+          "requested_speaking_authority": "{{speaking_authority}}",
+          "meeting_title": "{{meeting_title}}",
+          "requested_capture": "{{capture_summary}}",
+          "requested_follow_up_destination": "{{follow_up_channel}}",
+          "next_action": {
+            "argv": ["pnpm", "meeting:preflight"],
+            "instruction": "Verify runtime readiness, then use the mission-bound meeting coordinator and record approval and participant consent before joining or capturing."
+          }
+        }
+      }
+    }
+  ]
+}

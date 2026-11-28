@@ -6,6 +6,7 @@ const f = vi.hoisted(() => ({
   viewer: { role: 'localadmin', tenantSlugs: 'all' as string[] | 'all', source: 'loopback' },
   installationOwner: false,
   schedules: [] as unknown[],
+  delivery: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
   dispatch: vi.fn(),
@@ -48,7 +49,12 @@ vi.mock('../../../../lib/ops/pipeline-run', async (importOriginal) => {
   };
 });
 
-import { POST as register } from './route';
+vi.mock('@agent/core/chronos-delivery', () => ({
+  readChronosScheduleEntryDeliveryState: f.delivery,
+}));
+
+import { parseSchedulesResponse } from '../../../../lib/ops/automation-response';
+import { GET as list, POST as register } from './route';
 import { DELETE as remove, PATCH as update } from './[id]/route';
 import { POST as runNow } from './[id]/run/route';
 
@@ -88,6 +94,38 @@ beforeEach(() => {
     pipelinePath: input.pipelinePath,
   }));
   f.audit.mockReset();
+  f.delivery.mockReset();
+});
+
+it('returns scoped delivery outcomes that the automation page accepts', async () => {
+  confined();
+  f.schedules = [
+    schedule({
+      id: 'alpha-result',
+      pipelinePath: 'knowledge/confidential/alpha-team/nightly.json',
+      lastStatus: 'succeeded',
+    }),
+    schedule({
+      id: 'beta-result',
+      pipelinePath: 'knowledge/confidential/beta-team/nightly.json',
+      lastStatus: 'succeeded',
+    }),
+    schedule({ id: 'waiting-review', lastStatus: 'suspended' }),
+  ];
+  f.delivery.mockReturnValue('confirmation_required');
+  const response = await list(request(undefined));
+  expect(response.status).toBe(200);
+  const body = parseSchedulesResponse(await response.json());
+  expect(
+    body?.schedules.map(({ id, lastStatus, deliveryState }) => ({ id, lastStatus, deliveryState }))
+  ).toEqual([
+    { id: 'alpha-result', lastStatus: 'succeeded', deliveryState: 'confirmation_required' },
+    { id: 'waiting-review', lastStatus: 'suspended', deliveryState: undefined },
+  ]);
+  expect(f.delivery).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: 'alpha-result' }),
+    { tier: 'confidential', scope_kind: 'tenant', tenant_slug: 'alpha-team' }
+  );
 });
 
 describe('schedule registration', () => {

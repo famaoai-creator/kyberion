@@ -533,14 +533,23 @@ export interface IngestInboundEventResult {
   ledger: string;
 }
 
+function sameEventRoute(row: DotInboundEvent, event: DotInboundEvent): boolean {
+  return (
+    row.source === event.source &&
+    row.tenant_slug === event.tenant_slug &&
+    row.organization_id === event.organization_id &&
+    row.project_id === event.project_id &&
+    row.target_dot_id === event.target_dot_id &&
+    row.requester_binding === event.requester_binding
+  );
+}
+
 /**
- * True when `row` replays `event`: same source and payload digest, within the
- * source's replay window (default 24 h; 0 disables). Type and delivery headers
- * are unsigned; changing either cannot bypass dedup.
+ * True when the content repeats within the source's replay window. Type and
+ * delivery headers are unsigned; changing either cannot bypass dedup.
  */
 function isPayloadReplay(row: DotInboundEvent, event: DotInboundEvent, windowMs: number): boolean {
   if (windowMs <= 0) return false;
-  if (row.source !== event.source) return false;
   if (!row.payload_digest || row.payload_digest !== event.payload_digest) return false;
   const gap = Math.abs(Date.parse(event.received_at) - Date.parse(row.received_at));
   return Number.isFinite(gap) && gap < windowMs;
@@ -555,19 +564,29 @@ export function ingestInboundEvent(
   event: DotInboundEvent,
   deps: DotEventDeps = {}
 ): IngestInboundEventResult {
+  const { status, event_id, ledger } = persistInboundEvent(event, deps);
+  return { status, event_id, ledger };
+}
+
+function persistInboundEvent(
+  event: DotInboundEvent,
+  deps: DotEventDeps
+): IngestInboundEventResult & { event: DotInboundEvent } {
   const ledger = dotEventsLedgerPath(event.tenant_slug);
   const filePath = absolute(ledger, deps);
   const lockId = `dot-event-intake-${createHash('sha256').update(filePath).digest('hex').slice(0, 24)}`;
   return withLockSync(lockId, () => {
-    const duplicate = readDotInboundEvents(event.tenant_slug, deps).some(
+    const duplicate = readDotInboundEvents(event.tenant_slug, deps).find(
       (row) =>
-        (row.source === event.source && row.delivery_id === event.delivery_id) ||
-        isPayloadReplay(row, event, deps.replayWindowMs ?? DOT_EVENT_REPLAY_WINDOW_MS)
+        sameEventRoute(row, event) &&
+        (row.delivery_id === event.delivery_id ||
+          isPayloadReplay(row, event, deps.replayWindowMs ?? DOT_EVENT_REPLAY_WINDOW_MS))
     );
-    if (duplicate) return { status: 'duplicate', event_id: event.event_id, ledger };
+    if (duplicate)
+      return { status: 'duplicate', event_id: duplicate.event_id, ledger, event: duplicate };
     safeMkdir(path.dirname(filePath), { recursive: true });
     appendJsonLine(filePath, event);
-    return { status: 'accepted', event_id: event.event_id, ledger };
+    return { status: 'accepted', event_id: event.event_id, ledger, event };
   });
 }
 
@@ -650,6 +669,9 @@ export function ingestLocalEvent(input: {
   organizationId?: string;
   /** Trusted narrowing scope for catalog collector events. */
   projectId?: string;
+  /** Trusted target selected by Ask routing. */
+  targetDotId?: string;
+  requesterBinding?: string;
 }): IngestInboundEventResult & { event: DotInboundEvent } {
   const policy =
     input.policy ?? loadEventIntakePolicy({ tenantOverlays: true, rootDir: input.rootDir });
@@ -676,15 +698,16 @@ export function ingestLocalEvent(input: {
         ...normalized,
         organization_id: input.organizationId,
         ...(input.projectId ? { project_id: input.projectId } : {}),
+        ...(input.targetDotId ? { target_dot_id: input.targetDotId } : {}),
+        ...(input.targetDotId && input.requesterBinding
+          ? { requester_binding: input.requesterBinding }
+          : {}),
       }
     : normalized;
-  return {
-    ...ingestInboundEvent(event, {
-      rootDir: input.rootDir,
-      replayWindowMs: sourceReplayWindowMs(sourcePolicy),
-    }),
-    event,
-  };
+  return persistInboundEvent(event, {
+    rootDir: input.rootDir,
+    replayWindowMs: sourceReplayWindowMs(sourcePolicy),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -692,6 +715,12 @@ export function ingestLocalEvent(input: {
 // ---------------------------------------------------------------------------
 
 /** Event type of an operator `ask` turned into a dot intake event. */
+export function dotAskRequesterBinding(tenantSlug: string, principalId: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([tenantSlug, principalId]))
+    .digest('hex');
+}
+
 export const DOT_ASK_EVENT_TYPE = 'operator.ask';
 
 export type AskIntakeResult =
@@ -722,6 +751,8 @@ export function ingestAskIntake(input: {
     organization_id?: string;
     project_id?: string;
   };
+  /** Supplied by an authenticated local caller, never from request text. */
+  requesterBinding?: string;
   charters?: readonly DotCharter[];
   policy?: EventIntakePolicy;
   rootDir?: string;
@@ -749,7 +780,11 @@ export function ingestAskIntake(input: {
         charter.scope.organization_id === organizationId &&
         (!charter.scope.project_id || charter.scope.project_id === input.scope.project_id)
     )
-    .sort((a, b) => a.dot_id.localeCompare(b.dot_id));
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.scope.project_id)) - Number(Boolean(a.scope.project_id)) ||
+        a.dot_id.localeCompare(b.dot_id)
+    );
   for (const charter of candidates) {
     for (const trigger of charter.attention.triggers) {
       if (trigger.kind !== 'event') continue;
@@ -768,6 +803,9 @@ export function ingestAskIntake(input: {
           rootDir: input.rootDir,
           now: input.now,
           organizationId,
+          projectId: input.scope.project_id,
+          targetDotId: charter.dot_id,
+          requesterBinding: input.requesterBinding,
         });
         logger.debug(`ask intake ${result.status} ${result.event_id} for dot ${charter.dot_id}`);
         return {
@@ -786,9 +824,12 @@ export function ingestAskIntake(input: {
 /** An organization-bound event is visible only to dots of that organization. */
 export function dotEventVisibleToCharter(event: DotInboundEvent, charter: DotCharter): boolean {
   if (charter.scope.tier !== (event.tenant_slug ? 'confidential' : 'public')) return false;
+  if (event.target_dot_id && event.target_dot_id !== charter.dot_id) return false;
   return (
     (!event.organization_id || event.organization_id === charter.scope.organization_id) &&
-    (!event.project_id || event.project_id === charter.scope.project_id)
+    (!event.project_id ||
+      event.project_id === charter.scope.project_id ||
+      Boolean(event.target_dot_id && !charter.scope.project_id))
   );
 }
 

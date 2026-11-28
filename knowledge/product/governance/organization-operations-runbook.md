@@ -55,6 +55,10 @@ Shared-scope organizations (no tenant) still need `KYBERION_BASE_ROLE=sovereign`
 
 Limits: arguments that name a file (e.g. `--execution-ref`, `--post-incident-review-ref`) are bound by path, not by content. A2 terminal attestation is best effort (`scripts/lib/approval-cli-decision.ts` header): anything that gives an agent a pseudo-terminal can read and type a code, and `--new-window` makes an OS-opened terminal the normal path, so A2 stops mistaken or casual agent-driven approvals, not a determined compromised agent session. Use a signed-in Concierge session (A2 surface session) or passkey (A3) where that matters. Implementation: `scripts/organization/organization_write_approval.ts`.
 
+## Dot approvals and measured outcomes
+
+When a Dot parks a proposal for a human decision, the approval card and action status show the conditions that require it. For recurring work governed by the Charter default, review the work's allowed scope and decision settings once. Operation policy and mandatory safeguards still apply to every action. A delegated action can complete without a new human decision. Measured improvements and regressions inform the next Dot wake. Regressions enter the same scoped improvement review queue with measurement provenance, and an operator can optionally rate usefulness separately.
+
 ## Incidents and decisions
 
 Create an Incident with `incident add`, then advance it with `incident transition`: `detected → triaging → mitigating → resolved → closed` (triaging may resolve directly). Closing requires an existing post-incident review in the same knowledge tier and tenant. Write it at `knowledge/<tier>/<tenant>/incidents/<incident-id>-review.md` (what happened, impact, cause, follow-ups) and pass it as `--post-incident-review-ref`; `status` names the path once an incident is resolved.

@@ -1,7 +1,10 @@
 import * as path from 'node:path';
 import { safeExistsSync, safeExecResult, safeMkdir, safeWriteFile } from '@agent/core/secure-io';
 import { commandLocatorAdapter } from '@agent/core/platform-command-adapters';
-import { probeToolRuntime } from '@agent/core/tool/tool-runtime-registry';
+import {
+  getToolRuntimeLaunchBackend,
+  probeToolRuntime,
+} from '@agent/core/tool/tool-runtime-registry';
 import { isAppleSilicon } from '@agent/core/platform';
 import { resolveChatMusicianGenerationPolicy } from '../../music-generation-policy.js';
 import type {
@@ -65,10 +68,12 @@ async function runChatMusicianGeneration(
   }
 
   const runtime = probeToolRuntime('chatmusician_mlx', 'trial');
-  if (runtime.selected_action === 'install') {
-    return failed('chatmusician_mlx_install_required');
+  const runner = getToolRuntimeLaunchBackend(runtime);
+  if (!runner) {
+    return failed(
+      `chatmusician_mlx_${runtime.selected_action === 'install' ? 'install_required' : runtime.selected_action}`
+    );
   }
-  const runner = runtime.selected_backend || runtime.trial_backend;
   let llmArgs = [...(runner.args || [])];
   if (runner.command === 'uvx') {
     llmArgs = patchUvxPackageSpec(llmArgs, policy.packageSpec);
@@ -178,7 +183,7 @@ export class ChatMusicianGenerationProvider implements MusicGenerationProvider {
   async isAvailable(): Promise<boolean> {
     try {
       if (!isAppleSilicon()) return false;
-      if (probeToolRuntime('chatmusician_mlx').selected_action === 'install') return false;
+      if (!getToolRuntimeLaunchBackend(probeToolRuntime('chatmusician_mlx'))) return false;
       const policy = resolveChatMusicianGenerationPolicy();
       return (
         locateSystemCommand('abc2midi') !== null &&

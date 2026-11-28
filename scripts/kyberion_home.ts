@@ -36,14 +36,14 @@ import {
   resolveProcedure,
 } from '@agent/core/knowledge/procedure-registry';
 import { loadNotificationPreferences } from '@agent/core/surface/operator-notifications';
-import { materializeExecutionFeedbackCandidate } from '@agent/core/execution-feedback';
 import {
   assertAskScopeOptionsSupported,
   buildAskConversationInput,
   scopedAskIntakeReceipt,
 } from './lib/operator-ask-scope.js';
 import { classifyGuidanceFollowUp, observeSetupAsk } from './setup/setup-ask-observation.js';
-import { formatAskGuidance } from './setup/setup-ask-output.js';
+import { completedGuidanceFeedback } from './setup/setup-ask-preferences.js';
+import { formatAskGuidance, formatCompletedGuidanceFeedback } from './setup/setup-ask-output.js';
 import {
   recordSetupAskPreference,
   resolveSetupAskGuidanceWithJudgment,
@@ -280,15 +280,24 @@ async function handleAskSubcommand(
     observeSetupAsk('guidance_followup', suppliedCorrelationId?.trim(), { outcome: 'error' });
     throw error;
   });
-  observeSetupAsk('guidance_followup', suppliedCorrelationId?.trim(), {
-    outcome: classifyGuidanceFollowUp(result),
-  });
+  const outcome = classifyGuidanceFollowUp(result);
+  observeSetupAsk('guidance_followup', suppliedCorrelationId?.trim(), { outcome });
+  const feedbackActions =
+    outcome === 'response_returned' &&
+    !result.executionFeedbackRecord &&
+    !result.executionFeedbackRequest
+      ? completedGuidanceFeedback('conversation', 'conversation', suppliedCorrelationId?.trim())
+      : undefined;
   const intentResolution = result.intentResolution;
-  const improvement = result.executionFeedbackRecord
-    ? materializeExecutionFeedbackCandidate({ feedback: result.executionFeedbackRecord })
-    : null;
+  const { executionFeedbackImprovement: improvement = null, ...response } = result;
   if (json) {
-    printOutput(JSON.stringify({ ...result, intentResolution, improvement }, null, 2));
+    printOutput(
+      JSON.stringify(
+        { ...response, intentResolution, improvement, feedback_actions: feedbackActions },
+        null,
+        2
+      )
+    );
     return;
   }
   if ((explain || clarify) && intentResolution) {
@@ -315,6 +324,7 @@ async function handleAskSubcommand(
   }
   const reply = (result as { text?: string })?.text;
   printOutput(reply?.trim() || ui('recorder:recorder_ask_empty'));
+  if (feedbackActions) printOutput(formatCompletedGuidanceFeedback(feedbackActions, cliLocale));
   if (improvement?.candidate) {
     printOutput(
       ui('recorder:recorder_improvement_created', { id: improvement.candidate.candidate_id })
@@ -1223,6 +1233,10 @@ async function mainImpl(args: string[] = []): Promise<void> {
     .option('review', { type: 'string', description: 'improvements: read-only proposal review' })
     .option('queue', { type: 'string', description: 'improvements: queue for review' })
     .option('legacy', { type: 'boolean', description: 'Legacy --review only' })
+    .option('personal', {
+      type: 'boolean',
+      description: 'improvements: use your owner-only proposals',
+    })
     .option('migrate', { type: 'boolean', description: 'improvements: legacy import report' })
     .option('write', { type: 'boolean', description: 'improvements --migrate: import' })
     .option('approve', { type: 'string', description: 'approvals: approve request id' })

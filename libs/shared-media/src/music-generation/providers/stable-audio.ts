@@ -1,6 +1,9 @@
 import * as path from 'node:path';
 import { safeExistsSync, safeExecResult, safeMkdir } from '@agent/core/secure-io';
-import { probeToolRuntime } from '@agent/core/tool/tool-runtime-registry';
+import {
+  getToolRuntimeLaunchBackend,
+  probeToolRuntime,
+} from '@agent/core/tool/tool-runtime-registry';
 import {
   clampStableAudioDurationSec,
   resolveLocalStableAudioGenerationPolicy,
@@ -42,16 +45,16 @@ async function runLocalStableAudioGeneration(
   }
 
   const runtime = probeToolRuntime('stable_audio_3', 'trial');
-  if (runtime.selected_action === 'install') {
+  const runner = getToolRuntimeLaunchBackend(runtime);
+  if (!runner) {
     return {
       status: 'failed',
       provider: providerId,
       elapsedMs: Date.now() - startedAt,
-      error: 'stable_audio_3_install_required',
+      error: `stable_audio_3_${runtime.selected_action === 'install' ? 'install_required' : runtime.selected_action}`,
     };
   }
 
-  const runner = runtime.selected_backend || runtime.trial_backend;
   let args = [...(runner.args || [])];
   if (runner.command === 'uvx') {
     args = patchUvxPackageSpec(args, packageSpec);
@@ -119,7 +122,7 @@ export class LocalStableAudioGenerationProvider implements MusicGenerationProvid
   }
 
   async isAvailable(): Promise<boolean> {
-    return probeToolRuntime('stable_audio_3').selected_action !== 'install';
+    return Boolean(getToolRuntimeLaunchBackend(probeToolRuntime('stable_audio_3')));
   }
 
   async generate(request: MusicGenerationRequest): Promise<MusicGenerationResult> {

@@ -352,6 +352,21 @@ describe('assertVolatileId', () => {
 describe('vitest live-state sandbox', () => {
   const sandbox = path.join(rootDir(), VITEST_LIVE_SANDBOX_ROOT);
 
+  it('isolates the same worker pool across separate Vitest runs', () => {
+    vi.stubEnv('VITEST_POOL_ID', '1');
+    try {
+      vi.stubEnv('KYBERION_VITEST_RUN_ID', 'first-run');
+      const first = shared('runtime/execution-metrics/public/sample/metrics.jsonl');
+      vi.stubEnv('KYBERION_VITEST_RUN_ID', 'second-run');
+      const second = shared('runtime/execution-metrics/public/sample/metrics.jsonl');
+      expect(first).toContain(path.join(sandbox, 'pool-1-run-first-run'));
+      expect(second).toContain(path.join(sandbox, 'pool-1-run-second-run'));
+      expect(first).not.toBe(second);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('routes live operational stores into the sandbox under Vitest', () => {
     for (const live of [
       shared('coordination/channels/telegram/outbox/MSG.json'),

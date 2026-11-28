@@ -24,6 +24,7 @@
   "tier_access": ["public", "confidential"],
   "permissions": {
     "allow_read": [
+      "knowledge/personal/members/owner.json",
       "active/shared/coordination/chronos/",
       "active/shared/coordination/channels/chronos/",
       "active/shared/coordination/orchestration/",

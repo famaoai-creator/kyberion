@@ -9,8 +9,8 @@
   },
   "input": {
     "sources": ["meeting_notes", "client_context", "deck_profile"],
-    "required_params": ["tenant_slug", "audience"],
-    "optional_params": ["default_slide_count", "proposal_shape", "approval_owner"]
+    "required_params": ["tenant_slug", "audience", "meeting_notes_file"],
+    "optional_params": ["deck_title"]
   },
   "first_run": {
     "reasoning_required": true,
@@ -25,10 +25,14 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/meeting-to-pptx-workflow.json",
     "params_from_profile": true,
+    "personal_artifact_inputs": ["meeting_notes_file"],
+    "require_selected_tenant": true,
+    "output_directory_context_key": "mission_evidence_dir",
+    "reviewed_pipeline_sha256": "9ea3fb3321a508b3253748d231ce1c8c3fdade191bc2031e3360f8ab741ebd57",
     "profile_input": "knowledge/personal/task-profiles/meeting-to-proposal-pptx.json"
   },
   "result": {
-    "artifacts": ["proposal-deck.pptx", "deck-brief.json"],
+    "artifacts": ["proposal-deck.pptx", "deck-brief.json", "presentation-approval-gate.json"],
     "summary_format": "markdown"
   },
   "approval_boundary": {

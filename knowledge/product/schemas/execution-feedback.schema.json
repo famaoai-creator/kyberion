@@ -9,7 +9,7 @@
     "version": { "const": "1.0.0" },
     "entries": {
       "type": "array",
-      "maxItems": 500,
+      "maxItems": 600,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -52,7 +52,7 @@
           "outcome": { "enum": ["satisfied", "partially_satisfied", "dissatisfied"] },
           "comment": { "type": "string", "maxLength": 2000 },
           "correction": { "type": "string", "maxLength": 2000 },
-          "source": { "enum": ["user", "operator"] },
+          "source": { "enum": ["user", "operator", "measurement"] },
           "retention_key": { "type": "string", "minLength": 1, "maxLength": 80 },
           "recorded_at": { "type": "string", "minLength": 1 }
         }

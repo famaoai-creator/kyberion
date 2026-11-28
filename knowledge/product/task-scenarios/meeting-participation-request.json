@@ -33,17 +33,14 @@
     "profile_output": "knowledge/personal/task-profiles/meeting-participation-request.json"
   },
   "repeat_run": {
-    "pipeline_template": "knowledge/product/pipeline-templates/meeting-proxy-workflow.json",
+    "pipeline_template": "knowledge/product/pipeline-templates/meeting-participation-brief.json",
     "params_from_profile": true,
+    "output_bindings": { "brief_path": "meeting-participation-brief.json" },
+    "reviewed_pipeline_sha256": "abedb5289129ac324a20a36e14e5b8c5d3fcfa14c4c2ca53e823489337d85a05",
     "profile_input": "knowledge/personal/task-profiles/meeting-participation-request.json"
   },
   "result": {
-    "artifacts": [
-      "meeting-participation-brief.json",
-      "meeting-transcript.txt",
-      "meeting-action-items.json",
-      "meeting-follow-up-summary.md"
-    ],
+    "artifacts": ["meeting-participation-brief.json"],
     "summary_format": "markdown"
   },
   "approval_boundary": {

@@ -135,7 +135,7 @@ describe('dot-semantic-loop', () => {
           decided_by: 'user:operator',
           decided_by_type: 'human',
         },
-        { rootDir: TEST_ROOT, now }
+        { rootDir: TEST_ROOT, scope: CHARTER.scope, now }
       );
       await reconcileDotSemanticFeedback(CHARTER, {
         rootDir: TEST_ROOT,
@@ -213,7 +213,7 @@ describe('dot-semantic-loop', () => {
         decided_by: 'user:operator',
         decided_by_type: 'human',
       },
-      { rootDir: TEST_ROOT, now, onRejection: () => {} }
+      { rootDir: TEST_ROOT, scope: CHARTER.scope, now, onRejection: () => {} }
     );
     const reconciledBad = await reconcileDotSemanticFeedback(CHARTER, {
       rootDir: TEST_ROOT,
@@ -290,7 +290,7 @@ describe('dot-semantic-loop', () => {
           decided_by: 'user:operator',
           decided_by_type: 'human',
         },
-        { rootDir: TEST_ROOT, now }
+        { rootDir: TEST_ROOT, scope: CHARTER.scope, now }
       );
       await reconcileDotSemanticFeedback(CHARTER, { rootDir: TEST_ROOT, now });
     }
@@ -428,7 +428,7 @@ describe('dot-semantic-loop', () => {
         decided_by: 'user:operator',
         decided_by_type: 'human',
       },
-      { rootDir: TEST_ROOT, now }
+      { rootDir: TEST_ROOT, scope: tightCharter.scope, now }
     );
     const distill: string[] = [];
     const firstRec = await reconcileDotSemanticFeedback(tightCharter, {

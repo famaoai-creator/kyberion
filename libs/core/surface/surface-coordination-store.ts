@@ -5,6 +5,8 @@ import { pathResolver } from '../path-resolver.js';
 import { withExecutionContext } from '../authority.js';
 import { logger } from '../core.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
+import { withLockSync } from '../foundation/lock-utils.js';
+import { readJson } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
 import {
   assertSafeRepositoryPath,
@@ -217,7 +219,7 @@ function collectJsonFiles(root: string, recursive: boolean): string[] {
   return safeReaddir(safeRoot)
     .sort()
     .flatMap((name) => {
-      if (name === '.quarantine') return [];
+      if (name === '.quarantine' || name === 'outbox-admissions') return [];
       const child = path.join(root, name);
       try {
         const safeChild = assertSafeRepositoryPath(child, { allowMissingLeaf: true });
@@ -675,6 +677,125 @@ export function listSurfaceNotifications(
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+interface ScheduledOutboxAdmission {
+  message_id: string;
+  fingerprint: string;
+  attempt?: 'ready' | 'sending' | 'sent';
+}
+
+function scheduledOutboxAdmissionAddress(
+  surface: SurfaceAsyncChannel,
+  scope: EventScope,
+  key: string
+) {
+  const digest = createHash('sha256').update(key).digest('hex');
+  const logicalPath = scopedLogicalPath(
+    surfaceOutboxBase(surface),
+    scope,
+    'outbox-admissions',
+    digest + '.json'
+  );
+  return { logicalPath, lock: 'surface-outbox-admission:' + logicalPath };
+}
+
+function scheduledOutboxFingerprint(destination: {
+  channel: string;
+  threadTs: string;
+  text: string;
+}) {
+  return createHash('sha256')
+    .update(JSON.stringify([destination.channel, destination.threadTs, destination.text]))
+    .digest('hex');
+}
+
+export function isScheduledOutboxIdentity(message: {
+  source?: string;
+  correlation_id: string;
+}): boolean {
+  return message.source === 'system' && message.correlation_id.startsWith('chronos:');
+}
+
+function loadScheduledOutboxAdmission(
+  logicalPath: string,
+  fingerprint?: string
+): ScheduledOutboxAdmission | undefined {
+  const file = assertSafeRepositoryPath(pathResolver.resolve(logicalPath), {
+    allowMissingLeaf: true,
+  });
+  if (!safeExistsSync(file)) return undefined;
+  const receipt = readJson<ScheduledOutboxAdmission | null>(file);
+  if (
+    !receipt ||
+    (fingerprint !== undefined && receipt.fingerprint !== fingerprint) ||
+    !/^[a-f0-9]{64}$/u.test(receipt.fingerprint) ||
+    typeof receipt.message_id !== 'string' ||
+    !/^[A-Za-z0-9_-]{1,200}$/u.test(receipt.message_id) ||
+    (receipt.attempt !== undefined && !['ready', 'sending', 'sent'].includes(receipt.attempt))
+  ) {
+    throw new Error('[CHRONOS_DELIVERY_ADMISSION_CONFLICT] Scheduled delivery identity changed');
+  }
+  return receipt;
+}
+
+export function readScheduledOutboxDeliveryState(
+  surface: SurfaceAsyncChannel,
+  scope: EventScopeInput | undefined,
+  correlationId: string
+): 'queued' | 'delivered' | 'confirmation_required' | 'rejected' | 'unverified' {
+  const normalized = resolveSurfaceScope(scope);
+  const { logicalPath } = scheduledOutboxAdmissionAddress(surface, normalized, correlationId);
+  const receipt = loadScheduledOutboxAdmission(logicalPath);
+  if (!receipt) return 'unverified';
+  if (receipt.attempt === 'sent') return 'delivered';
+  if (receipt.attempt === 'sending') return 'confirmation_required';
+  const queued = pathResolver.resolve(
+    surfaceOutboxLogicalPath(surface, receipt.message_id, normalized)
+  );
+  if (safeExistsSync(queued)) return 'queued';
+  return receipt.attempt === 'ready' ? 'rejected' : 'unverified';
+}
+
+/** Persist the boundary before any provider call, including after process restart. */
+export function transitionScheduledOutboxAttempt(
+  message: SurfaceOutboxMessage,
+  transition: 'claim' | 'acknowledge' | 'rejected'
+): 'untracked' | 'claimed' | 'sent' | 'uncertain' {
+  if (!isScheduledOutboxIdentity(message)) return 'untracked';
+  const scope = resolveSurfaceScope(message.scope);
+  const { logicalPath, lock } = scheduledOutboxAdmissionAddress(
+    message.surface,
+    scope,
+    message.correlation_id
+  );
+  const fingerprint = scheduledOutboxFingerprint({
+    channel: message.channel,
+    threadTs: message.thread_ts,
+    text: message.text,
+  });
+  return withExecutionContext('infrastructure_sentinel', () =>
+    withLockSync(lock, () => {
+      const prior = loadScheduledOutboxAdmission(logicalPath, fingerprint);
+      if (prior) {
+        if (prior.message_id !== message.message_id)
+          throw new Error(
+            '[CHRONOS_DELIVERY_ADMISSION_CONFLICT] Multiple queued rows for one scheduled run'
+          );
+      }
+      if (prior?.attempt === 'sent') return 'sent';
+      if (transition === 'claim' && prior?.attempt === 'sending') return 'uncertain';
+      if (transition !== 'claim' && prior?.attempt !== 'sending')
+        throw new Error('[CHRONOS_DELIVERY_ATTEMPT_MISSING] No scheduled send attempt is recorded');
+      const attempt = { claim: 'sending', acknowledge: 'sent', rejected: 'ready' }[transition];
+      writeJsonAs('infrastructure_sentinel', logicalPath, {
+        message_id: message.message_id,
+        fingerprint,
+        attempt,
+      });
+      return transition === 'acknowledge' ? 'sent' : 'claimed';
+    })
+  );
+}
+
 export function enqueueSurfaceOutboxMessage(params: {
   surface: SurfaceAsyncChannel;
   correlationId: string;
@@ -687,7 +808,65 @@ export function enqueueSurfaceOutboxMessage(params: {
   messageId?: string;
   scope?: EventScopeInput;
 }): string {
+  return admitSurfaceOutboxMessage(params);
+}
+
+function admitSurfaceOutboxMessage(
+  params: Parameters<typeof enqueueSurfaceOutboxMessage>[0],
+  replayScheduled = false
+): string {
   const scope = resolveSurfaceScope(params.scope);
+  if (
+    isScheduledOutboxIdentity({
+      source: params.source,
+      correlation_id: params.correlationId,
+    })
+  ) {
+    if (params.deduplicationKey !== params.correlationId)
+      throw new Error(
+        '[CHRONOS_DELIVERY_ADMISSION_CONFLICT] Scheduled delivery requires its original identity'
+      );
+    const { logicalPath, lock } = scheduledOutboxAdmissionAddress(
+      params.surface,
+      scope,
+      params.correlationId
+    );
+    const fingerprint = scheduledOutboxFingerprint(params);
+    return withExecutionContext('infrastructure_sentinel', () =>
+      withLockSync(lock, () => {
+        const prior = loadScheduledOutboxAdmission(logicalPath, fingerprint);
+        if (prior) {
+          if (replayScheduled) {
+            if (prior.attempt !== 'ready')
+              throw new Error(
+                '[CHRONOS_DELIVERY_REPLAY_UNVERIFIED] Verify provider outcome before requesting a new send'
+              );
+            return queueSurfaceOutboxMessage({ ...params, messageId: prior.message_id }, scope);
+          }
+          return pathResolver.resolve(
+            surfaceOutboxLogicalPath(params.surface, prior.message_id, scope)
+          );
+        }
+        if (replayScheduled)
+          throw new Error(
+            '[CHRONOS_DELIVERY_REPLAY_UNVERIFIED] Missing original scheduled delivery evidence'
+          );
+        const queued = queueSurfaceOutboxMessage(params, scope);
+        writeJsonAs('infrastructure_sentinel', logicalPath, {
+          message_id: path.basename(queued, '.json'),
+          fingerprint,
+        });
+        return queued;
+      })
+    );
+  }
+  return queueSurfaceOutboxMessage(params, scope);
+}
+
+function queueSurfaceOutboxMessage(
+  params: Parameters<typeof enqueueSurfaceOutboxMessage>[0],
+  scope: EventScope
+): string {
   const deadTarget = getSurfaceDeadTarget(params.surface, params.channel, scope);
   if (deadTarget) {
     throw new Error(
@@ -702,7 +881,19 @@ export function enqueueSurfaceOutboxMessage(params: {
     const existing = listSurfaceOutboxMessages(params.surface, { scope }).find(
       (message) => message.deduplication_key === deduplicationKey
     );
-    if (existing)
+    if (existing) {
+      if (
+        isScheduledOutboxIdentity(existing) &&
+        scheduledOutboxFingerprint(params) !==
+          scheduledOutboxFingerprint({
+            channel: existing.channel,
+            threadTs: existing.thread_ts,
+            text: existing.text,
+          })
+      )
+        throw new Error(
+          '[CHRONOS_DELIVERY_ADMISSION_CONFLICT] Scheduled delivery identity changed'
+        );
       return (
         findRecordPath(
           surfaceOutboxBase(params.surface),
@@ -712,6 +903,7 @@ export function enqueueSurfaceOutboxMessage(params: {
         ) ||
         pathResolver.resolve(surfaceOutboxLogicalPath(params.surface, existing.message_id, scope))
       );
+    }
   }
   const messageId =
     params.messageId?.trim() ||
@@ -961,10 +1153,16 @@ export function replaySurfaceDeadLetter(
     );
   }
 
-  const deduplicationKey =
-    options.deduplicationKey?.trim() ||
-    record.deduplication_key ||
-    `surface-replay:${surface}:${deadLetterId}`;
+  const scheduled = isScheduledOutboxIdentity(record);
+  if (scheduled && options.deduplicationKey && options.deduplicationKey !== record.correlation_id)
+    throw new Error(
+      '[CHRONOS_DELIVERY_ADMISSION_CONFLICT] Scheduled replay cannot change its identity'
+    );
+  const deduplicationKey = scheduled
+    ? record.correlation_id
+    : options.deduplicationKey?.trim() ||
+      record.deduplication_key ||
+      `surface-replay:${surface}:${deadLetterId}`;
   // Prefer the persisted replay target when this dead letter has already
   // been replayed. This keeps replay idempotent even if the outbox scan used
   // for producer deduplication races with another writer or misses the
@@ -984,17 +1182,20 @@ export function replaySurfaceDeadLetter(
       pathResolver.resolve(
         surfaceOutboxLogicalPath(surface, existingReplay.message_id, recordScope)
       )
-    : enqueueSurfaceOutboxMessage({
-        surface,
-        correlationId: record.correlation_id,
-        channel: record.channel,
-        threadTs: record.thread_ts,
-        text: record.text,
-        source: record.source,
-        deduplicationKey,
-        messageId: record.last_replay_message_id,
-        scope: recordScope,
-      });
+    : admitSurfaceOutboxMessage(
+        {
+          surface,
+          correlationId: record.correlation_id,
+          channel: record.channel,
+          threadTs: record.thread_ts,
+          text: record.text,
+          source: record.source,
+          deduplicationKey,
+          messageId: record.last_replay_message_id,
+          scope: recordScope,
+        },
+        scheduled
+      );
   const messageId = path.basename(messagePath, '.json');
   writeJsonAs(
     surfaceCoordinationRole(surface),

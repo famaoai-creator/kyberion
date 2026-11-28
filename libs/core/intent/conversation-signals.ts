@@ -242,18 +242,24 @@ export interface MissCluster {
   last_seen: string;
 }
 
+const GUIDANCE_TOPICS = ['conversation', 'installation', 'recovery'] as const;
+type GuidanceTopic = (typeof GUIDANCE_TOPICS)[number];
+
+interface GuidanceCounts {
+  offered: number;
+  followed_up: number;
+  response_returned: number;
+  input_pending: number;
+  approval_pending: number;
+}
+
 export interface ConversationSignalSummary {
   total: number;
   by_kind: Partial<Record<ConversationSignalKind, number>>;
   by_intent: IntentSignalSummary[];
   clarification: { asked: number; abandoned: number; abandon_rate: number | null };
-  guidance?: {
-    offered: number;
-    followed_up: number;
-    response_returned: number;
-    input_pending: number;
-    approval_pending: number;
-  };
+  guidance?: GuidanceCounts;
+  guidance_by_topic?: Partial<Record<GuidanceTopic, GuidanceCounts>>;
   /** Repeated misses and dissatisfaction, grouped by utterance. Review candidates only. */
   miss_clusters: MissCluster[];
 }
@@ -289,23 +295,49 @@ export function summarizeConversationSignals(
       Math.max(lastAnswerAt.get(String(key)) ?? 0, Date.parse(signal.ts))
     );
   }
-  const guidanceOffered = new Map<string, string>();
+  const guidanceOffered = new Map<string, ConversationSignal>();
   const guidanceFollowup = new Map<string, { ts: string; outcome: unknown }>();
   for (const signal of signals) {
     const id = signal.correlation_id;
     if (!id) continue;
-    const offeredAt = guidanceOffered.get(id);
-    if (signal.kind === 'guidance_offered' && (!offeredAt || signal.ts < offeredAt)) {
-      guidanceOffered.set(id, signal.ts);
+    const offer = guidanceOffered.get(id);
+    if (signal.kind === 'guidance_offered' && (!offer || signal.ts < offer.ts)) {
+      guidanceOffered.set(id, signal);
     }
     if (signal.kind === 'guidance_followup' && signal.ts >= (guidanceFollowup.get(id)?.ts ?? '')) {
       guidanceFollowup.set(id, { ts: signal.ts, outcome: signal.detail?.outcome });
     }
   }
-  const followedUp = [...guidanceOffered].flatMap(([id, offeredAt]) => {
-    const followup = guidanceFollowup.get(id);
-    return followup && followup.ts >= offeredAt ? [followup] : [];
-  });
+  function countGuidance(topic?: GuidanceTopic): GuidanceCounts {
+    const counts: GuidanceCounts = {
+      offered: 0,
+      followed_up: 0,
+      response_returned: 0,
+      input_pending: 0,
+      approval_pending: 0,
+    };
+    for (const [id, offer] of guidanceOffered) {
+      if (topic && offer.detail?.topic !== topic) continue;
+      counts.offered += 1;
+      const followup = guidanceFollowup.get(id);
+      if (!followup || followup.ts < offer.ts) continue;
+      counts.followed_up += 1;
+      const { outcome } = followup;
+      if (
+        outcome === 'response_returned' ||
+        outcome === 'input_pending' ||
+        outcome === 'approval_pending'
+      ) {
+        counts[outcome] += 1;
+      }
+    }
+    return counts;
+  }
+  const guidanceByTopic = Object.fromEntries(
+    GUIDANCE_TOPICS.map((topic) => [topic, countGuidance(topic)] as const).filter(
+      ([, counts]) => counts.offered > 0
+    )
+  );
   const byKind: Partial<Record<ConversationSignalKind, number>> = {};
   const intents = new Map<string, IntentSignalSummary>();
   const clusters = new Map<string, MissCluster>();
@@ -371,19 +403,8 @@ export function summarizeConversationSignals(
   return {
     total: signals.length,
     by_kind: byKind,
-    ...(guidanceOffered.size
-      ? {
-          guidance: {
-            offered: guidanceOffered.size,
-            followed_up: followedUp.length,
-            input_pending: followedUp.filter(({ outcome }) => outcome === 'input_pending').length,
-            approval_pending: followedUp.filter(({ outcome }) => outcome === 'approval_pending')
-              .length,
-            response_returned: followedUp.filter(({ outcome }) => outcome === 'response_returned')
-              .length,
-          },
-        }
-      : {}),
+    ...(guidanceOffered.size ? { guidance: countGuidance() } : {}),
+    ...(Object.keys(guidanceByTopic).length ? { guidance_by_topic: guidanceByTopic } : {}),
     by_intent: [...intents.values()].sort(
       (a, b) =>
         b.unhandled + b.failed + b.dissatisfied - (a.unhandled + a.failed + a.dissatisfied) ||

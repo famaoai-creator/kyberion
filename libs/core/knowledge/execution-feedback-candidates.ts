@@ -1,3 +1,5 @@
+import { reviseQueuedMemoryProposal } from './memory-promotion-queue.js';
+import { nowIso } from '../foundation/time.js';
 /**
  * Execution-feedback improvement proposals.
  *
@@ -26,6 +28,7 @@ import {
   captureFacadeProposal,
   LEGACY_DISTILL_CANDIDATE_STORE,
   listFacadeProposals,
+  projectFacadeProposal,
   updateFacadeProposal,
   type FacadeProposalRecord,
   type FacadeProposalSpec,
@@ -241,6 +244,44 @@ export function saveExecutionFeedbackCandidate(
     if (!updated) throw new Error('[FEEDBACK_CANDIDATE_NOT_FOUND] Candidate changed during update');
     return updated;
   }
+  return captureNewExecutionFeedbackCandidate(row);
+}
+
+export function reviseUnreviewedExecutionFeedbackCandidate(
+  row: ExecutionFeedbackCandidateInput
+): ExecutionFeedbackCandidate {
+  if (
+    !row.scope ||
+    row.metadata?.improvement_kind !== 'execution_feedback' ||
+    row.legacy_read_only ||
+    row.promoted_ref ||
+    row.status === 'promoted'
+  ) {
+    throw new Error('[FEEDBACK_CANDIDATE_INVALID] Expected an unreviewed scoped feedback proposal');
+  }
+  if (!row.candidate_id) return captureNewExecutionFeedbackCandidate(row);
+  const updated = reviseQueuedMemoryProposal({
+    candidateId: row.candidate_id,
+    scope: row.scope,
+    archive: row.status === 'archived',
+    recordKind: EXECUTION_FEEDBACK_PROPOSAL.recordKind,
+    originAttributes: {
+      task_session_id: row.task_session_id ?? null,
+      updated_at: nowIso(),
+      title: row.title,
+      summary: row.summary,
+      evidence_refs: row.evidence_refs,
+      metadata: row.metadata,
+    },
+  });
+  const proposal = updated && projectFacadeProposal(EXECUTION_FEEDBACK_PROPOSAL, updated);
+  if (!proposal) throw new Error('[FEEDBACK_CANDIDATE_NOT_FOUND] Candidate changed during update');
+  return proposal;
+}
+
+function captureNewExecutionFeedbackCandidate(
+  row: ExecutionFeedbackCandidateInput
+): ExecutionFeedbackCandidate {
   if (
     row.legacy_read_only ||
     (row.candidate_id && loadLegacyExecutionFeedbackCandidate(row.candidate_id, row.scope))

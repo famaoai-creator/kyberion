@@ -1,3 +1,4 @@
+import { hasCliFlag } from '@agent/core/cli-guard';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { setRegisteredEnv } from '@agent/core/foundation/env';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -306,6 +307,29 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
         );
       }
 
+      if (firstArg === 'result') {
+        const [artifactId, ...options] = ctx.restArgs.filter((arg) => arg !== '--json');
+        if (!artifactId || artifactId.startsWith('--'))
+          throw new Error('Usage: pnpm kyberion artifact result ARTIFACT_ID');
+        const values = new Map<string, string>();
+        for (let index = 0; index < options.length; index += 2) {
+          const flag = options[index];
+          const value = options[index + 1];
+          if (
+            !['--outcome', '--revision'].includes(flag) ||
+            !value ||
+            value.startsWith('--') ||
+            values.has(flag)
+          )
+            throw new Error('Invalid artifact result option');
+          values.set(flag, value);
+        }
+        const { scopedArtifactFeedback } = await import('../lib/scoped-artifact-feedback.js');
+        ctx.print(
+          scopedArtifactFeedback(artifactId, values.get('--outcome'), values.get('--revision'))
+        );
+        return;
+      }
       printArtifactInfo(firstArg);
       return;
     },
@@ -524,7 +548,26 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       const { listScheduledPipelines, registerScheduledPipeline, unregisterScheduledPipeline } =
         await import('@agent/core/pipeline/pipeline-scheduler');
       if (subAction === 'list') {
-        const schedules = listScheduledPipelines();
+        const { projectScheduledPipelineStatus } =
+          await import('../lib/scoped-schedule-delivery.js');
+        const schedules = listScheduledPipelines().map(projectScheduledPipelineStatus);
+        if (hasCliFlag(ctx.args, '--json')) {
+          ctx.print({
+            schedules: schedules.map(
+              ({ id, name, enabled, trigger, lastRun, lastStatus, lastRunId, deliveryState }) => ({
+                id,
+                name,
+                enabled,
+                trigger,
+                lastRun,
+                lastStatus,
+                lastRunId,
+                deliveryState,
+              })
+            ),
+          });
+          return;
+        }
         if (schedules.length === 0) {
           printText('No scheduled pipelines.');
         } else {
@@ -536,11 +579,14 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
                 ? `cron: ${s.trigger.cron}`
                 : `interval: ${s.trigger.intervalMs}ms`;
             const lastRun = s.lastRun ?? 'never';
-            const lastResult = s.lastStatus ?? 'unrecorded';
+            const lastResult = s.deliveryState
+              ? (s.lastStatus ?? 'unrecorded') + '; delivery ' + s.deliveryState
+              : (s.lastStatus ?? 'unrecorded');
             printText(
               `${s.id} \u2014 ${s.name} [${s.actuator}] ${trigger} | configuration: ${configuration} | last run: ${lastRun} | last result: ${lastResult}`
             );
             printText(`   pipeline: ${s.pipelinePath}`);
+            if (s.lastRunId) printText(`   result: pnpm pipeline --result ${s.lastRunId}`);
           }
         }
       } else if (subAction === 'register') {

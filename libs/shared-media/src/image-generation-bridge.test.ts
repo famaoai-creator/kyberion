@@ -63,7 +63,8 @@ vi.mock('@agent/core/service/service-engine', () => ({
   executeServicePreset: mocks.executeServicePreset,
 }));
 
-vi.mock('@agent/core/tool/tool-runtime-registry', () => ({
+vi.mock('@agent/core/tool/tool-runtime-registry', async (load) => ({
+  ...(await load<typeof import('@agent/core/tool/tool-runtime-registry')>()),
   probeToolRuntime: mocks.probeToolRuntime,
 }));
 
@@ -745,6 +746,20 @@ describe('LocalFluxImageGenerationProvider', () => {
       available_commands: ['uvx'],
       reason: 'mocked tool runtime',
     });
+  });
+
+  it.each(['disabled', 'unsupported'])('does not launch a %s tool', async (selected_action) => {
+    mocks.probeToolRuntime.mockReturnValue({
+      selected_action,
+      selected_backend: null,
+      trial_backend: { kind: 'system', command: 'fixture-fallback', args: [] },
+    });
+    const result = await new LocalFluxImageGenerationProvider().generate({
+      prompt: 'Fixture request',
+      targetPath: 'active/shared/tmp/local-image.png',
+    });
+    expect(result).toMatchObject({ status: 'failed', error: `mflux_${selected_action}` });
+    expect(mocks.safeExecResult).not.toHaveBeenCalled();
   });
 
   it('invokes mflux via uvx and writes to the requested target path', async () => {

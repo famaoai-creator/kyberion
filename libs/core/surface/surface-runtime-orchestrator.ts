@@ -125,7 +125,7 @@ import type {
 import type { UserIntentFlow } from '../intent/intent-contract.js';
 import {
   parseExecutionFeedbackText,
-  recordExecutionFeedback,
+  submitExecutionFeedback,
   type ExecutionFeedbackInput,
 } from '../knowledge/execution-feedback.js';
 import { executionFeedbackScopeKey } from '../knowledge/execution-feedback-candidates.js';
@@ -812,6 +812,24 @@ function isScopedCliFeedbackContext(
   );
 }
 
+function assertFeedbackAdmission(
+  input: Pick<
+    SurfaceConversationInput,
+    'surface' | 'scope' | 'workAuthority' | 'isolation' | 'conversationKey'
+  >
+): void {
+  if (
+    input.workAuthority === 'ask_only' ||
+    input.isolation ||
+    (input.scope?.tenant_slug && !isScopedCliFeedbackContext(input))
+  ) {
+    throw new Error(
+      '[SURFACE_FEEDBACK_SCOPE_UNSUPPORTED] Feedback could not be saved in this conversation. Use the feedback command in an authorized selected scope.'
+    );
+  }
+  assertScopedSurfaceCapabilitySupported(input, 'shared_feedback_recording');
+}
+
 /**
  * IT-02: the reply locale of a turn — explicit request locale, else the
  * language the user wrote in, else the locale stored for the turn's scope,
@@ -864,16 +882,25 @@ async function runSurfaceConversationTurn(
       '[SURFACE_CLI_SCOPE_UNSUPPORTED] Scoped ask currently supports execution feedback only; use an explicitly scoped workflow for other work.'
     );
   }
-  const mayRecordFeedback = !askOnly && (!input.scope?.tenant_slug || scopedCliFeedback);
-  if (parsedExecutionFeedback && mayRecordFeedback) {
-    assertScopedSurfaceCapabilitySupported(input, 'shared_feedback_recording');
-    const record = recordExecutionFeedback(
-      bindExecutionFeedbackToTurn(input, parsedExecutionFeedback)
+  if (parsedExecutionFeedback) {
+    assertFeedbackAdmission(input);
+    const boundFeedback = bindExecutionFeedbackToTurn(input, parsedExecutionFeedback);
+    const {
+      feedback: record,
+      receipt,
+      improvement,
+      review_argv,
+    } = submitExecutionFeedback(
+      boundFeedback,
+      boundFeedback.scope || input.surface === 'cli' ? {} : undefined
     );
     recordFeedbackSignal(input, record);
     return {
       ...emptySurfaceResult(surfaceRuntimeData.buildFeedbackAcknowledgement(record)),
       executionFeedbackRecord: record,
+      executionFeedbackReceipt: receipt,
+      executionFeedbackReviewArgv: review_argv,
+      executionFeedbackImprovement: improvement,
       intentResolution: resolveIntentResolutionContract(input.surfaceText || input.query || '', {
         locale: input.locale,
         tier: input.scope?.tier,
@@ -1244,22 +1271,15 @@ async function runSurfaceMessageConversationTurn(
   input: SurfaceConversationMessageInput
 ): Promise<SurfaceConversationResult> {
   const scopedCliFeedback = isScopedCliFeedbackContext(input);
-  const feedback =
-    input.executionFeedback || (scopedCliFeedback ? parseExecutionFeedbackText(input.text) : null);
+  const feedback = input.executionFeedback || parseExecutionFeedbackText(input.text);
   if (scopedCliFeedback && !feedback) {
     throw new Error(
       '[SURFACE_CLI_SCOPE_UNSUPPORTED] Scoped ask currently supports execution feedback only; use an explicitly scoped workflow for other work.'
     );
   }
-  if (
-    feedback &&
-    input.workAuthority !== 'ask_only' &&
-    !input.isolation &&
-    input.conversationKey === undefined &&
-    (!input.scope?.tenant_slug || scopedCliFeedback)
-  ) {
-    // Validate before any background side effect, and never feed scoped
-    // feedback text to a reviewer that cannot preserve the complete scope.
+  if (feedback) {
+    // Validate before scheduling review. Feedback is a recording operation.
+    assertFeedbackAdmission(input);
     input = { ...input, executionFeedback: bindExecutionFeedbackToTurn(input, feedback) };
   }
   // Team Channel E: an isolated turn never feeds the background-review fork,
@@ -1274,7 +1294,7 @@ async function runSurfaceMessageConversationTurn(
     logger.warn(
       '[SURFACE_CONVERSATION_BACKGROUND_REVIEW_UNSUPPORTED] Automatic review cannot preserve viewer scope | next: use an explicitly scoped review workflow | evidence: conversationKey mode'
     );
-  } else if (!input.isolation && !scopedCliFeedback) {
+  } else if (!feedback && !input.isolation && !scopedCliFeedback) {
     await surfaceRuntimeData.startSurfaceBackgroundReview(input);
   }
   const result = await runSurfaceConversation(buildSurfaceConversationInput(input));

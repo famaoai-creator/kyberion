@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
 import { safeExistsSync, safeMkdir, safeReadFile, safeRmSync } from '../secure-io.js';
 import * as pathResolver from '../path-resolver.js';
@@ -46,7 +46,7 @@ const TENANT = `capg-${process.pid}`;
 const TENANT_B = `capb-${process.pid}`;
 const MISSION = `MSN-CAPG-${process.pid}`;
 const TASK_TEXT = 'secret task text for the confidential customer';
-const base = path.join(ROOT, 'active/shared/tmp/metrics-enforcement-aggregate-test');
+const base = path.join(ROOT, 'active/shared/tmp', `metrics-enforcement-aggregate-${process.pid}`);
 const metricsDir = path.join(base, 'metrics');
 const usageRoot = path.join(ROOT, RESOURCE_USAGE_LEDGER_ROOT);
 const executionRoot = path.join(ROOT, EXECUTION_METRICS_LEDGER_ROOT);
@@ -59,7 +59,13 @@ const collector = new MetricsCollector({
   // pointed at it below), so its costed appends update the spend cache.
   sharedLedger: true,
 });
-const ENV_KEYS = ['KYBERION_BASE_ROLE', 'MISSION_ROLE', 'KYBERION_TENANT', 'MISSION_ID'] as const;
+const ENV_KEYS = [
+  'KYBERION_BASE_ROLE',
+  'MISSION_ROLE',
+  'KYBERION_TENANT',
+  'MISSION_ID',
+  'VITEST_POOL_ID',
+] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 function setIdentity(persona: string, role?: string): void {
@@ -118,6 +124,12 @@ function seedConfidentialSpend(): void {
 }
 
 describe('governed enforcement aggregate over persona-gated metrics ledgers', () => {
+  beforeAll(() => {
+    // This suite asserts whole-ledger counts. Vitest reuses its normal pool
+    // number for unrelated files in the same run, so use this worker PID.
+    process.env.VITEST_POOL_ID = String(process.pid);
+  });
+
   beforeEach(() => {
     warnLines.length = 0;
     delete process.env.KYBERION_TENANT;

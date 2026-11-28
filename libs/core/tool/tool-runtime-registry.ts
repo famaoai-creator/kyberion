@@ -37,7 +37,8 @@ export type ToolRuntimeStatus = 'active' | 'shadow' | 'disabled';
 export type ToolRuntimePlatform = 'any' | 'darwin' | 'linux' | 'win32';
 export type ToolRuntimeBackendKind =
   'uvx' | 'uv' | 'pipx' | 'npx' | 'npm' | 'pnpm' | 'brew' | 'winget' | 'system';
-export type ToolRuntimeAction = 'run_trial' | 'run_installed' | 'install' | 'pin';
+export type ToolRuntimeAction =
+  'run_trial' | 'run_installed' | 'install' | 'pin' | 'disabled' | 'unsupported';
 
 export interface ToolRuntimeBackendCommand {
   kind: ToolRuntimeBackendKind;
@@ -108,6 +109,8 @@ export interface ToolRuntimeState {
   pinned_at?: string;
   provenance?: {
     action: string;
+    installation_origin?:
+      'managed_binary' | 'managed_python' | 'external_installer' | 'existing_runtime';
     command?: string;
     args?: string[];
     notes?: string;
@@ -132,7 +135,13 @@ export interface ToolRuntimeResolution {
 }
 
 export type ToolRuntimeLifecycleStage =
-  'trial' | 'approved_install' | 'installed' | 'pinned' | 'install_required' | 'unsupported';
+  | 'trial'
+  | 'approved_install'
+  | 'installed'
+  | 'pinned'
+  | 'install_required'
+  | 'unsupported'
+  | 'disabled';
 
 export interface ToolRuntimeInventoryItem {
   tool: ToolRuntimeRecord;
@@ -301,6 +310,18 @@ export function getToolRuntimeRecord(toolId?: string): ToolRuntimeRecord {
   );
 }
 
+export function toolRuntimeDisabledReason(toolId: string): string | undefined {
+  const tool = getToolRuntimeRecord(toolId);
+  if (tool.tool_id === toolId && tool.status === 'disabled')
+    return `[TOOL_RUNTIME_DISABLED] ${toolId} is disabled in the registry`;
+  return undefined;
+}
+
+export function assertToolRuntimeEnabled(toolId: string): void {
+  const reason = toolRuntimeDisabledReason(toolId);
+  if (reason) throw new Error(reason);
+}
+
 export function getToolRuntimeStatePath(toolId?: string): string {
   return statePathForTool(getToolRuntimeRecord(toolId));
 }
@@ -407,6 +428,7 @@ export function markToolRuntimePinned(
   provenance?: ToolRuntimeState['provenance']
 ): ToolRuntimeState {
   const tool = getToolRuntimeRecord(toolId);
+  const previous = readToolRuntimeState(tool.tool_id);
   const state: ToolRuntimeState = {
     version: STATE_VERSION,
     tool_id: tool.tool_id,
@@ -415,8 +437,15 @@ export function markToolRuntimePinned(
     command: tool.installed_backend?.command || tool.trial_backend.command,
     args: tool.installed_backend?.args || tool.trial_backend.args,
     managed_env_path: resolveManagedEnvPath(tool),
+    ...(previous?.installed_at ? { installed_at: previous.installed_at } : {}),
     pinned_at: nowIso(),
-    provenance: provenance || undefined,
+    provenance: provenance
+      ? {
+          ...provenance,
+          installation_origin:
+            provenance.installation_origin ?? previous?.provenance?.installation_origin,
+        }
+      : previous?.provenance,
   };
   writeToolRuntimeStateFile(state);
   return state;
@@ -435,6 +464,8 @@ function currentModeFromState(state: ToolRuntimeState | null): ToolRuntimeMode |
 }
 
 function resolveLifecycleStage(resolution: ToolRuntimeResolution): ToolRuntimeLifecycleStage {
+  if (resolution.selected_action === 'disabled' || resolution.selected_action === 'unsupported')
+    return resolution.selected_action;
   const currentState = currentModeFromState(resolution.state);
   if (currentState === 'installed') return 'installed';
   if (currentState === 'pinned') return 'pinned';
@@ -474,25 +505,28 @@ export function probeToolRuntime(
 ): ToolRuntimeResolution {
   const record = getToolRuntimeRecord(toolId);
   const state = readToolRuntimeState(record.tool_id);
-  const installBackend = resolveInstallBackend(record, platform);
-  if (!isSupportedPlatform(record, platform)) {
+  const disabled = record.status === 'disabled';
+  if (disabled || !isSupportedPlatform(record, platform)) {
     return {
       tool: record,
       state,
       requested_mode: requestedMode,
-      selected_action: 'install',
-      selected_backend: installBackend,
+      selected_action: disabled ? 'disabled' : 'unsupported',
+      selected_backend: null,
       trial_backend: record.trial_backend,
-      install_backend: installBackend,
-      installed_backend: record.installed_backend || null,
+      install_backend: null,
+      installed_backend: null,
       installed: false,
-      requires_install: true,
+      requires_install: false,
       managed_env_path: resolveManagedEnvPath(record),
       state_path: statePathForTool(record),
       available_commands: [],
-      reason: `tool runtime ${record.tool_id} is not supported on platform ${platform}`,
+      reason: disabled
+        ? `tool runtime ${record.tool_id} is disabled in the registry`
+        : `tool runtime ${record.tool_id} is not supported on platform ${platform}`,
     };
   }
+  const installBackend = resolveInstallBackend(record, platform);
   const selectedAction = resolveRequestedMode(requestedMode, record, state);
 
   let selectedBackend: ToolRuntimeBackendCommand | null = null;
@@ -584,7 +618,8 @@ export function resolveManagedBinaryArtifact(
   arch: string = process.arch
 ): ToolRuntimeManagedBinaryArtifact | null {
   const record = getToolRuntimeRecord(toolId);
-  if (record.tool_id !== toolId || !record.managed_binary) return null;
+  if (record.tool_id !== toolId || record.status === 'disabled' || !record.managed_binary)
+    return null;
   return record.managed_binary.artifacts[`${platform}-${arch}`] ?? null;
 }
 
@@ -595,7 +630,8 @@ export function resolveManagedBinaryPath(
   arch: string = process.arch
 ): string | null {
   const record = getToolRuntimeRecord(toolId);
-  if (record.tool_id !== toolId || !record.managed_binary) return null;
+  if (record.tool_id !== toolId || record.status === 'disabled' || !record.managed_binary)
+    return null;
   const managedEnvPath = resolveManagedEnvPath(record);
   const relativePath =
     record.managed_binary.artifacts[`${platform}-${arch}`]?.relative_path ??
@@ -625,6 +661,15 @@ export function resolveToolRuntimeAction(
   return probeToolRuntime(toolId, requestedMode).selected_action;
 }
 
+export function getToolRuntimeLaunchBackend(
+  resolution: ToolRuntimeResolution
+): ToolRuntimeBackendCommand | null {
+  return resolution.selected_action === 'run_trial' ||
+    resolution.selected_action === 'run_installed'
+    ? resolution.selected_backend
+    : null;
+}
+
 export function resolveToolRuntimeCommand(
   toolId?: string,
   requestedMode: ToolRuntimeMode = 'trial'
@@ -639,7 +684,7 @@ export function resolveToolRuntimeCommand(
  */
 export function locateManagedToolPythonBin(toolId: string): string | null {
   const record = getToolRuntimeRecord(toolId);
-  if (record.tool_id !== toolId) return null;
+  if (record.tool_id !== toolId || record.status === 'disabled') return null;
   for (const candidate of resolveManagedPythonCandidates(resolveManagedEnvPath(record))) {
     if (safeExistsSync(candidate)) return candidate;
   }
@@ -648,6 +693,8 @@ export function locateManagedToolPythonBin(toolId: string): string | null {
 
 export function resolveManagedToolPythonBin(toolId?: string): string | null {
   const resolution = probeToolRuntime(toolId, 'installed');
+  if (resolution.selected_action === 'disabled' || resolution.selected_action === 'unsupported')
+    return null;
   for (const candidate of resolveManagedPythonCandidates(resolution.managed_env_path)) {
     if (safeExistsSync(candidate)) return candidate;
   }

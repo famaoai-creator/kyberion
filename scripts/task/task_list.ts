@@ -2,16 +2,14 @@
 import * as path from 'node:path';
 import { getRegisteredEnv } from '@agent/core/foundation/env';
 import { pathResolver } from '@agent/core/path-resolver';
-import {
-  assertSafeRepositoryPath,
-  safeExistsSync,
-  safeLstat,
-  safeReaddir,
-} from '@agent/core/secure-io';
+import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '@agent/core/secure-io';
 import { defineScript, isDirectScript } from '../lib/harness.js';
-import { loadTaskScenario, type TaskScenario } from '../lib/task-scenario.js';
-
-const DEFAULT_SCENARIO_DIR = pathResolver.rootResolve('knowledge/product/task-scenarios');
+import {
+  listTaskScenarioFiles,
+  loadTaskScenario,
+  PRODUCT_TASK_SCENARIO_DIR,
+  type TaskScenario,
+} from '../lib/task-scenario.js';
 
 function resolveScenarioDir(): string {
   const override = (
@@ -19,20 +17,7 @@ function resolveScenarioDir(): string {
   )?.trim();
   return override
     ? assertSafeRepositoryPath(path.resolve(override), { allowMissingLeaf: true })
-    : DEFAULT_SCENARIO_DIR;
-}
-
-function loadScenarioFiles(scenarioDir = resolveScenarioDir()): string[] {
-  const safeScenarioDir = assertSafeRepositoryPath(scenarioDir, { allowMissingLeaf: true });
-  if (!safeExistsSync(safeScenarioDir) || !safeLstat(safeScenarioDir).isDirectory()) {
-    return [];
-  }
-
-  return safeReaddir(safeScenarioDir)
-    .filter((entry) => entry.endsWith('.json'))
-    .map((entry) => assertSafeRepositoryPath(path.join(safeScenarioDir, entry)))
-    .filter((filePath) => safeLstat(filePath).isFile())
-    .sort((left, right) => left.localeCompare(right));
+    : PRODUCT_TASK_SCENARIO_DIR;
 }
 
 function loadScenario(filePath: string): TaskScenario {
@@ -90,7 +75,7 @@ function formatScenarioSummary(scenario: TaskScenario): string[] {
 }
 
 export function listTaskScenarios(scenarioDir = resolveScenarioDir()): TaskScenario[] {
-  const files = loadScenarioFiles(scenarioDir);
+  const files = listTaskScenarioFiles(scenarioDir);
   return files.map(loadScenario);
 }
 

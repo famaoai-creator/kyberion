@@ -277,6 +277,8 @@ const routes: readonly LifecycleRoute[] = [
     inspection_commands: [
       'pnpm kyberion service setup',
       'pnpm kyberion tool setup --list',
+      'pnpm kyberion tool setup --inventory --tool <id>',
+      'pnpm kyberion tool setup --retire-plan --tool <id>',
       'pnpm kyberion service preflight --help',
     ],
     actions: [
@@ -286,7 +288,7 @@ const routes: readonly LifecycleRoute[] = [
       },
     ],
     check:
-      'Repeat the relevant setup or status check. Installation, selection, and provider authentication have separate results.',
+      'Use tool setup --inventory to see the recorded lifecycle. Use tool setup --tool <id> without --apply to verify local availability after installation. For shared tool dependencies, use the scope offboarding guide to review tenant access separately.',
   },
   {
     id: 'model',
@@ -475,8 +477,10 @@ const routes: readonly LifecycleRoute[] = [
   {
     id: 'pipeline',
     title: 'Pipeline execution and acceptance',
-    use_when: 'Run a repeatable workflow or recover an unfinished pipeline acceptance.',
+    use_when:
+      'Find the result of a run, run a repeatable workflow, or recover a pending acceptance.',
     inspection_commands: [
+      'pnpm pipeline --result <run-id> --json',
       'pnpm kyberion pipeline accept --pipeline <path> --intent <intent-id> --run-id <run-id> --tier <tier> --approval-id <approval-id> --status',
       'pnpm pipeline --help',
       'pnpm kyberion examples <actuator>',
@@ -529,13 +533,13 @@ const routes: readonly LifecycleRoute[] = [
     title: 'WorkItem ownership and handoff',
     use_when: 'Find assigned work, recover its context, claim an available item, or hand it off.',
     inspection_commands: [
-      'pnpm onboarding:context show --customer-slug <customer-slug> --json',
       'pnpm kyberion work list-items --tenant-slug <tenant-slug> --top-level',
       'pnpm kyberion work session-summary --item-id <item-id> --tenant-slug <tenant-slug> --json',
+      'pnpm onboarding:context show --customer-slug <customer-slug> --json',
       'pnpm kyberion work --help',
     ],
     inspection_note:
-      'Check the customer binding first. If it is absent, open the tenant guide to preview the bind and verify the tenant context. Run the summary from the matching authorized execution context. The tenant flag cross-checks that context.',
+      'List WorkItems from the matching authorized tenant context and open the item summary for its owner and artifacts. If the customer binding is unclear or absent, inspect it with onboarding context and use the tenant guide to preview a bind.',
     related_domains: ['tenant', 'project', 'task', 'mission', 'artifact', 'workspace'],
     actions: [
       {

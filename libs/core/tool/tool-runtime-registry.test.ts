@@ -1,16 +1,19 @@
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
+import { venvPythonCandidates } from '../platform-facts.js';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
 import {
   clearToolRuntimeState,
   findInstalledManagedBinary,
   getToolRuntimeRecord,
+  getToolRuntimeLaunchBackend,
   getToolRuntimeInventoryItem,
   getToolRuntimeRegistry,
   getToolRuntimeStatePath,
   loadToolRuntimeStateAtPath,
   markToolRuntimeInstalled,
+  markToolRuntimePinned,
   listToolRuntimeInventory,
   probeToolRuntime,
   resolveManagedBinaryArtifact,
@@ -18,6 +21,7 @@ import {
   resolveManagedToolPythonBin,
   _resetToolRuntimeRegistryCacheForTests,
 } from './tool-runtime-registry.js';
+import { isExternalToolBinResolvable, resolveExternalToolBin } from './tool-binary-resolvers.js';
 import { _resetToolRuntimePolicyCacheForTests } from './tool-runtime-policy.js';
 
 vi.mock('../secure-io.js', async () => {
@@ -500,6 +504,35 @@ describe('tool runtime registry', () => {
     }
   });
 
+  it('retains the recorded installation origin and date when a runtime is pinned', () => {
+    const installed = markToolRuntimeInstalled('mflux', {
+      action: 'setup',
+      installation_origin: 'managed_python',
+    });
+    markToolRuntimePinned('mflux', { action: 'pin' });
+    expect(getToolRuntimeInventoryItem('mflux', 'installed', 'darwin').state).toMatchObject({
+      status: 'pinned',
+      installed_at: installed.installed_at,
+      provenance: { action: 'pin', installation_origin: 'managed_python' },
+    });
+  });
+
+  it('reports a different host platform as unsupported even when an install is recorded', () => {
+    markToolRuntimeInstalled('mflux');
+    const resolution = probeToolRuntime('mflux', 'approved_install', 'win32');
+    expect(resolution).toMatchObject({
+      selected_action: 'unsupported',
+      selected_backend: null,
+      install_backend: null,
+      requires_install: false,
+      state: { status: 'installed' },
+    });
+    expect(getToolRuntimeLaunchBackend(resolution)).toBeNull();
+    expect(getToolRuntimeInventoryItem('mflux', 'installed', 'win32').lifecycle_stage).toBe(
+      'unsupported'
+    );
+  });
+
   it('exposes an install plan when explicitly requested', () => {
     const resolution = probeToolRuntime('mflux', 'approved_install', 'darwin');
     expect(resolution.selected_action).toBe('install');
@@ -527,21 +560,13 @@ describe('tool runtime registry', () => {
   });
 
   it('resolves the managed python binary when present on disk', () => {
-    const runtimeRoot = path.join(
-      managedRoot,
-      'tool-runtimes',
-      'mlx-audio',
-      process.platform === 'win32' ? 'Scripts' : 'bin'
-    );
-    safeMkdir(runtimeRoot, { recursive: true });
-    const pythonName = process.platform === 'win32' ? 'python.exe' : 'python';
-    safeWriteFile(path.join(runtimeRoot, pythonName), '', { encoding: 'utf8' });
+    const [pythonPath] = venvPythonCandidates(path.join(managedRoot, 'tool-runtimes', 'agy-sdk'));
+    safeMkdir(path.dirname(pythonPath), { recursive: true });
+    safeWriteFile(pythonPath, '', { encoding: 'utf8' });
 
-    expect(resolveManagedToolPythonBin('mlx_audio')).toBe(path.join(runtimeRoot, pythonName));
-    markToolRuntimeInstalled('mlx_audio');
-    expect(probeToolRuntime('mlx_audio', 'installed', 'darwin').selected_backend?.command).toBe(
-      path.join(runtimeRoot, pythonName)
-    );
+    expect(resolveManagedToolPythonBin('agy_sdk')).toBe(pythonPath);
+    markToolRuntimeInstalled('agy_sdk');
+    expect(probeToolRuntime('agy_sdk', 'installed').selected_backend?.command).toBe(pythonPath);
   });
 
   function addManagedBinaryTool(relativePath = 'bin/panda'): void {
@@ -589,6 +614,33 @@ describe('tool runtime registry', () => {
     safeWriteFile(path.join(binDir, 'panda'), '', { encoding: 'utf8' });
     expect(findInstalledManagedBinary('panda')).toBe(path.join(binDir, 'panda'));
     expect(findInstalledManagedBinary('unknown-tool')).toBeNull();
+  });
+
+  it('blocks all governed launch paths for a disabled registered tool', () => {
+    addManagedBinaryTool('bin/panda');
+    const original = String(safeReadFile(registryPath, { encoding: 'utf8' }));
+    const overlay = JSON.parse(original);
+    overlay.tools.find((tool: { tool_id: string }) => tool.tool_id === 'panda').status = 'disabled';
+    safeWriteFile(registryPath, JSON.stringify(overlay), { encoding: 'utf8' });
+    _resetToolRuntimeRegistryCacheForTests();
+
+    expect(probeToolRuntime('panda', 'approved_install')).toMatchObject({
+      selected_action: 'disabled',
+      selected_backend: null,
+      install_backend: null,
+      requires_install: false,
+    });
+    expect(getToolRuntimeInventoryItem('panda', 'installed').lifecycle_stage).toBe('disabled');
+    expect(resolveManagedBinaryArtifact('panda')).toBeNull();
+    expect(findInstalledManagedBinary('panda')).toBeNull();
+    expect(resolveManagedToolPythonBin('panda')).toBeNull();
+    expect(isExternalToolBinResolvable({ toolId: 'panda', envNames: [], binary: 'panda' })).toBe(
+      false
+    );
+    expect(() => resolveExternalToolBin('panda', [], 'panda')).toThrow('[TOOL_RUNTIME_DISABLED]');
+    safeWriteFile(registryPath, original, { encoding: 'utf8' });
+    _resetToolRuntimeRegistryCacheForTests();
+    expect(resolveExternalToolBin('panda', [], 'panda')).toBe('panda');
   });
 
   it('rejects a managed binary relative path that climbs out of the managed env', () => {

@@ -115,6 +115,14 @@ describe('process-actuator lifecycle identity', () => {
         (result as Record<string, unknown>).pidStartMarker === undefined ||
           typeof (result as Record<string, unknown>).pidStartMarker === 'string'
       ).toBe(true);
+      const pid = Number((result as Record<string, unknown>).pid);
+      await expect(handleAction({ action: 'stop', params: { resourceId } })).resolves.toMatchObject(
+        {
+          status: 'stopped',
+          pid,
+        }
+      );
+      expect(() => process.kill(pid, 0)).toThrow();
     } finally {
       await handleAction({ action: 'stop', params: { resourceId } });
       runtimeSupervisor.unregister(resourceId);

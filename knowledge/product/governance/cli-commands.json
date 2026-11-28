@@ -2498,6 +2498,17 @@
       "group": "inspect"
     },
     {
+      "id": "script.dot.feedback",
+      "module": "scripts/dot/dot_charters.ts",
+      "command": "dot feedback",
+      "args": ["feedback"],
+      "noun": "dot",
+      "verb": "feedback",
+      "audience": "operator",
+      "description": "cli_cmd_script_dot_feedback",
+      "group": "operate"
+    },
+    {
       "id": "script.dot.outcomes",
       "module": "scripts/dot/dot_charters.ts",
       "command": "dot outcomes",

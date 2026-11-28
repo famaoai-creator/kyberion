@@ -26,6 +26,8 @@
  */
 
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
+import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { logger } from '@agent/core/core';
 import { readConfiguredActorIdentity } from '@agent/core/identity-context-bridge';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -41,12 +43,17 @@ import {
   getSchedulesDueNow,
   claimScheduledPipelineRun,
   completeScheduledPipelineRun,
+  reconcileSuspendedScheduledRun,
   describeScheduledRunFailure,
   listOperatorExcludedSchedules,
   listScheduledPipelines,
+  scheduleAllowedByOperator,
+  scheduleExplicitlyOptedIn,
 } from '@agent/core/pipeline/pipeline-scheduler';
 import {
   enqueueChronosDelivery,
+  resumableChronosDelivery,
+  scopeChronosDeliveryContext,
   validateChronosDeliveryTarget,
 } from '@agent/core/chronos-delivery';
 import {
@@ -66,7 +73,7 @@ import { loadReasoningBackendPolicy } from '@agent/core/reasoning/reasoning-back
 import { findValidProjectTrustApproval } from '@agent/core/project/project-trust';
 import type { ChronosDeliveryTarget } from '@agent/core/chronos-delivery';
 import { readValidatedPipelineAdf } from '../refactor/adf-input.js';
-import { runSteps } from '../run_pipeline.js';
+import { executePipelineFile } from '../run_pipeline.js';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import {
   syncScheduleRegistry,
@@ -593,11 +600,11 @@ export function requirePersonalPipelineTrust(
   return approvalId;
 }
 
-async function runTenantPipelineInChild(
-  scope: Extract<ChronosPipelineScope, { kind: 'tenant' }>,
+async function runScopedPipelineInChild(
+  scope: Extract<ChronosPipelineScope, { kind: 'tenant' | 'personal' }>,
   projectTrustApprovalId: string,
-  runtimeEnv: Record<string, string>
-): Promise<'succeeded' | 'failed'> {
+  env: Record<string, string>
+): Promise<{ status: 'succeeded' | 'suspended'; runId: string }> {
   const root = pathResolver.rootDir();
   const result = await safeExecResultAsync(
     process.execPath,
@@ -607,60 +614,27 @@ async function runTenantPipelineInChild(
       scope.relative,
       '--project-trust-approval',
       projectTrustApprovalId,
+      '--json',
+      '--quiet',
     ],
-    {
-      cwd: root,
-      env: buildTenantRunEnv(scope.tenant_slug, runtimeEnv),
-      timeoutMs: TENANT_RUN_TIMEOUT_MS,
-    }
+    { cwd: root, env, timeoutMs: TENANT_RUN_TIMEOUT_MS }
   );
-  if (result.status !== 0) {
-    const tail = `${result.stderr || ''}${result.stdout || ''}`
-      .trim()
-      .split('\n')
-      .slice(-5)
-      .join(' | ');
-    logger.error(
-      `[CHRONOS] tenant run ${scope.relative} exited ${String(result.status)}: ${tail.slice(0, 600)}`
+  if (result.status !== 0)
+    throw new Error(
+      `[CHRONOS] ${scope.kind} pipeline exited ${String(result.status)}: ${scope.relative}`
     );
-    return 'failed';
-  }
-  return 'succeeded';
-}
-
-async function runPersonalPipelineInChild(
-  scope: Extract<ChronosPipelineScope, { kind: 'personal' }>,
-  projectTrustApprovalId: string,
-  runtimeEnv: Record<string, string>
-): Promise<'succeeded' | 'failed'> {
-  const root = pathResolver.rootDir();
-  const result = await safeExecResultAsync(
-    process.execPath,
-    [
-      path.join(root, 'dist/scripts/run_pipeline.js'),
-      '--input',
-      scope.relative,
-      '--project-trust-approval',
-      projectTrustApprovalId,
-    ],
-    {
-      cwd: root,
-      env: buildPersonalRunEnv(runtimeEnv),
-      timeoutMs: TENANT_RUN_TIMEOUT_MS,
-    }
-  );
-  if (result.status !== 0) {
-    const tail = `${result.stderr || ''}${result.stdout || ''}`
-      .trim()
-      .split('\n')
-      .slice(-5)
-      .join(' | ');
-    logger.error(
-      `[CHRONOS] personal run ${scope.relative} exited ${String(result.status)}: ${tail.slice(0, 600)}`
-    );
-    return 'failed';
-  }
-  return 'succeeded';
+  const receipt = parseSafeJsonInput(result.stdout.trim(), 'scheduled pipeline run receipt') as {
+    status?: unknown;
+    run_id?: unknown;
+  } | null;
+  if (
+    !receipt ||
+    (receipt.status !== 'succeeded' && receipt.status !== 'suspended') ||
+    typeof receipt.run_id !== 'string' ||
+    !receipt.run_id
+  )
+    throw new Error('[CHRONOS] Scheduled pipeline returned an invalid run receipt');
+  return { status: receipt.status, runId: receipt.run_id };
 }
 
 /**
@@ -849,6 +823,27 @@ export async function runTickWithHeartbeat(
   }
 }
 
+function scopedScheduleDeliveryHash(
+  schedule: ReturnType<typeof listScheduledPipelines>[number],
+  scope: Parameters<typeof resumableChronosDelivery>[2]
+) {
+  if (!schedule.deliver_to) return undefined;
+  try {
+    return resumableChronosDelivery(
+      schedule.name,
+      schedule.deliver_to as ChronosDeliveryTarget,
+      scope
+    )?.binding;
+  } catch {
+    return undefined;
+  }
+}
+
+function personalScheduleOwner() {
+  const id = getRegisteredEnvText('KYBERION_NHI_ID')?.trim();
+  return id ? { id, hash: createHash('sha256').update(id).digest('hex') } : undefined;
+}
+
 async function tickAsLeader(): Promise<void> {
   const now = new Date();
   // Await-state resume scan runs on every tick — a suspended pipeline has no
@@ -870,6 +865,96 @@ async function tickAsLeader(): Promise<void> {
     logger.warn(
       `[CHRONOS] await-state sweep failed: ${error instanceof Error ? error.message : error}`
     );
+  }
+  const { loadPipelineRunJournal } = await import('@agent/core/pipeline/pipeline-run-journal');
+  for (const schedule of listScheduledPipelines()) {
+    const runId = schedule.lastRunId;
+    if (schedule.lastStatus !== 'suspended' || !runId) continue;
+    try {
+      const scope = assertChronosPipelinePath(resolveScheduledPipelinePath(schedule));
+      const personal = scope.kind === 'personal';
+      const owner = personal ? personalScheduleOwner() : undefined;
+      if (personal && (!owner || owner.hash !== schedule.lastRunOwnerHash)) continue;
+      if (isTenantChronosScope(scope)) assertRegisteredTenantPipeline(scope);
+      const tenantSlug = isTenantChronosScope(scope) ? scope.tenant_slug : undefined;
+      const tier = personal
+        ? ('personal' as const)
+        : tenantSlug
+          ? ('confidential' as const)
+          : ('public' as const);
+      const journal = withExecutionContext(
+        personal
+          ? CHRONOS_PERSONAL_RUNNER_ROLE
+          : tenantSlug
+            ? CHRONOS_TENANT_RUNNER_ROLE
+            : 'chronos_gateway',
+        () => loadPipelineRunJournal(runId, undefined, { tier, tenantSlug }),
+        undefined,
+        tenantSlug ?? ''
+      );
+      if (
+        journal.started?.input_path.replaceAll('\\', '/') !== scope.relative ||
+        journal.started.execution_authority?.scope.tenant_slug !== tenantSlug ||
+        journal.started.execution_authority?.scope.tier !== tier ||
+        (personal && journal.started.execution_authority.nhi_id !== owner?.id)
+      )
+        continue;
+      const result = journal.finished?.status;
+      if (result !== 'succeeded' && result !== 'failed') continue;
+      let deliveryReceipt: { binding: string; messageId: string } | undefined;
+      if (result === 'succeeded' && schedule.deliver_to) {
+        if (
+          schedule.runLock ||
+          !schedule.lastRunDeliveryHash ||
+          !scheduleAllowedByOperator(schedule.id) ||
+          (!schedule.enabled && !(schedule.optIn && scheduleExplicitlyOptedIn(schedule.id)))
+        )
+          continue;
+        const deliveryScope =
+          scope.kind === 'repository'
+            ? undefined
+            : {
+                scope_kind: tenantSlug ? ('tenant' as const) : ('system' as const),
+                tier,
+                tenant_slug: tenantSlug,
+                nhi_id: owner?.id,
+              };
+        const delivery = resumableChronosDelivery(
+          schedule.name,
+          schedule.deliver_to as ChronosDeliveryTarget,
+          deliveryScope
+        );
+        if (!delivery || delivery.binding !== schedule.lastRunDeliveryHash) continue;
+        const deliveryContext = scopeChronosDeliveryContext(
+          delivery.contextKeys,
+          journal.completed_nodes.values()
+        );
+        if (!deliveryContext) continue;
+        const messageId = withExecutionContext(
+          tenantSlug ? CHRONOS_TENANT_RUNNER_ROLE : 'chronos_gateway',
+          () =>
+            enqueueChronosDelivery({
+              scheduleId: schedule.id,
+              pipelineName: schedule.name,
+              runId,
+              status: 'succeeded',
+              context: deliveryContext,
+              scope: deliveryScope,
+              target: delivery.target,
+            }),
+          undefined,
+          tenantSlug ?? ''
+        );
+        deliveryReceipt = { binding: delivery.binding, messageId };
+      }
+      reconcileSuspendedScheduledRun(schedule.id, runId, result, {
+        now,
+        ownerHash: owner?.hash,
+        deliveryReceipt,
+      });
+    } catch {
+      logger.debug(`[CHRONOS] suspended schedule reconciliation deferred: ${schedule.id}`);
+    }
   }
   const due = getSchedulesDueNow(undefined, now);
   if (due.length === 0) return;
@@ -917,12 +1002,27 @@ async function tickAsLeader(): Promise<void> {
             const trustApprovalId = requirePersonalPipelineTrust(scope);
             const { adf: personalAdf } = readScheduledPipelineAdf(resolvedPipelinePath);
             const runtimeEnv = resolvePersonalRuntimeEnv(scope, personalAdf?.runtime);
-            const status = await runPersonalPipelineInChild(scope, trustApprovalId, runtimeEnv);
-            if (status === 'failed') {
-              throw new Error(`personal pipeline run failed (${scope.relative})`);
-            }
-            completeScheduledPipelineRun(scheduled.id, runToken, 'succeeded', { now });
-            logger.info(`[CHRONOS] ✓ ${scheduled.id}: succeeded (personal)`);
+            const owner = personalScheduleOwner();
+            const receipt = await runScopedPipelineInChild(scope, trustApprovalId, {
+              ...buildPersonalRunEnv(runtimeEnv),
+              ...(owner ? { KYBERION_NHI_ID: owner.id } : {}),
+            });
+            const scheduleDelivery = scopedScheduleDeliveryHash(scheduled, {
+              tier: 'personal',
+              nhi_id: owner?.id,
+            });
+            completeScheduledPipelineRun(
+              scheduled.id,
+              runToken,
+              scheduled.deliver_to ? 'suspended' : receipt.status,
+              {
+                now,
+                deliveryHash: scheduleDelivery,
+                runId: receipt.runId,
+                ownerHash: owner?.hash,
+              }
+            );
+            logger.info(`[CHRONOS] ${scheduled.id}: ${receipt.status} (personal)`);
             return `cron-run:${runToken}`;
           }
           if (isTenantChronosScope(scope)) {
@@ -932,13 +1032,28 @@ async function tickAsLeader(): Promise<void> {
             const trustApprovalId = requireTenantPipelineTrust(scope);
             const { adf: tenantAdf } = readScheduledPipelineAdf(resolvedPipelinePath);
             const runtimeEnv = resolveTenantRuntimeEnv(scope, tenantAdf.runtime);
-            const status = await runTenantPipelineInChild(scope, trustApprovalId, runtimeEnv);
-            if (status === 'failed') {
-              // The catch below records the failure and raises the ops alert.
-              throw new Error(`tenant pipeline run failed (${scope.relative})`);
-            }
-            completeScheduledPipelineRun(scheduled.id, runToken, 'succeeded', { now });
-            logger.info(`[CHRONOS] ✓ ${scheduled.id}: succeeded (tenant ${scope.tenant_slug})`);
+            const receipt = await runScopedPipelineInChild(
+              scope,
+              trustApprovalId,
+              buildTenantRunEnv(scope.tenant_slug, runtimeEnv)
+            );
+            const scheduleDelivery = scopedScheduleDeliveryHash(scheduled, {
+              tier: 'confidential',
+              tenant_slug: scope.tenant_slug,
+            });
+            completeScheduledPipelineRun(
+              scheduled.id,
+              runToken,
+              scheduled.deliver_to ? 'suspended' : receipt.status,
+              {
+                now,
+                deliveryHash: scheduleDelivery,
+                runId: receipt.runId,
+              }
+            );
+            logger.info(
+              `[CHRONOS] ${scheduled.id}: ${receipt.status} (tenant ${scope.tenant_slug})`
+            );
             return `cron-run:${runToken}`;
           }
           const adf = readValidatedPipelineAdf(resolvedPipelinePath, {
@@ -953,9 +1068,11 @@ async function tickAsLeader(): Promise<void> {
           // runs of different schedules can overlap in this process, and
           // secure-io child processes never inherit non-allowlisted env.
           const runScheduledSteps = () =>
-            runSteps(
-              adf.steps,
-              {
+            executePipelineFile(resolvedPipelinePath, {
+              trustResolved: true,
+              hasHuman: false,
+              journalRunId: runToken,
+              context: {
                 ...(scheduled.context ?? {}),
                 ...(adf.context ?? {}),
                 cron_runtime_context: {
@@ -969,8 +1086,7 @@ async function tickAsLeader(): Promise<void> {
                   ],
                 },
               },
-              { pipelinePath: resolvedPipelinePath, runId: deliveryId }
-            );
+            });
           const sovereign = sovereignPersonaFor(scheduled.id);
           // Repository-lane schedules are system jobs: clear the operator's
           // ambient tenant binding (scope.env / KYBERION_TENANT) so tenant
@@ -983,13 +1099,24 @@ async function tickAsLeader(): Promise<void> {
             ? await withExecutionContextAsync('chronos_gateway', runScheduledSteps, sovereign, '')
             : await withExecutionContextAsync('chronos_gateway', runScheduledSteps, undefined, '');
 
+          let deliveryHash: string | undefined;
+          if (result.status === 'suspended' && scheduled.deliver_to) {
+            try {
+              deliveryHash = resumableChronosDelivery(
+                scheduled.name,
+                scheduled.deliver_to as ChronosDeliveryTarget
+              )?.binding;
+            } catch {
+              logger.debug(`[CHRONOS] resumed delivery binding unavailable: ${scheduled.id}`);
+            }
+          }
           let deliverySucceeded = true;
           if (result.status === 'succeeded' && scheduled.deliver_to) {
             try {
               const messageId = enqueueChronosDelivery({
                 scheduleId: scheduled.id,
                 pipelineName: scheduled.name,
-                runId: deliveryId,
+                runId: result.runId ?? deliveryId,
                 status: result.status,
                 context: result.context,
                 target: validateChronosDeliveryTarget(
@@ -1021,11 +1148,19 @@ async function tickAsLeader(): Promise<void> {
           completeScheduledPipelineRun(
             scheduled.id,
             runToken,
-            result.status === 'succeeded' && deliverySucceeded ? 'succeeded' : 'failed',
+            result.status === 'suspended'
+              ? 'suspended'
+              : result.status === 'succeeded'
+                ? deliverySucceeded
+                  ? 'succeeded'
+                  : 'delivery_failed'
+                : 'failed',
             {
               now,
+              runId: result.runId,
+              deliveryHash,
               error:
-                result.status !== 'succeeded'
+                result.status === 'failed'
                   ? describeScheduledRunFailure(result.results)
                   : deliverySucceeded
                     ? undefined

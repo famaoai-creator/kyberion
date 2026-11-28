@@ -74,7 +74,10 @@ describe('member API sweep', () => {
         : /frontDeskFetch\s*\(\s*[`'"]([^`'"]*)[`'"]/g;
       let match: RegExpExecArray | null;
       while ((match = re.exec(source))) {
-        const literal = match[1].replace(/\$\{.*$/, '').replace(/[?#].*$/, '');
+        const literal = match[1]
+          .replace(/\/\$\{[^}]*\}/g, '/sample-id')
+          .replace(/\$\{.*$/, '')
+          .replace(/[?#].*$/, '');
         if (!literal.startsWith('/api/')) continue;
         const probe = literal.endsWith('/') ? literal + 'sample-id' : literal;
         if (!isFrontDeskMemberApiPath(probe)) {

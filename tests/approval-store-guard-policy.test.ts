@@ -141,6 +141,17 @@ describe('vitest-run-id globalSetup', () => {
     expect(safeExistsSync(path.join(dir('1000-outer'), 'pool-1'))).toBe(true);
   });
 
+  it('removes only live-state pools whose run belongs to this main process', () => {
+    const base = path.join(root, 'active/shared/runtime/vitest-live');
+    const removed = ['pool-1-run-4242-a1', 'pool-2-run-4242-a1', 'pool-1-run-4242-b2'];
+    const preserved = ['pool-1-run-42421-a1', 'pool-1-run-1000-outer', 'pool-1'];
+    for (const name of [...removed, ...preserved])
+      safeMkdir(path.join(base, name), { recursive: true });
+    removeOwnRunDirs(root, 4242);
+    for (const name of removed) expect(safeExistsSync(path.join(base, name))).toBe(false);
+    for (const name of preserved) expect(safeExistsSync(path.join(base, name))).toBe(true);
+  });
+
   it('matches the nonce format vitest.config.mts sets', () => {
     const config = safeReadFile(pathResolver.rootResolve('vitest.config.mts'), {
       encoding: 'utf8',

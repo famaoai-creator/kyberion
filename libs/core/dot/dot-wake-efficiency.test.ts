@@ -131,7 +131,7 @@ describe('idle cron wake pre-check', () => {
 
   it('wakes on new operator feedback since the last real wake', async () => {
     await wakeAt(CHARTER, at(0));
-    const deps = { rootDir: TEST_ROOT, now: () => at(0.5) };
+    const deps = { rootDir: TEST_ROOT, now: () => at(0.5), scope: CHARTER.scope };
     recordDotFeedback(
       {
         dot_id: CHARTER.dot_id,

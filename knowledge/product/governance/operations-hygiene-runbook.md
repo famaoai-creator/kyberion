@@ -944,6 +944,15 @@ only at debug.
 
 ## §5 Tests: pollution and host dependencies
 
+The shared live-state test sandbox includes both the Vitest pool and run ID.
+Whole-ledger metrics fixtures also use the worker PID as their pool identifier.
+This keeps rows written by other test files in the same run out of exact
+ledger-count assertions while preserving the production tier and tenant guards.
+Adjacent or consecutive invocations reuse pool numbers. Retain the run ID in
+test subprocess environments so they use the same isolated run partition.
+When a broad test disagrees with a clean single-suite run, inspect the recorded
+fixture provenance before attributing the failure to product code.
+
 Before entering an exact-path resource scope, initialize any test-owned sandbox ancestor directories in fixture setup. A narrow capability may create its admitted leaf directories, never missing ancestors outside its grant. Verify a fresh sandbox as well as a warmed one; `scripts/pipeline/pipeline_promote.resource-boundary.test.ts` covers journal setup without weakening the runtime guard.
 
 Production source inventories must exclude runtime storage roots before traversing
@@ -2580,6 +2589,11 @@ Bind the browser report to the selected provider and mission. Invalidate it imme
 Regression gates: discussion-readiness, Discussion readiness/execution HTTP routes, readiness controller and panel markup tests, plus Discussion/Presence and package-boundary suites. Cover authorization/tier/tenant/mission denial, missing versus unreadable executables, guarded and missing artifact ancestors, policy failures with zero room creation, malformed reports, stale/overlapping requests and explicit unverified live behavior. These mocked and server-rendered checks do not certify a live provider or a rendered browser journey.
 
 ## Delegated authority facts and learned autonomy
+
+First-job diagnostics retain their own execution and artifact-verification receipts.
+Only operational Dot pipeline outcomes may contribute to the tenant's learned
+autonomy, so a diagnostic success or a diagnostic blocked during publication
+cannot change the tenant's autonomy decision.
 
 External actuator admission and execution are separate evidence. Service and
 meeting boundaries use `external-operation.ts`; install the owner authority

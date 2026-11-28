@@ -13,6 +13,7 @@ import { withExecutionContext } from '@agent/core/authority';
 import type { DueDotTrigger } from '@agent/core/dot/dot-runtime';
 import type { TriggerReceipt } from '@agent/core/trigger-runner';
 import { isDurableEventKey, reconcileEventRunnerTerminal } from '@agent/core/dot/dot-event-intake';
+import { DOT_INTAKE_NOTIFICATION_STEP } from './dot_intake_notification_step.js';
 import { createLogger } from '@agent/core/logger';
 import { distillDotMemory } from '@agent/core/dot/dot-memory';
 import { measureActiveDotKeyResults, runAsDotCharter } from '@agent/core/dot/dot-key-results';
@@ -123,6 +124,7 @@ DOT_SUPERVISOR_STEPS.push({
 DOT_SUPERVISOR_STEPS.push(FRONT_DESK_EXECUTION_SUPERVISOR_STEP);
 DOT_SUPERVISOR_STEPS.push(DOT_CONTINUOUS_OPERATIONS_SUPERVISOR_STEP);
 DOT_SUPERVISOR_STEPS.push(DOT_EXECUTOR_SUPERVISOR_STEP);
+DOT_SUPERVISOR_STEPS.push(DOT_INTAKE_NOTIFICATION_STEP);
 
 // DL-04 outcome checks: schedule new done results, evaluate the due ones (each dot isolated)
 const outcomesCircuit = new DotSupervisorStepCircuit('dot-outcomes');

@@ -17,7 +17,8 @@ import { inspectCodexAccount } from './onboarding_codex_account.js';
 
 export type AccountProvider = keyof typeof accountProbes;
 
-export type AccountProbeFailure = 'timeout' | 'output_limit';
+export type AccountProbeFailure =
+  'timeout' | 'output_limit' | 'interactive_required' | 'terminal_unavailable' | 'terminal_exited';
 
 type AccountFields = {
   account_failure?: AccountProbeFailure;
@@ -61,6 +62,8 @@ function probeFailure(error: unknown): AccountProbeFailure | undefined {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   if (code === 'ETIMEDOUT') return 'timeout';
   if (code === 'ENOBUFS') return 'output_limit';
+  if (code === 'PTY_UNAVAILABLE') return 'terminal_unavailable';
+  if (code === 'PTY_EXITED') return 'terminal_exited';
   return undefined;
 }
 
@@ -76,15 +79,22 @@ async function readTerminal<T>(
   inspect: (output: string, write: (input: string) => void) => T | null | undefined
 ): Promise<T | null> {
   assertGovernedExec(binary, args);
-  const { spawn } = await import('node-pty');
-  return new Promise((resolve, reject) => {
-    const terminal = spawn(binary, args, {
+  let terminal: import('node-pty').IPty;
+  try {
+    const { spawn } = await import('node-pty');
+    terminal = spawn(binary, args, {
       cwd: tmpdir(),
       env: buildSafeExecEnv({ TERM: 'xterm-256color' }),
       name: 'xterm-256color',
       cols: 100,
       rows: 30,
     });
+  } catch {
+    throw Object.assign(new Error('Could not open the account probe terminal'), {
+      code: 'PTY_UNAVAILABLE',
+    });
+  }
+  return new Promise((resolve, reject) => {
     let tail = '';
     let done = false;
     const finish = (value: T | null, exited = false, error?: Error) => {
@@ -108,7 +118,15 @@ async function readTerminal<T>(
         ),
       TIMEOUT_MS
     );
-    terminal.onExit(() => finish(null, true));
+    terminal.onExit(() =>
+      finish(
+        null,
+        true,
+        Object.assign(new Error('Account probe terminal exited before verification'), {
+          code: 'PTY_EXITED',
+        })
+      )
+    );
     terminal.onData((chunk) => {
       if (done) return;
       tail = (tail + chunk).slice(-16_384);
@@ -223,10 +241,13 @@ const accountProbes = {
     planUnavailableHint:
       'Check Grok login and use an already trusted temporary directory for /usage.',
     async inspect(binary, { requirePlan }) {
-      const output = await readCli(binary, ['usage', '--json']);
+      const result = await runAccountCli(binary, ['usage', '--json']);
+      if (probeFailure(result.error)) throw result.error;
+      const interactiveRequired =
+        result.status !== 0 && /Run `?\/usage`? inside grok instead\./i.test(result.stderr ?? '');
       let usage: AccountFields['usage'];
       try {
-        usage = grokUsage(record(JSON.parse(output)));
+        if (result.status === 0) usage = grokUsage(record(JSON.parse(result.stdout)));
       } catch {
         // Older builds can print a diagnostic instead of JSON.
       }
@@ -235,11 +256,14 @@ const accountProbes = {
         const reading = await readGrokUsage(binary);
         if (reading) return { ...reading, usage: usage ?? reading.usage };
       } catch (error) {
-        if (!usage) throw error;
-        const account_failure = probeFailure(error);
-        return { usage, ...(account_failure ? { account_failure } : {}) };
+        const failure = probeFailure(error);
+        if (usage) return { usage, ...(failure ? { account_failure: failure } : {}) };
+        if (!interactiveRequired) throw error;
       }
-      return usage ? { usage } : null;
+      if (usage) return { usage };
+      return interactiveRequired
+        ? { status: 'unavailable', account_failure: 'interactive_required' }
+        : null;
     },
   },
   devin: {

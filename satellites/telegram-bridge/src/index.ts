@@ -723,7 +723,7 @@ async function handleTelegramUpdateInner(
   let deliveredReply: TelegramSendReceipt | undefined;
   const channelAdapter: ChannelAdapter = {
     channel: 'telegram',
-    actorId: String(message.from?.id || chatId),
+    actorId: message.from?.id == null ? 'unknown' : String(message.from.id),
     threadContext: () => priorThreadContext || undefined,
     typing: () =>
       // C7: shared typing guard (4s cadence preserved).

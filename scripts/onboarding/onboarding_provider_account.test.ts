@@ -130,7 +130,27 @@ describe('account provider diagnostics', () => {
       plan: null,
       account_type: null,
       training_use: 'unknown',
+      account_failure: 'terminal_unavailable',
     });
+  });
+
+  it('classifies Grok interactive-only usage without exposing the original diagnostic', async () => {
+    mocks.exec.mockResolvedValueOnce({
+      status: 1,
+      stdout: '',
+      stderr:
+        "Error: grok usage can't show your plan here. Run /usage inside grok instead. private",
+    });
+    mocks.spawn.mockImplementationOnce(() => {
+      throw new Error('PTY unavailable');
+    });
+    const reading = await inspectProviderAccount('grok');
+    expect(reading).toMatchObject({
+      status: 'unavailable',
+      account_failure: 'interactive_required',
+      plan: null,
+    });
+    expect(JSON.stringify(reading)).not.toContain('private');
   });
 
   it('reads the Grok plan from the TUI even when JSON returned counters', async () => {
@@ -167,6 +187,19 @@ describe('account provider diagnostics', () => {
     onExit.mock.calls[0][0]({ exitCode: 1 });
     expect(write).not.toHaveBeenCalled();
     expect(await reading).toMatchObject({ status: 'unavailable', plan: null });
+  });
+
+  it('distinguishes an early AGY terminal exit from a missing plan without leaking terminal text', async () => {
+    const onExit = vi.fn();
+    const onData = vi.fn();
+    mocks.spawn.mockReturnValueOnce({ onData, onExit, kill: vi.fn() });
+    const reading = inspectProviderAccount('agy');
+    await vi.waitFor(() => expect(onExit).toHaveBeenCalledOnce());
+    onData.mock.calls[0][0]('private detail');
+    onExit.mock.calls[0][0]({ exitCode: 1 });
+    const result = await reading;
+    expect(result).toMatchObject({ status: 'unavailable', account_failure: 'terminal_exited' });
+    expect(JSON.stringify(result)).not.toContain('private detail');
   });
 
   it.each([false, true])(

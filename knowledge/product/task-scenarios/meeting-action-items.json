@@ -8,9 +8,8 @@
     "source": "meeting-actuator"
   },
   "input": {
-    "sources": ["meeting_transcript", "meeting_notes", "attendee_list"],
-    "required_params": ["meeting_id", "workspace_id"],
-    "optional_params": ["approval_owner", "follow_up_tone", "share_summary"]
+    "sources": ["meeting_transcript"],
+    "required_params": ["transcript_path"]
   },
   "first_run": {
     "reasoning_required": true,
@@ -25,17 +24,24 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/meeting-facilitation-postprocess.json",
     "params_from_profile": true,
-    "profile_input": "knowledge/personal/task-profiles/meeting-action-items.json"
+    "profile_input": "knowledge/personal/task-profiles/meeting-action-items.json",
+    "reviewed_pipeline_sha256": "65ceb5d9bcc8d4c92c322396c13bd09a6e345f19f0342541ea30e2690ee278c4",
+    "personal_artifact_inputs": ["transcript_path"],
+    "output_bindings": {
+      "action_items_path": "action-items-extracted.json",
+      "speaker_fairness_path": "speaker-fairness.json"
+    }
   },
   "result": {
-    "artifacts": [
-      "action-items-extracted-{{mission_id}}.json",
-      "speaker-fairness-{{mission_id}}.json"
-    ],
-    "summary_format": "markdown"
+    "artifacts": ["action-items-extracted.json", "speaker-fairness.json"],
+    "summary_format": "markdown",
+    "json_required_fields": {
+      "action-items-extracted.json": ["summary", "decisions", "action_items", "risks"],
+      "speaker-fairness.json": ["status", "fairness_notes"]
+    }
   },
   "approval_boundary": {
     "required_for": ["share_summary", "send_followup"],
-    "default_action": "notify-only"
+    "default_action": "draft-only"
   }
 }

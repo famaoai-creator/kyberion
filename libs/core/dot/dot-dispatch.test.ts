@@ -295,6 +295,21 @@ describe('dispatchDotProposals — decision and delegation', () => {
     expect(second.admission?.semantic_hash).not.toBe(first.admission?.semantic_hash);
     expect(h.routed[1]?.evidence?.[0]?.label).toContain(second.admission!.semantic_hash);
   });
+  it('explains the binding source of a human decision without raising the gate', () => {
+    const h = harness();
+    const charter = {
+      ...CHARTER,
+      decisions: { ...CHARTER.decisions, default_decision: 'approve' as const },
+    };
+    const { records } = dispatchDotProposals(charter, [PROPOSAL], h.deps);
+
+    expect(records[0]).toMatchObject({
+      status: 'parked',
+      reason: expect.stringContaining('Charter default'),
+    });
+    expect(h.routed[0]?.riskReasons).toContainEqual(expect.stringContaining('Charter default'));
+  });
+
   it('admits tenant planning into WorkItems without granting planned external effects', () => {
     const h = harness();
     const { records } = dispatchDotProposals(
@@ -850,7 +865,9 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, h.deps);
     expect(settled[0]).toMatchObject({ status: 'dispatched', work_item_id: 'witem-1' });
     expect(h.items[0].metadata).toMatchObject({ approval_request_id: 'req-1' });
-    expect(readDotFeedback('org-ops', h.deps)[0]).toMatchObject({ outcome: 'approved' });
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })[0]).toMatchObject({
+      outcome: 'approved',
+    });
     // Settled once: nothing left to settle.
     expect(settleDotParkedActions(CHARTER, h.deps)).toHaveLength(0);
   });
@@ -898,7 +915,7 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, h.deps);
     expect(settled[0].status).toBe('declined');
     expect(rejected).toHaveLength(1);
-    expect(learnedDotDecisionFloor('org-ops', h.deps)).toBe('approve');
+    expect(learnedDotDecisionFloor('org-ops', { ...h.deps, scope: CHARTER.scope })).toBe('approve');
 
     // The gate alone would auto-run it; the learned floor parks it instead.
     const next = harness('auto');
@@ -978,9 +995,11 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, later);
     expect(expired).toEqual(['req-1']);
     expect(settled[0]).toMatchObject({ status: 'declined', reason: 'approval expired' });
-    expect(readDotFeedback('org-ops', later)[0]).toMatchObject({ outcome: 'expired' });
+    expect(readDotFeedback('org-ops', { ...later, scope: CHARTER.scope })[0]).toMatchObject({
+      outcome: 'expired',
+    });
     // Expiry is not a rejection: no learned floor.
-    expect(learnedDotDecisionFloor('org-ops', later)).toBeUndefined();
+    expect(learnedDotDecisionFloor('org-ops', { ...later, scope: CHARTER.scope })).toBeUndefined();
     expect(
       currentDotActions('org-ops', later).filter((row) => row.status === 'parked')
     ).toHaveLength(0);
@@ -1048,7 +1067,7 @@ describe('settleDotParkedActions + learning', () => {
       },
     };
     expect(settleDotParkedActions(CHARTER, failing)).toHaveLength(0);
-    expect(readDotFeedback('org-ops', h.deps)).toHaveLength(0);
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })).toHaveLength(0);
     expect(currentDotActions('org-ops', h.deps)[0].status).toBe('parked');
   });
 
@@ -1092,7 +1111,7 @@ describe('settleDotParkedActions + learning', () => {
     });
     expect(retried[0]).toMatchObject({ status: 'dispatched', work_item_id: 'witem-existing' });
     expect(h.items).toHaveLength(0);
-    expect(readDotFeedback('org-ops', h.deps)).toHaveLength(1);
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })).toHaveLength(1);
   });
 });
 

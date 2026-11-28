@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as secretGuard from '../secret/secret-guard.js';
 import {
   judge,
   registerJudgmentBackend,
@@ -40,6 +41,7 @@ function recordingFetch(body: unknown, status = 200) {
 
 afterEach(() => {
   resetJudgmentBackends();
+  vi.restoreAllMocks();
 });
 
 describe('typesafe-jev judgment provider', () => {
@@ -146,7 +148,25 @@ describe('typesafe-jev judgment provider', () => {
     expect(selection.backend.judgment_id).not.toBe(TYPESAFE_JEV_PROVIDER);
   });
 
+  it('resolves the registered Secret for TypeSafe.ai', async () => {
+    const key = vi.spyOn(secretGuard, 'getSecretForIdentity').mockReturnValue('fixture-secret');
+    const { impl, calls } = recordingFetch({
+      answers: { [QUESTION.id]: { type: 'choice', choice: 'incident_response', confidence: 1 } },
+    });
+    const adapter = createTypeSafeJevBackend({ fetchImpl: impl });
+    await adapter.judge({ state: 'Fixture', questions: [QUESTION], tier: 'public' });
+    expect(key).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceId: 'kyberion-typesafe',
+        secretKey: 'API_KEY',
+        envName: 'KYBERION_TYPESAFE_API_KEY',
+      })
+    );
+    expect(calls[0].init?.headers).toMatchObject({ authorization: 'Bearer fixture-secret' });
+  });
+
   it('refuses to call without an API key', async () => {
+    vi.spyOn(secretGuard, 'getSecretForIdentity').mockReturnValue(null);
     const { impl, calls } = recordingFetch({ answers: {} });
     const backend = createTypeSafeJevBackend({ apiKey: '', fetchImpl: impl });
     await expect(

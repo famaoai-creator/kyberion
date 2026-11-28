@@ -80,6 +80,8 @@ export interface ChannelModePolicy {
   /** Effective disclosure tier: the configured tier clamped to the mode ceiling. */
   maxTier: TierLevel;
   approvers: string[];
+  /** Explicit operator opt-in for tenant-scoped scheduled delivery. */
+  scheduledDelivery?: boolean;
   source: 'default' | 'configured' | 'invalid';
   /** Why a configured entry was rejected (source === 'invalid'). */
   invalidReason?: string;
@@ -153,6 +155,9 @@ function parseEntry(surface: string, channelId: string, entry: unknown): Channel
   if (!isValidTenantSlug(tenantSlug)) {
     return invalidPolicy(surface, channelId, 'team mode requires a valid tenant_slug');
   }
+  if (entry.scheduled_delivery !== undefined && typeof entry.scheduled_delivery !== 'boolean') {
+    return invalidPolicy(surface, channelId, 'scheduled_delivery must be boolean');
+  }
   const rules = CHANNEL_MODE_RULES.team;
   const configuredTier = entry.max_tier === undefined ? rules.tierCeiling : entry.max_tier;
   if (!isTierLevel(configuredTier)) {
@@ -173,6 +178,7 @@ function parseEntry(surface: string, channelId: string, entry: unknown): Channel
     tenantSlug,
     maxTier: clampTier(configuredTier, rules.tierCeiling),
     approvers,
+    ...(entry.scheduled_delivery === true ? { scheduledDelivery: true } : {}),
     source: 'configured',
   };
 }

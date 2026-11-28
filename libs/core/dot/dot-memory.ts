@@ -508,26 +508,21 @@ export interface DotMemoryDistillFeedback {
 async function recordDistillFeedback(
   input: DotMemoryDistillFeedback
 ): Promise<{ candidate_id?: string }> {
-  const { recordExecutionFeedback, materializeExecutionFeedbackCandidate } =
-    await import('../knowledge/execution-feedback.js');
-  const feedback = recordExecutionFeedback({
-    scenario_id: `dot-memory:${input.dot_id}`,
-    intent_id: input.key,
-    surface: 'dot',
-    outcome: input.outcome,
-    comment: input.comment,
-    ...(input.correction ? { correction: input.correction } : {}),
-    source: 'operator',
-    scope: input.scope,
-  });
-  // D8: the candidate is a queue row in the charter's scope (tenant dots:
-  // the tenant's confidential partition), never a shared unscoped record.
-  const { candidate } = materializeExecutionFeedbackCandidate({
-    feedback,
-    procedureId: `dot:${input.dot_id}`,
-    scope: input.scope,
-    resolvedLearningEvidence: input.evidence_refs,
-  });
+  const { submitExecutionFeedback } = await import('../knowledge/execution-feedback.js');
+  const { improvement } = submitExecutionFeedback(
+    {
+      scenario_id: `dot-memory:${input.dot_id}`,
+      intent_id: input.key,
+      surface: 'dot',
+      outcome: input.outcome,
+      comment: input.comment,
+      correction: input.correction,
+      source: 'operator',
+      scope: input.scope,
+    },
+    { procedureId: `dot:${input.dot_id}`, resolvedLearningEvidence: input.evidence_refs }
+  );
+  const candidate = improvement?.candidate;
   return candidate ? { candidate_id: candidate.candidate_id } : {};
 }
 

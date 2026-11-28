@@ -95,8 +95,51 @@ describe('concierge /api/conversation (頼む)', { timeout: 120_000 }, () => {
         correlationId: input.request_id,
       })
     );
+    const action = reply.body.feedback_action as { method: 'PATCH'; href: string };
+    expect(action.method).toBe('PATCH');
+    const rating = { request_id: input.request_id, outcome: 'helpful' };
+    for (const outcome of ['helpful', 'missed']) {
+      const feedback = await call(
+        'conversation',
+        'PATCH',
+        action.href,
+        {},
+        { body: { ...rating, outcome } }
+      );
+      expect(feedback.status).toBe(200);
+      expect(feedback.body).toMatchObject({
+        ok: true,
+        feedback_receipt: { subject_ref: input.request_id },
+      });
+    }
+    const missing = await call(
+      'conversation',
+      'PATCH',
+      action.href,
+      {},
+      { body: { ...rating, request_id: requestId() } }
+    );
+    expect(missing.status).toBe(404);
+    const crossOrigin = await call(
+      'conversation',
+      'PATCH',
+      action.href,
+      {},
+      {
+        body: rating,
+        origin: 'https://unrelated.example',
+      }
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    expect(run).toHaveBeenCalledTimes(1);
     const replay = await call('conversation', 'POST', '/api/conversation', {}, { body: input });
-    expect(replay.body).toMatchObject({ ok: true, mode: 'history', replayed: true });
+    expect(replay.body).toMatchObject({
+      ok: true,
+      mode: 'history',
+      replayed: true,
+      feedback_action: action,
+    });
     // The turn is in the dock's history too.
     const after = await call('message', 'GET', `/api/message?tenant=${HEARING_TENANT}`);
     expect(JSON.stringify(after.body)).toContain('A real reply');

@@ -228,23 +228,22 @@ async function withAttestedPeer(
 /** Call one route as the local Concierge server hands it to Next. */
 export async function call(
   route: keyof typeof ROUTES,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH',
   target: string,
   params: Record<string, string> = {},
   options: Options = {}
 ): Promise<{ status: number; body: Record<string, unknown>; text: string; headers: Headers }> {
   const headers: Record<string, string> = { host: options.host ?? HOST };
-  const origin =
-    options.origin === undefined ? (method === 'POST' ? ORIGIN : null) : options.origin;
+  const origin = options.origin === undefined ? (method !== 'GET' ? ORIGIN : null) : options.origin;
   if (origin) headers.origin = origin;
   const token = options.token === undefined ? hr.ownerToken : options.token;
   if (token) headers.cookie = 'kyberion_session=' + token;
-  if (method === 'POST') headers['content-type'] = 'application/json';
+  if (method !== 'GET') headers['content-type'] = 'application/json';
   Object.assign(headers, options.headers);
   const req = new NextRequest(ORIGIN + target, {
     method,
     headers,
-    ...(method === 'POST'
+    ...(method !== 'GET'
       ? {
           body: options.rawBody ?? (options.body === undefined ? '' : JSON.stringify(options.body)),
         }

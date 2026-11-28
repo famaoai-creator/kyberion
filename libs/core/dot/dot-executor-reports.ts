@@ -570,6 +570,8 @@ export function enqueueExecutorReport(
         action_ref: row.action_ref,
         status: row.status,
         mode: row.mode,
+        ...(row.pipeline_run_id ? { pipeline_run_id: row.pipeline_run_id } : {}),
+        ...(row.awaiting_approval ? { awaiting_approval: true } : {}),
         ...(escalated ? { escalated: true } : {}),
         ...(reportTo !== c.dot_id ? { executed_by: c.dot_id } : {}),
       },

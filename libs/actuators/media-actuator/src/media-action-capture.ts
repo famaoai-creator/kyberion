@@ -6,7 +6,10 @@ import {
   safeExecResult,
 } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
-import { resolveManagedToolPythonBin } from '@agent/core/tool/tool-runtime-registry';
+import {
+  assertToolRuntimeEnabled,
+  resolveManagedToolPythonBin,
+} from '@agent/core/tool/tool-runtime-registry';
 import * as pptxUtils from '@agent/core/media/pptx-utils';
 import * as xlsxUtils from '@agent/core/media/xlsx-utils';
 import * as docxUtils from '@agent/core/media/docx-utils';
@@ -146,6 +149,7 @@ const PDF_PYPDF_OPS = new Set([
 ]);
 
 function resolvePdfBridgePythonBin(): string {
+  assertToolRuntimeEnabled('pypdf');
   const configuredPythonBin = getRegisteredEnvText('KYBERION_PYTHON_BIN');
   if (configuredPythonBin) return configuredPythonBin;
   const configuredPython = getRegisteredEnvText('KYBERION_PYTHON');

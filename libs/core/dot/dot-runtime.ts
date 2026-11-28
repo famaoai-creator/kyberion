@@ -736,7 +736,7 @@ export function dotCronWakeIdleReason(
     if (outcome && isDue(outcome.key)) return undefined;
 
     if (
-      readDotFeedback(charter.dot_id, { ...deps, now: () => now }).some(
+      readDotFeedback(charter.dot_id, { ...deps, scope: charter.scope, now: () => now }).some(
         (row) => !(Date.parse(row.recorded_at) < sinceMs)
       )
     )
@@ -1055,7 +1055,7 @@ function dotSystemPrompt(
 ): string {
   const rootDir = deps.rootDir;
   const signals = dotSignalStatusLines(charter, { rootDir });
-  const feedback = dotFeedbackPromptLines(charter.dot_id, { rootDir });
+  const feedback = dotFeedbackPromptLines(charter.dot_id, { rootDir, scope: charter.scope });
   const toolLines = wakeToolInstructions(mode);
   return [
     `You are the resident dot "${charter.dot_id}" (actor id dot:${charter.dot_id}).`,

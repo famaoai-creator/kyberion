@@ -1,6 +1,9 @@
 import * as path from 'node:path';
 import { safeExistsSync, safeExecResult, safeMkdir } from '@agent/core/secure-io';
-import { probeToolRuntime } from '@agent/core/tool/tool-runtime-registry';
+import {
+  getToolRuntimeLaunchBackend,
+  probeToolRuntime,
+} from '@agent/core/tool/tool-runtime-registry';
 import { isAppleSilicon } from '@agent/core/platform';
 import {
   MUSAUDIOGEN_REQUIRED_FILES,
@@ -109,16 +112,16 @@ async function runMlAudioGenGeneration(
   }
 
   const runtime = probeToolRuntime('musicgen_audiogen', 'trial');
-  if (runtime.selected_action === 'install') {
+  const runner = getToolRuntimeLaunchBackend(runtime);
+  if (!runner) {
     return {
       status: 'failed',
       provider: providerId,
       elapsedMs: Date.now() - startedAt,
-      error: 'musicgen_audiogen_install_required',
+      error: `musicgen_audiogen_${runtime.selected_action === 'install' ? 'install_required' : runtime.selected_action}`,
     };
   }
 
-  const runner = runtime.selected_backend || runtime.trial_backend;
   let args = [...(runner.args || [])];
   if (runner.command === 'uvx') {
     args = patchUvxPackageSpec(args, policy.packageSpec);
@@ -213,7 +216,8 @@ export class MlAudioGenGenerationProvider implements MusicGenerationProvider {
   async isAvailable(): Promise<boolean> {
     try {
       return (
-        isAppleSilicon() && probeToolRuntime('musicgen_audiogen').selected_action !== 'install'
+        isAppleSilicon() &&
+        Boolean(getToolRuntimeLaunchBackend(probeToolRuntime('musicgen_audiogen')))
       );
     } catch {
       // Availability probes must never throw (see ChatMusician provider).

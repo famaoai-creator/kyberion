@@ -992,48 +992,74 @@ export function loadMemoryPromotionCandidate(
 export function updateMemoryPromotionCandidateStatus(
   input: Parameters<typeof updateMemoryPromotionCandidateStatusUnlocked>[0]
 ): MemoryCandidate | null {
-  return withLockSync(
-    'scoped-learning-publication:' + createHash('sha256').update(input.candidateId).digest('hex'),
-    () =>
-      withLockSync('memory-promotion-queue-mutations', () =>
-        updateMemoryPromotionCandidateStatusUnlocked(input)
-      )
+  return withMemoryCandidateMutationLock(input.candidateId, () =>
+    updateMemoryPromotionCandidateStatusUnlocked(input, verifyScopedLearningApprovalRef)
   );
 }
-function updateMemoryPromotionCandidateStatusUnlocked(input: {
+
+export function reviseQueuedMemoryProposal(input: {
   candidateId: string;
-  status: MemoryCandidateStatus;
-  /** Reject stale decisions while holding the same mutex as the queue write. */
-  expectedStatus?: MemoryCandidateStatus;
-  /** Compare-and-set token for scoped curation; checked while holding the queue mutex. */
-  expectedPayloadDigest?: string;
-  knowledgeDomain?: MemoryKnowledgeDomain;
-  ratificationNote?: string;
-  promotedRef?: string;
-  learningPublication?: ScopedLearningPublicationIdentity;
-  learningApprovalRef?: string;
-  scope?: MemoryScopeEnvelope;
-  /** Replace candidate scope during an explicit ownership/domain classification. */
-  scopeUpdate?: MemoryScopeEnvelope;
-  /** Update every physical duplicate in the selected scope. */
-  allMatching?: boolean;
-  /** FD-10 wave 1b: the human member who made this approve/reject decision. */
-  decidedBy?: HumanDecidedBy;
-  curation?: Omit<NonNullable<MemoryCandidate['curation']>, 'evidence_refs'> & {
-    evidence_refs: MemoryEvidenceRefInput[];
-  };
-  /** KL-04: ratification channel recorded on approval. */
-  approvalChannel?: MemoryApprovalChannel;
-  /** KL-04: merge ratification observed at mission finish (pr_review channel). */
-  ratification?: { ratifiedAt: string; ratifiedCommit: string; ratificationTarget: string };
-  /** W3: capability token asserted (only when required) before the write commits. */
-  capability?: MemoryWriteCapability;
-  /**
-   * D8: facade-owned rows only — shallow-merged into `origin.attributes`
-   * (the facade's own decision fields). Rejected for rows without `origin`.
-   */
-  originAttributes?: Record<string, unknown>;
+  scope: MemoryScopeEnvelope;
+  archive?: boolean;
+  recordKind: MemoryCandidateOriginKind;
+  originAttributes: Record<string, unknown>;
 }): MemoryCandidate | null {
+  return withMemoryCandidateMutationLock(input.candidateId, () =>
+    updateMemoryPromotionCandidateStatusUnlocked({
+      candidateId: input.candidateId,
+      scope: input.scope,
+      expectedStatus: 'queued',
+      status: input.archive ? 'rejected' : 'queued',
+      originAttributes: input.originAttributes,
+      expectedUnlinkedOrigin: input.recordKind,
+    })
+  );
+}
+
+function withMemoryCandidateMutationLock<T>(candidateId: string, run: () => T): T {
+  return withLockSync(
+    'scoped-learning-publication:' + createHash('sha256').update(candidateId).digest('hex'),
+    () => withLockSync('memory-promotion-queue-mutations', run)
+  );
+}
+function updateMemoryPromotionCandidateStatusUnlocked(
+  input: {
+    candidateId: string;
+    status: MemoryCandidateStatus;
+    /** Reject stale decisions while holding the same mutex as the queue write. */
+    expectedStatus?: MemoryCandidateStatus;
+    /** Compare-and-set token for scoped curation; checked while holding the queue mutex. */
+    expectedPayloadDigest?: string;
+    knowledgeDomain?: MemoryKnowledgeDomain;
+    ratificationNote?: string;
+    promotedRef?: string;
+    learningPublication?: ScopedLearningPublicationIdentity;
+    learningApprovalRef?: string;
+    scope?: MemoryScopeEnvelope;
+    /** Replace candidate scope during an explicit ownership/domain classification. */
+    scopeUpdate?: MemoryScopeEnvelope;
+    /** Update every physical duplicate in the selected scope. */
+    allMatching?: boolean;
+    /** FD-10 wave 1b: the human member who made this approve/reject decision. */
+    decidedBy?: HumanDecidedBy;
+    curation?: Omit<NonNullable<MemoryCandidate['curation']>, 'evidence_refs'> & {
+      evidence_refs: MemoryEvidenceRefInput[];
+    };
+    /** KL-04: ratification channel recorded on approval. */
+    approvalChannel?: MemoryApprovalChannel;
+    /** KL-04: merge ratification observed at mission finish (pr_review channel). */
+    ratification?: { ratifiedAt: string; ratifiedCommit: string; ratificationTarget: string };
+    /** W3: capability token asserted (only when required) before the write commits. */
+    capability?: MemoryWriteCapability;
+    /**
+     * D8: facade-owned rows only — shallow-merged into `origin.attributes`
+     * (the facade's own decision fields). Rejected for rows without `origin`.
+     */
+    originAttributes?: Record<string, unknown>;
+    expectedUnlinkedOrigin?: MemoryCandidateOriginKind;
+  },
+  verifyApproval?: typeof verifyScopedLearningApprovalRef
+): MemoryCandidate | null {
   if (
     input.approvalChannel !== undefined &&
     !MEMORY_APPROVAL_CHANNELS.includes(input.approvalChannel)
@@ -1089,6 +1115,15 @@ function updateMemoryPromotionCandidateStatusUnlocked(input: {
         (requestedScopeKey && resolveScopeKey(current.scope) !== requestedScopeKey)
       ) {
         continue;
+      }
+      if (input.expectedUnlinkedOrigin) {
+        const origin = current.origin;
+        const metadata = origin?.attributes?.metadata;
+        if (
+          origin?.record_kind !== input.expectedUnlinkedOrigin ||
+          (metadata && typeof metadata === 'object' && 'learning_link' in metadata)
+        )
+          return null;
       }
       if (input.expectedStatus !== undefined && input.expectedStatus !== current.status)
         throw new Error(
@@ -1227,11 +1262,11 @@ function updateMemoryPromotionCandidateStatusUnlocked(input: {
         if (current.learning_approval && current.learning_approval.payload_digest !== payloadDigest)
           throw new Error('[LEARNING_APPROVAL_IMMUTABLE] Revised content requires a new candidate');
         if (!current.learning_approval) {
-          if (!input.learningApprovalRef || approvalChannel === 'pr_review')
+          if (!verifyApproval || !input.learningApprovalRef || approvalChannel === 'pr_review')
             throw new Error(
               '[LEARNING_APPROVAL_REQUIRED] Canonical authenticated human approval reference is required'
             );
-          next.learning_approval = verifyScopedLearningApprovalRef(next, input.learningApprovalRef);
+          next.learning_approval = verifyApproval(next, input.learningApprovalRef);
           next.decided_by = next.learning_approval.decided_by;
           next.ratified_at = next.learning_approval.approved_at;
         }
@@ -1246,15 +1281,12 @@ function updateMemoryPromotionCandidateStatusUnlocked(input: {
           throw new Error(
             '[LEARNING_PUBLICATION_REQUIRED] Only approved candidates can be promoted'
           );
-        if (!input.learningPublication || !next.learning_approval)
+        if (!verifyApproval || !input.learningPublication || !next.learning_approval)
           throw new Error(
             '[LEARNING_PUBLICATION_REQUIRED] Scoped promotion requires exact publication evidence'
           );
         // A status label must never turn an expired unused approval into historical consent.
-        verifyScopedLearningApprovalRef(
-          { ...next, status: 'approved' },
-          next.learning_approval.approval_ref
-        );
+        verifyApproval({ ...next, status: 'approved' }, next.learning_approval.approval_ref);
       }
       if (input.learningPublication) {
         if (

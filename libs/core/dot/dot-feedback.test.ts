@@ -59,6 +59,26 @@ describe('dot-feedback ledgers (MSN-STORE-BOUNDS-2 write-time retention)', () =>
     safeRmSync(rootDir, { recursive: true, force: true });
   });
 
+  it('isolates scoped decisions and carries forward only the legacy approval floor', () => {
+    const scoped = { rootDir, now: () => new Date(END), onRejection: () => {} };
+    const legacy = {
+      dot_id: 'ops',
+      action_id: 'action',
+      action_ref: 'older',
+      outcome: 'rejected' as const,
+      title: 'Private old title',
+      note: 'Private old note',
+    };
+    recordDotFeedback(legacy, scoped);
+    recordDotFeedback({ ...legacy, action_ref: 'other', outcome: 'approved' }, scoped);
+    const a = { ...scoped, scope: { tier: 'confidential' as const, tenant_slug: 'fixture-a' } };
+    const b = { ...scoped, scope: { tier: 'confidential' as const, tenant_slug: 'fixture-b' } };
+    recordDotFeedback({ ...legacy, action_ref: 'new', title: 'First tenant only' }, a);
+    expect(readDotFeedback('ops', a).map(({ action_ref }) => action_ref)).toEqual(['new']);
+    expect(readDotFeedback('ops', b)).toEqual([]);
+    expect(learnedDotDecisionFloor('ops', b)).toBe('approve');
+  });
+
   const feedbackFile = (): string => path.join(rootDir, DOT_FEEDBACK_PATH);
 
   const record = (at: number, outcome: DotFeedbackEntry['outcome'], n: number): void => {

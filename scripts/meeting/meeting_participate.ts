@@ -26,6 +26,15 @@
  *     --max-minutes 30
  */
 
+import * as path from 'node:path';
+import {
+  createMeetingBriefTranscript,
+  postprocessMeetingBrief,
+} from './meeting_brief_postprocess.js';
+import { physicalScopedPath } from '@agent/core/physical-namespace';
+import { missionPathOrNull } from '@agent/core/mission-lookup';
+import { findMissionPath, pathResolver } from '@agent/core/path-resolver';
+import { assertSafeRepositoryPath, safeReadFileSnapshot } from '@agent/core/secure-io';
 import { EnergyVad } from '@agent/core/voice/voice-activity-detector';
 import { MeetingParticipationCoordinator } from '@agent/core/meeting/meeting-participation-coordinator';
 import {
@@ -53,11 +62,14 @@ import type { VoiceActivityDetector } from '@agent/core/voice/voice-activity-det
 import { installShellStreamingTtsBridgeFromEnv } from '@agent/core/shell/shell-streaming-tts-bridge';
 import { loadEnvironmentManifest, verifyReady } from '@agent/core/environment-capability';
 import { resolveAudioBus } from '@agent/core/voice/audio-bus-resolver';
-import { resolveMeetingParticipationRuntimePlan } from '@agent/core/meeting/meeting-participation-runtime-plan';
+import {
+  resolveMeetingParticipationRuntimePlan,
+  type MeetingParticipationTransportMode,
+} from '@agent/core/meeting/meeting-participation-runtime-plan';
 import { TraceContext, finalizeAndPersist } from '@agent/core/analysis/trace';
 import { logger } from '@agent/core/core';
 import { getReasoningBackend } from '@agent/core/reasoning/reasoning-backend';
-import { setRegisteredEnv } from '@agent/core/foundation';
+import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation';
 import type {
   AudioFormat,
   MeetingSession,
@@ -295,10 +307,78 @@ export function shouldResolveMeetingParticipationVoiceProfile(input: {
   return input.runtimePlan.require_voice_profile || Boolean(input.voiceProfileId?.trim());
 }
 
+export function meetingTargetFromBrief(raw: string): string {
+  return parseMeetingBrief(raw).url;
+}
+
+function parseMeetingBrief(raw: string) {
+  const brief = parseSafeJsonObjectInput(raw, 'meeting participation brief');
+  if (
+    brief.kind !== 'meeting-participation-review' ||
+    brief.status !== 'pending_operator_review' ||
+    brief.requested_role !== 'listen_only' ||
+    (brief.requested_speaking_authority && brief.requested_speaking_authority !== 'none') ||
+    (brief.requested_transport && brief.requested_transport !== 'captions_first') ||
+    typeof brief.meeting_url !== 'string'
+  ) {
+    throw new Error(
+      '[MEETING_BRIEF_UNSUPPORTED] Use a listen_only brief with captions_first and no speaking authority'
+    );
+  }
+  let url: string;
+  try {
+    const parsed = new URL(brief.meeting_url);
+    if (parsed.protocol !== 'https:') throw new Error('HTTPS required');
+    url = prepareMeetingTarget({ url: parsed.href, platform: 'auto' }).url;
+  } catch {
+    throw new Error(
+      '[MEETING_BRIEF_URL_INVALID] Select an HTTPS meeting link for a supported platform'
+    );
+  }
+  return {
+    url,
+    captureSummary: brief.requested_capture === true || brief.requested_capture === 'true',
+  };
+}
+
+function readMeetingBrief(filePath: string) {
+  const owner = getRegisteredEnvText('KYBERION_NHI_ID')?.trim();
+  if (!owner) throw new Error('[MEETING_BRIEF_OWNER_REQUIRED] Select your configured owner');
+  const root = pathResolver.rootResolve(
+    physicalScopedPath(
+      'active/shared/artifacts',
+      {
+        tier: 'personal',
+        scope_kind: 'system',
+        nhi_id: owner,
+      },
+      'task-scenarios'
+    )
+  );
+  const resolved = assertSafeRepositoryPath(pathResolver.rootResolve(filePath));
+  const relative = path.relative(root, resolved);
+  if (
+    !relative ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative) ||
+    path.basename(relative) !== 'meeting-participation-brief.json'
+  ) {
+    throw new Error(
+      '[MEETING_BRIEF_UNAVAILABLE] Select a review brief in your personal task artifacts'
+    );
+  }
+  return parseMeetingBrief(safeReadFileSnapshot(resolved, 64 * 1024).toString('utf8'));
+}
+
 async function main(args: string[] = []): Promise<void> {
   const argv = await createStandardYargs(['node', 'meeting_participate', ...args])
     .option('mission', { type: 'string', demandOption: true })
     .option('meeting-url', { type: 'string' })
+    .option('brief', {
+      type: 'string',
+      describe: 'Run a reviewed personal listen-only TaskScenario brief',
+    })
     .option('platform', { type: 'string', default: 'auto' })
     .option('meeting-id', { type: 'string' })
     .option('meeting-series', {
@@ -373,7 +453,40 @@ async function main(args: string[] = []): Promise<void> {
     .option('skip-bootstrap-check', { type: 'boolean', default: false })
     .parseSync();
 
+  const brief = argv.brief ? readMeetingBrief(argv.brief) : undefined;
+  const briefTarget = brief?.url;
+  const transcript =
+    brief?.captureSummary && !argv['dry-run'] ? createMeetingBriefTranscript() : undefined;
+  if (
+    briefTarget &&
+    (argv['meeting-url'] ||
+      argv['meeting-id'] ||
+      argv['meeting-series'] ||
+      argv.passcode ||
+      argv.platform !== 'auto' ||
+      argv.driver === 'in-room' ||
+      argv['allow-admit'] ||
+      argv['skip-bootstrap-check'])
+  )
+    throw new Error(
+      '[MEETING_BRIEF_CONFLICT] Use the brief’s meeting target and listen-only boundary'
+    );
+
   const missionId = String(argv.mission);
+  if (briefTarget) {
+    const missionPath = missionPathOrNull(findMissionPath, missionId);
+    const personalRoot = pathResolver.rootResolve('active/missions/personal');
+    const relative = missionPath
+      ? path.relative(personalRoot, pathResolver.rootResolve(missionPath))
+      : '';
+    if (
+      !relative ||
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    )
+      throw new Error('[MEETING_BRIEF_MISSION_SCOPE] A personal meeting mission is required');
+  }
   setRegisteredEnv('MISSION_ID', missionId);
   const trace = new TraceContext(`meeting_participate:${missionId}`, {
     missionId,
@@ -409,8 +522,9 @@ async function main(args: string[] = []): Promise<void> {
     installShellStreamingTtsBridgeFromEnv();
 
     const runtimePlan = resolveMeetingParticipationRuntimePlan({
-      transport_mode: argv['transport-mode'] as
-        'transcribe_first' | 'captions_first' | 'realtime_voice' | undefined,
+      transport_mode: briefTarget
+        ? 'captions_first'
+        : (argv['transport-mode'] as MeetingParticipationTransportMode),
       dry_run: Boolean(argv['dry-run']),
     });
     logger.info(
@@ -428,8 +542,11 @@ async function main(args: string[] = []): Promise<void> {
         ? argv.driver.trim()
         : (savedSeamDefaultFor(MEETING_JOIN_DRIVER_SEAM)?.provider ?? CLI_FALLBACK_DRIVER);
     const inRoom = driverId === 'in-room' || argv.platform === 'in_room';
-    const meetingUrl =
-      typeof argv['meeting-url'] === 'string' && argv['meeting-url']
+    if (briefTarget && inRoom)
+      throw new Error('[MEETING_BRIEF_CONFLICT] Select an online meeting driver');
+    const meetingUrl = briefTarget
+      ? briefTarget
+      : typeof argv['meeting-url'] === 'string' && argv['meeting-url']
         ? String(argv['meeting-url'])
         : inRoom
           ? 'room://local'
@@ -560,7 +677,14 @@ async function main(args: string[] = []): Promise<void> {
       stt,
       tts,
       vad,
-      agent: new ReasoningBackendAgent(missionId, String(argv.persona)),
+      agent: briefTarget
+        ? {
+            async onUtterance(utterance) {
+              transcript?.append(utterance.text);
+              return {};
+            },
+          }
+        : new ReasoningBackendAgent(missionId, String(argv.persona)),
       trace,
     });
 
@@ -569,7 +693,8 @@ async function main(args: string[] = []): Promise<void> {
     let liveSession: MeetingSession | null = null;
     const interactiveOpt = argv['interactive-commands'];
     const interactive =
-      typeof interactiveOpt === 'boolean' ? interactiveOpt : Boolean(process.stdin.isTTY);
+      !briefTarget &&
+      (typeof interactiveOpt === 'boolean' ? interactiveOpt : Boolean(process.stdin.isTTY));
     const commandLoopInteractive = interactive
       ? startMeetingCommandLoop({
           context: {
@@ -621,6 +746,18 @@ async function main(args: string[] = []): Promise<void> {
     logger.info(`   utterances heard:  ${report.utterances_received}`);
     logger.info(`   utterances spoken: ${report.utterances_spoken}`);
     logger.info(`   ended_by_timeout:  ${report.ended_by_timeout}`);
+    if (transcript) {
+      try {
+        const postprocess = await postprocessMeetingBrief(transcript.read());
+        logger.info(
+          `[participate-cli] private meeting postprocess: ${JSON.stringify(postprocess)}`
+        );
+      } catch {
+        logger.warn(
+          '[participate-cli] private meeting postprocess unavailable; verify caption capture and personal artifact storage'
+        );
+      }
+    }
   } catch (err: any) {
     trace.addEvent('meeting_participate.cli_error', {
       error: err?.message ?? String(err),

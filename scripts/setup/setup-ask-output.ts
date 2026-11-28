@@ -1,3 +1,5 @@
+import type { SupportedLocale } from '@agent/core/locale';
+import { t } from '@agent/core/t';
 import { shellQuoteArg } from '@agent/core/organization/tenant-governance';
 import type { resolveSetupAskGuidanceWithJudgment } from './setup-ask-judgment.js';
 import { isDefaultPublicAskScope } from './setup-ask-observation.js';
@@ -39,6 +41,47 @@ export function formatAskGuidance(
           `  pnpm kyberion ask 'guide feedback ${guidance.clarification.kind}: ROUTE helpful' --correlation-id ${shellQuoteArg(correlationId)}`,
         ]
       : [];
+  const recoveryFollowUp =
+    correlationId && guidance.clarification?.kind === 'recovery'
+      ? {
+          domain: 'surface',
+          argv: [
+            'pnpm',
+            'surfaces',
+            'repair',
+            '--',
+            '--surface',
+            'SURFACE_ID',
+            '--guidance-id',
+            correlationId,
+          ],
+          surface_arg_index: 5,
+        }
+      : undefined;
+  const recoveryFollowUps =
+    recoveryFollowUp && correlationId
+      ? [
+          recoveryFollowUp,
+          {
+            domain: 'mission',
+            argv: ['pnpm', 'mission', 'resume', 'MISSION_ID', '--guidance-id', correlationId],
+            mission_arg_index: 3,
+          },
+          {
+            domain: 'track',
+            argv: [
+              'pnpm',
+              'project',
+              'track',
+              'resume',
+              'TRACK_ID',
+              '--guidance-id',
+              correlationId,
+            ],
+            track_arg_index: 4,
+          },
+        ]
+      : undefined;
   const firstCheck = guidance.clarification?.readiness_command ?? guidance.explanation?.first_check;
   const recommendationStats = guidance.explanation?.feedback_evidence?.recommendations;
   return json
@@ -48,7 +91,8 @@ export function formatAskGuidance(
           ...guidance,
           correlation_id: correlationId,
           feedback_actions: feedbackActions,
-          follow_up: followUp,
+          follow_up: followUp ?? recoveryFollowUp,
+          follow_ups: recoveryFollowUps,
         },
         null,
         2
@@ -69,10 +113,32 @@ export function formatAskGuidance(
         ) ?? []),
         followUp && '  To talk with Kyberion in this terminal, replace MESSAGE with your message:',
         followUp && `  ${followUp.argv.map(shellQuoteArg).join(' ')}`,
+        recoveryFollowUps &&
+          '  Replace the placeholder with the ID of the item you want to resume:',
+        ...(recoveryFollowUps?.map(({ argv }) => `  ${argv.map(shellQuoteArg).join(' ')}`) ?? []),
         formatSetupLifecycleGuide(guidance),
         explain && correlationId && `  Feedback correlation ID: ${correlationId}`,
         ...(explain ? feedbackCommands : feedbackHint),
       ]
         .filter(Boolean)
         .join('\n');
+}
+
+export function formatCompletedGuidanceFeedback(
+  actions: { helpful: string[]; missed: string[] },
+  locale: SupportedLocale
+) {
+  return [
+    t('recorder:recorder_guidance_feedback_prompt', {}, locale),
+    ...(['helpful', 'missed'] as const).map((outcome) => {
+      const label = t(
+        outcome === 'helpful'
+          ? 'recorder:recorder_guidance_feedback_helpful'
+          : 'recorder:recorder_guidance_feedback_missed',
+        {},
+        locale
+      );
+      return `  ${label}  ${actions[outcome].map(shellQuoteArg).join(' ')}`;
+    }),
+  ].join('\n');
 }

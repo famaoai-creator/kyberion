@@ -7,7 +7,10 @@ import {
   spawnWithDelegationEnv,
 } from './provider-spawn-env.js';
 import * as pathResolver from '../path-resolver.js';
-import { resolveManagedToolPythonBin } from '../tool/tool-runtime-registry.js';
+import {
+  assertToolRuntimeEnabled,
+  resolveManagedToolPythonBin,
+} from '../tool/tool-runtime-registry.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import { isRecord } from '../foundation/text.js';
@@ -149,6 +152,7 @@ export class AgySdkAdapter {
   }
 
   async boot(): Promise<void> {
+    assertToolRuntimeEnabled('agy_sdk');
     if (this.ready) return;
     if (this.bootPromise) return this.bootPromise;
     let child: ChildProcessWithoutNullStreams | undefined;

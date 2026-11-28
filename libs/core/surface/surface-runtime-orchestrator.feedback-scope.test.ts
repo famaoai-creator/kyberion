@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../knowledge/execution-feedback.js', async (original) => ({
   ...(await original<object>()),
-  recordExecutionFeedback: mocks.record,
+  submitExecutionFeedback: (input: ExecutionFeedbackInput) => ({
+    feedback: mocks.record(input),
+    improvement: null,
+  }),
 }));
 vi.mock('../workforce/background-review-runner.js', () => ({
   triggerBackgroundReviewFork: mocks.background,
@@ -163,6 +166,15 @@ describe('scoped local feedback admission', () => {
     ).rejects.toThrow(/EVENT_SCOPE_INPUT_INVALID/);
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.background).not.toHaveBeenCalled();
+  });
+
+  it('stops feedback from read-only turns before any work routing', async () => {
+    await expect(
+      runSurfaceMessageConversation({ ...input(), workAuthority: 'ask_only' })
+    ).rejects.toThrow(/SURFACE_FEEDBACK_SCOPE_UNSUPPORTED/);
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.background).not.toHaveBeenCalled();
+    expect(mocks.route).not.toHaveBeenCalled();
   });
 
   it('refuses non-feedback scoped CLI requests before background review or delegation', async () => {

@@ -1,3 +1,4 @@
+import { listTaskScenarioFiles, loadTaskScenario } from '../lib/task-scenario.js';
 import {
   buildSetupLifecycleGuide,
   FIRST_REQUEST_READINESS_COMMAND,
@@ -41,7 +42,10 @@ const topics = [
   ],
   ['runtime', /service (?:setup|connection|registration)|サービスの(?:登録|接続|認証)/iu],
   ['objectives', /okr|key results?|組織目標|目標の進捗|成果指標/iu],
-  ['portfolio', /portfolio|ポートフォリオ|複数のプロジェクト|プロジェクトを俯瞰/iu],
+  [
+    'portfolio',
+    /portfolio|ポートフォリオ|複数のプロジェクト|プロジェクトを俯瞰|ソリューション(?:の|プロジェクトの)?一覧/iu,
+  ],
   ['track', /\btracks?\b|トラック|次のゲート|必要な成果物/iu],
   [
     'artifact',
@@ -88,7 +92,7 @@ const topics = [
 ] as const;
 
 const guidanceQuestion =
-  /^(?:how (?:do|can|should) (?:i|we)\b|how to\b|where (?:do|can|should) (?:i|we)\b|what (?:command|steps)\b)|(?:方法(?:を教えて(?:ください)?|は)?|手順(?:を教えて(?:ください)?|を確認したい|は)?|には|会話したい|話したい|(?:どこ|何)を確認すれば(?:よい|いい)ですか|(?:どこ|何)から始めれば(?:よい|いい)ですか)[?？。]?$/iu;
+  /^(?:how (?:do|can|should) (?:i|we)\b|how to\b|where (?:do|can|should) (?:i|we)\b|what (?:command|steps)\b)|(?:(?:方法|使い方)(?:を教えて(?:ください)?|は)?|手順(?:を教えて(?:ください)?|を確認したい|は)?|(?:どう|どのように)使えば(?:よい|いい)ですか|には|会話したい|話したい|(?:(?:どこ|何)を|どこで)確認すれば(?:よい|いい)ですか|(?:どこ|何)から始めれば(?:よい|いい)ですか)[?？。]?$/iu;
 const definitionQuestion =
   /^(?:what (?:is|are)\b|what does .+ mean\b)|(?:とは(?:何ですか|なんですか)?|の意味(?:は|を教えて(?:ください)?)?)[?？。]?$/iu;
 
@@ -191,12 +195,52 @@ export const setupAskClarifications = {
   },
 } as const;
 
+function findTaskScenarioGuide(question: string) {
+  const normalized = question.toLowerCase();
+  const matches = listTaskScenarioFiles()
+    .map(loadTaskScenario)
+    .filter(
+      (scenario) =>
+        scenario.repeat_run.reviewed_pipeline_sha256 &&
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(scenario.id) &&
+        [
+          scenario.id,
+          scenario.title,
+          scenario.trigger.type === 'manual' ? scenario.trigger.prompt : '',
+        ].some(
+          (phrase) =>
+            phrase.length >= 5 && normalized.includes(phrase.normalize('NFKC').toLowerCase())
+        )
+    );
+  if (matches.length !== 1) return undefined;
+  const scenario = matches[0];
+  const guide = buildSetupLifecycleGuide('task');
+  const preview = `pnpm task:run ${scenario.id} --dry-run`;
+  return {
+    ...guide,
+    routes: guide.routes.map((route) => ({
+      ...route,
+      title: scenario.title,
+      use_when: scenario.description,
+      inspection_commands: [preview, `pnpm task:init ${scenario.id} --print-template`],
+      inspect: preview,
+      actions: [{ effect: 'change' as const, path: `pnpm task:run ${scenario.id} --execute` }],
+      check:
+        'Read the owner-only Artifact paths printed by the run and review the approval boundary.',
+    })),
+    clarification: undefined,
+    definition_ref: undefined,
+  };
+}
+
 export function resolveSetupAskGuidance(text: string) {
   const question = text.normalize('NFKC').trim();
   if (question.length > 512 || liveDefinitionPrefix.test(question)) return undefined;
   const definition = definitionQuestion.test(question);
   if ((!definition && !guidanceQuestion.test(question)) || additionalRequest.test(question))
     return undefined;
+  const taskGuide = definition ? undefined : findTaskScenarioGuide(question);
+  if (taskGuide) return taskGuide;
   const domain = topics.find(([, pattern]) => pattern.test(question))?.[0];
   if (!domain || !setupLifecycleDomains.includes(domain)) return undefined;
   const guide = buildSetupLifecycleGuide(domain);

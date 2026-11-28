@@ -10,6 +10,7 @@
   "input": {
     "sources": ["project_updates", "alerts", "milestones", "review_notes"],
     "required_params": [
+      "digest_input_path",
       "target_projects",
       "metrics_of_interest",
       "red_flag_thresholds",
@@ -30,6 +31,9 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/weekly-executive-digest.json",
     "params_from_profile": true,
+    "personal_artifact_inputs": ["digest_input_path"],
+    "output_directory_context_key": "mission_evidence_dir",
+    "reviewed_pipeline_sha256": "3deffc2d18096bf754c30f3778311abcd9e47597c6ca1599b122b94f7b2a3f13",
     "profile_input": "knowledge/personal/task-profiles/weekly-executive-digest.json"
   },
   "result": {

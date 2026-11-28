@@ -920,7 +920,7 @@ export async function runMissionControllerAction(
         await context.finishMission(arg1!, hasCliFlag(context.argv, '--seal'));
       },
       resume: async () => {
-        await context.resumeMission(arg1);
+        await context.resumeMission(arg1, getValue('--guidance-id', context.argv), json);
       },
       pause: async () => {
         await context.pauseMission(arg1!, getValue('--note', context.argv), decidedBy);
@@ -1163,8 +1163,15 @@ export async function runMissionControllerAction(
         const tenantSlug = getValue('--tenant-slug', context.argv);
         if (hasCliFlag(context.argv, '--tenant-slug') && !tenantSlug)
           throw new Error('--tenant-slug requires a tenant.');
-        await context.showMissionStatus(arg1!, { follow, json, tenantSlug });
-        if (json) return;
+        const outcome = getValue('--outcome', context.argv);
+        if (hasCliFlag(context.argv, '--outcome') && !outcome)
+          throw new Error('--outcome requires helpful or missed.');
+        if (outcome && (follow || tenantSlug))
+          throw new Error(
+            '--outcome uses the selected scope and cannot be combined with --follow or --tenant-slug.'
+          );
+        await context.showMissionStatus(arg1!, { follow, json, tenantSlug, outcome });
+        if (json || outcome) return;
         await context.showReasoningBackendStatus();
         await showTerminalOutboxHint();
       },

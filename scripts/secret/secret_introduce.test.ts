@@ -62,6 +62,14 @@ describe('secret_introduce CLI', () => {
     });
   });
 
+  it('forwards the exact secret name from the status command', async () => {
+    const { runSecretCli } = await import('./secret_introduce.js');
+    const { describeIntroductionReadiness } =
+      await import('@agent/core/secret/secret-introduction');
+    await runSecretCli(['status', 'kyberion-typesafe', 'API_KEY', '--json'], { print: vi.fn() });
+    expect(describeIntroductionReadiness).toHaveBeenLastCalledWith('kyberion-typesafe', 'API_KEY');
+  });
+
   it('refuses --value on argv', async () => {
     const { runSecretCli } = await import('./secret_introduce.js');
     await expect(
