@@ -82,6 +82,12 @@ describe('normalizeSupervisorResult', () => {
     expect(normalizeSupervisorResult('ask', { text: 'completed' })).toEqual({
       text: 'completed',
     });
+    expect(
+      normalizeSupervisorResult('ask', { text: 'completed', served_model: 'verified-model' })
+    ).toEqual({ text: 'completed', served_model: 'verified-model' });
+    expect(
+      normalizeSupervisorResult('ask', { text: 'completed', served_model: 'unknown' })
+    ).toEqual({ text: 'completed' });
   });
 
   it('rejects malformed endpoint result shapes before callers receive them', () => {

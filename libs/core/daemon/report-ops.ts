@@ -26,15 +26,35 @@ import {
 } from '../knowledge/memory-promotion-queue.js';
 import { summarizeHeuristics, type HeuristicReport } from '../knowledge/heuristic-feedback.js';
 import { currentScope, type ScopeContext } from '../scope-context.js';
-import { isRecord } from '../foundation/text.js';
 import { readJsonLines } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
-import type {
-  TaskModelEffort,
-  TaskModelHint,
-  TaskModelTier,
-} from '../reasoning/reasoning-model-routing.js';
-import { readSupervisorEvents } from '../agent/agent-runtime-events.js';
+import {
+  buildTaskRoutingSamples,
+  summarizeTaskRouting,
+  type TaskRoutingSample,
+  type TaskRoutingSummaryRow,
+} from './task-model-routing-report.js';
+export {
+  buildTaskRoutingSamples,
+  summarizeTaskRouting,
+  type TaskRoutingSample,
+  type TaskRoutingSummaryRow,
+};
+import {
+  readSupervisorEvents,
+  SUPERVISOR_EVENTS_FILE_PATTERN,
+  SUPERVISOR_EVENTS_LEGACY_FILE,
+} from '../agent/agent-runtime-events.js';
+import { activeModelPerformanceScope } from '../reasoning/model-performance-scope.js';
+import { resolveOwnerScope, SHARED_TENANT } from '../governance/owner-scope.js';
+import { classifyStorageFloorPath } from '../storage-layout.js';
+import { KNOWLEDGE_TIER_RANK } from '../foundation/knowledge-tier.js';
+import {
+  loadScopedModelPerformanceIndex,
+  modelRoleQualityScore,
+  MODEL_PERFORMANCE_MIN_SAMPLES,
+  type ModelRolePerformance,
+} from '../reasoning/model-performance-index.js';
 
 // ─── audit verify (SA-01) ───────────────────────────────────
 
@@ -427,288 +447,11 @@ export function runKnowledgeValidationSweep(
 
 // ─── task model routing summary (MO-05) ─────────────────────
 
-interface TaskIssueEvent {
-  event_type?: string;
-  mission_id?: string;
-  task_id?: string;
-  agent_id?: string;
-  team_role?: string;
-  payload?: {
-    task_model_hint?: TaskModelHint;
-  };
-  scope?: {
-    tenant_slug?: string;
-    tenant_id?: string;
-  };
-}
-
-interface SupervisorAskCompletedEvent {
-  decision?: string;
-  agent_id?: string;
-  model_id?: string;
-  duration_ms?: number;
-  input_tokens?: number;
-  output_tokens?: number;
-  total_tokens?: number;
-  scope?: {
-    tenant_slug?: string;
-    tenant_id?: string;
-  };
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
-function optionalFiniteNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function normalizeScope(value: unknown): { tenant_slug?: string; tenant_id?: string } | undefined {
-  if (!isRecord(value)) return undefined;
-  const tenantSlug = optionalString(value.tenant_slug);
-  const tenantId = optionalString(value.tenant_id);
-  if (tenantSlug === undefined && tenantId === undefined) return undefined;
-  return {
-    ...(tenantSlug !== undefined ? { tenant_slug: tenantSlug } : {}),
-    ...(tenantId !== undefined ? { tenant_id: tenantId } : {}),
-  };
-}
-
-function normalizeTaskModelHint(value: unknown): TaskModelHint | null {
-  if (!isRecord(value)) return null;
-  const tier = value.tier;
-  const effort = value.effort;
-  const modelId = optionalString(value.model_id);
-  if (
-    (tier !== 'small' && tier !== 'standard' && tier !== 'large') ||
-    (effort !== 'low' && effort !== 'medium' && effort !== 'high') ||
-    !modelId
-  ) {
-    return null;
-  }
-  const executionTier = value.execution_tier;
-  return {
-    tier,
-    effort,
-    model_id: modelId,
-    route_reason: optionalString(value.route_reason) ?? '',
-    ...(executionTier === 'fast' || executionTier === 'standard' || executionTier === 'deep'
-      ? { execution_tier: executionTier }
-      : {}),
-  };
-}
-
-function normalizeTaskIssueEvent(value: unknown): TaskIssueEvent | null {
-  if (!isRecord(value)) return null;
-  const payload = isRecord(value.payload)
-    ? (() => {
-        const taskModelHint = normalizeTaskModelHint(value.payload.task_model_hint);
-        return taskModelHint ? { task_model_hint: taskModelHint } : undefined;
-      })()
-    : undefined;
-  const scope = normalizeScope(value.scope);
-  return {
-    ...(optionalString(value.event_type) !== undefined
-      ? { event_type: optionalString(value.event_type) }
-      : {}),
-    ...(optionalString(value.mission_id) !== undefined
-      ? { mission_id: optionalString(value.mission_id) }
-      : {}),
-    ...(optionalString(value.task_id) !== undefined
-      ? { task_id: optionalString(value.task_id) }
-      : {}),
-    ...(optionalString(value.agent_id) !== undefined
-      ? { agent_id: optionalString(value.agent_id) }
-      : {}),
-    ...(optionalString(value.team_role) !== undefined
-      ? { team_role: optionalString(value.team_role) }
-      : {}),
-    ...(payload !== undefined ? { payload } : {}),
-    ...(scope !== undefined ? { scope } : {}),
-  };
-}
-
-function normalizeSupervisorAskCompletedEvent(value: unknown): SupervisorAskCompletedEvent | null {
-  if (!isRecord(value)) return null;
-  const scope = normalizeScope(value.scope);
-  return {
-    ...(optionalString(value.decision) !== undefined
-      ? { decision: optionalString(value.decision) }
-      : {}),
-    ...(optionalString(value.agent_id) !== undefined
-      ? { agent_id: optionalString(value.agent_id) }
-      : {}),
-    ...(optionalString(value.model_id) !== undefined
-      ? { model_id: optionalString(value.model_id) }
-      : {}),
-    ...(optionalFiniteNumber(value.duration_ms) !== undefined
-      ? { duration_ms: optionalFiniteNumber(value.duration_ms) }
-      : {}),
-    ...(optionalFiniteNumber(value.input_tokens) !== undefined
-      ? { input_tokens: optionalFiniteNumber(value.input_tokens) }
-      : {}),
-    ...(optionalFiniteNumber(value.output_tokens) !== undefined
-      ? { output_tokens: optionalFiniteNumber(value.output_tokens) }
-      : {}),
-    ...(optionalFiniteNumber(value.total_tokens) !== undefined
-      ? { total_tokens: optionalFiniteNumber(value.total_tokens) }
-      : {}),
-    ...(scope !== undefined ? { scope } : {}),
-  };
-}
-
-/**
- * Shared observability is intentionally cross-mission, so a tenant-scoped
- * report must filter both streams before correlating them. Missing scope is
- * legacy data and is not safe to expose to a tenant-scoped caller.
- */
-function eventVisibleToScope(
-  event: { scope?: { tenant_slug?: string; tenant_id?: string }; tenant_slug?: string },
-  scope: ScopeContext
-): boolean {
-  if (!scope.tenant_slug) return true;
-  const eventTenant = event.scope?.tenant_slug || event.scope?.tenant_id || event.tenant_slug;
-  return eventTenant === scope.tenant_slug;
-}
-
-export interface TaskRoutingSample {
-  mission_id: string;
-  task_id: string;
-  team_role: string;
-  planned_tier: TaskModelTier;
-  planned_effort: TaskModelEffort;
-  planned_model_id: string;
-  actual_model_id?: string;
-  duration_ms?: number;
-  input_tokens?: number;
-  output_tokens?: number;
-  total_tokens?: number;
-  rework_count: number;
-}
-
-export interface TaskRoutingSummaryRow {
-  team_role: string;
-  planned_tier: TaskModelTier;
-  samples: number;
-  avg_duration_ms: number;
-  avg_input_tokens: number;
-  avg_output_tokens: number;
-  avg_total_tokens: number;
-  avg_rework_count: number;
-  actual_models: string[];
-}
-
-export function buildTaskRoutingSamples(
-  taskEvents: TaskIssueEvent[],
-  supervisorEvents: SupervisorAskCompletedEvent[]
-): TaskRoutingSample[] {
-  const issueCounts = new Map<string, number>();
-  const samplesByAgent = new Map<string, TaskRoutingSample[]>();
-  const samples: TaskRoutingSample[] = [];
-
-  for (const event of taskEvents) {
-    if (event.event_type !== 'task_issued') continue;
-    const hint = event.payload?.task_model_hint;
-    if (
-      !event.mission_id ||
-      !event.task_id ||
-      !event.team_role ||
-      !event.agent_id ||
-      !hint ||
-      (hint.tier !== 'small' && hint.tier !== 'standard' && hint.tier !== 'large')
-    ) {
-      continue;
-    }
-    const key = `${event.mission_id}:${event.task_id}`;
-    const previousCount = issueCounts.get(key) || 0;
-    issueCounts.set(key, previousCount + 1);
-    const sample: TaskRoutingSample = {
-      mission_id: event.mission_id,
-      task_id: event.task_id,
-      team_role: event.team_role,
-      planned_tier: hint.tier,
-      planned_effort: hint.effort,
-      planned_model_id: hint.model_id,
-      rework_count: previousCount,
-    };
-    samples.push(sample);
-    const queued = samplesByAgent.get(event.agent_id) || [];
-    queued.push(sample);
-    samplesByAgent.set(event.agent_id, queued);
-  }
-
-  for (const event of supervisorEvents) {
-    if (event.decision !== 'agent_runtime_ask_completed' || !event.agent_id) continue;
-    const queued = samplesByAgent.get(event.agent_id);
-    if (!queued || queued.length === 0) continue;
-    const sample = queued.shift()!;
-    sample.actual_model_id = event.model_id || sample.actual_model_id;
-    sample.duration_ms = event.duration_ms;
-    sample.input_tokens = event.input_tokens;
-    sample.output_tokens = event.output_tokens;
-    sample.total_tokens = event.total_tokens;
-  }
-
-  return samples;
-}
-
-export function summarizeTaskRouting(samples: TaskRoutingSample[]): TaskRoutingSummaryRow[] {
-  const groups = new Map<string, TaskRoutingSample[]>();
-
-  for (const sample of samples) {
-    const key = `${sample.team_role}::${sample.planned_tier}`;
-    const list = groups.get(key) || [];
-    list.push(sample);
-    groups.set(key, list);
-  }
-
-  return Array.from(groups.entries())
-    .map(([key, list]) => {
-      const [team_role, planned_tier] = key.split('::') as [string, TaskModelTier];
-      const totals = list.reduce(
-        (acc, sample) => {
-          acc.duration += sample.duration_ms || 0;
-          acc.inputTokens += sample.input_tokens || 0;
-          acc.outputTokens += sample.output_tokens || 0;
-          acc.totalTokens += sample.total_tokens || 0;
-          acc.rework += sample.rework_count;
-          if (sample.actual_model_id) acc.models.add(sample.actual_model_id);
-          return acc;
-        },
-        {
-          duration: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalTokens: 0,
-          rework: 0,
-          models: new Set<string>(),
-        }
-      );
-      const count = list.length || 1;
-      return {
-        team_role,
-        planned_tier,
-        samples: list.length,
-        avg_duration_ms: Math.round(totals.duration / count),
-        avg_input_tokens: Math.round(totals.inputTokens / count),
-        avg_output_tokens: Math.round(totals.outputTokens / count),
-        avg_total_tokens: Math.round(totals.totalTokens / count),
-        avg_rework_count: Math.round((totals.rework / count) * 100) / 100,
-        actual_models: Array.from(totals.models).sort(),
-      };
-    })
-    .sort(
-      (left, right) =>
-        left.team_role.localeCompare(right.team_role) ||
-        left.planned_tier.localeCompare(right.planned_tier)
-    );
-}
-
 export function writeTaskRoutingSummary(input: {
   samples: TaskRoutingSample[];
   rows: TaskRoutingSummaryRow[];
   outputPath: string;
+  quality?: TaskRoutingQuality;
 }): void {
   const outputPath = assertSafeRepositoryPath(input.outputPath, { allowMissingLeaf: true });
   safeWriteFile(
@@ -717,6 +460,7 @@ export function writeTaskRoutingSummary(input: {
       {
         samples: input.samples,
         rows: input.rows,
+        ...(input.quality ? { quality: input.quality } : {}),
       },
       null,
       2
@@ -725,7 +469,19 @@ export function writeTaskRoutingSummary(input: {
   );
 }
 
+interface TaskRoutingQuality {
+  mission_id: string;
+  tier: ScopeContext['tier'];
+  tenant_slug?: string;
+  minimum_samples: number;
+  by_model_role: Record<
+    string,
+    ModelRolePerformance & { quality_score: number; enough_evidence: boolean }
+  >;
+}
+
 export interface TaskModelRoutingSummaryResult {
+  quality?: TaskRoutingQuality;
   samples: TaskRoutingSample[];
   rows: TaskRoutingSummaryRow[];
   output_path?: string;
@@ -743,15 +499,100 @@ function readJsonlEvents(filePath: string): unknown[] {
 /** Op-shaped entry: collect samples from the observability JSONL streams. */
 export function runTaskModelRoutingSummary(
   input: {
+    mission_id?: string;
     task_events_path?: string;
     supervisor_events_path?: string;
     output_path?: string;
   } = {}
 ): TaskModelRoutingSummaryResult {
-  const scope = currentScope();
-  const taskEventsPath =
-    input.task_events_path ||
-    pathResolver.shared(path.join('observability', 'mission-control', 'task-events.jsonl'));
+  const activeScope = activeModelPerformanceScope();
+  const missionId = input.mission_id ?? activeScope.mission_id;
+  if (
+    missionId &&
+    activeScope.mission_id &&
+    activeScope.mission_id.toUpperCase() !== missionId.toUpperCase()
+  ) {
+    throw new Error('[MODEL_PERFORMANCE_SCOPE] requested mission differs from the active mission');
+  }
+  const owner = missionId
+    ? resolveOwnerScope(
+        { kind: 'mission', id: missionId },
+        {
+          ...(activeScope.tenant_slug ? { tenant: activeScope.tenant_slug } : {}),
+          ...(activeScope.mission_id ? { tier: activeScope.tier } : {}),
+        }
+      )
+    : undefined;
+  if (
+    owner &&
+    ((owner.tenant === SHARED_TENANT ? undefined : owner.tenant) !== activeScope.tenant_slug ||
+      KNOWLEDGE_TIER_RANK[owner.tier] > KNOWLEDGE_TIER_RANK[activeScope.tier] ||
+      (activeScope.organization_id && owner.organization_id !== activeScope.organization_id) ||
+      (activeScope.project_id && owner.project_id !== activeScope.project_id))
+  )
+    throw new Error('[MODEL_PERFORMANCE_SCOPE] mission is outside the active scope');
+  const scope = owner
+    ? {
+        ...activeScope,
+        mission_id: owner.owner.id,
+        tier: owner.tier,
+        organization_id: owner.organization_id,
+        project_id: owner.project_id,
+        tenant_slug: owner.tenant === SHARED_TENANT ? undefined : owner.tenant,
+      }
+    : activeScope;
+  const streamDirectory = pathResolver.shared('observability/mission-control');
+  const sharedTaskStream = path.join(streamDirectory, 'task-events.jsonl');
+  // A mission view combines official history with real quality evidence. A
+  // diagnostic file can declare arbitrary lineage and cannot establish it.
+  if (owner && input.task_events_path) {
+    const file = assertSafeRepositoryPath(input.task_events_path, { allowMissingLeaf: true });
+    if (
+      file !== sharedTaskStream &&
+      file !== path.join(owner.dir, 'coordination/events/task-events.jsonl')
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] use the selected mission or shared task event stream'
+      );
+    }
+  }
+  if (owner && input.supervisor_events_path) {
+    const file = assertSafeRepositoryPath(input.supervisor_events_path, { allowMissingLeaf: true });
+    const name = path.basename(file);
+    if (
+      path.dirname(file) !== streamDirectory ||
+      (name !== SUPERVISOR_EVENTS_LEGACY_FILE && !SUPERVISOR_EVENTS_FILE_PATTERN.test(name))
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] use a managed supervisor event stream for a mission report'
+      );
+    }
+  }
+  let quality: TaskRoutingQuality | undefined;
+  if (owner && input.mission_id) {
+    const partition = {
+      tier: scope.tier,
+      tenant_slug: scope.tenant_slug,
+      mission_id: owner.owner.id,
+    };
+    const index = loadScopedModelPerformanceIndex(partition);
+    quality = {
+      ...partition,
+      minimum_samples: MODEL_PERFORMANCE_MIN_SAMPLES,
+      by_model_role: Object.fromEntries(
+        Object.entries(index).map(([key, bucket]) => [
+          key,
+          {
+            ...bucket,
+            quality_score: modelRoleQualityScore(bucket),
+            enough_evidence:
+              bucket.samples + bucket.feedback_samples >= MODEL_PERFORMANCE_MIN_SAMPLES,
+          },
+        ])
+      ),
+    };
+  }
+  const taskEventsPath = input.task_events_path || sharedTaskStream;
   // AC-10: the supervisor stream rotates daily now (`agent-runtime-events.ts`),
   // so the default path reads every partition (legacy + dated) via the
   // shared helper. `input.supervisor_events_path` is a test/diagnostic
@@ -760,23 +601,36 @@ export function runTaskModelRoutingSummary(
     ? readJsonlEvents(input.supervisor_events_path)
     : readSupervisorEvents();
 
-  const samples = buildTaskRoutingSamples(
-    readJsonlEvents(taskEventsPath)
-      .map(normalizeTaskIssueEvent)
-      .filter((event): event is TaskIssueEvent => event !== null)
-      .filter((event) => eventVisibleToScope(event, scope)),
-    supervisorEvents
-      .map(normalizeSupervisorAskCompletedEvent)
-      .filter((event): event is SupervisorAskCompletedEvent => event !== null)
-      .filter((event) => eventVisibleToScope(event, scope))
-  );
+  const samples = buildTaskRoutingSamples(readJsonlEvents(taskEventsPath), supervisorEvents, scope);
   const rows = summarizeTaskRouting(samples);
   let outputPath: string | undefined;
   if (input.output_path) {
     outputPath = assertSafeRepositoryPath(pathResolver.resolve(input.output_path), {
       allowMissingLeaf: true,
     });
-    writeTaskRoutingSummary({ samples, rows, outputPath });
+    if (owner && (owner.tier !== 'public' || owner.tenant !== SHARED_TENANT)) {
+      if (!pathResolver.isPathInside(owner.dir, outputPath)) {
+        throw new Error('[MODEL_PERFORMANCE_SCOPE] choose an output path in the selected mission');
+      }
+      assertSafeRepositoryPath(outputPath, { rootDir: owner.dir, allowMissingLeaf: true });
+    } else if (!owner && (scope.tier !== 'public' || scope.tenant_slug)) {
+      const partition = classifyStorageFloorPath(outputPath)?.partition;
+      if (
+        partition?.kind !== 'tier' ||
+        partition.tier !== scope.tier ||
+        partition.tenant !== scope.tenant_slug
+      ) {
+        throw new Error(
+          '[MODEL_PERFORMANCE_SCOPE] choose an output path on a storage floor for the active tier and tenant'
+        );
+      }
+    }
+    writeTaskRoutingSummary({ samples, rows, quality, outputPath });
   }
-  return { samples, rows, ...(outputPath ? { output_path: outputPath } : {}) };
+  return {
+    samples,
+    rows,
+    ...(quality ? { quality } : {}),
+    ...(outputPath ? { output_path: outputPath } : {}),
+  };
 }

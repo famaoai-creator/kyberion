@@ -91,6 +91,14 @@ vi.mock('../core.js', () => ({
   logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
 }));
 
+vi.mock('../reasoning/reasoning-model-routing.js', () => ({
+  loadModelRegistry: () => ({ models: [{ model_id: 'openai:gpt-5.6-luna' }] }),
+}));
+vi.mock('../foundation/lock-utils.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../foundation/lock-utils.js')>()),
+  withLockSync: <T>(_key: string, run: () => T) => run(),
+}));
+
 const backendPrompt = vi.hoisted(() => vi.fn());
 const backendName = vi.hoisted(() => ({ value: 'claude-agent' }));
 vi.mock('../reasoning/reasoning-backend.js', () => ({
@@ -850,12 +858,14 @@ describe('mission retrospective loop', () => {
         // The manifest is validated against its schema now, which requires
         // mission_id — without it the retrospective records no outcomes.
         mission_id: MISSION,
-        records: Array.from({ length: 6 }, (_, index) => ({
+        records: Array.from({ length: 8 }, (_, index) => ({
           item_id: `witem-${index}`,
           team_role: 'implementer',
           assignee_peer_id: 'implementation-architect',
           provider: 'openai',
-          model_id: 'openai:gpt-5.6-luna',
+          model_id: 'gpt-5.6-luna',
+          ...(index !== 6 ? { model_id_source: 'provider_reported' } : {}),
+          ...(index === 7 ? { model_evaluation_excluded: 'clarification' } : {}),
           work_item_status_after: index < 5 ? 'done' : 'blocked',
         })),
       })
@@ -867,7 +877,7 @@ describe('mission retrospective loop', () => {
     perf.resetAgentPerformanceIndexCache();
     const record = perf.getAgentRolePerformance('implementation-architect', 'implementer');
     expect(record).toBeTruthy();
-    expect(record!.samples).toBe(6);
+    expect(record!.samples).toBe(8);
     expect(record!.success).toBe(5);
     // 5/6 ≈ 0.83 → positive bounded bonus
     const bonus = perf.performanceScoreAdjustment('implementation-architect', 'implementer');
@@ -878,13 +888,16 @@ describe('mission retrospective loop', () => {
 
     const modelPerf = await import('../reasoning/model-performance-index.js');
     modelPerf.resetModelPerformanceIndexCache();
-    expect(modelPerf.getModelRolePerformance('openai:gpt-5.6-luna', 'implementer')).toMatchObject({
+    const scope = { tier: 'public' } as const;
+    expect(
+      modelPerf.getModelRolePerformance('openai:gpt-5.6-luna', 'implementer', scope)
+    ).toMatchObject({
       samples: 6,
       success: 5,
       blocked: 1,
     });
     expect(
-      modelPerf.modelPerformanceScoreAdjustment('openai:gpt-5.6-luna', 'implementer')
+      modelPerf.modelPerformanceScoreAdjustment('openai:gpt-5.6-luna', 'implementer', scope)
     ).toBeGreaterThan(0);
   });
 

@@ -128,16 +128,35 @@ agent's accountable human, and the review evidence establishes independence.
 
 ## Evaluation Feedback
 
-Mission retrospective records objective `model × team_role` outcomes in
-`active/shared/observability/retrospectives/model-role-outcomes.jsonl` and
-aggregates them in `model-performance.json`. A user or operator may also
-record a bounded 1–5 rating with `pnpm kyberion model feedback`; ratings are kept in a
-separate append-only journal.
+A completed WorkItem records the model reported by its provider. Dispatch records
+the reflected task status for that model and team role. The retrospective can
+replay the same outcome. The latest status for each mission, item, role and
+model counts once. A user can add a 1–5 rating with
+`pnpm kyberion model feedback --mission-id <id> --team-role <role> --model-id <model> --rating 4`.
+The two journals reside under `active/shared/runtime/model-performance/`, partitioned
+by tier and tenant. Personal history additionally belongs to an owner or mission.
 
-The learned score is deliberately bounded and ignored until the minimum sample
-count is reached. It is a staffing hint only: explicit operator preferences,
-capability matching, separation of duties, and governance policy remain
-authoritative.
+For automatic staffing and task hints the policy model is the starting point.
+After five outcomes and ratings for a model and role, the selector compares their
+quality scores. Completion scores 1, review scores 0.5, and blocked work scores 0.
+When both sources exist, the outcome rate accounts for 70% and the normalized
+mean rating for 30%. A candidate must improve the score by the margin configured
+in `reasoning-level-policy.json` (0.10 by default). The selector considers approved
+peers of the same provider and model size that preserve capabilities, role fit,
+cost and latency limits. Staffing also checks the provider's advertised models.
+The selected model and reason appear in the task hint or assignment notes.
+
+Once the incumbent has five measured outcomes, a stable sample of explicitly
+low-risk implementation items can try an approved peer with fewer than five
+observations. The default sampling interval is eight. Each trial consumes the
+normal execution of one task. Set `low_risk_trial_interval` to 0 to disable trials,
+or remove the optional `feedback` policy to return to static task model choices.
+Explicit model choices, governance constraints and retry floors take precedence.
+
+Use `pnpm kyberion reasoning stats --mission-id <id> --json` to inspect attempt
+coverage and the quality history visible in that mission's scope. A model missing
+from the provider response has unknown identity. Historical hints and comparison
+winners cannot establish which model completed an individual task.
 
 Relationship with project and mission layers:
 

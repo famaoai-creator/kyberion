@@ -1226,7 +1226,10 @@ describe('a2a-bridge', () => {
       session_id: 'sess-1',
     });
     mocks.createSupervisorBackedAgentHandle.mockReturnValue(daemonHandle);
-    mocks.askAgentRuntimeViaDaemon.mockResolvedValue({ text: 'daemon-ok' });
+    mocks.askAgentRuntimeViaDaemon.mockResolvedValue({
+      text: 'daemon-ok',
+      served_model: 'served-by-daemon',
+    });
     mocks.get.mockImplementation((agentId: string) => {
       if (agentId === 'sender-x' || agentId === 'nerve-agent') return { status: 'ready' };
       return undefined;
@@ -1252,7 +1255,7 @@ describe('a2a-bridge', () => {
       correlationId: expect.any(String),
     });
     expect(mocks.ensureAgentRuntime).not.toHaveBeenCalled();
-    expect(result.payload).toEqual({ text: 'daemon-ok' });
+    expect(result.payload).toEqual({ text: 'daemon-ok', served_model: 'served-by-daemon' });
   });
 
   it.each(['uncertain', 'remote-output-failure'] as const)(

@@ -50,6 +50,15 @@
       "additionalProperties": false,
       "properties": {
         "default": { "$ref": "#/$defs/task_model_route" },
+        "feedback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["minimum_gain", "low_risk_trial_interval"],
+          "properties": {
+            "minimum_gain": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "low_risk_trial_interval": { "type": "integer", "minimum": 0 }
+          }
+        },
         "phases": {
           "type": "object",
           "additionalProperties": false,

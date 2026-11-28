@@ -1,15 +1,26 @@
-import type { ProviderInfo } from '../provider/provider-discovery.js';
+import { discoverProviders, type ProviderInfo } from '../provider/provider-discovery.js';
 import { performanceScoreAdjustment } from '../agent/agent-performance-index.js';
-import { modelPerformanceScoreAdjustment } from '../reasoning/model-performance-index.js';
+import {
+  modelRolePerformanceAdjustment,
+  resolveObservedModelId,
+  type ModelPerformanceScope,
+} from '../reasoning/model-performance-index.js';
+import { applyTaskModelFeedback, readTaskModelFeedback } from '../reasoning/task-model-feedback.js';
+import { activeModelPerformanceScope } from '../reasoning/model-performance-scope.js';
+import { SHARED_TENANT, tryResolveOwnerScope } from '../governance/owner-scope.js';
 import { modelRoleFitnessScoreAdjustment } from '../reasoning/model-role-fitness.js';
 import { deriveAgentNhiId } from '../agent/agent-identity.js';
 import {
   resolveAgentProviderTarget,
+  modelCoversRequiredCapabilities,
   type ResolvedAgentProviderTarget,
 } from '../agent/agent-provider-resolution.js';
 import { resolveSelectionHints } from '../agent/agent-manifest.js';
 import { resolveTeamRoleSelectionHints } from './team-role-selection.js';
-import { resolveModelProvider } from '../reasoning/reasoning-model-routing.js';
+import {
+  resolveModelProvider,
+  resolveTaskModelHint,
+} from '../reasoning/reasoning-model-routing.js';
 import { loadProviderConfig } from '../provider/provider-config.js';
 import type { ContextSecurityScope } from '../governance/context-security-scope.js';
 import { resolveWorkforceLoad, type WorkforceLoadIndex } from '../workforce/workforce-load.js';
@@ -246,6 +257,7 @@ export interface SelectAgentForTeamRoleInput {
   organizationId?: string;
   /** Null explicitly selects tenantless staffing. */
   tenantSlug?: string | null;
+  missionId?: string;
   tier?: string;
   providerPreference?: TeamProviderPreference;
   requestedSelection?: MissionTeamRoleSelection;
@@ -257,6 +269,51 @@ export interface SelectAgentForTeamRoleInput {
    * so load never outweighs a capability match.
    */
   loadIndex?: WorkforceLoadIndex;
+}
+
+function staffingEvidenceScope(
+  input: SelectAgentForTeamRoleInput
+): ModelPerformanceScope | undefined {
+  const tier = input.tier;
+  if (!input.missionId || (tier !== 'public' && tier !== 'confidential' && tier !== 'personal'))
+    return;
+  try {
+    const active = activeModelPerformanceScope();
+    const missionId = input.missionId.toUpperCase();
+    const tenant = input.tenantSlug || undefined;
+    if (
+      active.tier !== tier ||
+      active.tenant_slug !== tenant ||
+      (active.organization_id &&
+        input.organizationId &&
+        input.organizationId !== active.organization_id) ||
+      (active.mission_id && active.mission_id.toUpperCase() !== missionId)
+    )
+      return;
+    // Without a mission binding, a hypothetical plan may reuse an activated tenant's
+    // collective history. Personal, shared and narrower project/organization views
+    // need an existing owner so a caller cannot claim their lineage through a brief.
+    if (
+      active.project_id ||
+      active.organization_id ||
+      (!active.mission_id && (tier === 'personal' || !tenant))
+    ) {
+      const owner = tryResolveOwnerScope(
+        { kind: 'mission', id: missionId },
+        { tier, tenant: tenant || SHARED_TENANT }
+      );
+      if (
+        !owner ||
+        (active.project_id && active.project_id !== owner.project_id) ||
+        (active.organization_id && active.organization_id !== owner.organization_id)
+      )
+        return;
+    }
+    return { tier, tenant_slug: tenant, mission_id: missionId };
+  } catch {
+    // A proposed roster is still valid without access to quality evidence.
+    return;
+  }
 }
 
 export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): MissionTeamAssignment {
@@ -277,7 +334,9 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
     : undefined;
   const explicitSelection = Boolean(requestedSelection);
   const fixedSelection = requestedSelection?.mode === 'fixed';
+  const evidenceScope = staffingEvidenceScope(input);
   const blockedReasons = new Set<string>();
+  const feedback = evidenceScope ? readTaskModelFeedback(evidenceScope) : undefined;
   const hardExcludedAgents = new Set(
     (separation?.excludeAgents || []).filter((entry): entry is string => Boolean(entry))
   );
@@ -455,13 +514,19 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
       // Retrospective feedback: measured agent×role outcomes adjust the
       // score within ±8 (operator preferred_agents bonus of 20 still wins).
       const performanceBonus = performanceScoreAdjustment(agentId, teamRole);
-      const modelPerformanceBonus = modelPerformanceScoreAdjustment(
-        resolvedTarget.modelId,
-        teamRole
-      );
+      const registeredModel = feedback && resolveObservedModelId(resolvedTarget.modelId);
+      const observed =
+        (registeredModel &&
+          feedback?.[`${registeredModel.toLowerCase()}|${teamRole.toLowerCase()}`]) ||
+        null;
+      const modelPerformanceBonus = modelRolePerformanceAdjustment(observed);
       // TC-16: measured role fitness speaks only while real outcomes are
       // silent — the cold start every new model and provider goes through.
-      const modelFitnessBonus = modelRoleFitnessScoreAdjustment(resolvedTarget.modelId, teamRole);
+      const modelFitnessBonus = modelRoleFitnessScoreAdjustment(
+        resolvedTarget.modelId,
+        teamRole,
+        observed
+      );
       const separationPenalty =
         (softAvoidAgents.has(agentId) ? SOD_AVOID_AGENT_PENALTY : 0) +
         (softAvoidProviders.has(resolvedTarget.provider) ? SOD_AVOID_PROVIDER_PENALTY : 0);
@@ -527,6 +592,58 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
   const winner = independentWinner || (explicitSelection ? undefined : candidates[0]);
   const separationFallback = Boolean(winner && !independentWinner && hardExcludedAgents.size > 0);
   if (winner) {
+    let effectiveModel = winner.resolvedTarget.modelId;
+    let learnedReason: string | undefined;
+    const automatic = !requestedSelection || requestedSelection.mode === 'auto';
+    if (
+      automatic &&
+      !providerPreference?.modelId &&
+      evidenceScope &&
+      feedback &&
+      Object.keys(feedback).length > 0 &&
+      (providerPreference?.strategy || winner.profile.provider_strategy) !== 'strict' &&
+      winner.resolvedTarget.strategy !== 'unresolved'
+    ) {
+      const original = resolveObservedModelId(effectiveModel);
+      const availableProvider =
+        original &&
+        (discoveredProviders || discoverProviders()).find(
+          (entry) =>
+            entry.installed && entry.healthy && entry.provider === winner.resolvedTarget.provider
+        );
+      if (original && availableProvider) {
+        const required = [
+          ...new Set([...requiredCapabilities, ...(winner.profile.capabilities || [])]),
+        ];
+        const available = new Map<string, string>();
+        for (const model of availableProvider.models) {
+          if (!modelCoversRequiredCapabilities(availableProvider, model, required)) continue;
+          const id = resolveObservedModelId(model);
+          if (id) available.set(id, model);
+        }
+        const phase =
+          teamRole === 'reviewer' || teamRole === 'qa'
+            ? 'review'
+            : teamRole === 'planner'
+              ? 'plan'
+              : 'implement';
+        const hint = resolveTaskModelHint({ phase_kind: phase, model_id: original });
+        const selected = applyTaskModelFeedback(
+          hint,
+          {
+            scope: evidenceScope,
+            teamRole,
+            phase,
+            availableModels: new Set(available.keys()),
+          },
+          feedback
+        );
+        if (selected.model_id !== original && available.has(selected.model_id)) {
+          effectiveModel = available.get(selected.model_id)!;
+          learnedReason = selected.route_reason;
+        }
+      }
+    }
     const matchesRequested =
       !requestedSelection ||
       ((!requestedSelection.agent_id || requestedSelection.agent_id === winner.agentId) &&
@@ -581,9 +698,9 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
         allowed_write_scopes: winner.authorityRecord.write_scopes || [],
       },
       provider: winner.resolvedTarget.provider,
-      modelId: winner.resolvedTarget.modelId,
+      modelId: effectiveModel,
       required_capabilities: teamRoleRecord.required_capabilities,
-      notes: `${teamRoleRecord.autonomy_level} autonomy; capability-first match (${winner.resolvedTarget.strategy})${
+      notes: `${teamRoleRecord.autonomy_level} autonomy; capability-first match (${winner.resolvedTarget.strategy})${learnedReason ? `; ${learnedReason}` : ''}${
         separationFallback
           ? '; WARNING separation-of-duties fallback — no independent actor available'
           : ''

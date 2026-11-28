@@ -5,14 +5,27 @@ import {
   withTaskCredentialBinding,
 } from '../foundation/credential-binding.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
-import { delegateSubagentTask } from './mission-workitem-dispatch-review.js';
+import {
+  delegateSubagentTask,
+  routeToAgentOrSubagent,
+} from './mission-workitem-dispatch-review.js';
+import {
+  reportDelegationResultMetadata,
+  markDelegationExecutionStarted,
+} from '../workforce/delegation-execution-tracker.js';
 
 const probes = vi.hoisted(() => ({
   build: vi.fn(),
   dispatch: vi.fn(),
   nativeInfo: vi.fn(),
   reset: vi.fn(),
+  event: vi.fn(),
   insideClaim: false,
+}));
+
+vi.mock('../agent/agent-runtime-events.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../agent/agent-runtime-events.js')>()),
+  appendSupervisorEvent: probes.event,
 }));
 
 vi.mock('../workforce/task-execution-port.js', async (importOriginal) => ({
@@ -101,6 +114,7 @@ describe('post-claim CLI task backend construction', () => {
     probes.dispatch.mockResolvedValue('completed task');
     const result = await delegateSubagentTask(input());
     expect(result.responseText).toBe('completed task');
+    expect(result.modelId).toBeUndefined();
     expect(probes.build).toHaveBeenCalledWith(
       expect.objectContaining({
         mode: 'codex-cli',
@@ -128,13 +142,168 @@ describe('post-claim CLI task backend construction', () => {
   it('uses explicit adapters without constructing or inspecting a host backend', async () => {
     const delegateTask = vi.fn(async () => {
       expect(credentialBindingReadiness().status).toBe('bound');
+      reportDelegationResultMetadata({ served_model: 'actual-model' });
       return 'adapter result';
     });
     const result = await delegateSubagentTask({ ...input(), adapters: { delegateTask } });
     expect(result.responseText).toBe('adapter result');
+    expect(result.modelId).toBe('actual-model');
+    expect(delegateTask).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ model: 'test-model', effort: 'high' })
+    );
     expect(probes.build).not.toHaveBeenCalled();
     expect(probes.nativeInfo).not.toHaveBeenCalled();
     expect(probes.reset).not.toHaveBeenCalled();
     expect(probes.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps measurements from an empty response out of its retry receipt', async () => {
+    const delegateTask = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        reportDelegationResultMetadata({ served_model: 'abandoned-model' });
+        return '';
+      })
+      .mockResolvedValueOnce('second model did not disclose its identity');
+    const result = await delegateSubagentTask({
+      ...input(),
+      adapters: { delegateTask },
+      teamRole: 'implementer',
+      taskModelHint: {
+        tier: 'small',
+        effort: 'low',
+        model_id: 'planned',
+        route_reason: 'private reason',
+      },
+      securityScope: {
+        mission_id: 'MSN-BINDING',
+        write_tier: 'confidential',
+        tenant_slug: 'alpha',
+        read_tiers: ['confidential'],
+        purpose: 'implementation',
+      },
+    });
+    expect(result.modelId).toBeUndefined();
+    expect(delegateTask).toHaveBeenCalledTimes(2);
+    const events = probes.event.mock.calls.map(([event]) => event);
+    expect(events).toMatchObject([
+      {
+        decision: 'task_model_routing_failed',
+        model_id: 'abandoned-model',
+        model_identity_source: 'provider_reported',
+      },
+      {
+        decision: 'task_model_routing_completed',
+        model_identity_source: 'unreported',
+        scope: { tier: 'confidential', tenant_slug: 'alpha' },
+      },
+    ]);
+    expect(events[0].routing_attempt_id).not.toBe(events[1].routing_attempt_id);
+    expect(JSON.stringify(events)).not.toContain('private reason');
+    expect(JSON.stringify(events)).not.toContain('second model did not disclose');
+  });
+
+  it('rejects an unregistered implementation pin before a valid router suggestion can replace it', async () => {
+    const task = input();
+    const delegateTask = vi.fn().mockResolvedValue('ok');
+    task.item.metadata = { model_id: 'not-in-the-model-registry' };
+    await expect(
+      delegateSubagentTask({
+        ...task,
+        routingOptions: { model: 'openai:gpt-5.6-luna' },
+        adapters: { delegateTask },
+      })
+    ).rejects.toThrow('WORKITEM_MODEL_INVALID');
+    expect(delegateTask).not.toHaveBeenCalled();
+    expect(probes.event).not.toHaveBeenCalled();
+    const routeA2A = vi.fn();
+    await expect(
+      routeToAgentOrSubagent({
+        ...task,
+        mode: 'agent',
+        assigneePeerId: 'fixed-peer',
+        missionId: 'MSN-BINDING',
+        taskModelHint: {
+          tier: 'small',
+          effort: 'low',
+          model_id: 'openai:gpt-5.6-luna',
+          route_reason: '',
+        },
+        adapters: { routeA2A },
+      })
+    ).rejects.toThrow('WORKITEM_MODEL_INVALID');
+    expect(routeA2A).not.toHaveBeenCalled();
+    task.item.metadata = { model_id: 'gpt-5.6-luna' };
+    await delegateSubagentTask({
+      ...task,
+      routingOptions: { model: 'openai:gpt-6-sol' },
+      adapters: { delegateTask },
+    });
+    expect(delegateTask).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ model: 'gpt-5.6-luna' })
+    );
+  });
+
+  it('constructs independent reviewers with their own governed reasoning role', async () => {
+    const task = input();
+    task.item.metadata = { model_id: 'openai:gpt-5.6-luna' };
+    probes.build.mockReturnValue({ name: 'review-backend' });
+    probes.dispatch.mockResolvedValue('review complete');
+    await delegateSubagentTask({
+      ...task,
+      purpose: 'review',
+      taskModelHint: {
+        tier: 'large',
+        effort: 'high',
+        model_id: 'openai:gpt-6-sol',
+        route_reason: 'review policy',
+      },
+      routingOptions: { model: 'openai:gpt-6-sol' },
+    });
+    expect(probes.build).toHaveBeenCalledWith({
+      role: 'background_review',
+      advisoryModel: 'openai:gpt-6-sol',
+    });
+    expect(probes.dispatch.mock.calls[0][3]).not.toHaveProperty('model');
+  });
+
+  it('records a transport failure only after execution has started', async () => {
+    const fail = async () => {
+      throw new Error('connection failed');
+    };
+    const delegateTask = vi
+      .fn()
+      .mockImplementationOnce(fail)
+      .mockImplementationOnce(() => {
+        markDelegationExecutionStarted();
+        return fail();
+      });
+    const task: Parameters<typeof delegateSubagentTask>[0] = {
+      ...input(),
+      adapters: { delegateTask },
+      teamRole: 'implementer',
+      taskModelHint: { tier: 'small', effort: 'low', model_id: 'planned', route_reason: '' },
+      securityScope: {
+        mission_id: 'MSN-BINDING',
+        write_tier: 'public',
+        read_tiers: ['public'],
+        purpose: 'implementation',
+      },
+    };
+    const run = () => delegateSubagentTask(task);
+    await expect(run()).rejects.toThrow('connection failed');
+    expect(probes.event).not.toHaveBeenCalled();
+    await expect(run()).rejects.toThrow('connection failed');
+    expect(probes.event).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        decision: 'task_model_routing_failed',
+        model_identity_source: 'unreported',
+        model_id: undefined,
+      })
+    );
   });
 });

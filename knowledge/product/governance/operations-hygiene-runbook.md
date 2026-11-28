@@ -1797,6 +1797,15 @@ stopped, and a long turn hits the route ceiling instead of the probe's own limit
 
 ## §8 Mission evidence: generated files and recorded deliverables
 
+**Task model attribution.** Carry provider-reported model identity from the
+individual call through retry, IPC, the WorkItem receipt and the mission
+retrospective. Keep the requested and configured IDs separately for diagnosis.
+Check `pnpm kyberion reasoning stats --mission-id <id> --json` for measured
+coverage before interpreting role quality. Exercise a missing identity, a
+different served model, out-of-order attempts, a repeated retrospective and a
+second tenant when changing these paths. Verify a subsequent automatic dispatch
+actually selects the eligible winner, and that a fixed choice still wins.
+
 **Execution-ledger receipts.** Append the ledger bytes and their provisioned/verified
 whole-file receipt under the same fenced writer lease. An initial empty-file receipt
 does not authenticate later rows. Ordinary append and resume must reject a changed

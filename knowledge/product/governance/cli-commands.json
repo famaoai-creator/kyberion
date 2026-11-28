@@ -5149,6 +5149,17 @@
       "group": "operate"
     },
     {
+      "id": "script.reasoning.stats",
+      "module": "scripts/summarize/summarize_task_model_routing.ts",
+      "command": "reasoning stats",
+      "noun": "reasoning",
+      "verb": "stats",
+      "audience": "operator",
+      "description": "cli_cmd_script_reasoning_stats",
+      "group": "inspect",
+      "native_help": true
+    },
+    {
       "id": "script.reasoning.compare",
       "script": "reasoning:compare",
       "command": "reasoning compare",

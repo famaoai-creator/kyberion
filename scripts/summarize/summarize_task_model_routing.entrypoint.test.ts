@@ -17,7 +17,7 @@ describe('task model routing summary entrypoint', () => {
 
   it('handles help without loading task or supervisor events', () => {
     expect(main(['--help'])).toEqual({
-      help: expect.stringContaining('task:summarize-model-routing'),
+      help: expect.stringContaining('kyberion reasoning stats'),
     });
   });
 });

@@ -21,7 +21,10 @@
     "active/shared/observability/retrospectives/",
     "active/shared/observability/protocol-services/report-review/",
     "presence/bridge/runtime/",
-    "active/audit/"
+    "active/audit/",
+    "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/feedback/",
+    "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/feedback/",
+    "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/feedback/"
   ],
   "allow_write": [
     "active/shared/inbox/",
@@ -45,6 +48,9 @@
     "active/shared/observability/protocol-services/report-review/",
     "presence/bridge/runtime/",
     "active/audit/",
-    "evidence/browser/"
+    "evidence/browser/",
+    "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/feedback/",
+    "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/feedback/",
+    "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/feedback/"
   ]
 }

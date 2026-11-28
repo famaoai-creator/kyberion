@@ -5,6 +5,7 @@ import { defineCatalog } from '../foundation/governed-catalog.js';
 import { parseSafeJsonObjectValue } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
 import { appendSupervisorEvent } from './agent-runtime-events.js';
+import { executeWithServedModel } from '../workforce/delegation-execution-tracker.js';
 import { registerAgentRuntimeEnsurer } from './agent-runtime-port.js';
 import { classifyAgentReadiness, describeAgentReadiness } from './agent-runtime-readiness.js';
 import type { EnsureAgentRuntimeOptions } from './agent-runtime-contracts.js';
@@ -635,6 +636,9 @@ export async function askAgentRuntime(
   options: {
     timeoutMs?: number;
     taskModelHint?: TaskModelHint;
+    taskId?: string;
+    teamRole?: string;
+    onServedModel?: (model: string) => void;
     correlationId?: string;
     missionId?: string;
     scope?: EventScopeInput;
@@ -661,6 +665,19 @@ export async function askAgentRuntime(
           throw new Error(`[RUNTIME_SCOPE_MISMATCH] Runtime ${key} differs from prompt scope`);
     }
   }
+  // A correlation may be reused after a retry. This ID identifies one physical ask.
+  const routing = options.taskModelHint
+    ? {
+        routing_attempt_id: randomUUID(),
+        task_id: runtimeScope.task_id ?? options.taskId,
+        team_role: options.teamRole,
+        task_model_hint: {
+          tier: options.taskModelHint.tier,
+          effort: options.taskModelHint.effort,
+          model_id: options.taskModelHint.model_id,
+        },
+      }
+    : {};
   appendSupervisorEvent({
     decision: 'agent_runtime_ask_requested',
     agent_id: agentId,
@@ -668,24 +685,28 @@ export async function askAgentRuntime(
     correlation_id: options.correlationId,
     mission_id: options.missionId || record?.missionId,
     scope: runtimeScope,
-    task_model_hint: options.taskModelHint,
+    ...routing,
     declared_model_tier: options.modelTier,
   });
   try {
     if (!handle) {
       throw new Error(`Agent ${agentId} not found or not ready`);
     }
-    const response = await handle.ask(prompt, {
-      timeoutMs: options.timeoutMs,
-      model_tier: options.modelTier,
-    });
+    const result = await executeWithServedModel(() =>
+      handle.ask(prompt, {
+        timeoutMs: options.timeoutMs,
+        model_tier: options.modelTier,
+      })
+    );
+    const response = result.text;
     const snapshot = getAgentRuntimeSnapshot(agentId, 20);
     const provider = snapshot?.agent.provider || handle.getRecord()?.provider;
-    const modelId = snapshot?.agent.modelId || handle.getRecord()?.modelId;
+    const configuredModel = record?.modelId;
+    const modelId = result.served_model;
     const usage = snapshot?.metrics.usage;
     const durationMs = Date.now() - startedAt;
-    const rawInputTokens = Number(usage?.inputTokens);
-    const rawOutputTokens = Number(usage?.outputTokens);
+    const rawInputTokens = Number(result.usage?.input_tokens ?? usage?.inputTokens);
+    const rawOutputTokens = Number(result.usage?.output_tokens ?? usage?.outputTokens);
     const resolvedUsage = resolveRuntimeTokenUsage({
       reportedInputTokens: rawInputTokens,
       reportedOutputTokens: rawOutputTokens,
@@ -693,28 +714,49 @@ export async function askAgentRuntime(
       responseChars: snapshot?.metrics.lastResponseChars || response.length,
     });
     const { inputTokens, outputTokens, usageEstimated, usageStatus } = resolvedUsage;
+    // The process snapshot may still contain usage from an earlier turn. The
+    // routing report accepts only this invocation's measurement or its estimate.
+    const tokenCount = (value: unknown) =>
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    const measuredIn = tokenCount(result.usage?.input_tokens);
+    const measuredOut = tokenCount(result.usage?.output_tokens);
+    const measuredTotal =
+      tokenCount(result.usage?.total_tokens) ??
+      (measuredIn !== undefined && measuredOut !== undefined
+        ? measuredIn + measuredOut
+        : undefined);
+    const hasMeasured =
+      measuredIn !== undefined || measuredOut !== undefined || measuredTotal !== undefined;
+    const turnIn = hasMeasured ? measuredIn : estimateRuntimeTokens(prompt.length);
+    const turnOut = hasMeasured ? measuredOut : estimateRuntimeTokens(response.length);
     appendSupervisorEvent({
       decision: 'agent_runtime_ask_completed',
       agent_id: agentId,
       requested_by: requestedBy,
       provider,
       model_id: modelId,
+      configured_model_id: configuredModel,
+      model_identity_source: modelId ? 'provider_reported' : 'unreported',
       duration_ms: durationMs,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      total_tokens: inputTokens + outputTokens,
-      usage_estimated: usageEstimated,
+      input_tokens: options.taskModelHint ? turnIn : inputTokens,
+      output_tokens: options.taskModelHint ? turnOut : outputTokens,
+      total_tokens: options.taskModelHint
+        ? hasMeasured
+          ? measuredTotal
+          : turnIn + turnOut
+        : inputTokens + outputTokens,
+      usage_estimated: options.taskModelHint ? !hasMeasured : usageEstimated,
       correlation_id: options.correlationId,
       mission_id: options.missionId || record?.missionId,
       scope: runtimeScope,
-      task_model_hint: options.taskModelHint,
+      ...routing,
       declared_model_tier: options.modelTier,
     });
 
     if (inputTokens > 0 || outputTokens > 0) {
       const promptTokens = inputTokens;
       const completionTokens = outputTokens;
-      const model = String(modelId || 'default');
+      const model = String(modelId || configuredModel || 'default');
       try {
         metrics.record('agent-runtime:ask', durationMs, 'success', {
           agent: agentId,
@@ -774,6 +816,7 @@ export async function askAgentRuntime(
         );
       }
     }
+    if (modelId) options.onServedModel?.(modelId);
     return response;
   } catch (error) {
     if (isAgentRuntimeApprovalPendingError(error)) {
@@ -796,7 +839,7 @@ export async function askAgentRuntime(
       correlation_id: options.correlationId,
       mission_id: options.missionId || record?.missionId,
       scope: runtimeScope,
-      task_model_hint: options.taskModelHint,
+      ...routing,
       declared_model_tier: options.modelTier,
       error: error instanceof Error ? error.message : String(error),
     });

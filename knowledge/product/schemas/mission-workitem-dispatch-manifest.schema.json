@@ -21,6 +21,16 @@
       "type": "array",
       "items": {
         "type": "object",
+        "properties": {
+          "model_id_source": { "const": "provider_reported" },
+          "model_evaluation_excluded": { "enum": ["clarification", "review_unavailable", "budget"] }
+        },
+        "dependencies": {
+          "model_id_source": {
+            "required": ["model_id"],
+            "properties": { "model_id": { "type": "string", "minLength": 1 } }
+          }
+        },
         "propertyNames": {
           "not": { "enum": ["__proto__", "constructor", "prototype"] }
         },

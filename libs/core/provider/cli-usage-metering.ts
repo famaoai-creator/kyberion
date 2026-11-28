@@ -130,12 +130,18 @@ export function parseClaudeCliUsage(stdout: string): CliUsageReport | undefined 
   if (terminal) {
     const reference = amount(terminal.total_cost_usd);
     const usage = anthropicUsage(terminal.usage);
-    if (usage)
+    const models = object(terminal.modelUsage);
+    if (usage) {
+      const entries = Object.entries(models ?? {});
+      const soleModel =
+        entries.length === 1 && anthropicUsage(entries[0]![1], true) ? entries[0]![0] : undefined;
       return {
-        entries: [{ usage, referenceCostUsd: reference }],
+        entries: [
+          { usage, referenceCostUsd: reference, ...(soleModel ? { model: soleModel } : {}) },
+        ],
         isError: terminal.is_error === true,
       };
-    const models = object(terminal.modelUsage);
+    }
     const entries: CliUsageEntry[] = [];
     for (const [model, value] of Object.entries(models ?? {})) {
       const modelUsage = anthropicUsage(value, true);

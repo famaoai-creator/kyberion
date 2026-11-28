@@ -188,6 +188,8 @@ export interface A2AMessage {
  */
 export interface A2AMessagePayload {
   text?: string;
+  /** Model reported by the provider for this response. */
+  served_model?: string;
   runtime_id?: string;
   intent?: string;
   objective?: string;
@@ -508,6 +510,16 @@ class A2ABridgeImpl {
         ? payloadContext.mission_id.toUpperCase()
         : undefined;
 
+    // Keep per-turn attribution on the ask. A resident role can serve multiple tasks.
+    const routingTaskId =
+      securityScope?.task_id ?? payloadContext?.task_id ?? payloadContext?.work_item_id;
+    const routingContext = {
+      ...(typeof routingTaskId === 'string' ? { taskId: routingTaskId } : {}),
+      ...(typeof payloadContext?.team_role === 'string'
+        ? { teamRole: payloadContext.team_role }
+        : {}),
+    };
+
     if (storageConversationId) {
       const history = readConversationHistory(storageConversationId);
       if (contextMode !== 'fresh' && history && history.length > 0) {
@@ -591,6 +603,10 @@ class A2ABridgeImpl {
 
     // Ask the agent
     let responseText: string;
+    let servedModel: string | undefined;
+    const onServedModel = (model: string): void => {
+      servedModel = model;
+    };
     try {
       try {
         const result = await askAgentRuntimeViaDaemon({
@@ -598,11 +614,13 @@ class A2ABridgeImpl {
           prompt: runtimePrompt,
           requestedBy: 'a2a_bridge',
           correlationId,
+          ...routingContext,
           ...(dispatchTimeoutMs ? { timeoutMs: dispatchTimeoutMs } : {}),
           ...(taskModelHint ? { taskModelHint } : {}),
           ...(missionId ? { missionId } : {}),
         });
         responseText = result.text;
+        servedModel = result.served_model;
       } catch (err: unknown) {
         const errorDetail =
           isRecord(err) && isRecord(err.errorDetail) ? err.errorDetail : undefined;
@@ -638,11 +656,13 @@ class A2ABridgeImpl {
             prompt: retriedPrompt,
             requestedBy: 'a2a_bridge',
             correlationId,
+            ...routingContext,
             ...(dispatchTimeoutMs ? { timeoutMs: dispatchTimeoutMs } : {}),
             ...(taskModelHint ? { taskModelHint } : {}),
             ...(missionId ? { missionId } : {}),
           });
           responseText = result.text;
+          servedModel = result.served_model;
         } else {
           throw err;
         }
@@ -677,6 +697,8 @@ class A2ABridgeImpl {
           agentSem.run(() =>
             askAgentRuntime(agentId, runtimePrompt, 'a2a_bridge', {
               correlationId,
+              onServedModel,
+              ...routingContext,
               ...(taskModelHint ? { taskModelHint } : {}),
               ...(missionId ? { missionId } : {}),
             })
@@ -701,10 +723,13 @@ class A2ABridgeImpl {
             mission_id: missionId || 'NONE',
           });
 
+          servedModel = undefined;
           responseText = await globalSemaphore.run(() =>
             agentSem.run(() =>
               askAgentRuntime(agentId, retriedPrompt, 'a2a_bridge', {
                 correlationId,
+                onServedModel,
+                ...routingContext,
                 ...(taskModelHint ? { taskModelHint } : {}),
                 ...(missionId ? { missionId } : {}),
               })
@@ -731,6 +756,7 @@ class A2ABridgeImpl {
       },
       payload: {
         text: responseText,
+        ...(servedModel ? { served_model: servedModel } : {}),
         ...(rehydrated ? { metadata: { rehydrated: true } } : {}),
       },
     };

@@ -1,7 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { createLogger } from '../logger.js';
 import { isRecord } from '../foundation/text.js';
 import { getRegisteredEnvText, setRegisteredEnv } from '../foundation/env.js';
 import { nowIso } from '../foundation/time.js';
+import { normalizeEventScope, type EventScope } from '../event/event-scope.js';
+import { appendSupervisorEvent } from '../agent/agent-runtime-events.js';
+import { executeWithServedModel } from '../workforce/delegation-execution-tracker.js';
+import { normalizeDelegationUsage } from '../workforce/delegation-result.js';
+import { loadModelRegistry, type TaskModelHint } from '../reasoning/reasoning-model-routing.js';
+import { resolveObservedModelId } from '../reasoning/model-performance-index.js';
+import { resolveReasoningRouteCandidates } from '../reasoning/reasoning-route-resolver.js';
 import type { AgentExecutionReceipt } from '../agent/agent-execution-port.js';
 import type { AgentContextMode } from '../contracts/context-boundary.js';
 import type { ReasoningBackend } from '../reasoning/reasoning-backend.js';
@@ -11,6 +19,7 @@ import {
 } from '../workforce/task-execution-port.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
 import type { ContextSecurityScope } from '../governance/context-security-scope.js';
+import { currentScopeEnvelope } from '../scope-envelope.js';
 import {
   delegateCoordinatedCliSubagentTask,
   type CoordinatedAgentExecutionReceipt,
@@ -27,6 +36,24 @@ import type {
 } from './mission-workitem-dispatch-review.js';
 
 const logger = createLogger('mission-subagent-task');
+
+/** WorkItem metadata pins its implementation. Independent reviews use their own role binding. */
+export function explicitWorkItemModel(
+  item: WorkItem,
+  purpose?: 'implementation' | 'review'
+): string | undefined {
+  const raw = item.metadata?.model_id;
+  if (purpose === 'review' || typeof raw !== 'string' || !raw.trim()) return undefined;
+  const models = loadModelRegistry().models;
+  const id = resolveObservedModelId(raw, models);
+  const entry = models.find((model) => model.model_id === id);
+  if (!entry || entry.status === 'blocked' || entry.status === 'deprecated') {
+    throw new Error(
+      '[WORKITEM_MODEL_INVALID] Explicit WorkItem model is not eligible in the model registry'
+    );
+  }
+  return raw.trim();
+}
 
 export function getWorkItemTaskId(item: WorkItem): string | undefined {
   const metadata = (item.metadata || {}) as Record<string, unknown>;
@@ -48,6 +75,9 @@ export function workItemExpectsFiles(item: WorkItem): boolean {
 
 export async function delegateSubagentTask(input: {
   item: WorkItem;
+  teamRole?: string;
+  taskModelHint?: TaskModelHint;
+  operatorModel?: string;
   assigneePeerId?: string;
   prompt: string;
   routingOptions: Record<string, unknown>;
@@ -71,9 +101,28 @@ export async function delegateSubagentTask(input: {
   const delegationContextRef = delegationIdentity
     ? `${delegationContext}:${input.item.item_id}:agent=${delegationIdentity}`
     : `${delegationContext}:${input.item.item_id}`;
-  const missionId = String(
-    input.item.metadata?.mission_id || input.item.project_id || input.item.item_id
-  ).trim();
+  const missionId = input.securityScope.mission_id || input.item.context?.mission_id;
+  const taskId =
+    input.securityScope.task_id ||
+    input.item.context?.task_id ||
+    getWorkItemTaskId(input.item) ||
+    input.item.item_id;
+  let telemetryScope: EventScope | undefined;
+  if (missionId && input.securityScope.write_tier && input.teamRole && input.taskModelHint) {
+    try {
+      telemetryScope = normalizeEventScope({
+        scope_kind: 'task',
+        tier: input.securityScope.write_tier,
+        tenant_slug: input.securityScope.tenant_slug || input.securityScope.tenant_id,
+        organization_id: input.securityScope.organization_id,
+        project_id: input.securityScope.project_id,
+        mission_id: missionId,
+        task_id: taskId,
+      });
+    } catch {
+      // An incomplete legacy scope cannot identify a statistics partition.
+    }
+  }
   const executeText = async (): Promise<AgentExecutionReceipt> => {
     const startedAt = nowIso();
     let provider = input.adapters.nativeSubagentTask
@@ -83,26 +132,44 @@ export async function delegateSubagentTask(input: {
     try {
       // The coordinated port has now claimed the WorkItem and bound its task
       // credentials. Never capture the host singleton before this boundary.
+      const { model: suggested, ...callOptions } = input.routingOptions;
+      const explicitModel = explicitWorkItemModel(input.item, input.purpose) ?? input.operatorModel;
+      const model = explicitModel ?? suggested;
+      const advisory =
+        !explicitModel && typeof model === 'string' && model === input.taskModelHint?.model_id;
+      const reasoningRole =
+        typeof input.routingOptions.role === 'string'
+          ? input.routingOptions.role
+          : input.purpose === 'review'
+            ? 'background_review'
+            : 'subagent';
+      const requestedOptions = explicitModel
+        ? { ...callOptions, model: explicitModel }
+        : input.routingOptions;
+      let injectedOptions = requestedOptions;
+      if (advisory && (input.adapters.nativeSubagentTask || input.adapters.delegateTask)) {
+        const [effective] = resolveReasoningRouteCandidates({
+          role: reasoningRole,
+          advisoryModel: model,
+          scope: currentScopeEnvelope()?.identity ?? telemetryScope,
+        });
+        injectedOptions = effective?.model
+          ? { ...callOptions, model: effective.model }
+          : callOptions;
+      }
       if (!input.adapters.nativeSubagentTask && !input.adapters.delegateTask) {
         backend = buildTaskReasoningBackend({
           ...(typeof input.routingOptions.mode === 'string'
             ? { mode: input.routingOptions.mode as TaskReasoningBackendOptions['mode'] }
             : {}),
-          ...(typeof input.routingOptions.model === 'string'
-            ? { model: input.routingOptions.model }
-            : {}),
+          ...(typeof model === 'string' ? (advisory ? { advisoryModel: model } : { model }) : {}),
           ...(isRecord(input.routingOptions.samplingParams)
             ? {
                 samplingParams: input.routingOptions
                   .samplingParams as TaskReasoningBackendOptions['samplingParams'],
               }
             : {}),
-          role:
-            typeof input.routingOptions.role === 'string'
-              ? input.routingOptions.role
-              : input.purpose === 'review'
-                ? 'reviewer'
-                : 'implementer',
+          role: reasoningRole,
           ...(typeof input.routingOptions.route_profile === 'string'
             ? { profile: input.routingOptions.route_profile }
             : typeof input.routingOptions.profile === 'string'
@@ -123,7 +190,7 @@ export async function delegateSubagentTask(input: {
             input.prompt,
             delegationContextRef,
             {
-              ...input.routingOptions,
+              ...injectedOptions,
               context_mode: input.contextMode,
               signal: input.signal,
             }
@@ -133,29 +200,64 @@ export async function delegateSubagentTask(input: {
         }
         if (input.adapters.delegateTask) {
           return input.adapters.delegateTask(input.prompt, delegationContextRef, {
+            ...injectedOptions,
             context_mode: input.contextMode,
             signal: input.signal,
           });
         }
         return nativeDispatcher.dispatch(input.prompt, delegationContextRef, backend!, {
-          ...input.routingOptions,
+          ...(advisory ? callOptions : requestedOptions),
           context_mode: input.contextMode,
           profile: capabilityProfile,
           role: input.purpose === 'review' ? 'reviewer' : 'implementer',
           signal: input.signal,
         });
       };
-      let output = await run();
-      if (!output || !output.trim()) {
+      const runTurn = async () => {
+        const start = Date.now();
+        let started = false;
+        let turn: Awaited<ReturnType<typeof executeWithServedModel>> | undefined;
+        try {
+          turn = await executeWithServedModel(run, () => {
+            started = true;
+          });
+          return turn;
+        } finally {
+          const hint = input.taskModelHint;
+          if (telemetryScope && hint && (turn || started)) {
+            const usage = normalizeDelegationUsage(turn?.usage);
+            appendSupervisorEvent({
+              decision: turn?.text.trim()
+                ? 'task_model_routing_completed'
+                : 'task_model_routing_failed',
+              routing_attempt_id: randomUUID(),
+              mission_id: missionId,
+              task_id: taskId,
+              team_role: input.teamRole,
+              agent_id: delegationIdentity || `task-agent-${taskId}`,
+              scope: telemetryScope,
+              task_model_hint: { tier: hint.tier, effort: hint.effort, model_id: hint.model_id },
+              model_identity_source: turn?.served_model ? 'provider_reported' : 'unreported',
+              model_id: turn?.served_model,
+              duration_ms: Date.now() - start,
+              input_tokens: usage?.input_tokens,
+              output_tokens: usage?.output_tokens,
+              total_tokens: usage?.total_tokens,
+            });
+          }
+        }
+      };
+      let turn = await runTurn();
+      if (!turn.text.trim()) {
         input.notes.push('empty subagent response; retrying once');
-        output = await run();
+        turn = await runTurn();
       }
       return {
         execution_kind: 'agent_delegation',
         task_id: getWorkItemTaskId(input.item) || input.item.item_id,
         agent_id: delegationIdentity || `task-agent-${input.item.item_id}`,
         provider,
-        ...(input.routingOptions.model ? { model_id: String(input.routingOptions.model) } : {}),
+        ...(turn.served_model ? { model_id: turn.served_model } : {}),
         ...(nativeAdopter?.getInfo?.()
           ? { native_subagent: nativeAdopter.getInfo() || undefined }
           : nativeSubagent
@@ -165,7 +267,7 @@ export async function delegateSubagentTask(input: {
         started_at: startedAt,
         completed_at: nowIso(),
         output_ref: `${input.item.item_id}:result`,
-        output,
+        output: turn.text,
       };
     } catch (error) {
       if (isAgentRuntimeApprovalPendingError(error)) throw error;
@@ -174,7 +276,6 @@ export async function delegateSubagentTask(input: {
         task_id: getWorkItemTaskId(input.item) || input.item.item_id,
         agent_id: delegationIdentity || `task-agent-${input.item.item_id}`,
         provider,
-        ...(input.routingOptions.model ? { model_id: String(input.routingOptions.model) } : {}),
         status: 'failed',
         started_at: startedAt,
         completed_at: nowIso(),

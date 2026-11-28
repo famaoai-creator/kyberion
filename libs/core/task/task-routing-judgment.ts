@@ -45,7 +45,12 @@ import { nowIso } from '../foundation/time.js';
 import { safeMkdir } from '../secure-io.js';
 import { isVitestProcess } from '../foundation/env.js';
 import { createLogger } from '../logger.js';
-import type { TaskModelHint } from '../reasoning/reasoning-model-routing.js';
+import {
+  loadModelRegistry,
+  narrowTaskModelHint,
+  type TaskModelHint,
+} from '../reasoning/reasoning-model-routing.js';
+import { resolveObservedModelId } from '../reasoning/model-performance-index.js';
 import type { TaskModelPhaseKind, TaskModelTier } from '../reasoning/reasoning-level-policy.js';
 import type { TierLevel } from '../types.js';
 import * as nodePath from 'node:path';
@@ -153,11 +158,7 @@ export async function routeTaskWithJudgment(input: RouteTaskInput): Promise<Rout
       // knows the task failed, where this only has a hunch that it might.
       if (proposedIndex >= baselineIndex) return undefined;
       if (proposedIndex < floorIndex) return undefined;
-      return {
-        ...baseline,
-        tier: proposed,
-        route_reason: `${baseline.route_reason}; narrowed to '${proposed}' by judgment`,
-      };
+      return narrowTaskModelHint(baseline, proposed);
     },
   });
 
@@ -203,6 +204,7 @@ const NOT_ATTEMPTED_CODES = [
   'RUNTIME_SCOPE_MISMATCH',
   'AGENT_RUNTIME_BINDING_CONFLICT',
   'MISSION_TEAM_SELECTION_INVALID',
+  'WORKITEM_MODEL_INVALID',
   'AGENT_RUNTIME_PREWARM_FAILED',
   'SUPERVISOR_PREASK_FAILED',
 ];
@@ -246,11 +248,14 @@ export interface RoutingOutcome {
   phase_kind?: TaskModelPhaseKind;
   /** What the deterministic router chose. */
   baseline_tier: TaskModelTier;
-  /** What actually ran. */
+  /** Requested size. The backend may serve a different model. */
   chosen_tier: TaskModelTier;
+  actual_model_id?: string;
+  actual_tier?: TaskModelTier;
   chosen_by: 'baseline' | 'judgment';
-  /** Whether the chosen tier completed the task. */
+  /** Whether the task met its completion and review criteria. */
   succeeded: boolean;
+  model_evaluation_excluded?: string;
   /**
    * Whether the model was ever asked.
    *
@@ -296,18 +301,26 @@ export function routingOutcomeLedgerPath(missionPath: string): string {
  * corpus with fixtures, and fixtures must not become evidence.
  */
 export function recordRoutingOutcome(
-  outcome: Omit<RoutingOutcome, 'recorded_at' | 'task_excerpt'> & { task: string },
+  outcome: Omit<RoutingOutcome, 'recorded_at' | 'task_excerpt' | 'actual_tier'> & { task: string },
   options: { ledgerPath: string }
 ): void {
   if (isVitestProcess()) return;
   try {
+    const models = outcome.actual_model_id ? loadModelRegistry().models : [];
+    const id = outcome.actual_model_id && resolveObservedModelId(outcome.actual_model_id, models);
+    const served = id && models.find((m) => m.model_id === id);
     const record: RoutingOutcome = {
       task_excerpt: String(outcome.task || '').slice(0, EXCERPT_LEN),
       ...(outcome.phase_kind ? { phase_kind: outcome.phase_kind } : {}),
       baseline_tier: outcome.baseline_tier,
       chosen_tier: outcome.chosen_tier,
+      ...(outcome.actual_model_id ? { actual_model_id: outcome.actual_model_id } : {}),
+      ...(served ? { actual_tier: served.tier } : {}),
       chosen_by: outcome.chosen_by,
       succeeded: outcome.succeeded,
+      ...(outcome.model_evaluation_excluded
+        ? { model_evaluation_excluded: outcome.model_evaluation_excluded }
+        : {}),
       ...(outcome.outcome ? { outcome: outcome.outcome } : {}),
       ...(outcome.not_attempted_reason
         ? { not_attempted_reason: outcome.not_attempted_reason }
@@ -362,26 +375,34 @@ function collapseRoutingCorpus(outcomes: readonly RoutingOutcome[]): RoutingCorp
   const byTask = new Map<string, RoutingOutcome[]>();
   for (const outcome of outcomes) {
     // A policy refusal or a missing route is not evidence about any tier.
-    if (outcome.outcome === 'not_attempted' || outcome.outcome === 'unknown') continue;
-    const list = byTask.get(outcome.task_excerpt) || [];
+    if (
+      outcome.outcome === 'not_attempted' ||
+      outcome.outcome === 'unknown' ||
+      outcome.model_evaluation_excluded ||
+      !outcome.actual_model_id ||
+      !outcome.actual_tier ||
+      !TIER_ORDER.includes(outcome.actual_tier)
+    )
+      continue;
+    const key = JSON.stringify([outcome.phase_kind, outcome.task_excerpt]);
+    const list = byTask.get(key) || [];
     list.push(outcome);
-    byTask.set(outcome.task_excerpt, list);
+    byTask.set(key, list);
   }
 
   const items: RoutingCorpusItem[] = [];
-  for (const [task, outcomes] of byTask) {
+  for (const outcomes of byTask.values()) {
     const succeeded = outcomes
-      .map((outcome) =>
-        outcome.succeeded ? outcome.chosen_tier : outcome.escalated_to || undefined
-      )
-      .filter((tier): tier is TaskModelTier => Boolean(tier));
+      .filter((outcome) => outcome.succeeded && outcome.actual_model_id)
+      .map((outcome) => outcome.actual_tier)
+      .filter((tier): tier is TaskModelTier => tier !== undefined && TIER_ORDER.includes(tier));
     if (succeeded.length === 0) continue;
     const smallest = succeeded.reduce((best, tier) =>
       TIER_ORDER.indexOf(tier) < TIER_ORDER.indexOf(best) ? tier : best
     );
     const phase = outcomes.find((outcome) => outcome.phase_kind)?.phase_kind;
     items.push({
-      task_excerpt: task,
+      task_excerpt: outcomes[0]!.task_excerpt,
       ...(phase ? { phase_kind: phase } : {}),
       expected_tier: smallest,
       observations: outcomes.length,

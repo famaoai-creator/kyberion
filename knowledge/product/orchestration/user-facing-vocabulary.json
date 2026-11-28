@@ -9920,6 +9920,11 @@
         "ja": "終了したミッションの残留状態を掃除",
         "qps-ploc": "⟦Ṗůřɠė ŀėƒŧőṽėř şŧȧŧė ƒřőɱ ƒïñïşħėḓ ɱïşşïőñş ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
+      "cli_cmd_script_reasoning_stats": {
+        "en": "Show planned and observed task models, timing and token use",
+        "ja": "タスクの推奨モデル、実行時に確認できたモデル、所要時間とトークン使用量を表示",
+        "qps-ploc": "⟦Şħőẇ ṗŀȧññėḓ ȧñḓ őƀşėřṽėḓ ŧȧşķ ɱőḓėŀş, ŧïɱïñɠ ȧñḓ ŧőķėñ ůşė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
       "cli_cmd_script_reasoning_compare": {
         "en": "Compare reasoning backends on the same prompt",
         "ja": "同じプロンプトで推論バックエンドを比較",

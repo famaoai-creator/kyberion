@@ -69,6 +69,67 @@ const fixed: ReasoningRoleSelection = {
 };
 
 describe('reasoning role selections', () => {
+  it('applies task advice only to compatible automatic candidates and preserves each fallback model', () => {
+    for (const context of [input(), input({ mode: 'auto' })]) {
+      const routes = resolveReasoningRouteCandidates({
+        ...context,
+        advisoryModel: 'openai:gpt-5.6-luna',
+      });
+      expect(routes.map(({ mode, model }) => [mode, model])).toEqual([
+        ['codex-cli', 'openai:gpt-5.6-luna'],
+        ['anthropic', 'anthropic:claude-opus-5-5'],
+      ]);
+    }
+    const scoped = resolveReasoningRouteCandidates({
+      ...input(),
+      advisoryModel: 'openai:gpt-5.6-luna',
+      backendPolicy: { ...loadReasoningBackendPolicy(), allowed_modes: ['anthropic'] },
+    });
+    expect(scoped.map(({ mode }) => mode)).toEqual(['anthropic']);
+    const scopedPreference = resolveReasoningRouteCandidates({
+      ...input(),
+      scope: { tier: 'confidential', tenant_slug: 'alpha' },
+      advisoryModel: 'openai:gpt-5.6-luna',
+      policy: {
+        ...policy,
+        tenant_overrides: { alpha: { roles: { reviewer: { candidates: ['claude', 'codex'] } } } },
+      },
+    });
+    expect(scopedPreference[0]?.model).toBe('anthropic:claude-opus-5-5');
+  });
+  it('treats learned task suggestions as subordinate to a fixed, preferred, or host-bound model', () => {
+    const advisoryModel = 'openai:gpt-5.6-luna';
+    for (const mode of ['fixed', 'preferred'] as const) {
+      const options = { ...input({ ...fixed, mode }), advisoryModel };
+      expect(resolveReasoningRouteCandidates(options)[0]?.model).toBe(fixed.model);
+    }
+    expect(() =>
+      resolveReasoningRouteCandidates({
+        ...input(fixed),
+        advisoryModel,
+        requestedModel: advisoryModel,
+      })
+    ).toThrow(/SELECTION_CONFLICT/);
+    for (const binding of [
+      { brokerPin: { provider: 'anthropic', modelId: 'claude-opus-4-8' } },
+      {
+        env: {
+          KYBERION_REASONING_BACKEND: 'anthropic',
+          KYBERION_ANTHROPIC_MODEL: 'claude-opus-4-8',
+        },
+      },
+    ]) {
+      const routes = resolveReasoningRouteCandidates({ ...input(), advisoryModel, ...binding });
+      expect(routes.map(({ model }) => model)).toEqual([fixed.model]);
+    }
+    const outsideDefaults = resolveReasoningRouteCandidates({
+      ...input(),
+      advisoryModel,
+      policy: { ...policy, roles: { reviewer: { candidates: ['codex'], requires: ['text'] } } },
+      env: { KYBERION_REASONING_BACKEND: 'anthropic', KYBERION_ANTHROPIC_MODEL: 'claude-opus-4-8' },
+    });
+    expect(outsideDefaults.map(({ model }) => model)).toEqual([fixed.model]);
+  });
   it('preserves absent-setting legacy routes, without inventing fixed semantics', () => {
     const route = resolveReasoningRoute(input());
     expect(route.profileRef).toBe('claude');

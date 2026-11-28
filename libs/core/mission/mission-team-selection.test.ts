@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   order: [] as string[],
   write: vi.fn(),
   bindings: vi.fn(),
+  select: vi.fn(),
   discover: vi.fn(),
   blocked: false,
   runtimeOnly: false,
@@ -103,6 +104,7 @@ vi.mock('../organization/team-role-assignment-selection.js', () => {
       };
       discoveredProviders: unknown[];
     }) => {
+      state.select(input);
       const requested = input.requestedSelection;
       const blocked =
         state.blocked || (state.runtimeOnly && requested.execution_route !== 'agent_runtime');
@@ -173,6 +175,7 @@ beforeEach(() => {
   state.onLock = undefined;
   state.write.mockClear();
   state.bindings.mockClear();
+  state.select.mockClear();
   state.discover.mockClear();
 });
 const save = (revision: string) =>
@@ -186,6 +189,25 @@ const save = (revision: string) =>
     }).preview_token!,
   });
 describe('mission selection preview and atomic save', () => {
+  it('staffs an operator preview with the stored mission, tier and tenant', () => {
+    state.mission.tier = state.plan.tier = 'confidential';
+    state.mission.tenant_slug = undefined;
+    state.mission.tenant_id = state.plan.tenant_slug = 'scope-test';
+    previewMissionTeamSelection('MSN-FIXTURE', {
+      team_role: 'implementer',
+      selection: { mode: 'auto' },
+    });
+    expect(state.select).toHaveBeenCalledWith(
+      expect.objectContaining({
+        missionId: 'MSN-FIXTURE',
+        tier: 'confidential',
+        tenantSlug: 'scope-test',
+      })
+    );
+    state.mission.tenant_slug = 'other';
+    expect(() => previewMissionTeamSelection('MSN-FIXTURE')).toThrow('Conflicting tenant');
+  });
+
   it('keeps runtime-only route eligibility on the configured GET and explicit preview', () => {
     state.runtimeOnly = true;
     const selection = {

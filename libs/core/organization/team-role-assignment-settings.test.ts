@@ -3,6 +3,9 @@ const mocks = vi.hoisted(() => ({ resolve: vi.fn(), discover: vi.fn() }));
 vi.mock('../agent/agent-performance-index.js', () => ({ performanceScoreAdjustment: () => 0 }));
 vi.mock('../reasoning/model-performance-index.js', () => ({
   modelPerformanceScoreAdjustment: () => 0,
+  modelRolePerformanceAdjustment: () => 0,
+  loadScopedModelPerformanceIndex: () => ({}),
+  resolveObservedModelId: () => undefined,
 }));
 vi.mock('../reasoning/model-role-fitness.js', () => ({ modelRoleFitnessScoreAdjustment: () => 0 }));
 vi.mock('../agent/agent-identity.js', () => ({ deriveAgentNhiId: (id: string) => 'nhi:' + id }));

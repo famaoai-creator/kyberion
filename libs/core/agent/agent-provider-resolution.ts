@@ -168,6 +168,14 @@ function selectedTargetCapabilities(provider: ProviderInfo, modelId: string): st
   ];
 }
 
+export function modelCoversRequiredCapabilities(
+  provider: ProviderInfo,
+  modelId: string,
+  required: string[]
+) {
+  return capabilityCoverage(selectedTargetCapabilities(provider, modelId), required);
+}
+
 function resolveExplicitProviderTarget(
   options: ResolveAgentProviderOptions,
   installedProviders: ProviderInfo[],
@@ -219,7 +227,7 @@ function resolveExplicitProviderTarget(
     );
   }
   const eligible = knownTargets.filter(({ provider, modelId }) =>
-    capabilityCoverage(selectedTargetCapabilities(provider, modelId), required)
+    modelCoversRequiredCapabilities(provider, modelId, required)
   );
   if (eligible.length === 0) {
     const reason =

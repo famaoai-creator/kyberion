@@ -160,6 +160,7 @@ export interface MissionExecutionStats {
     final_status: string;
     provider?: string;
     model_id?: string;
+    model_observed_at?: string;
   }>;
 }
 
@@ -186,7 +187,21 @@ function missionUsageScope(
   if (!missionPath) return undefined;
   const state = loadMissionStateAtPath(safeMissionArtifactPath(missionPath, 'mission-state.json'));
   if (!state?.tier) return undefined;
-  return { tier: state.tier, ...(state.tenant_slug ? { tenant_slug: state.tenant_slug } : {}) };
+  if (state.mission_id.toUpperCase() !== path.basename(missionPath).toUpperCase()) return undefined;
+  if (state.tenant_slug && state.tenant_id && state.tenant_slug !== state.tenant_id)
+    return undefined;
+  const tenantSlug = state.tenant_slug || state.tenant_id;
+  const directory = pathResolver.toRepoRelative(missionPath).replaceAll('\\', '/');
+  const physical =
+    /^active\/(?:archive\/)?missions\/(public|confidential|personal)\/(?:([^/]+)\/)?[^/]+$/u.exec(
+      directory
+    );
+  if (
+    physical &&
+    (physical[1] !== state.tier || (physical[2] && physical[2] !== (tenantSlug || 'shared')))
+  )
+    return undefined;
+  return { tier: state.tier, ...(tenantSlug ? { tenant_slug: tenantSlug } : {}) };
 }
 
 function emptyMissionCostCoverage(): Required<MissionCostCoverage> {
@@ -470,7 +485,7 @@ function missionArtifactExists(missionPath: string, relativePath: string): boole
 function resolveRetrospectiveMissionPath(missionId: string): string | null {
   const candidates = [
     findMissionPath(missionId),
-    pathResolver.rootResolve(path.join('active', 'archive', 'missions', missionId.toUpperCase())),
+    pathResolver.findArchivedMissionDir(missionId),
   ].flatMap((candidate) => {
     if (!candidate) return [];
     try {
@@ -530,7 +545,8 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
     usage_unrecorded: false,
     item_outcomes: [],
   };
-  Object.assign(stats, collectMissionUsageStats(missionId, missionUsageScope(missionPath)));
+  const scope = missionUsageScope(missionPath);
+  Object.assign(stats, collectMissionUsageStats(missionId, scope));
   if (!missionPath) return stats;
 
   const nextTasks = (() => {
@@ -597,13 +613,18 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
 
   const dispatchManifest = (() => {
     try {
-      return loadMissionWorkItemDispatchManifestAtPath(
-        safeMissionArtifactPath(missionPath, 'evidence/workitem-dispatch-manifest.json')
-      );
+      const file = safeMissionArtifactPath(missionPath, 'evidence/workitem-dispatch-manifest.json');
+      const manifest = loadMissionWorkItemDispatchManifestAtPath(file);
+      return { ...manifest, updated_at: manifest.updated_at || safeStat(file).mtime.toISOString() };
     } catch {
       return null;
     }
   })();
+  const modelEvidenceInScope =
+    dispatchManifest?.mission_id.toUpperCase() === missionId.toUpperCase() &&
+    scope &&
+    (!dispatchManifest.tier || dispatchManifest.tier === scope.tier) &&
+    (!dispatchManifest.tenant_slug || dispatchManifest.tenant_slug === scope.tenant_slug);
   for (const record of dispatchManifest?.records || []) {
     const notes = Array.isArray(record.notes) ? record.notes.map(String) : [];
     if (record.team_role && record.assignee_peer_id) {
@@ -613,7 +634,12 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
         assignee: String(record.assignee_peer_id),
         final_status: String(record.work_item_status_after || 'unknown'),
         ...(record.provider ? { provider: String(record.provider) } : {}),
-        ...(record.model_id ? { model_id: String(record.model_id) } : {}),
+        ...(modelEvidenceInScope &&
+        !record.model_evaluation_excluded &&
+        record.model_id_source === 'provider_reported' &&
+        record.model_id
+          ? { model_id: String(record.model_id), model_observed_at: dispatchManifest?.updated_at }
+          : {}),
       });
     }
     if (notes.some((note) => note.includes('empty subagent response'))) {
@@ -1062,8 +1088,8 @@ export async function runMissionRetrospective(
 
   // Cross-mission learning: feed measured agent×role outcomes into the
   // performance index that team-role selection consults for future staffing.
+  const recordedAt = nowIso();
   try {
-    const recordedAt = nowIso();
     recordAgentRoleOutcomes(
       stats.item_outcomes.map((outcome) => ({
         mission_id: missionId,
@@ -1074,21 +1100,31 @@ export async function runMissionRetrospective(
         recorded_at: recordedAt,
       }))
     );
-    recordModelRoleOutcomes(
-      stats.item_outcomes
-        .filter((outcome): outcome is typeof outcome & { model_id: string } =>
-          Boolean(outcome.model_id)
-        )
-        .map((outcome) => ({
-          mission_id: missionId,
-          task_id: outcome.task_id,
-          team_role: outcome.team_role,
-          ...(outcome.provider ? { provider: outcome.provider } : {}),
-          model_id: outcome.model_id,
-          final_status: outcome.final_status,
-          recorded_at: recordedAt,
-        }))
+  } catch (err) {
+    logger.warn(
+      `[mission-retrospective] agent performance update failed: ${err instanceof Error ? err.message : String(err)}`
     );
+  }
+  try {
+    const scope = missionUsageScope(missionPath);
+    if (scope)
+      recordModelRoleOutcomes(
+        stats.item_outcomes
+          .filter((outcome): outcome is typeof outcome & { model_id: string } =>
+            Boolean(outcome.model_id)
+          )
+          .map((outcome) => ({
+            mission_id: missionId,
+            task_id: outcome.task_id,
+            team_role: outcome.team_role,
+            ...(outcome.provider ? { provider: outcome.provider } : {}),
+            model_id: outcome.model_id,
+            model_id_source: 'provider_reported',
+            final_status: outcome.final_status,
+            recorded_at: outcome.model_observed_at || recordedAt,
+          })),
+        { ...scope, mission_id: missionId }
+      );
   } catch (err) {
     logger.warn(
       `[mission-retrospective] performance index update failed: ${err instanceof Error ? err.message : String(err)}`

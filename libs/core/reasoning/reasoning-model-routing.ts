@@ -248,7 +248,7 @@ function normalizeScopeKey(estimatedScope?: string): 'S' | 'M' | 'L' | undefined
   return undefined;
 }
 
-function normalizeRiskKey(
+export function normalizeTaskModelRisk(
   risk?: string
 ): 'low' | 'medium' | 'high' | 'approval_required' | 'high_stakes' | undefined {
   const normalized = String(risk || '')
@@ -264,7 +264,7 @@ function normalizeRiskKey(
 }
 
 function normalizeRiskTier(risk?: string): TaskModelTier | undefined {
-  const normalized = normalizeRiskKey(risk);
+  const normalized = normalizeTaskModelRisk(risk);
   if (!normalized) return undefined;
   if (normalized === 'low') return 'small';
   if (normalized === 'medium') return 'standard';
@@ -332,7 +332,7 @@ function resolveTaskModelRoutingChoice(
 ): { choice: TaskModelRoutingChoice; route_reason: string } {
   const phaseRouting = routing.phases[input.phase_kind] as TaskModelPhaseRouting | undefined;
   const scopeKey = normalizeScopeKey(input.estimated_scope);
-  const riskKey = normalizeRiskKey(input.risk);
+  const riskKey = normalizeTaskModelRisk(input.risk);
   const reasons = [`phase_kind=${input.phase_kind}`];
   let choice: TaskModelRoutingChoice = phaseRouting?.default || routing.default;
 
@@ -456,6 +456,32 @@ export function raiseTaskModelHintToTier(
     effort: tierToEffort(minimumTier),
     model_id: model.model_id,
     route_reason: `${hint.route_reason}; escalated after retry to ${minimumTier}/${tierToEffort(minimumTier)}`,
+  };
+}
+
+/** A downgrade must select a real eligible model at the requested size on the same provider. */
+export function narrowTaskModelHint(
+  hint: TaskModelHint,
+  tier: TaskModelTier,
+  registry = loadModelRegistry()
+): TaskModelHint | undefined {
+  const original = registry.models.find((entry) => entry.model_id === hint.model_id);
+  if (!original || TASK_MODEL_TIER_ORDER[tier] >= TASK_MODEL_TIER_ORDER[hint.tier]) return;
+  const eligible = registry.models.filter(
+    (entry) =>
+      entry.provider === original.provider &&
+      entry.tier === tier &&
+      entry.status === 'approved' &&
+      entry.role_fit.coding !== 'not_recommended'
+  );
+  if (!eligible.length) return;
+  const model = eligible[0]!;
+  return {
+    tier,
+    effort: tierToEffort(tier),
+    execution_tier: tierToExecutionTier(tier),
+    model_id: model.model_id,
+    route_reason: `${hint.route_reason}; narrowed to ${tier}/${model.model_id} by judgment`,
   };
 }
 

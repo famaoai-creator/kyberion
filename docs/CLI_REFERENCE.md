@@ -160,6 +160,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion provider-capabilities scan`   | `pnpm provider-capabilities:scan` | Scan provider CLI capabilities                                                                                     |
 | `pnpm kyberion reasoning compare`            | `pnpm reasoning:compare`          | Compare reasoning backends on the same prompt                                                                      |
 | `pnpm kyberion reasoning config`             | `pnpm reasoning:config`           | Show or change reasoning configuration                                                                             |
+| `pnpm kyberion reasoning stats`              |                                   | Show planned and observed task models, timing and token use                                                        |
 | `pnpm kyberion report team-decision-support` |                                   | Report how the roster proposer and advisory panel performed, from recorded outcomes.                               |
 | `pnpm kyberion scheduler status`             |                                   | Show the selected daemon identity and host service manager query result                                            |
 | `pnpm kyberion scope`                        | `pnpm scope`                      | Inspect the active scope                                                                                           |

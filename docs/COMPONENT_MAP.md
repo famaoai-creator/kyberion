@@ -27,6 +27,11 @@ The Mission CLI binds the selected tenant for lifecycle commands and their clean
 The CLI lifecycle guidance in `scripts/setup/setup-ask-guidance.ts` connects
 ambiguous requests to domain guides. `setup-ask-judgment.ts` can highlight
 a candidate using scoped operator feedback or calibrated Judgment.
+
+Task dispatch and team composition use `libs/core/reasoning/task-model-feedback.ts`
+to select eligible models from role outcomes in `model-performance-index.ts`.
+The attempt and coverage report lives in `libs/core/daemon/task-model-routing-report.ts`
+and is available through `pnpm kyberion reasoning stats`.
 `libs/core/knowledge/execution-feedback.ts` stores the private feedback,
 and `libs/core/intent/conversation-signals.ts` counts public CLI
 guidance follow-ups by topic. Ordinary work evaluations enter through the

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { withDelegationProgress } from '../mission/delegation-progress.js';
+import { executeWithServedModel } from '../workforce/delegation-execution-tracker.js';
 import {
   ClaudeCliSessionAdapter,
   normalizeClaudeStreamMessage,
@@ -221,6 +222,37 @@ describe('ClaudeCliSessionAdapter (CN-01)', () => {
   });
 
   describe('native delegation observation', () => {
+    it('attributes the returned child report to its provider-reported model', async () => {
+      const { child } = createFakeChild();
+      const adapter = new ClaudeCliSessionAdapter({
+        profile: 'explorer',
+        model: 'configured-model',
+        spawnProcess: () => child as never,
+      });
+      const pending = executeWithServedModel(
+        async () => (await adapter.askNativeSubagent('task')).text
+      );
+      await flush();
+      emit(
+        child,
+        INIT,
+        TOOL_USE,
+        { type: 'assistant', message: { model: 'parent-model', content: [] } },
+        {
+          type: 'assistant',
+          parent_tool_use_id: 'unrelated-tool',
+          message: { model: 'unrelated-model', content: [] },
+        },
+        {
+          type: 'assistant',
+          parent_tool_use_id: 'toolu_1',
+          message: { model: 'child-model', content: [] },
+        },
+        TOOL_RESULT,
+        result('parent summary')
+      );
+      expect(await pending).toEqual({ text: 'REPORT', served_model: 'child-model' });
+    });
     it('resolves with the sub-agent report and provider-observed metadata', async () => {
       const { child, written } = createFakeChild();
       const adapter = new ClaudeCliSessionAdapter({

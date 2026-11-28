@@ -97,6 +97,9 @@
       "active/shared/runtime/provider-attestations/confidential/",
       "active/shared/runtime/hints/personal/",
       "active/shared/runtime/hints/confidential/",
+      "active/shared/runtime/model-performance/personal/",
+      "active/shared/runtime/model-performance/confidential/",
+      "active/shared/runtime/model-performance/public/",
       "active/shared/runtime/delegation-idempotency/personal/",
       "active/shared/runtime/delegation-idempotency/confidential/",
       "active/shared/runtime/operator-notification-receipts/personal/",
@@ -190,7 +193,10 @@
         "knowledge/confidential/",
         "knowledge/evolution/",
         "knowledge/product/evolution/",
-        "registry.json"
+        "registry.json",
+        "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/",
+        "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/",
+        "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/"
       ],
       "allow_write": [
         "active/missions/",
@@ -208,7 +214,10 @@
         "knowledge/evolution/",
         "knowledge/product/evolution/",
         "vault/private/wisdom/",
-        "registry.json"
+        "registry.json",
+        "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/outcomes/",
+        "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/outcomes/",
+        "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/outcomes/"
       ]
     },
     "knowledge_steward": {
@@ -294,7 +303,10 @@
         "active/shared/observability/retrospectives/",
         "active/shared/observability/protocol-services/report-review/",
         "presence/bridge/runtime/",
-        "active/audit/"
+        "active/audit/",
+        "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/feedback/",
+        "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/feedback/",
+        "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/feedback/"
       ],
       "allow_write": [
         "active/shared/inbox/",
@@ -318,7 +330,10 @@
         "active/shared/observability/protocol-services/report-review/",
         "presence/bridge/runtime/",
         "active/audit/",
-        "evidence/browser/"
+        "evidence/browser/",
+        "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/feedback/",
+        "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/feedback/",
+        "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/feedback/"
       ]
     },
     "software_developer": {

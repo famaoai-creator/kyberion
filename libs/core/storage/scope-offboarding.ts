@@ -512,6 +512,7 @@ export const TENANT_RUNTIME_PARTITION_TARGET_KINDS = {
   api_verification: 'tenant_runtime_state',
   // D8 runtime hint store: the tenant's trace / rejection / promoted hints: purge with the tenant.
   hints: 'tenant_runtime_state',
+  model_performance: 'tenant_runtime_state',
   // Delegation trace + records hold tenant instruction / context / result text:
   // exported, then removed with the tenant (legacy shared copies: see
   // computeLegacyDelegationTracePrunes / collectLegacyDelegationRecordTargets).

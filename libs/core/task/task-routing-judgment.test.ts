@@ -28,7 +28,7 @@ import type { TaskModelHint } from '../reasoning/reasoning-model-routing.js';
 const BASELINE: TaskModelHint = {
   tier: 'large',
   effort: 'high',
-  model_id: 'big-model',
+  model_id: 'openai:gpt-5.6-sol',
   route_reason: 'phase_kind=implement',
 };
 
@@ -58,6 +58,7 @@ describe('dispatch infrastructure failures', () => {
     'Ignoring permissions: this workspace has not been trusted',
     '[PROVIDER_PROFILE_REFUSED] cannot project planner',
     '[ADVISORY_BACKEND_DENIED] unknown adapter',
+    '[WORKITEM_MODEL_INVALID] Unavailable pinned model',
     '[TASK_TOOL_LEASE_LOST] expired task lease',
     '[AGENT_APPROVAL_PENDING] approval request requires human decision',
     'A2A task contract validation failed: /context Unrecognized key lease_id',
@@ -125,7 +126,8 @@ describe('routeTaskWithJudgment', () => {
     expect(result.hint.tier).toBe('small');
     expect(result.source).toBe('judgment');
     expect(result.downgradedFrom).toBe('large');
-    expect(result.hint.model_id).toBe('big-model');
+    expect(result.hint.model_id).not.toBe(BASELINE.model_id);
+    expect(result.hint).toMatchObject({ execution_tier: 'fast', effort: 'low' });
   });
 
   it('acts without a fit by default, unlike the other call sites', async () => {
@@ -278,6 +280,8 @@ describe('exportRoutingCorpus', () => {
       chosen_tier: 'small',
       chosen_by: 'judgment',
       succeeded: true,
+      actual_model_id: 'gpt-6-luna',
+      actual_tier: 'small',
       recorded_at: '2026-09-21T00:00:00.000Z',
     },
     {
@@ -285,36 +289,12 @@ describe('exportRoutingCorpus', () => {
       baseline_tier: 'standard',
       chosen_tier: 'small',
       chosen_by: 'judgment',
-      succeeded: false,
-      escalated_to: 'large',
+      succeeded: true,
+      actual_model_id: 'gpt-6-sol',
+      actual_tier: 'large',
       recorded_at: '2026-09-21T00:01:00.000Z',
     },
   ];
-
-  it('labels a task with the smallest tier observed to finish it', () => {
-    // The retry is the label: small failed, large finished, so large is what
-    // a correct router would have picked.
-    const collapse = (rows: RoutingOutcome[]) => {
-      const order = ['small', 'standard', 'large'];
-      const byTask = new Map<string, RoutingOutcome[]>();
-      for (const row of rows) {
-        byTask.set(row.task_excerpt, [...(byTask.get(row.task_excerpt) || []), row]);
-      }
-      return [...byTask].map(([task, group]) => {
-        const won = group
-          .map((row) => (row.succeeded ? row.chosen_tier : row.escalated_to))
-          .filter(Boolean) as string[];
-        return {
-          task,
-          expected: won.reduce((best, t) => (order.indexOf(t) < order.indexOf(best) ? t : best)),
-        };
-      });
-    };
-    expect(collapse(ledger)).toEqual([
-      { task: 'rename a variable', expected: 'small' },
-      { task: 'design the caching layer', expected: 'large' },
-    ]);
-  });
 
   it('returns an empty corpus rather than throwing when nothing has been recorded', () => {
     expect(Array.isArray(exportRoutingCorpus())).toBe(true);
@@ -332,7 +312,19 @@ describe('exportRoutingCorpus', () => {
       );
       safeWriteFile(
         `${missionB}/evidence/routing-outcomes.jsonl`,
-        `${JSON.stringify(ledger[1])}\n`
+        [
+          ledger[1],
+          {
+            ...ledger[0],
+            task_excerpt: 'legacy hint only',
+            actual_model_id: undefined,
+            actual_tier: undefined,
+          },
+          { ...ledger[1], actual_tier: 'small', model_evaluation_excluded: 'clarification' },
+          { ...ledger[1], actual_model_id: undefined, actual_tier: undefined },
+        ]
+          .map((row) => JSON.stringify(row))
+          .join('\n') + '\n'
       );
 
       expect(exportRoutingCorpusAcrossMissions([missionA, missionB])).toEqual([

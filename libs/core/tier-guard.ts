@@ -40,6 +40,7 @@ import {
   PARTITIONED_RUNTIME_LEDGER_ROOTS,
   PARTITIONED_RUNTIME_STATE_ROOTS,
   partitionedRuntimeStateKnowledgePath,
+  protectedRuntimeStatePrefixes,
   partitionedRuntimeStateTierInPath,
   partitionedRuntimeTierInPath,
   storageFloorTier,
@@ -164,12 +165,13 @@ function isProtectedTierPath(relativePath: string): boolean {
   );
 }
 
-/** Exact registered durable-state root; copies in scratch keep their own boundary. */
+const protectedStatePrefixes = protectedRuntimeStatePrefixes();
+
+/** Exact registered durable-state prefixes. Copies in scratch keep their own boundary. */
 function isProtectedRuntimeStatePath(relativePath: string): boolean {
-  return (
-    Boolean(partitionedRuntimeStateKnowledgePath(relativePath)) &&
-    isProtectedStorageFloorTier(partitionedRuntimeStateTierInPath(relativePath))
-  );
+  // decide() normalizes the relative path. Each registered prefix ends at a slash.
+  const directory = relativePath + '/';
+  return protectedStatePrefixes.some((prefix) => directory.startsWith(prefix));
 }
 
 const MISSING_PROTECTED_POLICY_DENIAL = {
@@ -1313,8 +1315,8 @@ export function inspectReadPermission(
   // and a persona reads a partition only if it may read knowledge/<tier>/.
   if (
     pathStartsWith(relativePath, 'active/shared/runtime/') &&
-    (/\/(?:personal|confidential)\//u.test(relativePath) ||
-      isProtectedStorageFloorTier(partitionedRuntimeStateTierInPath(relativePath)))
+    (/\/(?:personal|confidential)(?:\/|$)/u.test(relativePath) ||
+      isProtectedRuntimeStatePath(relativePath))
   ) {
     const loaded = decided.getPolicy();
     if (loaded.status === 'loaded') {
