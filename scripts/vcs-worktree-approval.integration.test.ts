@@ -266,6 +266,10 @@ function invoke(worktree: string, action = 'publish') {
     cwd: worktree,
     env: {
       KYBERION_ROOT: worktree,
+      // The suite shares one exact human approval — run under the baseline
+      // (HITL) profile; 'hotl_default' turns the vcs-publish gate into a veto
+      // window whose record has no human_only accountability to inspect.
+      KYBERION_AUTONOMY_PROFILE: 'baseline',
       KYBERION_TIER: 'public',
       KYBERION_TENANT: '',
       KYBERION_ORGANIZATION_ID: '',

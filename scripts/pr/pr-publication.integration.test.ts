@@ -126,6 +126,9 @@ it('clean headless host queues one real human-only request, writes protected rev
       cwd: pathResolver.rootDir(),
       env: {
         KYBERION_ROOT: root,
+        // One real human-only request is asserted — pin the baseline (HITL)
+        // profile; 'hotl_default' resolves vcs-publish to a veto-window notify.
+        KYBERION_AUTONOMY_PROFILE: 'baseline',
         KYBERION_BASE_ROLE: '',
         SYSTEM_ROLE: '',
         MISSION_ROLE: '',
