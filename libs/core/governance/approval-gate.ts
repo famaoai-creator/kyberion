@@ -451,11 +451,14 @@ export function enforceApprovalGate(
 
   // HOTL tier profile: a 'notify' intent takes the bounded veto-window path —
   // the request is created as a veto request (silence=consent) instead of a
-  // human_only block. Runtime floors (mandatoryApproval) and forced approvals
-  // (charter outside envelope, decision-rights escalation, requireApproval)
-  // still produce real human gates.
+  // human_only block. A caller's `requireApproval` asserts that a *governed
+  // request must exist* — a veto-window request satisfies it, so it does not
+  // block this path (request-less `auto` stays blocked by forceApproval above).
+  // Human-required floors — runtime mandatoryApproval, a charter outside its
+  // envelope, a decision-rights escalation — still produce real human gates.
+  const humanForced = charterForcesApproval || decisionRightsForcesApproval;
   const vetoTierActive =
-    policy.profileTier === 'notify' && !policy.mandatoryApproval && !forceApproval;
+    policy.profileTier === 'notify' && !policy.mandatoryApproval && !humanForced;
 
   if (!policy.requiresApproval) {
     auditChain.record({
@@ -548,9 +551,12 @@ export function enforceApprovalGate(
   // — the record never matches this call (it neither satisfies nor vetoes it),
   // so the call opens its own bounded-pending request below.
   const vetoBindingCovers = (r: ApprovalRequestRecord): boolean =>
-    r.veto?.payloadHash === undefined ||
-    (r.veto.payloadHash === expectedPayloadHash &&
-      (r.veto.effectBinding === undefined || r.veto.effectBinding === operationId));
+    r.veto === undefined // non-veto records bind through accountability, checked below
+      ? true
+      : r.veto.payloadHash === undefined
+        ? params.requireApproval !== true // an unbound veto cannot satisfy requireApproval
+        : r.veto.payloadHash === expectedPayloadHash &&
+          (r.veto.effectBinding === undefined || r.veto.effectBinding === operationId);
   const matched =
     renewableExpiresAt === undefined
       ? sameCorrelation.find(
@@ -593,10 +599,15 @@ export function enforceApprovalGate(
     // with no expiresAt keep prior behavior.
     const approvalExpired = matched.status === 'approved' && isApprovalRequestExpired(matched, now);
 
+    // A veto record binds through veto.* — veto + human_only accountability is
+    // a policy violation, so accountability is absent on every veto request.
     const bindingMismatch =
       (params.requireApproval === true || matched.accountability?.finalDecision === 'human_only') &&
-      (matched.accountability?.payloadHash !== expectedPayloadHash ||
-        matched.accountability?.effectBinding !== operationId);
+      (matched.veto
+        ? matched.veto.payloadHash !== expectedPayloadHash ||
+          (matched.veto.effectBinding !== undefined && matched.veto.effectBinding !== operationId)
+        : matched.accountability?.payloadHash !== expectedPayloadHash ||
+          matched.accountability?.effectBinding !== operationId);
 
     if (matched.status === 'approved' && !approvalExpired && !bindingMismatch) {
       auditChain.record({

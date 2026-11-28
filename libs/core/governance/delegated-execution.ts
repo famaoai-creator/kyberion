@@ -671,7 +671,7 @@ export async function runDelegatedExecution<T>(
       );
     })
   );
-  const settle = (state: 'succeeded' | 'unknown') =>
+  const settle = (state: 'issued' | 'succeeded' | 'unknown') =>
     withCharterDecisionLock(scope(target), () => {
       const prior = previous(target, options)!;
       appendDelegatedExecutionRecord(
@@ -690,7 +690,25 @@ export async function runDelegatedExecution<T>(
       return result;
     });
   } catch (error) {
-    settle('unknown');
+    // A governed suspension carrying an external-operation correlation is a
+    // refused admission, not an uncertain outcome — the gate blocked the effect
+    // before it ran, so the claim returns to 'issued' and the resumed run may
+    // re-dispatch once the external request settles (or re-suspend if not).
+    settle(isExternalAdmissionSuspension(error) ? 'issued' : 'unknown');
     throw error;
   }
+}
+
+/**
+ * Pipeline suspension errors live in scripts/pipeline (libs cannot import
+ * them); the external-operation suspension carries `approval_correlation_id`,
+ * which only the admission-blocked path sets — never a mid-effect crash.
+ */
+function isExternalAdmissionSuspension(error: unknown): boolean {
+  const suspension = (error as { suspension?: { approval_correlation_id?: unknown } })?.suspension;
+  return (
+    typeof suspension === 'object' &&
+    suspension !== null &&
+    typeof suspension.approval_correlation_id === 'string'
+  );
 }

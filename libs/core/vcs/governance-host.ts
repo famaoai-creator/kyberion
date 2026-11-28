@@ -233,6 +233,10 @@ export async function runVcsMutationWithWorktreeGovernance(
       KYBERION_STANCE: scope.customer_stance ?? '',
       KYBERION_VIEWER_PRINCIPAL: scope.viewer_principal ?? '',
       SYSTEM_ROLE: getRegisteredEnvText('SYSTEM_ROLE'),
+      // The governance-root host evaluates the approval policy itself — it
+      // must run under the deployment's active autonomy profile, not silently
+      // fall back to the policy file's default_profile.
+      KYBERION_AUTONOMY_PROFILE: getRegisteredEnvText('KYBERION_AUTONOMY_PROFILE') ?? '',
       GH_TOKEN: credentials?.GH_TOKEN ?? getRegisteredEnvText('GH_TOKEN'),
       GITHUB_TOKEN: credentials?.GITHUB_TOKEN ?? getRegisteredEnvText('GITHUB_TOKEN'),
     },

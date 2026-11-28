@@ -100,6 +100,7 @@ import {
   withDelegatedExecutionFrame,
   withDelegatedExecutionOptions,
 } from '@agent/core/governance/delegated-execution';
+import { evaluateVetoWindow } from '@agent/core/governance/approval-veto-window';
 import { registerPipelineFileRunner } from '../lib/pipeline-file-runner.js';
 import {
   assertDiagnosticPipelineProfile,
@@ -690,13 +691,18 @@ export async function resumeLibraryPipelineRun(
           state.suspended!.storage_channel,
           state.suspended!.approval_request_id
         );
+        // External-operation suspensions carry the admission correlation
+        // (`external:*`); pipeline-internal mission gates use `pipeline:*`.
+        const expectedCorrelation =
+          state.suspended!.approval_correlation_id ??
+          `pipeline:${runId}:${state.suspended!.step_id}`;
         if (
           !approval ||
           approval.kind !== 'mission_gate' ||
           approval.requestedBy !== `pipeline:${runId}` ||
           approval.requestedByContext?.pipelineRunId !== runId ||
           approval.requestedByContext?.stepId !== state.suspended!.step_id ||
-          approval.correlationId !== `pipeline:${runId}:${state.suspended!.step_id}` ||
+          approval.correlationId !== expectedCorrelation ||
           approval.scope?.tier !== scope.tier ||
           approval.scope?.tenant_slug !== scope.tenantSlug
         ) {
@@ -733,8 +739,14 @@ export async function resumeLibraryPipelineRun(
             runId,
           };
         }
-        if (approval.status !== 'approved')
-          throw new Error('[PIPELINE_RESUME_DENIED] Approval is not decided');
+        // A pending veto whose window elapsed is approved-equivalent — the
+        // external gate evaluates it on re-dispatch (it never decides records).
+        const settledForResume =
+          approval.status === 'approved' ||
+          (approval.status === 'pending' &&
+            approval.veto !== undefined &&
+            evaluateVetoWindow(approval.veto) === 'elapsed');
+        if (!settledForResume) throw new Error('[PIPELINE_RESUME_DENIED] Approval is not decided');
         const dotCharters = owner?.agentId.startsWith('dot:')
           ? await import('@agent/core/dot/dot-charter')
           : undefined;

@@ -22,6 +22,9 @@ export function governVcsCommand(
       // exact repository grant. Push merges and sends resolve against the
       // charter's repository+branch targets.
       delegable: isDelegableExternalOperation(operationId),
+      // Declared intent axis for mutations: the operation id is the intent —
+      // an autonomy-tier profile may demote it to a bounded veto window.
+      ...(mutation ? { approvalPolicy: { intentId: operationId } } : {}),
     },
     execute,
     (result) =>
@@ -42,6 +45,7 @@ export function governVcsCommandAsync(
       effect,
       requiresApproval: mutation,
       delegable: isDelegableExternalOperation(operationId),
+      ...(mutation ? { approvalPolicy: { intentId: operationId } } : {}),
     },
     execute,
     (result) =>

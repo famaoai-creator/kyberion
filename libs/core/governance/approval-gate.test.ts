@@ -157,6 +157,185 @@ describe('enforceApprovalGate', () => {
     );
   });
 
+  it('a notify-tier intent takes the veto path even when the caller asserts requireApproval', () => {
+    // requireApproval means "a governed request must exist" — a veto-window
+    // request satisfies it. Only human-required floors (charter outside
+    // envelope, decision-rights escalation) block this path.
+    mockResolvePolicy.mockReturnValue({
+      requiresApproval: true,
+      missingRequirements: [],
+      matchedRuleId: 'vcs-publish',
+      profileTier: 'notify',
+      profileId: 'hotl_default',
+      profileVetoWindowMinutes: 120,
+    });
+    mockResolveDecisionRightsMatrix.mockReturnValue(null);
+    mockEvaluateDecisionRights.mockReturnValue(null);
+    mockListRequests.mockReturnValue([]);
+    mockCreateRequest.mockReturnValue({
+      id: 'req-veto',
+      status: 'pending',
+    } as ApprovalRequestRecord);
+
+    const result = enforceApprovalGate({ ...baseParams, requireApproval: true });
+
+    expect(result).toMatchObject({
+      allowed: false,
+      status: 'pending',
+      requestStatus: 'veto_window',
+    });
+    expect(mockCreateRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        veto: expect.objectContaining({
+          payloadHash: expect.any(String),
+          effectBinding: 'secret:set',
+        }),
+      })
+    );
+  });
+
+  it('requireApproval still blocks a request-less auto verdict', () => {
+    mockResolvePolicy.mockReturnValue({
+      requiresApproval: false,
+      missingRequirements: [],
+      matchedRuleId: 'vcs-publish',
+      profileTier: 'auto',
+      profileId: 'custom_auto',
+    });
+    mockResolveDecisionRightsMatrix.mockReturnValue(null);
+    mockEvaluateDecisionRights.mockReturnValue(null);
+    mockListRequests.mockReturnValue([]);
+    mockCreateRequest.mockReturnValue({
+      id: 'req-forced',
+      status: 'pending',
+    } as ApprovalRequestRecord);
+
+    const result = enforceApprovalGate({ ...baseParams, requireApproval: true });
+
+    expect(result).toMatchObject({ allowed: false, status: 'pending', requestStatus: 'created' });
+    expect(mockCreateRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        accountability: expect.objectContaining({ finalDecision: 'human_only' }),
+      })
+    );
+  });
+
+  it('a decision-rights escalation still forces a human gate under a notify tier', () => {
+    mockResolvePolicy.mockReturnValue({
+      requiresApproval: true,
+      missingRequirements: [],
+      matchedRuleId: 'vcs-publish',
+      profileTier: 'notify',
+      profileId: 'hotl_default',
+      profileVetoWindowMinutes: 120,
+    });
+    mockResolveDecisionRightsMatrix.mockReturnValue({} as DecisionRightsMatrix);
+    mockEvaluateDecisionRights.mockReturnValue({
+      decisionType: 'public_announcement',
+      requiresEscalation: true,
+      escalationReason: 'external publication',
+    } as unknown as ReturnType<typeof evaluateDecisionRights>);
+    mockListRequests.mockReturnValue([]);
+    mockCreateRequest.mockReturnValue({
+      id: 'req-escalated',
+      status: 'pending',
+    } as ApprovalRequestRecord);
+
+    const result = enforceApprovalGate({ ...baseParams, requireApproval: true });
+
+    expect(result.requestStatus).toBe('created');
+    expect(mockCreateRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        accountability: expect.objectContaining({ finalDecision: 'human_only' }),
+      })
+    );
+  });
+
+  it('an approved veto record satisfies requireApproval through veto.* binding', () => {
+    mockResolvePolicy.mockReturnValue({
+      requiresApproval: true,
+      missingRequirements: [],
+      matchedRuleId: 'vcs-publish',
+      profileTier: 'notify',
+      profileId: 'hotl_default',
+      profileVetoWindowMinutes: 120,
+    });
+    mockResolveDecisionRightsMatrix.mockReturnValue(null);
+    mockEvaluateDecisionRights.mockReturnValue(null);
+    mockListRequests.mockReturnValue([
+      {
+        id: 'req-veto-approved',
+        status: 'approved',
+        channel: 'external-operation',
+        correlationId: 'corr-123',
+        requestedBy: 'agent-1',
+        requestedAt: '2026-11-28T00:00:00Z',
+        decidedBy: 'policy:veto-window',
+        decidedAt: '2026-11-28T02:00:00Z',
+        veto: {
+          payloadHash: JSON.stringify({ head: 'feature' }),
+          effectBinding: 'secret:set',
+        },
+      } as unknown as ApprovalRequestRecord,
+    ]);
+
+    const result = enforceApprovalGate({
+      ...baseParams,
+      requireApproval: true,
+      payload: { head: 'feature' },
+    });
+
+    expect(result).toMatchObject({
+      allowed: true,
+      status: 'approved',
+      requestId: 'req-veto-approved',
+    });
+    expect(mockCreateRequest).not.toHaveBeenCalled();
+  });
+
+  it('an approved veto bound to a different payload does not satisfy requireApproval', () => {
+    mockResolvePolicy.mockReturnValue({
+      requiresApproval: true,
+      missingRequirements: [],
+      matchedRuleId: 'vcs-publish',
+      profileTier: 'notify',
+      profileId: 'hotl_default',
+      profileVetoWindowMinutes: 120,
+    });
+    mockResolveDecisionRightsMatrix.mockReturnValue(null);
+    mockEvaluateDecisionRights.mockReturnValue(null);
+    mockListRequests.mockReturnValue([
+      {
+        id: 'req-veto-other',
+        status: 'approved',
+        channel: 'external-operation',
+        correlationId: 'corr-123',
+        requestedBy: 'agent-1',
+        requestedAt: '2026-11-28T00:00:00Z',
+        veto: {
+          payloadHash: JSON.stringify({ head: 'other-branch' }),
+          effectBinding: 'secret:set',
+        },
+      } as unknown as ApprovalRequestRecord,
+    ]);
+    mockCreateRequest.mockReturnValue({
+      id: 'req-fresh',
+      status: 'pending',
+    } as ApprovalRequestRecord);
+
+    enforceApprovalGate({ ...baseParams, requireApproval: true, payload: { head: 'feature' } });
+
+    // vetoBindingCovers excluded the record at selection → a fresh bounded
+    // request is opened for this payload instead of consuming the approval.
+    expect(mockCreateRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ veto: expect.objectContaining({}) })
+    );
+  });
+
   it('allows when an existing approved request matches correlationId', () => {
     mockResolvePolicy.mockReturnValue({
       requiresApproval: true,

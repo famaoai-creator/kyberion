@@ -155,6 +155,35 @@ describe('exact human execution suspension', () => {
     }
   );
 
+  it('re-dispatches the effect when the step suspended on an external-operation request', async () => {
+    // The external gate holds its own governed request — resume lets it
+    // evaluate the settled/veto-elapsed record rather than the human-execution
+    // machinery rejecting the record's missing execution binding.
+    const resumed: RunStepsOptions = {
+      ...opts,
+      resumeState: {
+        run_id: 'run-original',
+        path: '/tmp/journal.jsonl',
+        events: [],
+        completed_nodes: new Map(),
+        suspended: {
+          step_id: 'write',
+          approval_request_id: 'external-1',
+          storage_channel: 'external-operation',
+          approval_correlation_id: 'external:corr-1',
+          on_timeout: 'deny',
+        },
+      },
+    };
+    const effect = vi.fn(async () => 'redispatched');
+    await expect(requestHumanExecutionAuthorization(step, target, resumed, effect)).resolves.toBe(
+      'redispatched'
+    );
+    expect(effect).toHaveBeenCalledOnce();
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.claim).not.toHaveBeenCalled();
+  });
+
   it('refuses a new approval for already claimed delegated work', async () => {
     mocks.blocked = true;
     await expect(requestHumanExecutionAuthorization(step, target, opts, vi.fn())).rejects.toThrow(

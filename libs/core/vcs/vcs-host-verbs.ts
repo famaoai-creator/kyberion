@@ -480,6 +480,10 @@ export async function vcsHostPrCreate(params: VcsHostPrCreateParams): Promise<Vc
       effect,
       requiresApproval: true,
       delegable: isDelegableExternalOperation('vcs:pr_create'),
+      // Declared intent axis: the vcs-publish approval-policy rule resolves
+      // this call; an autonomy-tier profile may demote it to a bounded veto
+      // window (notify) — the governed request still exists either way.
+      approvalPolicy: { intentId: 'vcs:pr_create' },
     },
     async () => {
       if (
@@ -559,6 +563,7 @@ export async function vcsHostPrMerge(params: VcsHostPrMergeParams): Promise<VcsP
       },
       requiresApproval: true,
       delegable: isDelegableExternalOperation('vcs:pr_merge'),
+      approvalPolicy: { intentId: 'vcs:pr_merge' },
     },
     async () => {
       if (computeApprovalPayloadHash(await snapshot()) !== computeApprovalPayloadHash(snap))

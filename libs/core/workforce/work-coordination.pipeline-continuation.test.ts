@@ -214,10 +214,91 @@ describe('protected pipeline WorkItem continuation', () => {
     }
     const approval = fixture.approval as ApprovalRequestRecord;
     approval.decidedByType = 'ai_agent';
-    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('human approval');
+    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('settled approval');
     approval.decidedByType = 'human';
     approval.requestedByContext!.executionBindingHash = 'f'.repeat(64);
-    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('human approval');
+    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('settled approval');
+    expect(listActiveWorkLeases()).toHaveLength(0);
+  });
+
+  it('resumes an external-operation suspension on its correlation-bound record', async () => {
+    // External suspensions carry no executionBindingHash/accountability — the
+    // continuation validates the admission correlation + step identity instead.
+    const approval = fixture.approval as ApprovalRequestRecord;
+    delete approval.accountability;
+    delete approval.decidedByType;
+    approval.requestedByContext = {
+      pipelineRunId: request.runId,
+      stepId: 'send',
+      actorId: `pipeline:${request.runId}`,
+      actorRole: 'pipeline',
+      surface: 'system',
+    } as ApprovalRequestRecord['requestedByContext'];
+    approval.correlationId = 'external:corr-1';
+    (fixture.journal as PipelineRunJournalState).suspended = {
+      step_id: 'send',
+      approval_request_id: request.approvalRequestId,
+      storage_channel: request.storageChannel,
+      approval_correlation_id: 'external:corr-1',
+      on_timeout: 'deny',
+    };
+    const resumed = await resumeSuspendedPipelineWorkItem(request);
+    expect(resumed.item.current_attempt_id).toBe(request.expectedAttemptId);
+    expect(fixture.assertApproval).toHaveBeenCalled();
+  });
+
+  it('resumes a pending veto whose window elapsed, never a counting one', async () => {
+    const approval = fixture.approval as ApprovalRequestRecord;
+    delete approval.accountability;
+    delete approval.decidedByType;
+    approval.status = 'pending';
+    approval.requestedByContext = {
+      pipelineRunId: request.runId,
+      stepId: 'send',
+      actorId: `pipeline:${request.runId}`,
+      actorRole: 'pipeline',
+      surface: 'system',
+    } as ApprovalRequestRecord['requestedByContext'];
+    approval.correlationId = 'external:corr-1';
+    (fixture.journal as PipelineRunJournalState).suspended = {
+      step_id: 'send',
+      approval_request_id: request.approvalRequestId,
+      storage_channel: request.storageChannel,
+      approval_correlation_id: 'external:corr-1',
+      on_timeout: 'deny',
+    };
+    approval.veto = {
+      deliveredAt: new Date(Date.now() - 120_000).toISOString(),
+      proceedsAt: new Date(Date.now() - 60_000).toISOString(),
+    } as ApprovalRequestRecord['veto'];
+    const resumed = await resumeSuspendedPipelineWorkItem(request);
+    expect(resumed.item.status).toBe('in_progress');
+  });
+
+  it('rejects an external suspension whose correlation or step drifts', async () => {
+    const approval = fixture.approval as ApprovalRequestRecord;
+    delete approval.accountability;
+    delete approval.decidedByType;
+    approval.requestedByContext = {
+      pipelineRunId: request.runId,
+      stepId: 'send',
+      actorId: `pipeline:${request.runId}`,
+      actorRole: 'pipeline',
+      surface: 'system',
+    } as ApprovalRequestRecord['requestedByContext'];
+    approval.correlationId = 'external:corr-1';
+    (fixture.journal as PipelineRunJournalState).suspended = {
+      step_id: 'send',
+      approval_request_id: request.approvalRequestId,
+      storage_channel: request.storageChannel,
+      approval_correlation_id: 'external:corr-1',
+      on_timeout: 'deny',
+    };
+    approval.correlationId = 'external:other';
+    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('protected original');
+    approval.correlationId = 'external:corr-1';
+    approval.requestedByContext!.stepId = 'other-step';
+    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow('protected original');
     expect(listActiveWorkLeases()).toHaveLength(0);
   });
 
@@ -270,7 +351,7 @@ describe('protected pipeline WorkItem continuation', () => {
     approval.expiresAt = new Date(Date.now() + 60000).toISOString();
     (fixture.journal as PipelineRunJournalState).finished = { status: 'aborted' };
     await expect(finalizeDeniedSuspendedPipelineWorkItem(request)).rejects.toThrow(
-      'human approval'
+      'settled approval'
     );
     approval.expiresAt = new Date(Date.now() - 60000).toISOString();
     expect(
