@@ -7,6 +7,7 @@ export type ConciergeIngestSummary = {
   dry_run: boolean;
   outcome: 'committed' | 'would_commit' | 'duplicate';
   target_path?: string;
+  preview_text?: string;
   file_name: string;
   tenant: string;
   scope?: WorkspaceSelection;
@@ -100,6 +101,10 @@ export function parseConciergeIngestResponse(
       (((expected.tenant || !selectedWorkspace) && summary.tenant !== expected.tenant) ||
         summary.dry_run !== expected.dryRun)) ||
     (summary.target_path !== undefined && typeof summary.target_path !== 'string') ||
+    (summary.preview_text !== undefined &&
+      (summary.outcome !== 'would_commit' ||
+        typeof summary.preview_text !== 'string' ||
+        summary.preview_text.length > 512)) ||
     typeof summary.file_name !== 'string' ||
     typeof summary.tenant !== 'string'
   ) {
@@ -111,6 +116,7 @@ export function parseConciergeIngestResponse(
       outcome: summary.outcome as ConciergeIngestSummary['outcome'],
       ...(summary.target_path === undefined ? {} : { target_path: summary.target_path as string }),
       file_name: summary.file_name,
+      ...(typeof summary.preview_text === 'string' ? { preview_text: summary.preview_text } : {}),
       tenant: summary.tenant,
       ...(scope ? { scope } : {}),
       ...(selectedWorkspace ? { selectedWorkspace } : {}),
