@@ -420,7 +420,9 @@ export function vitestLivePath(absolutePath: string): string {
   // is already isolated and must resolve identically in parent and child.
   if (PROJECT_ROOT_DIR !== CODE_REPOSITORY_ROOT) return absolutePath;
   const pool = (getProcessEnv('VITEST_POOL_ID') || '0').replace(/[^\w-]/g, '');
-  const sandbox = path.join(PROJECT_ROOT_DIR, VITEST_LIVE_SANDBOX_ROOT, `pool-${pool}`);
+  const run = getProcessEnv('KYBERION_VITEST_RUN_ID')?.replace(/[^\w-]/g, '');
+  const poolPartition = run ? `pool-${pool}-run-${run}` : `pool-${pool}`;
+  const sandbox = path.join(PROJECT_ROOT_DIR, VITEST_LIVE_SANDBOX_ROOT, poolPartition);
   const repoRelative = path.relative(PROJECT_ROOT_DIR, absolutePath).split(path.sep).join('/');
   if (VITEST_LIVE_REPO_SUBTREES.some((prefix) => `${repoRelative}/`.startsWith(prefix))) {
     return path.join(sandbox, 'repo', repoRelative);

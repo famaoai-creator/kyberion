@@ -79,6 +79,7 @@ export type Turn = {
   text: string;
   createdAt: number;
   reply?: string;
+  feedbackEligible?: true;
   uncertain?: boolean;
   retryable?: boolean;
   requestDigest?: string;
@@ -226,6 +227,7 @@ export function load(ref: ReturnType<typeof conversationRef>): Transcript {
       text: turn.text,
       createdAt: turn.createdAt,
       ...(typeof turn.reply === 'string' ? { reply: turn.reply } : {}),
+      ...(turn.feedbackEligible === true ? { feedbackEligible: true as const } : {}),
       ...(typeof turn.uncertain === 'boolean' ? { uncertain: turn.uncertain } : {}),
       ...(typeof turn.retryable === 'boolean' ? { retryable: turn.retryable } : {}),
       ...(typeof turn.requestDigest === 'string' ? { requestDigest: turn.requestDigest } : {}),

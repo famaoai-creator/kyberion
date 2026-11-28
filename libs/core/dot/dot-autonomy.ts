@@ -538,7 +538,7 @@ export function dotAutonomyMetrics(c: DotCharter, deps: DotAutonomyDeps = {}): D
   );
   const outcomes = outcomeStats(c, loadDotExecutionPolicy().learning.metrics_days, deps);
   const executor = executorIncidentsSince(c, cutoff, deps);
-  const feedback = readDotFeedback(c.dot_id, deps);
+  const feedback = readDotFeedback(c.dot_id, { ...deps, scope: c.scope });
   return {
     level: state.level,
     ...(next ? { next_level: next } : {}),
@@ -607,7 +607,7 @@ export function dotAutonomyDecisionRelaxer(
       if (level !== 'L3' && level !== 'L4') return undefined;
       // The gate it receives already carries the learned floor; hard escalations still block.
       if ((gate.escalations ?? []).some((rule) => HARD_ESCALATIONS.has(rule))) return undefined;
-      const rows = readDotFeedback(c.dot_id, d);
+      const rows = readDotFeedback(c.dot_id, { ...d, scope: c.scope });
       if (dotLearnedFloorHolds(rows, level, ctx.now())) return undefined;
       if (level === 'L4' && l4Eligible(c, p.action_id, gate, undefined, d)) {
         return {
@@ -693,7 +693,7 @@ export function recordDotAutonomyShadow(
   const state = readDotAutonomyState(c, deps);
   const next = nextLevel(c, state.level) ?? state.level;
   const seen = new Set(readDotAutonomyShadow(c, deps).map((row) => row.action_ref));
-  const feedback = readDotFeedback(c.dot_id, deps);
+  const feedback = readDotFeedback(c.dot_id, { ...deps, scope: c.scope });
   const actions = new Map(
     (deps.listActions ?? ((id: string) => currentDotActions(id, { rootDir: deps.rootDir })))(
       c.dot_id

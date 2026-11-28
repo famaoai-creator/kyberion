@@ -1,3 +1,4 @@
+import type { ReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
 import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation/env';
 import { baseRoleEnvText } from '@agent/core/foundation';
 import { createHash } from 'node:crypto';
@@ -22,40 +23,14 @@ import {
   getDefaultLifecycleHookEngine,
 } from '@agent/core/lifecycle-hook-engine';
 import {
-  type ReasoningPayloadScope,
-  type ReasoningTrainingUse,
-} from '@agent/core/reasoning/reasoning-egress-scope';
-
-/**
- * Training-use posture a pipeline run declares at the mission boundary.
- *
- * Everything a confidential mission's pipeline hands a model is that tenant's
- * working material: like peer auto-reply drafting it may reach a provider the
- * tenant attested as no-training (the gate still requires that attestation).
- * Personal material stays on this host. Public runs are not scoped at all.
- */
-export function pipelinePayloadTrainingUse(
-  tier: ReasoningPayloadScope['tier']
-): ReasoningTrainingUse {
-  return tier === 'public'
-    ? 'training_eligible'
-    : tier === 'personal'
-      ? 'local_only'
-      : 'no_training';
-}
-
-/** A trusted payload scope as supplied or replayed from a run journal (training_use may predate the field). */
-export type PipelinePayloadScopeInput = Omit<ReasoningPayloadScope, 'training_use' | 'tier'> & {
-  tier: ReasoningPayloadScope['tier'];
-  training_use?: ReasoningTrainingUse;
-};
-
-function withPipelineTrainingUse(scope: PipelinePayloadScopeInput): ReasoningPayloadScope {
-  return {
-    ...scope,
-    training_use: scope.training_use ?? pipelinePayloadTrainingUse(scope.tier),
-  };
-}
+  pipelinePayloadTrainingUse,
+  withPipelineTrainingUse,
+  type PipelinePayloadScopeInput,
+} from './pipeline-payload-scope.js';
+export {
+  pipelinePayloadTrainingUse,
+  type PipelinePayloadScopeInput,
+} from './pipeline-payload-scope.js';
 import {
   createPipelineRunJournal,
   loadPipelineRunJournal,
@@ -129,12 +104,12 @@ export {
 import { runValidatedSteps } from './pipeline-execution-part-validated.js';
 
 async function recordPipelineFeedback(
-  pipelineId: string,
   status: 'succeeded' | 'failed',
   trace: unknown
 ): Promise<void> {
   const { runFeedbackLoop } = await import('@agent/core/knowledge/feedback-loop');
-  runFeedbackLoop(pipelineId, status, trace as Parameters<typeof runFeedbackLoop>[2]);
+  // The scheduler owns its claimed result. A pipeline definition ID is not a schedule claim.
+  runFeedbackLoop(undefined, status, trace as Parameters<typeof runFeedbackLoop>[2]);
 }
 
 export interface ExecutePipelineFileOptions {
@@ -608,7 +583,7 @@ async function executePipelineFileOnce(
   result.context.trace_persisted_path =
     nodePath.relative(pathResolver.rootDir(), persisted.path) || persisted.path;
   if (!options.executionMode)
-    await recordPipelineFeedback(pipelineId, failed ? 'failed' : 'succeeded', persisted.trace);
+    await recordPipelineFeedback(failed ? 'failed' : 'succeeded', persisted.trace);
   return {
     ...result,
     trace,
@@ -904,6 +879,15 @@ export async function main(args?: string[], print: Print = () => undefined) {
       type: 'string',
       describe: 'Resume a durable pipeline run by run id',
     })
+    .option('result', {
+      type: 'string',
+      describe: 'Inspect a durable run by ID in the selected scope',
+    })
+    .option('outcome', {
+      type: 'string',
+      choices: ['helpful', 'missed'] as const,
+      describe: 'Evaluate the terminal run specified by --result',
+    })
     .option('journal-tier', {
       type: 'string',
       choices: ['public', 'confidential', 'personal'] as const,
@@ -938,6 +922,13 @@ export async function main(args?: string[], print: Print = () => undefined) {
         "Let an accountability charter that delegates 'pipeline_trust_grant' stand in for the project-trust approval: person (default) or tenant:<slug>",
     })
     .parseSync();
+
+  if (argv.result || argv.outcome) {
+    if (!argv.result || argv.input || argv.resume || argv['journal-tier'] || argv['journal-tenant'])
+      throw new Error('[PIPELINE_RESULT] Use --result RUN_ID in the selected scope');
+    const { runPipelineResultCommand } = await import('./pipeline-result-command.js');
+    return runPipelineResultCommand(argv.result, argv.outcome, argv.check, print);
+  }
 
   let resumeState: PipelineRunJournalState | undefined;
   if (argv.resume) {
@@ -1419,6 +1410,7 @@ async function runPipelineInput({
         status: pipelineStatus,
         recovered,
         run_id: runId,
+        result_argv: ['pnpm', 'pipeline', '--result', runId, '--json'],
         trace_id: trace.traceId,
         ...(missionId ? { mission_id: missionId } : {}),
         trace_path: result.context.trace_persisted_path,
@@ -1435,7 +1427,7 @@ async function runPipelineInput({
       { kind: 'pipeline', pipeline_id: pipelineId, status: pipelineStatus, recovered },
       { pipeline_id: pipelineId, ...(missionId ? { mission_id: missionId } : {}) }
     );
-    await recordPipelineFeedback(pipelineId, pipelineStatus, persisted.trace);
+    await recordPipelineFeedback(pipelineStatus, persisted.trace);
     // LC-09: surface semantic-decision degradations in the run summary —
     // a pipeline that "succeeded" on deterministic fallbacks every time is
     // otherwise indistinguishable from one whose LLM decisions worked.
@@ -1554,6 +1546,8 @@ async function runPipelineInput({
           ? `⏸️ [PIPELINE] Suspended on external approval ${err.suspension.approval_request_id}: ${err.suspension.reason}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
           : `⏸️ [PIPELINE] Awaiting decision ${err.suspension.approval_request_id}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
       );
+      if (argv.json && runJournal)
+        print({ status: 'suspended', run_id: runJournal.runId, pipeline_id: pipelineId });
       if (argv.failOnSuspend) throw new ScriptExitError(3, '', true);
       return;
     }
@@ -1590,7 +1584,7 @@ async function runPipelineInput({
     );
     if (recovered) {
       const persisted = finalizePipelineTrace(trace, true);
-      await recordPipelineFeedback(pipelineId, 'succeeded', persisted.trace);
+      await recordPipelineFeedback('succeeded', persisted.trace);
       logger.info(
         `   [PIPELINE] Trace: ${nodePath.relative(pathResolver.rootDir(), persisted.path) || persisted.path}`
       );
@@ -1608,7 +1602,7 @@ async function runPipelineInput({
       });
     }
     const persisted = finalizeAndPersist(trace);
-    await recordPipelineFeedback(pipelineId, 'failed', persisted.trace);
+    await recordPipelineFeedback('failed', persisted.trace);
     logger.info(
       `   [PIPELINE] Trace: ${nodePath.relative(pathResolver.rootDir(), persisted.path) || persisted.path}`
     );

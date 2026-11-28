@@ -61,7 +61,7 @@ export interface OpsHealthScheduleEntry {
   pipelinePath?: string;
   trigger: { type: 'cron' | 'interval'; cron?: string; intervalMs?: number; timezone?: string };
   lastRun?: string;
-  lastStatus?: 'succeeded' | 'failed';
+  lastStatus?: 'succeeded' | 'failed' | 'suspended' | 'delivery_failed';
   consecutiveFailures?: number;
   disabledReason?: string;
 }
@@ -221,7 +221,11 @@ function scheduleFindings(
       : 'pnpm kyberion scheduler status';
     const consecutiveFailures = Number(schedule.consecutiveFailures ?? 0) || 0;
     const autoDisabled = !schedule.enabled && typeof schedule.disabledReason === 'string';
-    if (schedule.lastStatus === 'failed' || consecutiveFailures > 0 || autoDisabled) {
+    if (
+      ['failed', 'delivery_failed'].includes(schedule.lastStatus ?? '') ||
+      consecutiveFailures > 0 ||
+      autoDisabled
+    ) {
       const evidence = [
         `lastStatus=${schedule.lastStatus ?? 'unknown'}`,
         `consecutiveFailures=${consecutiveFailures}`,

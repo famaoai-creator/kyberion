@@ -51,6 +51,23 @@ describe('pipeline run journal', () => {
       vi.unstubAllEnvs();
     }
   });
+  it('records an empty mission role for a solo operator run', () => {
+    vi.stubEnv('SYSTEM_ROLE', undefined);
+    vi.stubEnv('MISSION_ROLE', undefined);
+    vi.stubEnv('KYBERION_BASE_ROLE', 'sovereign');
+    const originalEntrypoint = process.argv[1];
+    process.argv[1] = '';
+    try {
+      const journal = createPipelineRunJournal(`test-${newPipelineRunId()}`, {
+        pipeline_id: 'solo-operator',
+        input_path: 'pipelines/example.json',
+        step_ids: [],
+      });
+      expect(journal.state().started?.execution_authority?.mission_role).toBe('');
+    } finally {
+      process.argv[1] = originalEntrypoint;
+    }
+  });
   it('keeps protected library partitions inside the isolated runtime root in tests', () => {
     const scope = { tier: 'confidential' as const, tenantSlug: 'acme' };
     expect(pipelineRunJournalPath('isolated-run', undefined, scope)).toBe(

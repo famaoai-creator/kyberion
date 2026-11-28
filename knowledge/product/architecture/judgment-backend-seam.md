@@ -113,6 +113,30 @@ and `ask-installation-smoke`. These suites use the live question contract and
 synthetic single or conflicting hint cases. They reject `--apply`; a fit
 requires a separate representative labeled corpus.
 
+### Execution feedback intake
+
+The conversation runtime, operator command, CLI guide, and Dot producers use
+`submitExecutionFeedback`. It uses the same `acceptFeedback` receipt boundary
+as Concierge knowledge and discussion feedback. Domain adapters authorize
+the subject, write to the owning store, and acknowledge the saved outcome.
+Execution feedback can propose a review candidate in its recorded scope.
+A corrected rating may revise or archive an unreviewed proposal under the
+queue lock. A proposal already linked for review stays bound to its
+review evidence. Approval verification and publication use the separate
+review path.
+Discussion votes inform the bounded transcript for the same room. Knowledge
+usefulness feeds scoped retrieval and curation. Routing guidance uses the
+evaluated route and original guide receipt for the same operator and scope.
+
+Dot approval rejections, outcome regressions, and semantic or memory
+learning supply the charter scope at capture. For a measured outcome, the
+latest operator rating can accompany the measured verdict in the next
+Judgment context. The Dot decision ledger owns approval history and floor
+enforcement. New decisions use the Dot state partition. For the remaining
+legacy read window, an unscoped rejection can retain a stricter approval
+floor. Scoped views, settlement, and learning use scoped records. Reuse of
+legacy approvals requires explicit scope verification.
+
 ### T14 (80-case) Decision Model Benchmark
 
 Measured on `tests/fixtures/judgment-eval.v1.draft.json` (60 positive cases across `apply_precedent` / `reframe` / `escalate`, 20 negative cases):

@@ -26,6 +26,7 @@ import { pathResolver } from '../path-resolver.js';
 import { safeMkdir } from '../secure-io.js';
 import { getWorkItem } from '../workforce/work-coordination.js';
 import { restoreDotWorkItemBody } from './dot-work-item.js';
+import { loadExecutionFeedbackStore } from '../knowledge/execution-feedback.js';
 import type { KeyResultSpec } from '../organization/key-result-spec.js';
 import type { DotCharter } from './dot-charter.js';
 import type {
@@ -348,20 +349,24 @@ async function measureKrReadings(
 }
 
 async function defaultRecordRegression(c: DotCharter, row: DotOutcomeRow): Promise<void> {
-  const { recordExecutionFeedback } = await import('../knowledge/execution-feedback.js');
+  const { submitExecutionFeedback } = await import('../knowledge/execution-feedback.js');
   const tenant = Boolean(c.scope.tenant_slug);
   const subject = row.ref.kr_id ?? row.ref.signal ?? 'unknown';
-  // Tenant dots: ids and numbers only; no prose into the global store.
-  recordExecutionFeedback({
-    scenario_id: `dot-outcome:${c.dot_id}`,
-    intent_id: row.action_ref,
-    surface: 'dot',
-    outcome: 'dissatisfied',
-    comment: tenant
-      ? `Action ${row.action_ref} regressed an outcome.`
-      : `Action ${row.action_ref} regressed ${subject} (${row.before} -> ${row.after}).`,
-    source: 'operator',
-  });
+  submitExecutionFeedback(
+    {
+      scenario_id: `dot-outcome:${c.dot_id}`,
+      intent_id: row.action_ref,
+      correlation_id: row.action_ref,
+      surface: 'dot',
+      outcome: 'dissatisfied',
+      comment: tenant
+        ? `Action ${row.action_ref} regressed an outcome.`
+        : `Action ${row.action_ref} regressed ${subject} (${row.before} -> ${row.after}).`,
+      source: 'operator',
+      scope: c.scope,
+    },
+    { procedureId: `dot:${c.dot_id}` }
+  );
 }
 
 /** Evaluate every due pending check that has no verdict yet; returns the new rows. */
@@ -499,12 +504,47 @@ function describe(row: DotOutcomeRow): string {
   return `${row.action_ref} on ${subject}: ${row.verdict}${delta}`;
 }
 
+export function dotOutcomeFeedbackScenario(dotId: string): string {
+  return `dot-outcome-feedback:${dotId}`;
+}
+
+function latestOutcomeRatings(charter: DotCharter, rows: readonly DotOutcomeRow[]) {
+  if (!rows.length) return new Map<string, string>();
+  const scenario = dotOutcomeFeedbackScenario(charter.dot_id);
+  const references = new Set(
+    rows.filter(({ verdict }) => verdict !== 'unmeasurable').map(({ action_ref }) => action_ref)
+  );
+  const ratings = new Map<string, string>();
+  try {
+    for (const entry of loadExecutionFeedbackStore(charter.scope).entries) {
+      const ref = entry.correlation_id;
+      if (
+        entry.scenario_id === scenario &&
+        entry.source === 'operator' &&
+        entry.surface === 'dot' &&
+        ref &&
+        entry.intent_id === ref &&
+        references.has(ref)
+      ) {
+        ratings.set(ref, entry.outcome === 'satisfied' ? 'helpful' : 'missed');
+      }
+    }
+  } catch {
+    logger.debug('[dot-outcomes] scoped operator ratings are unavailable');
+  }
+  return ratings;
+}
+
 export function dotOutcomesPromptLines(c: DotCharter, ctx: DotExtCtx): string[] {
   const rows = readDotOutcomes(c, { limit: DOT_OUTCOME_PROMPT_LIMIT, rootDir: ctx.rootDir });
   if (rows.length === 0) return [];
+  const ratings = latestOutcomeRatings(c, rows);
   return [
     'Outcomes of your finished actions (did they move the needle? learn from regressions):',
-    ...rows.map((row) => `- ${describe(row)}`),
+    ...rows.map((row) => {
+      const rating = ratings.get(row.action_ref);
+      return `- ${describe(row)}${rating ? ` (operator rated ${rating})` : ''}`;
+    }),
   ];
 }
 

@@ -15,6 +15,8 @@ import {
   peerDeliveryFailureOf,
 } from '@agent/core/mesh/peer-messaging';
 import { getRegisteredEnvText } from '@agent/core/foundation';
+import { currentScope } from '@agent/core/scope-context';
+import { completedGuidanceFeedback } from '../setup/setup-ask-preferences.js';
 import { defineScript, isDirectScript, stripSharedScriptFlags } from '../lib/harness.js';
 import { parseSafeJsonObjectInput } from '../lib/json-input.js';
 
@@ -49,6 +51,7 @@ export async function main(
     .option('local-peer-id', { type: 'string' })
     .option('remote-peer-id', { type: 'string' })
     .option('session-id', { type: 'string' })
+    .option('guidance-id', { type: 'string' })
     .option('topic', { type: 'string' })
     .option('title', { type: 'string' })
     .option('text', { type: 'string' })
@@ -147,7 +150,20 @@ export async function main(
           { cause: error }
         );
       });
-      if (outcome.receipt.ok) return outcome;
+      if (outcome.receipt.ok) {
+        const guidanceId = argv['guidance-id']?.trim();
+        const scope = guidanceId ? currentScope() : undefined;
+        const feedbackActions =
+          scope?.tenant_slug === tenantId &&
+          !scope.organization_id &&
+          !scope.project_id &&
+          !scope.mission_id &&
+          !scope.task_id &&
+          !outcome.receipt.duplicate
+            ? completedGuidanceFeedback('conversation', 'coordination', guidanceId)
+            : undefined;
+        return feedbackActions ? { ...outcome, feedback_actions: feedbackActions } : outcome;
+      }
       return {
         ...outcome,
         next: describePeerDeliveryFailureNextStep({

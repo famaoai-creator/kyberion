@@ -34,7 +34,8 @@ import {
   type JudgmentQuestion,
   type JudgmentRequest,
 } from '../reasoning/judgment-backend.js';
-import { getRegisteredEnvText } from '../foundation/env.js';
+import { getSecretForIdentity } from '../secret/secret-guard.js';
+import { resolveSecretIdentity } from '../secret/secret-identity.js';
 import { createLogger } from '../logger.js';
 
 const logger = createLogger('typesafe-jev');
@@ -42,6 +43,7 @@ const logger = createLogger('typesafe-jev');
 export const TYPESAFE_JEV_PROVIDER = 'typesafe-jev';
 const DEFAULT_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 const DEFAULT_MODEL = 'jev-latest';
+const TYPESAFE_CREDENTIAL = resolveSecretIdentity('kyberion-typesafe', 'API_KEY');
 
 interface JevChoiceAnswer {
   type: 'choice';
@@ -143,10 +145,10 @@ export function createTypeSafeJevBackend(options: TypeSafeJevOptions = {}): Judg
       return question.kind === 'bool' || question.kind === 'score';
     },
     async judge(request: JudgmentRequest): Promise<readonly JudgmentAnswer[]> {
-      const apiKey = options.apiKey || getRegisteredEnvText('KYBERION_TYPESAFE_API_KEY');
+      const apiKey = options.apiKey || getSecretForIdentity(TYPESAFE_CREDENTIAL);
       if (!apiKey) {
         throw new Error(
-          '[TYPESAFE_JEV] KYBERION_TYPESAFE_API_KEY is not set; cannot reach the TypeSafe API.'
+          '[TYPESAFE_JEV] Register KYBERION_TYPESAFE_API_KEY with pnpm kyberion secret introduce kyberion-typesafe API_KEY and complete its approval.'
         );
       }
       const controller = new AbortController();

@@ -29,7 +29,11 @@ ambiguous requests to domain guides. `setup-ask-judgment.ts` can highlight
 a candidate using scoped operator feedback or calibrated Judgment.
 `libs/core/knowledge/execution-feedback.ts` stores the private feedback,
 and `libs/core/intent/conversation-signals.ts` counts public CLI
-guidance follow-ups. [Judgment backend](../knowledge/product/architecture/judgment-backend-seam.md)
+guidance follow-ups by topic. Ordinary work evaluations enter through the
+conversation runtime or the operator feedback command. Dot outcomes and
+Judgment evidence can enter the same scoped review intake, while Dot
+approvals are stored in `libs/core/dot/dot-feedback.ts` under the charter's
+state partition. [Judgment backend](../knowledge/product/architecture/judgment-backend-seam.md)
 
 ```text
 Sovereign intent

@@ -31,6 +31,12 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/email-triage-workflow.json",
     "params_from_profile": true,
+    "reviewed_pipeline_sha256": "6f5615611449b368d759c5e60af2486053ab38185c6df08316f4ce4f240ab490",
+    "profile_literals": { "mailbox": "inbox", "reply_policy": "draft only" },
+    "output_bindings": {
+      "triage_output_path": "email-triage.md",
+      "reply_drafts_path": "reply-drafts.json"
+    },
     "profile_input": "knowledge/personal/task-profiles/daily-email-triage.json"
   },
   "result": {

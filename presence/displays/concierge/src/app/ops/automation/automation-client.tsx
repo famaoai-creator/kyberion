@@ -63,7 +63,11 @@ function triggerText(
 }
 
 function lastStatusKind(status: ClientSchedule['lastStatus']): 'completed' | 'failed' | undefined {
-  return status === 'succeeded' ? 'completed' : status === 'failed' ? 'failed' : undefined;
+  return status === 'succeeded'
+    ? 'completed'
+    : status === 'failed' || status === 'delivery_failed'
+      ? 'failed'
+      : undefined;
 }
 
 interface ScheduleFormState {
@@ -393,6 +397,11 @@ function SchedulesPanel({ t, locale }: { t: T; locale: string }) {
                   </span>
                   {lastStatusKind(schedule.lastStatus) ? (
                     <StatusPill status={lastStatusKind(schedule.lastStatus)!} />
+                  ) : null}
+                  {schedule.deliveryState ? (
+                    <Badge label={t(`automation_schedule_delivery_${schedule.deliveryState}`)} />
+                  ) : schedule.lastStatus === 'suspended' ? (
+                    <Badge label={t('automation_schedule_suspended')} />
                   ) : null}
                 </span>
               ),

@@ -709,6 +709,21 @@ export function reserveConversationTurn(
 
 /** `outcome` comes from the runtime's structured result, never from reply text;
  * omit it when the reply did not come from the conversation runtime. */
+/** Only a durable answered reply in this viewer's transcript can be rated. */
+export function canRateConversationTurn(viewer: FrontDeskConversationViewer, id: string): boolean {
+  const ref = conversationRef(viewer);
+  return asStore(viewer, () =>
+    load(ref).turns.some(
+      (turn) =>
+        turn.id === id &&
+        turn.feedbackEligible === true &&
+        Boolean(turn.reply) &&
+        !turn.uncertain &&
+        !turn.retryable
+    )
+  );
+}
+
 export function completeConversationTurn(
   viewer: FrontDeskConversationViewer,
   id: string,
@@ -730,6 +745,7 @@ export function completeConversationTurn(
         return; // The inert intake result was already committed by reservation.
       if (!turn || turn.reply !== undefined) throw new ConversationStoreError('invalid_history');
       turn.reply = boundedReply;
+      if (outcome === 'answered') turn.feedbackEligible = true;
       delete turn.uncertain;
       delete turn.retryable;
       const taskId = turn.routing?.taskIds[0];

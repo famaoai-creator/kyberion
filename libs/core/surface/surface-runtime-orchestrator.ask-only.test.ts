@@ -148,12 +148,14 @@ describe('surface-runtime-orchestrator ask-only work authority', () => {
       correction: '期間を確認して',
     });
     const { runSurfaceConversation } = await import('./surface-runtime-orchestrator.js');
-    await runSurfaceConversation({
-      agentId: 'presence-surface-agent',
-      query: '評価 use-case-schedule-read-agenda: 一部違う: 期間を確認して',
-      senderAgentId: 'test-sender',
-      scope: { scope_kind: 'tenant', tenant_slug: 'acme', tier: 'confidential' },
-    });
+    await expect(
+      runSurfaceConversation({
+        agentId: 'presence-surface-agent',
+        query: '評価 use-case-schedule-read-agenda: 一部違う: 期間を確認して',
+        senderAgentId: 'test-sender',
+        scope: { scope_kind: 'tenant', tenant_slug: 'acme', tier: 'confidential' },
+      })
+    ).rejects.toThrow(/SURFACE_FEEDBACK_SCOPE_UNSUPPORTED/);
 
     expect(mocks.recordExecutionFeedback).not.toHaveBeenCalled();
   });
@@ -165,14 +167,16 @@ describe('surface-runtime-orchestrator ask-only work authority', () => {
       outcome: 'dissatisfied',
     });
     const { runSurfaceConversation } = await import('./surface-runtime-orchestrator.js');
-    await runSurfaceConversation({
-      agentId: 'cli-surface-agent',
-      surface: 'cli',
-      query: 'feedback use-case-synthetic: dissatisfied',
-      senderAgentId: 'test-sender',
-      workAuthority: 'ask_only',
-      scope: { scope_kind: 'tenant', tenant_slug: 'acme', tier: 'confidential' },
-    });
+    await expect(
+      runSurfaceConversation({
+        agentId: 'cli-surface-agent',
+        surface: 'cli',
+        query: 'feedback use-case-synthetic: dissatisfied',
+        senderAgentId: 'test-sender',
+        workAuthority: 'ask_only',
+        scope: { scope_kind: 'tenant', tenant_slug: 'acme', tier: 'confidential' },
+      })
+    ).rejects.toThrow(/SURFACE_FEEDBACK_SCOPE_UNSUPPORTED/);
     expect(mocks.recordExecutionFeedback).not.toHaveBeenCalled();
     expect(mocks.a2aRoute).not.toHaveBeenCalled();
     expect(mocks.createTaskSession).not.toHaveBeenCalled();

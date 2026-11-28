@@ -1,6 +1,9 @@
 import * as path from 'node:path';
 import { safeExistsSync, safeExecResult, safeMkdir } from '@agent/core/secure-io';
-import { probeToolRuntime } from '@agent/core/tool/tool-runtime-registry';
+import {
+  getToolRuntimeLaunchBackend,
+  probeToolRuntime,
+} from '@agent/core/tool/tool-runtime-registry';
 import { isAppleSilicon } from '@agent/core/platform';
 import {
   clampMusicGenDurationSec,
@@ -43,16 +46,16 @@ async function runLocalMusicGenMlxGeneration(
   }
 
   const runtime = probeToolRuntime('musicgen_mlx', 'trial');
-  if (runtime.selected_action === 'install') {
+  const runner = getToolRuntimeLaunchBackend(runtime);
+  if (!runner) {
     return {
       status: 'failed',
       provider: providerId,
       elapsedMs: Date.now() - startedAt,
-      error: 'musicgen_mlx_install_required',
+      error: `musicgen_mlx_${runtime.selected_action === 'install' ? 'install_required' : runtime.selected_action}`,
     };
   }
 
-  const runner = runtime.selected_backend || runtime.trial_backend;
   let args = [...(runner.args || [])];
   if (runner.command === 'uvx') {
     args = patchUvxPackageSpec(args, packageSpec);
@@ -114,7 +117,9 @@ export class LocalMusicGenMlxGenerationProvider implements MusicGenerationProvid
   }
 
   async isAvailable(): Promise<boolean> {
-    return isAppleSilicon() && probeToolRuntime('musicgen_mlx').selected_action !== 'install';
+    return (
+      isAppleSilicon() && Boolean(getToolRuntimeLaunchBackend(probeToolRuntime('musicgen_mlx')))
+    );
   }
 
   async generate(request: MusicGenerationRequest): Promise<MusicGenerationResult> {

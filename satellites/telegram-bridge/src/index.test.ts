@@ -467,3 +467,10 @@ describe('telegram bridge decision cards', () => {
     });
   });
 });
+
+vi.mock('@agent/core/execution-feedback', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/execution-feedback')>()),
+  recordExecutionFeedback: () => {
+    throw new Error('Feedback store is outside the bridge fixture');
+  },
+}));

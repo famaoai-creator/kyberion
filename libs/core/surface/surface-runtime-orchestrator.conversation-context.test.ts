@@ -54,6 +54,10 @@ vi.mock('../knowledge/execution-feedback.js', async () => ({
   )),
   recordExecutionFeedback: mocks.recordExecutionFeedback,
   materializeExecutionFeedbackCandidate: mocks.materializeCandidate,
+  submitExecutionFeedback: (input: unknown) => ({
+    feedback: mocks.recordExecutionFeedback(input),
+    improvement: null,
+  }),
 }));
 vi.mock('../intent/intent-contract.js', async () => ({
   ...(await vi.importActual<typeof import('../intent/intent-contract.js')>(

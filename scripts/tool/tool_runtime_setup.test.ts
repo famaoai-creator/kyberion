@@ -1,3 +1,5 @@
+import { previewToolRuntimeRetirement } from './tool_runtime_retirement.js';
+import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -97,6 +99,10 @@ describe('tool runtime setup isolation', () => {
   });
 
   it('targets uv pip installs at the tool environment even when system Python is healthy', () => {
+    mocks.resolveManagedToolPythonBin
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(path.join(managedPath, 'bin', 'python3'));
     installTool('example');
     expect(mocks.safeExecResult).toHaveBeenCalledWith(
       'uv',
@@ -109,6 +115,10 @@ describe('tool runtime setup isolation', () => {
       ]),
       expect.any(Object)
     );
+    expect(mocks.markToolRuntimeInstalled).toHaveBeenCalledWith(
+      'example',
+      expect.objectContaining({ installation_origin: 'managed_python' })
+    );
     expect(mocks.safeExecResult).not.toHaveBeenCalledWith(
       'python3',
       expect.anything(),
@@ -116,17 +126,23 @@ describe('tool runtime setup isolation', () => {
     );
   });
 
-  it('does not run unsupported platform commands or mark them installed', () => {
-    mocks.getToolRuntimeRecord.mockReturnValue({
-      platforms: [],
-      display_name: 'Example',
-      status: 'active',
-    });
-    expect(installTool('example').status).toBe('unsupported');
-    expect(inspectTool('example').status).toBe('unsupported');
-    expect(mocks.safeExecResult).not.toHaveBeenCalled();
-    expect(mocks.markToolRuntimeInstalled).not.toHaveBeenCalled();
-  });
+  it.each(['disabled', 'unsupported'])(
+    'does not run a %s tool or offer installation',
+    async (selected_action) => {
+      mocks.probeToolRuntime.mockReturnValue({
+        tool: { tool_id: 'example', display_name: 'Example' },
+        selected_action,
+        reason: 'fixture reason',
+      });
+      const result = { status: 'unsupported', selected_action, requires_install: false };
+      expect(installTool('example')).toMatchObject(result);
+      expect(inspectTool('example')).toMatchObject(result);
+      await expect(installManagedBinary('example')).resolves.toMatchObject(result);
+      expect(mocks.safeExecResult).not.toHaveBeenCalled();
+      expect(mocks.markToolRuntimeInstalled).not.toHaveBeenCalled();
+      expect(mocks.secureFetch).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not record failed installs', () => {
     mocks.safeExecResult.mockImplementation((command, args) => ({
@@ -166,3 +182,24 @@ describe('toolset registration', () => {
     expect(() => resolveToolSelection('ffmpeg', undefined, 'render')).toThrow('not both');
   });
 });
+
+it.each([
+  ['managed_binary', 'kyberion'],
+  ['managed_python', 'kyberion'],
+  ['external_installer', 'external_installer'],
+  ['existing_runtime', 'preexisting'],
+  [undefined, 'unknown'],
+] as const)(
+  'uses recorded provenance %s to describe retirement',
+  (installation_origin, storage_owner) => {
+    const preview = previewToolRuntimeRetirement({
+      tool: { tool_id: 'fixture-tool', status: 'disabled' },
+      state: { status: 'installed', provenance: { action: 'fixture', installation_origin } },
+      managed_env_path: '/fixture/managed/tool',
+    });
+    expect(preview).toMatchObject({ storage_owner, running_processes: 'not_verified' });
+    expect(preview.managed_environment).toBe(
+      storage_owner === 'kyberion' ? '/fixture/managed/tool' : undefined
+    );
+  }
+);

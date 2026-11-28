@@ -257,3 +257,10 @@ describe('discord bridge thread context', () => {
     expect(loadApprovalRequest('discord', record.id)).toMatchObject({ status: 'approved' });
   });
 });
+
+vi.mock('@agent/core/execution-feedback', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/execution-feedback')>()),
+  recordExecutionFeedback: () => {
+    throw new Error('Feedback store is outside the bridge fixture');
+  },
+}));

@@ -183,6 +183,7 @@ export function App({ initialPanel, initialLocale }: AppProps) {
           who: 'kyb',
           text: reply.text || i18n.tr('tui:tui_ask_empty_reply'),
         });
+        if (reply.reviewArgv) appendConversation({ who: 'kyb', text: reply.reviewArgv.join(' ') });
       } finally {
         askInFlight.current = false;
         setAskBusy(false);

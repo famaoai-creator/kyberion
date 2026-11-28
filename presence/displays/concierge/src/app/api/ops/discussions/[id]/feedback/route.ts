@@ -1,3 +1,4 @@
+import { acceptFeedback } from '@agent/core/execution-feedback';
 import { NextRequest, NextResponse } from 'next/server';
 import { recordMessageFeedback } from '@agent/core/discussion/discussion-dialogue-actions';
 import {
@@ -41,10 +42,17 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!room)
       return NextResponse.json({ ok: false, error: 'discussion not found' }, { status: 404 });
     assertDiscussionVisible(viewer, room.scope);
-    withViewerExecutionContext(viewer, () =>
-      recordMessageFeedback(roomId, viewer.principalId ?? viewer.role, messageId, value)
+    const { receipt } = withViewerExecutionContext(viewer, () =>
+      acceptFeedback(
+        {
+          domain: 'discussion',
+          subject_ref: messageId,
+          outcome: value === 'up' ? 'satisfied' : value === 'down' ? 'dissatisfied' : 'withdrawn',
+        },
+        () => recordMessageFeedback(roomId, viewer.principalId ?? viewer.role, messageId, value)
+      )
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, feedback_receipt: receipt });
   } catch (error) {
     if (error instanceof DiscussionUserError) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 400 });

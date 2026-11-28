@@ -2,7 +2,10 @@ import * as path from 'node:path';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { safeExecResult, safeExistsSync, safeMkdir } from '@agent/core/secure-io';
 import { resolveLocalFluxGenerationPolicy } from '../../image-generation-policy.js';
-import { probeToolRuntime } from '@agent/core/tool/tool-runtime-registry';
+import {
+  getToolRuntimeLaunchBackend,
+  probeToolRuntime,
+} from '@agent/core/tool/tool-runtime-registry';
 import {
   ImageGenerationRequest,
   ImageGenerationResult,
@@ -77,16 +80,16 @@ async function runLocalFluxGeneration(
   const packageSpec = policy.packageSpec;
 
   const runtime = probeToolRuntime('mflux', 'trial');
-  if (runtime.selected_action === 'install') {
+  const runner = getToolRuntimeLaunchBackend(runtime);
+  if (!runner) {
     return {
       status: 'failed',
       provider: providerId,
       elapsedMs: Date.now() - startedAt,
-      error: 'mflux_install_required',
+      error: `mflux_${runtime.selected_action === 'install' ? 'install_required' : runtime.selected_action}`,
     };
   }
 
-  const runner = runtime.selected_backend || runtime.trial_backend;
   const args = [...(runner.args || [])];
   if (runner.command === 'uvx') {
     const fromIndex = args.indexOf('--from');
@@ -169,7 +172,7 @@ export class LocalDiffusionImageGenerationProvider implements ImageGenerationPro
   readonly executionLocality = 'local';
 
   async isAvailable(): Promise<boolean> {
-    return isAppleSilicon() && probeToolRuntime('mflux').selected_action !== 'install';
+    return isAppleSilicon() && Boolean(getToolRuntimeLaunchBackend(probeToolRuntime('mflux')));
   }
 
   async generate(request: ImageGenerationRequest): Promise<ImageGenerationResult> {
@@ -188,7 +191,7 @@ export class LocalFluxImageGenerationProvider implements ImageGenerationProvider
   readonly executionLocality = 'local';
 
   async isAvailable(): Promise<boolean> {
-    return isAppleSilicon() && probeToolRuntime('mflux').selected_action !== 'install';
+    return isAppleSilicon() && Boolean(getToolRuntimeLaunchBackend(probeToolRuntime('mflux')));
   }
 
   async generate(request: ImageGenerationRequest): Promise<ImageGenerationResult> {

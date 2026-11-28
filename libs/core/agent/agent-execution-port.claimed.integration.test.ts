@@ -4,6 +4,7 @@ import { getCoordinatedAgentExecutionPort } from './coordinated-agent-execution-
 import { SupervisorAgentExecutionPort, resetAgentExecutionPort } from './agent-execution-port.js';
 import { agentLifecycle } from './agent-lifecycle.js';
 import * as bridge from './agent-exec-adapter-bridge.js';
+import { EXECUTION_METRICS_LEDGER_ROOT, RESOURCE_USAGE_LEDGER_ROOT } from '../analysis/metrics.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir, safeWriteFile, safeRmSync } from '../secure-io.js';
 import { writeMissionStateAtPath } from '../mission/mission-state-reader.js';
@@ -100,6 +101,12 @@ afterEach(async () => {
   clearWorkCoordinationStore();
   clearWorkCoordinationNamespace();
   safeRmSync(missionDir, { recursive: true, force: true });
+  for (const ledger of [EXECUTION_METRICS_LEDGER_ROOT, RESOURCE_USAGE_LEDGER_ROOT]) {
+    safeRmSync(pathResolver.rootResolve(`${ledger}/public/${tenant}`), {
+      recursive: true,
+      force: true,
+    });
+  }
   vi.unstubAllEnvs();
 });
 const request = () => ({

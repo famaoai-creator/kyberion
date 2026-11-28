@@ -1,3 +1,4 @@
+import { acceptFeedback } from '@agent/core/execution-feedback';
 import { NextRequest, NextResponse } from 'next/server';
 import { recordHumanKnowledgeFeedback } from '@agent/core/knowledge/knowledge-feedback-loop';
 import { guardOpsRequest, requireOpsAccess } from '../../../../lib/ops/ops-request-guard';
@@ -72,17 +73,27 @@ export async function POST(req: NextRequest) {
         : {}),
       ...(workspace.selection.project_id ? { project_id: workspace.selection.project_id } : {}),
     } as const;
-    const feedbackPath = withViewerExecutionContext(resolvedViewer.context, () =>
-      recordHumanKnowledgeFeedback({
-        document_path: documentPath,
-        verdict,
-        reason,
-        actor: resolvedViewer.context.principalId || 'chronos-viewer',
-        source: 'chronos',
-        scope,
-      })
+    const { record: feedbackPath, receipt } = withViewerExecutionContext(
+      resolvedViewer.context,
+      () =>
+        acceptFeedback(
+          {
+            domain: 'knowledge',
+            subject_ref: documentPath,
+            outcome: verdict === 'useful' ? 'satisfied' : 'dissatisfied',
+          },
+          () =>
+            recordHumanKnowledgeFeedback({
+              document_path: documentPath,
+              verdict,
+              reason,
+              actor: resolvedViewer.context.principalId || 'chronos-viewer',
+              source: 'chronos',
+              scope,
+            })
+        )
     );
-    return NextResponse.json({ ok: true, feedback_path: feedbackPath });
+    return NextResponse.json({ ok: true, feedback_path: feedbackPath, feedback_receipt: receipt });
   } catch (error) {
     return viewerErrorResponse(error);
   }

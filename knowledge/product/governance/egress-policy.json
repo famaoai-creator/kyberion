@@ -6,6 +6,7 @@
     "openrouter.ai",
     "api.anthropic.com",
     "api.openai.com",
+    "auth.openai.com",
     "generativelanguage.googleapis.com",
     "api.githubcopilot.com",
     "api.x.ai",

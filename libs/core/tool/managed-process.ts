@@ -57,6 +57,29 @@ export interface ManagedProcessWatchHandle {
 
 const managedHandles = new Map<string, ManagedProcessHandle>();
 
+function terminateManagedChild(child: ChildProcess): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
+    return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onExit = () => {
+      clearTimeout(deadline);
+      resolve();
+    };
+    const deadline = setTimeout(() => {
+      child.off('exit', onExit);
+      reject(new Error('Managed process exit was not confirmed after SIGTERM'));
+    }, 1_000);
+    child.once('exit', onExit);
+    try {
+      child.kill('SIGTERM');
+    } catch (error) {
+      clearTimeout(deadline);
+      child.off('exit', onExit);
+      reject(error);
+    }
+  });
+}
+
 export function spawnManagedProcess(spec: ManagedProcessSpec): ManagedProcessHandle {
   const child = spawn(spec.command, spec.args || [], spec.spawnOptions ?? {});
   const handle = { resourceId: spec.resourceId, child };
@@ -76,14 +99,11 @@ export function spawnManagedProcess(spec: ManagedProcessSpec): ManagedProcessHan
       args: spec.args || [],
       ...(spec.metadata || {}),
     },
-    cleanup: () => {
-      if (!child.killed) {
-        child.kill();
-      }
-    },
+    cleanup: () => terminateManagedChild(child),
   });
 
   child.on('spawn', () => {
+    if (managedHandles.get(spec.resourceId) !== handle) return;
     runtimeSupervisor.update(spec.resourceId, {
       pid: child.pid,
       // Refresh the marker now that the OS reports the spawn: the pid read
@@ -95,6 +115,7 @@ export function spawnManagedProcess(spec: ManagedProcessSpec): ManagedProcessHan
   });
 
   child.on('error', (error) => {
+    if (managedHandles.get(spec.resourceId) !== handle) return;
     // A spawn that never started (ENOENT, EACCES): without a listener the
     // 'error' event crashes the host process. Record the child as gone so
     // status/stop classify it instead of reporting it 'running'.
@@ -107,6 +128,7 @@ export function spawnManagedProcess(spec: ManagedProcessSpec): ManagedProcessHan
   });
 
   child.on('exit', () => {
+    if (managedHandles.get(spec.resourceId) !== handle) return;
     runtimeSupervisor.update(spec.resourceId, {
       state: 'exited',
       lastActiveAt: Date.now(),
@@ -233,6 +255,10 @@ export function stopManagedProcess(resourceId: string, child: ChildProcess | nul
   if (child && !child.killed) {
     child.kill();
   }
+  const current = managedHandles.get(resourceId);
+  if (child && current && current.child !== child) return;
+  const recordedPid = runtimeSupervisor.get(resourceId)?.pid;
+  if (child && !current && recordedPid !== undefined && recordedPid !== child.pid) return;
   runtimeSupervisor.unregister(resourceId);
   managedHandles.delete(resourceId);
 }

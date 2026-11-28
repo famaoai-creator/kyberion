@@ -15,6 +15,8 @@ import type { IntentResolutionContract } from '../intent/intent-resolution-contr
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
 import type {
   ExecutionFeedbackInput,
+  ExecutionFeedbackCandidateResult,
+  ExecutionFeedbackReceipt,
   ExecutionFeedbackRecord,
   ExecutionFeedbackRequest,
 } from '../knowledge/execution-feedback.js';
@@ -559,6 +561,9 @@ export interface SurfaceConversationResult {
   intentResolution?: IntentResolutionContract;
   executionFeedbackRequest?: ExecutionFeedbackRequest;
   executionFeedbackRecord?: ExecutionFeedbackRecord;
+  executionFeedbackReceipt?: ExecutionFeedbackReceipt;
+  executionFeedbackReviewArgv?: string[];
+  executionFeedbackImprovement?: ExecutionFeedbackCandidateResult | null;
   conversationalCorrectionCandidateId?: string;
 }
 

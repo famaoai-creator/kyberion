@@ -26,6 +26,7 @@ vi.mock('./reasoning_backend_selection.js', () => ({
   readPersistedEnvValue: mocks.read,
 }));
 import { parseCredentialArgs, runCredentialCommand } from './reasoning_credentials.js';
+import { pathResolver } from '@agent/core/path-resolver';
 import { resolveRole, withExecutionContextAsync } from '@agent/core/authority';
 import { credentialExecutionIdentity } from '@agent/core/foundation/credential-binding';
 afterEach(() => {
@@ -33,6 +34,28 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe('reasoning:credentials', () => {
+  it('reports installation federation without resolving a key or reading an API-key proof', async () => {
+    const args = ['status', '--provider', 'openai'];
+    const print = vi.fn();
+    vi.stubEnv('KYBERION_OPENAI_WIF_IDENTITY_PROVIDER_ID', 'idp_fixture');
+    expect(await runCredentialCommand(args, print)).toBe(1);
+    expect(print).toHaveBeenLastCalledWith(expect.stringContaining('invalid_configuration'));
+    vi.stubEnv('KYBERION_OPENAI_WIF_SERVICE_ACCOUNT_ID', 'svcacct_fixture');
+    vi.stubEnv(
+      'KYBERION_OPENAI_WIF_TOKEN_FILE',
+      pathResolver.rootResolve('vault/secrets/projected-token.fixture')
+    );
+    expect(await runCredentialCommand(args, print)).toBe(0);
+    expect(JSON.parse(print.mock.lastCall![0])).toEqual({
+      provider: 'openai',
+      authentication: 'workload_identity',
+      status: 'configured',
+      configured: true,
+      verified: false,
+    });
+    expect(mocks.resolveKey).not.toHaveBeenCalled();
+    expect(mocks.proof).not.toHaveBeenCalled();
+  });
   it('marks only recent proofs of the current key, model, endpoint and scope as verified', async () => {
     const { reasoningCredentialVersion, resolveReasoningApiModel } =
       await import('@agent/core/reasoning/reasoning-api-credentials');
@@ -190,9 +213,12 @@ describe('reasoning:credentials', () => {
     ).rejects.toThrow('Select a model');
     expect(mocks.introduce).not.toHaveBeenCalled();
   });
-  it('prints the descriptor-driven provider list', async () => {
+  it('prints the API provider list and the Claude subscription registration path', async () => {
     const print = vi.fn();
     expect(await runCredentialCommand(['--help'], print)).toBe(0);
-    expect(print.mock.calls.flat().join('\n')).toContain('openai-api');
+    const help = print.mock.calls.flat().join('\n');
+    expect(help).toContain('openai-api');
+    expect(help).toContain('claude setup-token');
+    expect(help).toContain('register --custody person --service claude-subscription --plan pro');
   });
 });

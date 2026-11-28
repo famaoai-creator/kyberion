@@ -1,3 +1,4 @@
+import { readChronosScheduleEntryDeliveryState } from '@agent/core/chronos-delivery';
 import {
   isScheduledPipelineDue,
   listOperatorExcludedSchedules,
@@ -28,7 +29,8 @@ export interface OpsScheduleView {
   optIn?: boolean;
   managedBy?: string;
   lastRun?: string;
-  lastStatus?: 'succeeded' | 'failed';
+  lastStatus?: ScheduledPipeline['lastStatus'];
+  deliveryState?: ReturnType<typeof readChronosScheduleEntryDeliveryState>;
   consecutiveFailures?: number;
   disabledReason?: string;
   /** Fires on the next tick right now (respects enabled, allowlist, run lock). */
@@ -232,7 +234,27 @@ export function listOpsSchedules(
   );
   const excluded = listOperatorExcludedSchedules(schedules);
   return schedules
-    .map((schedule) => toOpsScheduleView(schedule, excluded, now))
+    .map((schedule) => {
+      const view = toOpsScheduleView(schedule, excluded, now);
+      const pipelinePath = schedule.pipelinePath.replace(/\\/g, '/');
+      if (
+        schedule.lastRunOwnerHash ||
+        pipelinePath.startsWith('knowledge/personal/') ||
+        schedule.lastStatus !== 'succeeded'
+      )
+        return view;
+      const tenant = pipelinePath.match(/^knowledge\/confidential\/([^/]+)\//u)?.[1];
+      if (
+        tenant &&
+        (tenantSlugs === 'all' || tenantSlugs.length !== 1 || tenantSlugs[0] !== tenant)
+      )
+        return view;
+      const deliveryState = readChronosScheduleEntryDeliveryState(
+        schedule,
+        tenant ? { tier: 'confidential', scope_kind: 'tenant', tenant_slug: tenant } : undefined
+      );
+      return deliveryState ? { ...view, deliveryState } : view;
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 

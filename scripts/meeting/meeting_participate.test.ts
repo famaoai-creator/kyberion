@@ -1,9 +1,14 @@
+import {
+  createMeetingBriefTranscript,
+  postprocessMeetingBrief,
+} from './meeting_brief_postprocess.js';
 import { describe, expect, it } from 'vitest';
 import { TraceContext } from '@agent/core';
 import {
   assertMeetingParticipationRuntime,
   evaluateMeetingBootstrapGate,
   prepareMeetingTarget,
+  meetingTargetFromBrief,
   resolveMeetingParticipationVoiceProfile,
   shouldResolveMeetingParticipationVoiceProfile,
   extractFirstJson,
@@ -11,6 +16,48 @@ import {
 import { resolveMeetingParticipationRuntimePlan } from '@agent/core';
 
 describe('meeting_participate bootstrap gate', () => {
+  it('bounds the private caption buffer and avoids processing empty meetings', async () => {
+    const captured = createMeetingBriefTranscript();
+    captured.append('  ');
+    captured.append(' first caption ');
+    captured.append('next caption');
+    expect(captured.read()).toBe('first caption\nnext caption');
+    await expect(postprocessMeetingBrief(' ')).resolves.toEqual({ status: 'no_captions' });
+    captured.append('x'.repeat(256 * 1024));
+    expect(() => captured.read()).toThrow('MEETING_TRANSCRIPT_LIMIT');
+  });
+
+  it('loads only an online listen-only target from a task brief', () => {
+    const brief = {
+      kind: 'meeting-participation-review',
+      status: 'pending_operator_review',
+      requested_role: 'listen_only',
+      requested_transport: 'captions_first',
+      requested_speaking_authority: 'none',
+      meeting_url: 'https://meet.google.com/abc-defg-hij',
+    };
+    expect(meetingTargetFromBrief(JSON.stringify(brief))).toBe(brief.meeting_url);
+    expect(() =>
+      meetingTargetFromBrief(
+        JSON.stringify({
+          ...brief,
+          meeting_url: 'http://meet.google.com/abc-defg-hij',
+        })
+      )
+    ).toThrow('MEETING_BRIEF_URL_INVALID');
+    expect(() =>
+      meetingTargetFromBrief(JSON.stringify({ ...brief, requested_transport: 'realtime_voice' }))
+    ).toThrow('MEETING_BRIEF_UNSUPPORTED');
+    expect(() =>
+      meetingTargetFromBrief(JSON.stringify({ ...brief, requested_speaking_authority: 'always' }))
+    ).toThrow('MEETING_BRIEF_UNSUPPORTED');
+    expect(() =>
+      meetingTargetFromBrief(
+        JSON.stringify({ ...brief, meeting_url: 'https://unrelated.example.test/' })
+      )
+    ).toThrow();
+  });
+
   it('parses only safe JSON object responses from the reasoning backend', () => {
     expect(extractFirstJson('```json\n{"speech":"Ready","leave":false}\n```')).toEqual({
       speech: 'Ready',

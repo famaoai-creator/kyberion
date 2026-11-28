@@ -6,7 +6,10 @@ import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { assertSafeRepositoryPath, buildSafeExecEnv, safeExistsSync } from '@agent/core/secure-io';
 import { rootResolve } from '@agent/core/path-resolver';
 import { registerVadBackend, type VadFactoryOptions } from '@agent/core/voice/vad-registry';
-import { resolveManagedToolPythonBin } from '@agent/core/tool/tool-runtime-registry';
+import {
+  resolveManagedToolPythonBin,
+  toolRuntimeDisabledReason,
+} from '@agent/core/tool/tool-runtime-registry';
 import { parseVadBridgeLine } from '@agent/core/voice/vad-bridge-protocol';
 import {
   computeChunkDurationMs,
@@ -50,6 +53,8 @@ function resolvePythonBin(opts: TenVadOptions): string {
 }
 
 export function probeTenVad(opts: TenVadOptions = {}): { available: boolean; reason?: string } {
+  const disabled = toolRuntimeDisabledReason('ten_vad');
+  if (disabled) return { available: false, reason: disabled };
   if (opts.command?.length) return { available: true };
   let scriptPath: string;
   try {
@@ -103,6 +108,11 @@ export class TenVad implements VoiceActivityDetector {
   }
 
   private start(): void {
+    const disabled = toolRuntimeDisabledReason('ten_vad');
+    if (disabled) {
+      this.failedReason = disabled;
+      return;
+    }
     const argv = this.opts.command?.length
       ? this.opts.command
       : [

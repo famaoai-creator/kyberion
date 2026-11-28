@@ -24,7 +24,10 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import { buildSafeExecEnv } from '@agent/core/secure-io';
 import { rootResolve } from '@agent/core/path-resolver';
 import { safeExistsSync } from '@agent/core/secure-io';
-import { resolveManagedToolPythonBin } from '@agent/core/tool/tool-runtime-registry';
+import {
+  resolveManagedToolPythonBin,
+  toolRuntimeDisabledReason,
+} from '@agent/core/tool/tool-runtime-registry';
 import { registerVadBackend, type VadFactoryOptions } from '@agent/core/voice/vad-registry';
 import { parseVadBridgeLine } from '@agent/core/voice/vad-bridge-protocol';
 import {
@@ -74,6 +77,8 @@ export function probeSileroVad(opts: SileroVadOptions = {}): {
   available: boolean;
   reason?: string;
 } {
+  const disabled = toolRuntimeDisabledReason('silero_vad');
+  if (disabled) return { available: false, reason: disabled };
   if (opts.command?.length) return { available: true };
   const scriptPath = opts.scriptPath || defaultSileroVadScriptPath();
   if (!safeExistsSync(scriptPath)) {
@@ -131,6 +136,11 @@ export class SileroVad implements VoiceActivityDetector {
   }
 
   private start(): void {
+    const disabled = toolRuntimeDisabledReason('silero_vad');
+    if (disabled) {
+      this.failedReason = disabled;
+      return;
+    }
     const argv = this.opts.command?.length
       ? this.opts.command
       : [

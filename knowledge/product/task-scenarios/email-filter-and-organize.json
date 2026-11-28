@@ -26,6 +26,7 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/email-filter-and-organize-workflow.json",
     "params_from_profile": true,
+    "reviewed_pipeline_sha256": "a4d5b89e9a127b606f1c691f3cbda701f192c908db8a197330462b0e0b8c5c02",
     "profile_input": "knowledge/personal/task-profiles/email-filter-and-organize.json"
   },
   "result": {

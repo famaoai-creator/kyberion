@@ -38,6 +38,18 @@ Canonical placement rules for these runtimes live in [`../governance/dependency-
    - Records whether a tool has been installed or pinned, and where it lives.
    - State is stored under the managed runtime root in `active/shared/runtime/`, with per-tool state in `tool-runtimes/<tool>/state.json`.
 
+A tool marked `disabled` in the registry has a disabled lifecycle stage and no
+selected launch or install backend. Governed binary resolution also rejects
+the disabled tool, including configured binary overrides and PATH fallbacks.
+This changes availability for future invocations. The installed files and
+their provenance records remain available for an operator to review.
+Python bridges for pypdf, semantic embeddings, AGY SDK, and TEN and Silero
+VAD check the tool status before invoking an interpreter. A disabled VAD
+reports that status and falls back to energy-based detection.
+A tool outside its supported platforms reports `unsupported` even when
+its installation record exists. Local image and music providers use the
+selected launch backend only when the runtime resolves a runnable action.
+
 ## Example: `mflux`
 
 For local FLUX image generation, the runtime can:
@@ -47,7 +59,7 @@ For local FLUX image generation, the runtime can:
 - re-run the installed tool via `uv tool run`
 
 The image generation bridge asks the runtime layer for the launch plan instead of hardcoding `uvx`.
-Higher-level surfaces can call `listToolRuntimeInventory()` to present the current lifecycle of all governed tools in one place.
+Higher-level surfaces can call `listToolRuntimeInventory()` to present the current lifecycle of all governed tools in one place. Operators can use `pnpm kyberion tool setup --inventory` for the host inventory or add `--tool <id>` for one tool. The inventory reports the recorded lifecycle, selected action, and installation origin when recorded. Kyberion-managed binaries and Python environments, external installers, and previously existing tools have distinct origin values. Older records can omit origin. Pinning retains the installation origin and date. Run `pnpm kyberion tool setup --tool <id>` to verify local availability before use. Tenant offboarding reviews the tenant's access and data. Shared host tools have installation-wide scope. Use `pnpm kyberion tool setup --retire-plan --tool <id>` to review what the host installation record supports, including the managed environment path when ownership is known. The preview identifies unverified process usage for the operator to resolve before file removal. For a process launched by the Process Actuator, use its registered resource ID in the owning runtime. A managed child is reported stopped after its exit is confirmed. If exit confirmation times out, the supervisor retains the record for a status check or retry.
 
 ## Example: `managed_binary` (single-file upstream releases)
 

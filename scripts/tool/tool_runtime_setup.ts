@@ -30,12 +30,15 @@ import { secureFetch } from '@agent/core/network';
 import {
   findInstalledManagedBinary,
   getToolRuntimeRecord,
+  getToolRuntimeInventoryItem,
+  listToolRuntimeInventory,
   listToolRuntimes,
   markToolRuntimeInstalled,
   probeToolRuntime,
   resolveManagedBinaryArtifact,
   resolveManagedBinaryPath,
   resolveManagedToolPythonBin,
+  type ToolRuntimeResolution,
 } from '@agent/core/tool/tool-runtime-registry';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -49,6 +52,7 @@ import {
 } from '@agent/core/secure-io';
 import { resetLocalSttDiscoveryCache } from '@agent/core/local-stt-discovery';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
+import { previewToolRuntimeRetirement } from './tool_runtime_retirement.js';
 
 const DEFAULT_TOOLS = ['herdr', 'imagesnap', 'blackhole-2ch'] as const;
 
@@ -156,7 +160,8 @@ function isCommandAvailable(command: string): boolean {
 
 export function inspectTool(toolId: string): SetupRow {
   const resolution = probeToolRuntime(toolId, 'installed');
-  if (!supportsHost(toolId)) return unsupportedHost(toolId);
+  const blocked = blockedSetupRow(resolution);
+  if (blocked) return blocked;
   const healthy = isBinaryHealthy(toolId);
   if (healthy) {
     return {
@@ -337,6 +342,8 @@ function extractManagedBinaryZip(toolId: string, zipPath: string, destDir: strin
 }
 
 export async function installManagedBinary(toolId: string): Promise<SetupRow | null> {
+  const blocked = blockedSetupRow(probeToolRuntime(toolId, 'approved_install'));
+  if (blocked) return blocked;
   const artifact = resolveManagedBinaryArtifact(toolId);
   const target = resolveManagedBinaryPath(toolId);
   if (!artifact || !target) return null;
@@ -396,6 +403,7 @@ export async function installManagedBinary(toolId: string): Promise<SetupRow | n
   if (healthy)
     markToolRuntimeInstalled(toolId, {
       action: 'tool_runtime_setup',
+      installation_origin: 'managed_binary',
       command: target,
       args: [],
       notes: `managed_binary ${version} sha256:${digest} from ${artifact.url}`,
@@ -414,35 +422,32 @@ export async function installManagedBinary(toolId: string): Promise<SetupRow | n
   };
 }
 
-function supportsHost(toolId: string): boolean {
-  const { platforms, status } = getToolRuntimeRecord(toolId);
-  return (
-    status !== 'disabled' &&
-    platforms.some((platform) => platform === 'any' || platform === hostNodePlatform())
-  );
-}
-
-function unsupportedHost(toolId: string): SetupRow {
+function blockedSetupRow(resolution: ToolRuntimeResolution): SetupRow | undefined {
+  const { selected_action, reason, tool } = resolution;
+  if (selected_action !== 'disabled' && selected_action !== 'unsupported') return undefined;
   return {
-    tool_id: toolId,
-    display_name: getToolRuntimeRecord(toolId).display_name,
+    tool_id: tool.tool_id,
+    display_name: tool.display_name,
     status: 'unsupported',
-    selected_action: 'install',
+    selected_action,
     installed: false,
-    requires_install: true,
-    detail: `${toolId} is disabled or unsupported on ${hostNodePlatform()}.`,
+    requires_install: false,
+    detail: reason,
   };
 }
 
 export function installTool(toolId: string): SetupRow {
-  if (!supportsHost(toolId)) return unsupportedHost(toolId);
   const resolution = probeToolRuntime(toolId, 'approved_install');
+  const blocked = blockedSetupRow(resolution);
+  if (blocked) return blocked;
   const backend = resolution.install_backend;
   if (isBinaryHealthy(toolId)) {
-    markToolRuntimeInstalled(toolId, {
-      action: 'tool_runtime_setup',
-      notes: 'Existing runtime passed healthcheck.',
-    });
+    if (resolution.state?.status !== 'installed' && resolution.state?.status !== 'pinned')
+      markToolRuntimeInstalled(toolId, {
+        action: 'tool_runtime_setup',
+        installation_origin: 'existing_runtime',
+        notes: 'Existing runtime passed healthcheck.',
+      });
     return {
       tool_id: toolId,
       display_name: resolution.tool.display_name,
@@ -478,13 +483,13 @@ export function installTool(toolId: string): SetupRow {
     };
   }
 
-  let installArgs = backend.args;
-  if (
+  const managedPipInstall =
     resolution.tool.ecosystem === 'python' &&
     backend.command === 'uv' &&
     backend.args[0] === 'pip' &&
-    backend.args[1] === 'install'
-  ) {
+    backend.args[1] === 'install';
+  let installArgs = backend.args;
+  if (managedPipInstall) {
     const pythonBin = venvPythonCandidates(resolution.managed_env_path)[0];
     const created = resolveManagedToolPythonBin(toolId)
       ? null
@@ -531,6 +536,7 @@ export function installTool(toolId: string): SetupRow {
   if (healthy)
     markToolRuntimeInstalled(toolId, {
       action: 'tool_runtime_setup',
+      installation_origin: managedPipInstall || toolEnv ? 'managed_python' : 'external_installer',
       command: backend.command,
       args: installArgs,
       notes: backend.description,
@@ -584,12 +590,68 @@ export const runToolRuntimeSetup = defineScript({
         type: 'string',
         describe: 'Select a registered runtime dependency group (see --list)',
       })
+      .option('retire-plan', {
+        type: 'boolean',
+        describe: 'Preview host retirement for explicitly selected tools',
+      })
+      .option('inventory', {
+        type: 'boolean',
+        describe: 'Inspect the current tool runtime lifecycle and provenance',
+      })
       .option('list', {
         type: 'boolean',
         default: false,
         describe: 'List all registered tool-runtime ids and exit',
       })
       .parseSync();
+
+    if (argv.retirePlan) {
+      if (argv.apply || argv.list || argv.inventory || !(argv.tool || argv.tools || argv.toolset))
+        throw new ScriptExitError(
+          1,
+          'Select tools with --tool, --tools or --toolset and use --retire-plan separately.'
+        );
+      const tools = resolveToolSelection(argv.tool, argv.tools, argv.toolset).map((id) =>
+        previewToolRuntimeRetirement(getToolRuntimeInventoryItem(id, 'installed'))
+      );
+      context.print(JSON.stringify({ mode: 'preview', tools }, null, 2));
+      return;
+    }
+
+    if (argv.inventory) {
+      if (argv.apply || argv.list)
+        throw new ScriptExitError(1, 'Use --inventory separately from --apply or --list.');
+      const items =
+        argv.tool || argv.tools || argv.toolset
+          ? resolveToolSelection(argv.tool, argv.tools, argv.toolset).map((id) =>
+              getToolRuntimeInventoryItem(id, 'installed')
+            )
+          : listToolRuntimeInventory('installed').items;
+      context.print(
+        JSON.stringify(
+          {
+            platform: hostNodePlatform(),
+            tools: items.map((item) => ({
+              tool_id: item.tool.tool_id,
+              registry_status: item.tool.status,
+              lifecycle_stage: item.lifecycle_stage,
+              recorded_state: item.state?.status ?? null,
+              installation_origin: item.state?.provenance?.installation_origin ?? null,
+              selected_action: item.selected_action,
+              selected_command_available: item.selected_backend
+                ? item.available_commands.includes(item.selected_backend.command)
+                : null,
+              health_verified: false,
+              requires_install: item.requires_install,
+              reason: item.reason,
+            })),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
 
     if (argv.list) {
       const tools = listToolRuntimes().map((tool) => ({
@@ -613,10 +675,6 @@ export const runToolRuntimeSetup = defineScript({
         continue;
       }
       try {
-        if (!supportsHost(toolId)) {
-          rows.push(unsupportedHost(toolId));
-          continue;
-        }
         rows.push((await installManagedBinary(toolId)) ?? installTool(toolId));
       } finally {
         // A just-installed runtime may be a local STT backend: drop the cached probe.

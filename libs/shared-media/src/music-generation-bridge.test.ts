@@ -44,7 +44,8 @@ vi.mock('@agent/core/secure-io', async () => {
   };
 });
 
-vi.mock('@agent/core/tool/tool-runtime-registry', () => ({
+vi.mock('@agent/core/tool/tool-runtime-registry', async (load) => ({
+  ...(await load<typeof import('@agent/core/tool/tool-runtime-registry')>()),
   probeToolRuntime: mocks.probeToolRuntime,
 }));
 
@@ -176,6 +177,20 @@ describe('LocalMusicGenMlxGenerationProvider', () => {
       available_commands: ['uvx'],
       reason: 'mocked tool runtime',
     });
+  });
+
+  it.each(['disabled', 'unsupported'])('does not launch a %s tool', async (selected_action) => {
+    mocks.probeToolRuntime.mockReturnValue({
+      selected_action,
+      selected_backend: null,
+      trial_backend: { kind: 'system', command: 'fixture-fallback', args: [] },
+    });
+    const result = await new LocalMusicGenMlxGenerationProvider().generate({
+      prompt: 'Fixture request',
+      targetPath: 'active/shared/tmp/local-audio.wav',
+    });
+    expect(result).toMatchObject({ status: 'failed', error: `musicgen_mlx_${selected_action}` });
+    expect(mocks.safeExecResult).not.toHaveBeenCalled();
   });
 
   it('invokes musicgen-mlx via uvx and writes the requested target path', async () => {

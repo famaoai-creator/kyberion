@@ -9,7 +9,7 @@
     "version": { "const": "1.0.0" },
     "entries": {
       "type": "array",
-      "maxItems": 500,
+      "maxItems": 600,
       "items": {
         "type": "object",
         "additionalProperties": false,

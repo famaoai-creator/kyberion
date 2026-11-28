@@ -15,6 +15,14 @@ import {
   type ReasoningProviderDescriptor,
 } from './reasoning-provider-registry.js';
 
+import {
+  OPENAI_RESPONSES_ENDPOINT,
+  OpenAiResponsesBackend,
+  resolveOpenAiWorkloadIdentityFromEnv,
+} from '../provider/openai-responses-backend.js';
+import { withReasoningPayloadScope } from './reasoning-egress-scope.js';
+export { resolveOpenAiWorkloadIdentityFromEnv };
+
 export function reasoningCredentialVersion(value: string): string {
   const salt = randomBytes(16).toString('hex');
   return `scrypt-v1:${salt}:${deriveCredentialVersion(value, salt).toString('hex')}`;
@@ -210,6 +218,7 @@ export interface ReasoningApiVerification {
   max_output_tokens: number;
   endpoint?: string;
   credential_version?: string;
+  authentication?: 'workload_identity';
   execution?: { kind: 'operator' | 'tenant'; tenant?: string; mission?: string; task?: string };
   transport?: 'secure-fetch' | 'custom-request';
   code:
@@ -248,6 +257,35 @@ export async function verifyReasoningApiCredential(
     code,
   });
   if (!options.allowPaid) return fail('consent_required');
+  const federation =
+    descriptor.adapter === 'openai-responses' ? resolveOpenAiWorkloadIdentityFromEnv() : undefined;
+  if (federation && federation.status !== 'not_configured') {
+    attribution = {
+      authentication: 'workload_identity',
+      endpoint: OPENAI_RESPONSES_ENDPOINT,
+      execution: { kind: 'operator' },
+      transport: request === secureFetch ? 'secure-fetch' : 'custom-request',
+    };
+    if (federation.status === 'invalid_configuration') return fail('credential_unavailable');
+    try {
+      const backend = new OpenAiResponsesBackend({
+        workloadIdentity: federation.identity,
+        model: options.model,
+        maxOutputTokens: base.max_output_tokens,
+        timeoutMs: 20_000,
+        maxResponseBytes: 64 * 1024,
+        ...(request === secureFetch ? {} : { request }),
+      });
+      const reply = await withReasoningPayloadScope(
+        { tier: 'public', purpose: 'synthetic workload identity verification' },
+        () => backend.prompt('Reply with exactly OK.')
+      );
+      if (reply.trim() !== 'OK') return fail('unexpected_response');
+      return { ...base, ...attribution, status: 'success', code: 'verified' };
+    } catch {
+      return fail('request_failed');
+    }
+  }
   let adapter: ReasoningApiProofAdapter;
   try {
     adapter = requireReasoningApiProofAdapter(options.provider);

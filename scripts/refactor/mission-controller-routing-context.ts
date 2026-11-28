@@ -212,7 +212,7 @@ export interface MissionControllerRoutingContext {
     print?: Print
   ) => Awaitable<void>;
   finishMission: (id: string, seal?: boolean) => Awaitable<void>;
-  resumeMission: (id?: string) => Awaitable<void>;
+  resumeMission: (id?: string, guidanceId?: string, json?: boolean) => Awaitable<void>;
   recordTask: (missionId: string, description: string, details?: any) => Awaitable<void>;
   recordEvidence: (
     missionId: string,
@@ -283,7 +283,7 @@ export interface MissionControllerRoutingContext {
   ) => Awaitable<void>;
   showMissionStatus: (
     id: string,
-    options?: { follow?: boolean; json?: boolean; tenantSlug?: string }
+    options?: { follow?: boolean; json?: boolean; tenantSlug?: string; outcome?: string }
   ) => Awaitable<void>;
   showReasoningBackendStatus: () => void | Promise<void>;
   syncProjectLedger: (missionId: string) => Awaitable<unknown>;

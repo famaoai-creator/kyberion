@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { runtimeSupervisor } from './runtime-supervisor.js';
 
 describe('runtime-supervisor core', () => {
+  it('does not unregister a replacement while cleaning up an older resource', async () => {
+    const resourceId = 'test-cleanup-replacement';
+    const ref = { resourceId, kind: 'service' as const, ownerType: 'test', ownerId: 'owner' };
+    runtimeSupervisor.register({
+      ...ref,
+      cleanup: () => {
+        runtimeSupervisor.register({ ...ref, ownerId: 'replacement' });
+      },
+    });
+    try {
+      await expect(runtimeSupervisor.cleanup(resourceId)).resolves.toBe('removed');
+      expect(runtimeSupervisor.get(resourceId)?.ownerId).toBe('replacement');
+    } finally {
+      runtimeSupervisor.unregister(resourceId);
+    }
+  });
+
   it('reaps idle resources with idle shutdown policy', async () => {
     let cleaned = false;
     const record = runtimeSupervisor.register({

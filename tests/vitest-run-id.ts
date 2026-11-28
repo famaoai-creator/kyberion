@@ -1,5 +1,5 @@
 /**
- * Vitest globalSetup: clean up this Vitest run's approval-store directories.
+ * Vitest globalSetup: remove the approval and live-state directories owned by this run.
  *
  * `approvalStoreRoots()` puts the test approval store under
  * `vitest-approvals/run-<KYBERION_VITEST_RUN_ID>/pool-<n>/`, and
@@ -27,7 +27,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Remove the approval-store run directories main process `pid` created. */
 export function removeOwnRunDirs(rootDir: string = ROOT, pid: number = process.pid): void {
-  for (const dir of ownRunApprovalStoreDirs(rootDir, pid, listDirs)) {
+  const liveBase = path.join(rootDir, 'active/shared/runtime/vitest-live');
+  const ownPool = new RegExp(`^pool-[0-9]+-run-${pid}-[0-9a-z]+$`);
+  const liveDirs = listDirs(liveBase)
+    .filter((name) => ownPool.test(name))
+    .map((name) => path.join(liveBase, name));
+  for (const dir of [...ownRunApprovalStoreDirs(rootDir, pid, listDirs), ...liveDirs]) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }

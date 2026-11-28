@@ -3178,6 +3178,30 @@
       "documented": true
     },
     {
+      "name": "KYBERION_OPENAI_WIF_IDENTITY_PROVIDER_ID",
+      "category": "provider",
+      "type": "string",
+      "required": false,
+      "description": "OpenAI identity provider ID for installation workload federation.",
+      "documented": true
+    },
+    {
+      "name": "KYBERION_OPENAI_WIF_SERVICE_ACCOUNT_ID",
+      "category": "provider",
+      "type": "string",
+      "required": false,
+      "description": "OpenAI service account ID for installation workload federation.",
+      "documented": true
+    },
+    {
+      "name": "KYBERION_OPENAI_WIF_TOKEN_FILE",
+      "category": "provider",
+      "type": "string",
+      "required": false,
+      "description": "Absolute path under vault/secrets to the rotating, projected signed JWT for OpenAI workload federation.",
+      "documented": true
+    },
+    {
       "name": "KYBERION_OPENCODE_CLI_BIN",
       "category": "path",
       "type": "path",

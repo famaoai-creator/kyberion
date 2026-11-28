@@ -346,7 +346,13 @@ const ROLE_CHARTERS: Record<string, string> = {
 function transcript(room: DiscussionRoomState, limit = 14): string {
   return room.messages
     .slice(-limit)
-    .map((m) => `[${m.kind === 'human' ? 'HUMAN' : roleLabel(m.speaker, 'en')}] ${m.text}`)
+    .map((message) => {
+      const speaker = message.kind === 'human' ? 'HUMAN' : roleLabel(message.speaker, 'en');
+      const vote = message.kind === 'agent' && !message.superseded ? message.feedback : undefined;
+      const rating =
+        vote === 'up' ? ' | user rated helpful' : vote === 'down' ? ' | user rated unhelpful' : '';
+      return `[${speaker}${rating}] ${message.text}`;
+    })
     .join('\n');
 }
 

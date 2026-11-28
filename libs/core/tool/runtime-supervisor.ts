@@ -150,7 +150,7 @@ class RuntimeSupervisorImpl {
     }
 
     delete record.lastCleanupError;
-    this.resources.delete(resourceId);
+    if (this.resources.get(resourceId) === record) this.resources.delete(resourceId);
     return 'removed';
   }
 

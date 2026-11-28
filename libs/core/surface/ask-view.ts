@@ -200,6 +200,8 @@ export function parseAskVoiceHubReply(value: unknown): AskVoiceHubReply | undefi
  * Mixes the `front_desk` domain with the shared `tui` authority/outcome labels.
  * Used by: Studio (`front-desk-routes.ts`), Concierge (`/api/ask-vocabulary`). */
 export const ASK_VOCABULARY_KEYS = [
+  'surface:feedback_outcome_satisfied',
+  'surface:feedback_outcome_dissatisfied',
   'front_desk:hearing_conflict_stale_snapshot',
   'front_desk:hearing_conflict_completion_locked',
   'front_desk:hearing_conflict_handoff_unresolved',

@@ -285,6 +285,8 @@ async function runMain(args: string[] = []): Promise<void> {
     .command('list-changes', 'List linked change requests and their owners', () => undefined)
     .demandCommand(1)
     .option('item-id', { type: 'string' })
+    .option('outcome', { type: 'string', choices: ['helpful', 'missed'] as const })
+    .option('result-revision', { type: 'string' })
     .option('board-id', { type: 'string' })
     .option('title', { type: 'string' })
     .option('description', { type: 'string' })
@@ -356,6 +358,8 @@ async function runMain(args: string[] = []): Promise<void> {
   const argv = await yargs.parseSync();
 
   const command = String(argv._[0]);
+  if ((argv.outcome || argv['result-revision']) && command !== 'session-summary')
+    throw new Error('Work result feedback requires session-summary');
 
   const handlers: Record<string, () => unknown> = {
     'migrate-context': async () => {
@@ -440,6 +444,32 @@ async function runMain(args: string[] = []): Promise<void> {
         executor.awaiting_approval === true && 'approval_request_id' in executor &&
         typeof executor.approval_request_id === 'string' ? executor.approval_request_id : null;
       const missionId = item.context.mission_id;
+      const { loadProjectRecord } = await import('@agent/core/project/project-registry');
+      const project = item.context.project_id ? loadProjectRecord(item.context.project_id) : null;
+      const outcome = optionalArg(argv.outcome);
+      const revision = attempt?.attempt_id ?? String(item.version);
+      if (outcome && argv['result-revision'] !== revision)
+        throw new Error('[WORK_RESULT_CHANGED] Reload the work result before rating');
+      const { scopedCompletionFeedback } = await import('../lib/scoped-completion-feedback.js');
+      const evaluation =
+        project?.tenant_slug === tenantSlug && project.organization_id === item.context.organization_id
+          ? scopedCompletionFeedback({
+              terminal: item.status === 'done' && !pending && item.effect_ownership?.state !== 'held',
+              kind: 'work_item', id: item.item_id,
+              revision,
+              argv: ['pnpm', 'work', 'session-summary', '--item-id', item.item_id, '--result-revision', revision],
+              scope: {
+                tier: project.tier, tenant_slug: tenantSlug, organization_id: item.context.organization_id,
+                project_id: project.project_id, mission_id: missionId, task_id: item.context.task_id,
+              },
+              outcome,
+            })
+          : undefined;
+      if (outcome) {
+        if (!evaluation) throw new Error('[WORK_RESULT_UNAVAILABLE] Missing verified project scope');
+        print(evaluation);
+        return;
+      }
       const artifacts = missionId ? listArtifactOwnershipRecordsByQuery({
         tenantSlug, missionId, organizationId: item.context.organization_id,
         projectId: item.context.project_id, includeTmp: false,
@@ -464,6 +494,7 @@ async function runMain(args: string[] = []): Promise<void> {
           quality_verdict: record.metadata?.quality_verdict ?? null,
           delivery_statuses: record.metadata?.delivery_statuses ?? null,
         })),
+        ...evaluation,
         resume_command: ['pnpm', 'work', 'session-summary', '--item-id', itemId, '--json'],
       });
     },

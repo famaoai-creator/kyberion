@@ -13,7 +13,14 @@ import {
   updateManagedProjectTrack,
   updateManagedProject,
 } from '@agent/core/project/project-management';
-import type { ProjectTrackRecord } from '@agent/core/project/project-track-registry';
+import {
+  loadProjectTrackRecord,
+  type ProjectTrackRecord,
+} from '@agent/core/project/project-track-registry';
+import { currentScope } from '@agent/core/scope-context';
+import { loadProjectRecord } from '@agent/core/project/project-registry';
+import { completedGuidanceFeedback } from './setup/setup-ask-preferences.js';
+import { formatCompletedGuidanceFeedback } from './setup/setup-ask-output.js';
 import { parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
 import { defineScript, isDirectScript } from './lib/harness.js';
 
@@ -225,6 +232,44 @@ async function mainImpl(args: string[] = []): Promise<void> {
     }
     case 'track': {
       const [trackCommand, ...trackArgv] = argv;
+      if (trackCommand === 'result') {
+        validateOptions(trackArgv, ['--outcome']);
+        const trackId = trackArgv[0];
+        const track = trackId && !trackId.startsWith('--') ? loadProjectTrackRecord(trackId) : null;
+        const project = track ? loadProjectRecord(track.project_id) : null;
+        if (
+          !track ||
+          !project ||
+          project.tier !== track.tier ||
+          project.tenant_slug !== track.tenant_slug
+        )
+          throw new Error('[TRACK_RESULT_NOT_FOUND]');
+        const { scopedCompletionFeedback } = await import('./lib/scoped-completion-feedback.js');
+        const evaluation = scopedCompletionFeedback({
+          terminal: track.status === 'completed',
+          kind: 'track',
+          id: track.track_id,
+          outcome: optionValue(trackArgv, '--outcome'),
+          argv: ['pnpm', 'project', 'track', 'result', track.track_id],
+          scope: {
+            tier: project.tier,
+            tenant_slug: project.tenant_slug,
+            organization_id: project.organization_id,
+            project_id: project.project_id,
+          },
+        });
+        const current = currentScope();
+        if (
+          current.tier !== project.tier ||
+          current.tenant_slug !== project.tenant_slug ||
+          current.tier === 'personal' ||
+          current.organization_id !== project.organization_id ||
+          current.project_id !== project.project_id
+        )
+          throw new Error('[TRACK_RESULT_NOT_FOUND]');
+        jsonOutput({ track_id: track.track_id, status: track.status, ...evaluation });
+        return;
+      }
       if (['update', 'pause', 'resume', 'complete', 'archive'].includes(trackCommand)) {
         validateOptions(trackArgv, [
           '--track-id',
@@ -241,6 +286,7 @@ async function mainImpl(args: string[] = []): Promise<void> {
           '--required-artifacts',
           '--metadata',
           '--reason',
+          ...(trackCommand === 'resume' ? ['--guidance-id'] : []),
         ]);
         const patch: Parameters<typeof updateManagedProjectTrack>[1] = {};
         const textFields = [
@@ -285,9 +331,29 @@ async function mainImpl(args: string[] = []): Promise<void> {
           trackArgv[0] && !trackArgv[0].startsWith('--')
             ? trackArgv[0]
             : requiredOption(trackArgv, '--track-id');
+        const guidanceId = optionValue(trackArgv, '--guidance-id');
+        const wasPaused = guidanceId && loadProjectTrackRecord(trackId)?.status === 'paused';
         const record = updateManagedProjectTrack(trackId, patch);
-        if (hasFlag(trackArgv, '--json')) jsonOutput(record);
-        else printOutput(`Updated project track ${record.track_id} status=${record.status}`);
+        const scope = wasPaused ? currentScope() : undefined;
+        const feedbackActions =
+          scope &&
+          !scope.mission_id &&
+          !scope.task_id &&
+          scope.tier !== 'personal' &&
+          record.status === 'active' &&
+          record.tier === scope.tier &&
+          record.tenant_slug === scope.tenant_slug &&
+          (!scope.project_id || scope.project_id === record.project_id) &&
+          (!scope.organization_id ||
+            loadProjectRecord(record.project_id)?.organization_id === scope.organization_id)
+            ? completedGuidanceFeedback('recovery', 'track', guidanceId)
+            : undefined;
+        if (hasFlag(trackArgv, '--json'))
+          jsonOutput({ ...record, feedback_actions: feedbackActions });
+        else {
+          printOutput(`Updated project track ${record.track_id} status=${record.status}`);
+          if (feedbackActions) printOutput(formatCompletedGuidanceFeedback(feedbackActions, 'en'));
+        }
         return;
       }
       if (trackCommand !== 'create')

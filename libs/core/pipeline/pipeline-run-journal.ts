@@ -830,7 +830,7 @@ export function createPipelineRunJournal(
     ...started,
     execution_authority: {
       system_role: getRegisteredEnvText('SYSTEM_ROLE') || '',
-      mission_role: identity.role === 'unknown' ? '' : identity.role,
+      mission_role: identity.role === 'unknown' ? '' : (identity.role ?? ''),
       base_role: identity.baseRole === 'unknown' ? '' : identity.baseRole || '',
       scope: currentScopeEnvelope()?.identity ?? resolveScopeContext(),
       nhi_id: getRegisteredEnvText('KYBERION_NHI_ID') || '',

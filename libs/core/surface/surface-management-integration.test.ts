@@ -1,13 +1,16 @@
 import { computeAuditEntryHash, GENESIS_HASH } from '../governance/chain-integrity.js';
 import { humanActor } from '../contracts/actor.js';
+import { readJsonIfPresent } from '../foundation/json.js';
+import { LOCK_ROOT_REPO_PATH } from '../foundation/lock-utils.js';
+import { ENTITY_LIFECYCLE_LOCK } from '../organization/entity-lifecycle-lock.js';
 import { readTextFile } from '../foundation/text.js';
 import { withExecutionContextAsync } from '../authority.js';
 import { runInExecutionScope } from '../foundation/execution-scope.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
-import { auditChain } from '../governance/audit-chain.js';
+import { AUDIT_CHAIN_LOCK_ID, auditChain } from '../governance/audit-chain.js';
 import { executeSurfaceManagementMutation } from './surface-management-mutations.js';
-import { safeExistsSync, safeRmSync, safeWriteFile } from '../secure-io.js';
+import { safeRmSync, safeWriteFile } from '../secure-io.js';
 import { writeTenantProfile, tenantProfilePath } from '../organization/tenant-registry.js';
 import { writeMemberProfile, memberProfilePath } from '../organization/member-registry.js';
 import { projectRecordPath } from '../project/project-registry.js';
@@ -141,14 +144,12 @@ it('persists real scoped actor audit, releases real locks and replays the commit
   ).toBe(true);
   const total = 4 + disclosures.length;
   expect(auditChain.verify()).toMatchObject({ valid: total, corrupted: [], total });
-  expect(
-    safeExistsSync(
-      pathResolver.rootResolve('active/shared/runtime/locks/surface-management-mutations.lock')
-    )
-  ).toBe(false);
-  expect(
-    safeExistsSync(pathResolver.rootResolve('active/shared/runtime/locks/audit-chain-global.lock'))
-  ).toBe(false);
+  // Other test processes may acquire either shared lock after this operation releases it.
+  for (const lockId of [ENTITY_LIFECYCLE_LOCK, AUDIT_CHAIN_LOCK_ID]) {
+    const file = pathResolver.rootResolve(`${LOCK_ROOT_REPO_PATH}/${lockId}.lock`);
+    const owner = readJsonIfPresent<{ pid?: number }>(file);
+    expect(owner?.pid, lockId).not.toBe(process.pid);
+  }
 });
 
 it('isolates concurrent audit tenant bindings from the ambient tenant', async () => {

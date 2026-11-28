@@ -145,6 +145,7 @@ export {
   dotWorkResultsPromptSection,
   readDotKrSnapshot,
   readDotSignalSnapshot,
+  isTerminalWorkResult,
   readDotWorkResults,
   type DotExecutorDeps,
   type DotOperatorVerification,
@@ -1004,8 +1005,10 @@ export async function executeDotWorkItem(
   // Advisory model completions are never receipts of an executed effect.
   // Pipeline ports report concrete runner outcomes; retries use the same
   // attempt identity and the tenant learner deduplicates their receipts.
-  // A pre-effect failure executed nothing, so it is no evidence for learning.
+  // A pre-effect failure executed nothing. A first-job diagnostic verifies
+  // onboarding and has separate receipts; it is not a sample of tenant operations.
   if (
+    c.runtime.execution_mode !== 'front_desk_diagnostic' &&
     c.scope.tier !== 'personal' &&
     !preEffect &&
     outcome.mode === 'pipeline' &&

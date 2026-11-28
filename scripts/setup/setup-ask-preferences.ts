@@ -1,7 +1,7 @@
 import {
   loadExecutionFeedbackStore,
   type ExecutionFeedbackRecord,
-  recordExecutionFeedback,
+  submitExecutionFeedback,
 } from '@agent/core/execution-feedback';
 import {
   detectCliAgentPrincipal,
@@ -55,7 +55,7 @@ export function setupAskFeedbackActions(
   try {
     const partition = preferenceScope();
     if (!partition) return undefined;
-    recordExecutionFeedback(
+    submitExecutionFeedback(
       {
         scenario_id: `${receiptIntent}-${topic}-${partition.sourceTier}`,
         intent_id: receiptIntent,
@@ -68,26 +68,60 @@ export function setupAskFeedbackActions(
           : {}),
         scope: partition.scope,
       },
+      undefined,
       (entries) => checkFeedbackAttempt(topicEntries(entries, topic, partition.sourceTier))
     );
     return Object.fromEntries(
-      choicesFor(topic).map((target) => [
-        target,
-        Object.fromEntries(
-          (['helpful', 'missed'] as const).map((outcome) => [
-            outcome,
-            [
-              'pnpm',
-              'kyberion',
-              'ask',
-              `guide feedback ${topic}: ${target} ${outcome}`,
-              '--correlation-id',
-              correlationId,
-            ],
-          ])
-        ),
-      ])
+      choicesFor(topic).map((target) => [target, feedbackCommands(topic, target, correlationId)])
     );
+  } catch {
+    return undefined;
+  }
+}
+
+export function feedbackCommands(topic: Topic, target: string, correlationId: string) {
+  return {
+    helpful: [
+      'pnpm',
+      'kyberion',
+      'ask',
+      `guide feedback ${topic}: ${target} helpful`,
+      '--correlation-id',
+      correlationId,
+    ],
+    missed: [
+      'pnpm',
+      'kyberion',
+      'ask',
+      `guide feedback ${topic}: ${target} missed`,
+      '--correlation-id',
+      correlationId,
+    ],
+  };
+}
+
+export function completedGuidanceFeedback(
+  topic: Topic,
+  target: string,
+  correlationId: string | undefined
+) {
+  if (!correlationId) return undefined;
+  try {
+    const partition = preferenceScope();
+    if (!partition) return undefined;
+    const entries = topicEntries(
+      loadExecutionFeedbackStore(partition.scope).entries,
+      topic,
+      partition.sourceTier
+    );
+    checkFeedbackAttempt(entries, correlationId);
+    if (
+      entries.some(
+        (entry) => entry.intent_id === feedbackIntent && entry.correlation_id === correlationId
+      )
+    )
+      return undefined;
+    return feedbackCommands(topic, target, correlationId);
   } catch {
     return undefined;
   }
@@ -262,11 +296,44 @@ export function recordSetupAskPreference(text: string, correlationId?: string) {
       ? { kind, ok: true, topic, ...learning.status }
       : { kind, ok: false, reason: 'operator_learning_unavailable' };
   }
-  const prefix = /^guide\s+(preference|feedback|status)\b/iu.exec(text.trim());
+  const actionsRequest = /^guide\s+actions\s+([a-z-]+)\s*:\s*([a-z-]+)$/iu.exec(text.trim());
+  if (actionsRequest) {
+    const kind = 'lifecycle_feedback_actions';
+    const topic = actionsRequest[1]!.toLowerCase() as Topic;
+    const target = actionsRequest[2]!.toLowerCase();
+    if (
+      !Object.prototype.hasOwnProperty.call(setupAskClarifications, topic) ||
+      !choicesFor(topic).some((choice) => choice === target)
+    )
+      return { kind, ok: false, reason: 'invalid_syntax' };
+    const id = correlationId?.trim();
+    try {
+      const partition = preferenceScope();
+      if (!partition || !id) return { kind, ok: false, reason: 'operator_attempt_required' };
+      const entries = topicEntries(
+        loadExecutionFeedbackStore(partition.scope).entries,
+        topic,
+        partition.sourceTier
+      );
+      checkFeedbackAttempt(entries, id);
+      return {
+        kind,
+        ok: true,
+        topic,
+        target,
+        feedback_actions: feedbackCommands(topic, target, id),
+      };
+    } catch {
+      return { kind, ok: false, reason: 'operator_attempt_required' };
+    }
+  }
+  const prefix = /^guide\s+(preference|feedback|status|actions)\b/iu.exec(text.trim());
   if (!prefix) return undefined;
   const operation = prefix[1]!.toLowerCase();
   if (operation === 'status')
     return { kind: 'lifecycle_learning_status', ok: false, reason: 'invalid_syntax' };
+  if (operation === 'actions')
+    return { kind: 'lifecycle_feedback_actions', ok: false, reason: 'invalid_syntax' };
   const isFeedback = operation === 'feedback';
   const intent = isFeedback ? feedbackIntent : preferenceIntent;
   const kind = isFeedback ? 'lifecycle_feedback' : 'lifecycle_preference';
@@ -287,7 +354,7 @@ export function recordSetupAskPreference(text: string, correlationId?: string) {
   try {
     const partition = preferenceScope();
     if (!partition) return { kind, ok: false, reason: 'operator_scope_required' };
-    recordExecutionFeedback(
+    const { receipt } = submitExecutionFeedback(
       {
         scenario_id: `${intent}-${topic}-${partition.sourceTier}`,
         intent_id: intent,
@@ -299,6 +366,7 @@ export function recordSetupAskPreference(text: string, correlationId?: string) {
         ...(attemptId ? { correlation_id: attemptId } : {}),
         scope: partition.scope,
       },
+      undefined,
       isFeedback
         ? (entries) =>
             checkFeedbackAttempt(topicEntries(entries, topic, partition.sourceTier), attemptId)
@@ -314,6 +382,14 @@ export function recordSetupAskPreference(text: string, correlationId?: string) {
         outcome,
         correlation_id: attemptId,
         counts_toward_recommendation: Boolean(attemptId),
+        feedback_receipt: receipt,
+        ...(attemptId
+          ? {
+              change_feedback: feedbackCommands(topic, target, attemptId)[
+                outcome === 'satisfied' ? 'missed' : 'helpful'
+              ],
+            }
+          : {}),
         ...(status
           ? {
               learning: {

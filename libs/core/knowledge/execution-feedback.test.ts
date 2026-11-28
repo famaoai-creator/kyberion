@@ -6,6 +6,8 @@ import { dotStatePath, DOT_MEMORY_DISTILL_FILE } from '../dot/dot-state-paths.js
 import type { DotCharter } from '../dot/dot-charter.js';
 import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
 import {
+  acceptFeedback,
+  CHANNEL_REPLY_RECEIPT_INTENT,
   buildExecutionFeedbackHints,
   loadExecutionFeedbackStore,
   listExecutionFeedbackCandidates,
@@ -14,6 +16,7 @@ import {
   recordExecutionFeedback,
   resolveExecutionFeedbackPath,
   summarizeExecutionFeedback,
+  submitExecutionFeedback,
   validateExecutionFeedback,
 } from './execution-feedback.js';
 import { safeExistsSync, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
@@ -81,6 +84,102 @@ describe('execution feedback loop', () => {
       executionFeedbackScopeRoot({ tier: 'confidential', tenant_slug: 'synthetic-feedback-b' }),
       { recursive: true, force: true }
     );
+  });
+
+  it('acknowledges a domain evaluation only after its native write succeeds', () => {
+    const request = {
+      domain: 'discussion',
+      subject_ref: 'message-1',
+      outcome: 'withdrawn',
+    } as const;
+    const persist = vi.fn(() => 'recorded event');
+    expect(acceptFeedback(request, persist)).toEqual({
+      record: 'recorded event',
+      receipt: { status: 'recorded', ...request },
+    });
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(() =>
+      acceptFeedback(request, () => {
+        throw new Error('write failed');
+      })
+    ).toThrow('write failed');
+  });
+
+  it('counts one evaluation per correlated result and closes obsolete unqueued review', () => {
+    const scope = {
+      tier: 'confidential' as const,
+      tenant_slug: 'synthetic-feedback-a',
+      organization_id: `fixture-${randomUUID()}`,
+    };
+    scopedRoots.add(executionFeedbackScopeRoot(scope));
+    const input = {
+      scenario_id: 'pipeline:retry-fixture',
+      intent_id: 'pipeline-result',
+      correlation_id: 'fixture-run',
+      surface: 'pipeline',
+      scope,
+      outcome: 'dissatisfied' as const,
+    };
+    const first = submitExecutionFeedback(input, { replaceCorrelated: true });
+    expect(first.improvement.candidate?.status).toBe('proposed');
+    expect(first.review_argv).toEqual([
+      'pnpm',
+      'kyberion',
+      'improvements',
+      '--review',
+      first.improvement.candidate?.candidate_id,
+    ]);
+    const retry = submitExecutionFeedback(input, { replaceCorrelated: true });
+    expect(retry.feedback.feedback_id).toBe(first.feedback.feedback_id);
+    const other = submitExecutionFeedback(
+      { ...input, correlation_id: 'other-run' },
+      { replaceCorrelated: true }
+    );
+    const third = submitExecutionFeedback(
+      { ...input, correlation_id: 'third-run' },
+      { replaceCorrelated: true }
+    );
+    expect(third.improvement.candidate?.evidence_refs).toEqual(
+      expect.arrayContaining([
+        `execution-feedback:${first.feedback.feedback_id}`,
+        `execution-feedback:${other.feedback.feedback_id}`,
+      ])
+    );
+    const corrected = submitExecutionFeedback(
+      { ...input, outcome: 'satisfied' },
+      { replaceCorrelated: true }
+    );
+    expect(corrected.improvement.summary).toMatchObject({
+      sample_count: 3,
+      outcome_counts: { satisfied: 1, dissatisfied: 2 },
+    });
+    expect(corrected.improvement.candidate?.evidence_refs).toContain(
+      `execution-feedback:${other.feedback.feedback_id}`
+    );
+    expect(corrected.improvement.candidate?.evidence_refs).not.toContain(
+      `execution-feedback:${first.feedback.feedback_id}`
+    );
+    expect(corrected.improvement.candidate?.task_session_id).toBe('third-run');
+    expect(corrected.improvement.candidate?.evidence_refs).toContain(
+      `execution-feedback:${third.feedback.feedback_id}`
+    );
+    submitExecutionFeedback(
+      { ...input, correlation_id: 'third-run', outcome: 'satisfied' },
+      { replaceCorrelated: true }
+    );
+    const settled = submitExecutionFeedback(
+      { ...input, correlation_id: 'other-run', outcome: 'satisfied' },
+      { replaceCorrelated: true }
+    );
+    expect(settled.improvement.summary).toMatchObject({
+      sample_count: 3,
+      outcome_counts: { satisfied: 3, dissatisfied: 0 },
+    });
+    expect(
+      listExecutionFeedbackCandidates(scope).find(
+        (value) => value.candidate_id === first.improvement.candidate?.candidate_id
+      )?.status
+    ).toBe('archived');
   });
 
   it('records feedback and summarizes repeated corrections per scenario', () => {
@@ -171,14 +270,17 @@ describe('execution feedback loop', () => {
       { ...a, mission_id: 'MSN-SYNTHETIC-OTHER' },
     ];
     const candidates = scopes.map((scope, index) => {
-      const feedback = recordExecutionFeedback({
-        scenario_id: 'shared-synthetic-scenario',
-        intent_id: 'shared-synthetic-intent',
-        outcome: 'dissatisfied',
-        correction: 'Fictional correction ' + index,
-        scope,
-      });
-      const result = materializeExecutionFeedbackCandidate({ feedback });
+      const { feedback, improvement: result } = submitExecutionFeedback(
+        {
+          scenario_id: 'shared-synthetic-scenario',
+          intent_id: 'shared-synthetic-intent',
+          outcome: 'dissatisfied',
+          correction: 'Fictional correction ' + index,
+          scope,
+        },
+        { procedureId: 'synthetic-fixture' }
+      );
+      expect(feedback.scope).toEqual(scope);
       if (result.candidate) createdCandidateIds.add(result.candidate.candidate_id);
       expect(result.summary.sample_count).toBe(1);
       expect(result.summary.common_corrections).toEqual(['Fictional correction ' + index]);
@@ -216,6 +318,49 @@ describe('execution feedback loop', () => {
     expect(
       safeExistsSync(feedbackPath) ? safeReadFile(feedbackPath, { encoding: 'utf8' }) : null
     ).toEqual(before);
+  });
+
+  it('retains human feedback when the reply receipt window rolls over', () => {
+    const scope = { tier: 'personal' as const, owner_nhi: 'user:' + randomUUID() };
+    scopedRoots.add(executionFeedbackScopeRoot(scope));
+    const input = {
+      scope,
+      scenario_id: 'fixture-chat',
+      intent_id: 'human-rating',
+      source: 'operator' as const,
+      outcome: 'satisfied' as const,
+    };
+    const evaluation = recordExecutionFeedback(input);
+    const entries = [
+      ...Array.from({ length: 500 }, (_, index) => ({
+        ...evaluation,
+        feedback_id: index === 0 ? evaluation.feedback_id : randomUUID(),
+        correlation_id: 'rating-' + index,
+      })),
+      ...Array.from({ length: 100 }, (_, index) => ({
+        ...evaluation,
+        feedback_id: randomUUID(),
+        intent_id: CHANNEL_REPLY_RECEIPT_INTENT,
+        correlation_id: 'reply-' + index,
+      })),
+    ];
+    safeWriteFile(
+      resolveExecutionFeedbackPath(scope),
+      JSON.stringify({ version: '1.0.0', entries })
+    );
+    const latest = recordExecutionFeedback({
+      ...input,
+      intent_id: CHANNEL_REPLY_RECEIPT_INTENT,
+      correlation_id: 'latest-reply',
+    });
+    const retained = loadExecutionFeedbackStore(scope).entries;
+    expect(retained.filter((row) => row.intent_id === input.intent_id)).toHaveLength(500);
+    expect(retained.filter((row) => row.intent_id === CHANNEL_REPLY_RECEIPT_INTENT)).toHaveLength(
+      100
+    );
+    expect(retained.some((row) => row.feedback_id === evaluation.feedback_id)).toBe(true);
+    expect(retained.some((row) => row.feedback_id === latest.feedback_id)).toBe(true);
+    expect(retained.some((row) => row.correlation_id === 'reply-0')).toBe(false);
   });
 
   it('does not drop unknown scope restrictions before storage', () => {

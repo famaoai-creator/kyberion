@@ -6,15 +6,34 @@ const mocks = vi.hoisted(() => ({
   rootDir: 'active/shared/tmp/dot-charters-cli-tests',
   wake: vi.fn(async () => ({ dot_id: 'collision', outcome: 'delivered' })),
   install: vi.fn(),
+  outcomes: vi.fn(() => [] as Array<Record<string, unknown>>),
+  submitFeedback: vi.fn(),
+  workResults: vi.fn(() => [] as Array<Record<string, unknown>>),
+  reviewer: false,
   appendInbox: vi.fn((entry: Record<string, unknown>) => entry),
   release: vi.fn(() => ({
     request: { id: 'apr-1', expiresAt: '2026-10-08T00:00:00.000Z' },
     reused: false,
   })),
 }));
+vi.mock('@agent/core/dot/dot-outcomes', async (original) => ({
+  ...(await original<object>()),
+  readDotOutcomes: mocks.outcomes,
+  dotOutcomeStats: () => ({}),
+}));
+vi.mock('@agent/core/execution-feedback', async (original) => ({
+  ...(await original<object>()),
+  submitExecutionFeedback: mocks.submitFeedback,
+}));
+vi.mock('@agent/core/governance/cli-operator-principal', async (original) => ({
+  ...(await original<object>()),
+  resolveCliOperatorIdentity: () => ({ principalId: mocks.reviewer ? 'user:fixture' : null }),
+  detectCliAgentPrincipal: () => null,
+}));
 vi.mock('@agent/core/dot/dot-executor', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@agent/core/dot/dot-executor')>()),
   requestDotWorkItemRelease: mocks.release,
+  readDotWorkResults: mocks.workResults,
 }));
 vi.mock('@agent/core/dot/dot-charter', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@agent/core/dot/dot-charter')>();
@@ -82,7 +101,12 @@ vi.mock('@agent/core/dot/dot-dispatch', async (importOriginal) => {
 });
 vi.mock('../daemon/daemon_watchdog.js', () => ({ DEFAULT_DAEMONS: [] }));
 
-import { parseTransitionExpectations, runDotCharters } from './dot_charters.js';
+import {
+  classifyIntakeWatch,
+  intakeMatchesSelection,
+  parseTransitionExpectations,
+  runDotCharters,
+} from './dot_charters.js';
 import { dotAdmissionScopeHash } from '@agent/core/dot/dot-admission-identity';
 import { findDotCharter } from '@agent/core/dot/dot-charter';
 import { DOT_STATUS_SECTIONS } from '@agent/core/dot/dot-extension-registry';
@@ -138,6 +162,9 @@ function writeCharter(charter: DotCharter, name: string, slug?: string): string 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.reviewer = false;
+  mocks.outcomes.mockReturnValue([]);
+  mocks.workResults.mockReturnValue([]);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   process.exitCode = undefined;
@@ -150,7 +177,116 @@ afterEach(() => {
   safeRmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
+it('narrows an organization Dot history to the selected project', () => {
+  const selection = {
+    tier: 'confidential' as const,
+    tenant_slug: 'acme',
+    organization_id: 'org',
+    project_id: 'project-a',
+  };
+  expect(intakeMatchesSelection(selection, selection)).toBe(true);
+  expect(intakeMatchesSelection({ ...selection, project_id: 'project-b' }, selection)).toBe(false);
+  expect(intakeMatchesSelection({ ...selection, project_id: undefined }, selection)).toBe(false);
+  expect(intakeMatchesSelection({ ...selection, organization_id: 'other' }, selection)).toBe(false);
+});
+
+it('distinguishes pending work, approval, rejected wakes and broken evidence during intake watch', () => {
+  const delivered = {
+    status: 'delivered',
+    action_ledger_integrity: 'complete',
+    wake_retained: false,
+    actions: [{ result_terminal: true }],
+  };
+  expect(classifyIntakeWatch(delivered)).toBe('settled');
+  expect(
+    classifyIntakeWatch({ ...delivered, actions: [{ result_terminal: false }] })
+  ).toBeUndefined();
+  expect(classifyIntakeWatch({ ...delivered, wake_retained: true })).toBeUndefined();
+  expect(classifyIntakeWatch({ ...delivered, actions: [{ awaiting_approval: true }] })).toBe(
+    'awaiting_approval'
+  );
+  expect(classifyIntakeWatch({ ...delivered, status: 'rejected' })).toBe('rejected');
+  expect(classifyIntakeWatch({ ...delivered, action_ledger_integrity: 'integrity_error' })).toBe(
+    'evidence_unavailable'
+  );
+});
+
 describe('dot charter CLI identity resolution', () => {
+  it('refuses personal intake history without a verified tenant requester', async () => {
+    writeCharter(CHARTER, 'intake-history');
+    await expect(
+      runDotCharters(['intake', CHARTER.dot_id, '--mine', '--json', '--quiet'])
+    ).resolves.toBeUndefined();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('offers feedback on completed work before an outcome measurement exists', async () => {
+    writeCharter(CHARTER, 'work-feedback');
+    mocks.reviewer = true;
+    mocks.workResults.mockReturnValue([
+      { dot_id: CHARTER.dot_id, action_ref: 'work-done', status: 'done' },
+      { dot_id: CHARTER.dot_id, action_ref: 'work-held', status: 'done', awaiting_approval: true },
+    ]);
+    const result = await runDotCharters(['work', CHARTER.dot_id, '--json']);
+    expect(result?.view).toMatchObject({
+      recent: [{ feedback_actions: { helpful: expect.any(Array) } }, { awaiting_approval: true }],
+    });
+    const view = result?.view as { recent: Array<{ feedback_actions?: unknown }> };
+    expect(view.recent[1].feedback_actions).toBeUndefined();
+    await runDotCharters([
+      'feedback',
+      CHARTER.dot_id,
+      '--feedback',
+      'work-done',
+      '--outcome',
+      'helpful',
+      '--json',
+    ]);
+    expect(mocks.submitFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({ correlation_id: 'work-done', scope: CHARTER.scope }),
+      expect.any(Object)
+    );
+  });
+
+  it('offers and records feedback only for a measured outcome in the selected Dot', async () => {
+    writeCharter(CHARTER, 'feedback');
+    mocks.reviewer = true;
+    mocks.outcomes.mockReturnValue([
+      { dot_id: CHARTER.dot_id, action_ref: 'verified', verdict: 'improved' },
+      { dot_id: CHARTER.dot_id, action_ref: 'unmeasured', verdict: 'unmeasurable' },
+    ]);
+    const report = await runDotCharters(['outcomes', CHARTER.dot_id, '--json']);
+    const rows = (report?.view as { recent: Array<{ feedback_actions?: { helpful: string[] } }> })
+      .recent;
+    expect(rows[1]?.feedback_actions).toBeUndefined();
+    const action = rows[0]!.feedback_actions!.helpful.slice(3);
+    expect(await runDotCharters([...action, '--dry-run', '--json'])).toMatchObject({
+      status: 'dry_run',
+    });
+    expect(mocks.submitFeedback).not.toHaveBeenCalled();
+    await runDotCharters([...action, '--json']);
+    expect(mocks.submitFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        correlation_id: 'verified',
+        outcome: 'satisfied',
+        scope: CHARTER.scope,
+      }),
+      expect.any(Object)
+    );
+    await runDotCharters([
+      'feedback',
+      CHARTER.dot_id,
+      '--feedback',
+      'unmeasured',
+      '--outcome',
+      'missed',
+    ]);
+    expect(mocks.submitFeedback).toHaveBeenCalledTimes(1);
+    mocks.reviewer = false;
+    await runDotCharters([...action, '--json']);
+    expect(mocks.submitFeedback).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps every authorization scope field visible in long text inventory rows', async () => {
     const scope = {
       tier: 'public' as const,

@@ -850,7 +850,9 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, h.deps);
     expect(settled[0]).toMatchObject({ status: 'dispatched', work_item_id: 'witem-1' });
     expect(h.items[0].metadata).toMatchObject({ approval_request_id: 'req-1' });
-    expect(readDotFeedback('org-ops', h.deps)[0]).toMatchObject({ outcome: 'approved' });
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })[0]).toMatchObject({
+      outcome: 'approved',
+    });
     // Settled once: nothing left to settle.
     expect(settleDotParkedActions(CHARTER, h.deps)).toHaveLength(0);
   });
@@ -898,7 +900,7 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, h.deps);
     expect(settled[0].status).toBe('declined');
     expect(rejected).toHaveLength(1);
-    expect(learnedDotDecisionFloor('org-ops', h.deps)).toBe('approve');
+    expect(learnedDotDecisionFloor('org-ops', { ...h.deps, scope: CHARTER.scope })).toBe('approve');
 
     // The gate alone would auto-run it; the learned floor parks it instead.
     const next = harness('auto');
@@ -978,9 +980,11 @@ describe('settleDotParkedActions + learning', () => {
     const settled = settleDotParkedActions(CHARTER, later);
     expect(expired).toEqual(['req-1']);
     expect(settled[0]).toMatchObject({ status: 'declined', reason: 'approval expired' });
-    expect(readDotFeedback('org-ops', later)[0]).toMatchObject({ outcome: 'expired' });
+    expect(readDotFeedback('org-ops', { ...later, scope: CHARTER.scope })[0]).toMatchObject({
+      outcome: 'expired',
+    });
     // Expiry is not a rejection: no learned floor.
-    expect(learnedDotDecisionFloor('org-ops', later)).toBeUndefined();
+    expect(learnedDotDecisionFloor('org-ops', { ...later, scope: CHARTER.scope })).toBeUndefined();
     expect(
       currentDotActions('org-ops', later).filter((row) => row.status === 'parked')
     ).toHaveLength(0);
@@ -1048,7 +1052,7 @@ describe('settleDotParkedActions + learning', () => {
       },
     };
     expect(settleDotParkedActions(CHARTER, failing)).toHaveLength(0);
-    expect(readDotFeedback('org-ops', h.deps)).toHaveLength(0);
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })).toHaveLength(0);
     expect(currentDotActions('org-ops', h.deps)[0].status).toBe('parked');
   });
 
@@ -1092,7 +1096,7 @@ describe('settleDotParkedActions + learning', () => {
     });
     expect(retried[0]).toMatchObject({ status: 'dispatched', work_item_id: 'witem-existing' });
     expect(h.items).toHaveLength(0);
-    expect(readDotFeedback('org-ops', h.deps)).toHaveLength(1);
+    expect(readDotFeedback('org-ops', { ...h.deps, scope: CHARTER.scope })).toHaveLength(1);
   });
 });
 

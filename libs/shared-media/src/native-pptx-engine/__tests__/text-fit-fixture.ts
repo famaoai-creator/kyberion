@@ -8,7 +8,7 @@
  */
 import type { PptxDesignProtocol, PptxElement } from '@agent/core/contracts/pptx-protocol';
 
-const FONT = 'BIZ UDPGothic';
+export const TEXT_FIT_FIXTURE_FONT = 'BIZ UDPGothic';
 const LABEL_MARGIN: [number, number, number, number] = [0.03, 0.05, 0.03, 0.05];
 
 function label(
@@ -29,7 +29,7 @@ function label(
       fill: 'DCE6F2',
       line: '1F4E79',
       color: '1F2937',
-      fontFamily: FONT,
+      fontFamily: TEXT_FIT_FIXTURE_FONT,
       fontSize,
       bold: true,
       align: 'center',
@@ -56,7 +56,7 @@ function textBox(
     autofit: 'none',
     style: {
       color: '1F2937',
-      fontFamily: FONT,
+      fontFamily: TEXT_FIT_FIXTURE_FONT,
       fontSize,
       align: 'left',
       valign: 'top',

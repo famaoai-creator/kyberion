@@ -16,6 +16,7 @@ import { safeWriteFile } from '../secure-io.js';
 import {
   claimScheduledPipelineRun,
   completeScheduledPipelineRun,
+  reconcileSuspendedScheduledRun,
   describeScheduledRunFailure,
   getSchedulesDueNow,
   isScheduledPipelineDue,
@@ -127,6 +128,86 @@ describe('pipeline scheduler', () => {
     expect(loadScheduleRegistry({ rootDir }).schedules[0]?.lastStatus).toBe('succeeded');
   });
 
+  it('fences personal reconciliation and keeps unverified direct delivery separate', () => {
+    const rootDir = makeRootDir();
+    const now = new Date('2026-07-05T00:00:00Z');
+    registerScheduledPipeline(
+      {
+        id: 'personal-delivery',
+        name: 'Personal delivery',
+        pipelinePath: 'pipelines/delivery.json',
+        actuator: 'run_pipeline',
+        enabled: true,
+        trigger: { type: 'interval', intervalMs: 60000 },
+        deliver_to: { surface: 'terminal', channel: 'operator' },
+      },
+      { rootDir }
+    );
+    const claim = claimScheduledPipelineRun('personal-delivery', { rootDir, now });
+    const ownerHash = 'a'.repeat(64);
+    completeScheduledPipelineRun('personal-delivery', claim!.runLock!.token, 'suspended', {
+      rootDir,
+      now,
+      runId: 'run-a',
+      ownerHash,
+    });
+    expect(
+      reconcileSuspendedScheduledRun('personal-delivery', 'run-a', 'failed', { rootDir })
+    ).toBe(false);
+    expect(
+      reconcileSuspendedScheduledRun('personal-delivery', 'run-a', 'failed', {
+        rootDir,
+        ownerHash: 'b'.repeat(64),
+      })
+    ).toBe(false);
+    expect(
+      reconcileSuspendedScheduledRun('personal-delivery', 'run-a', 'succeeded', {
+        rootDir,
+        ownerHash,
+      })
+    ).toBe(false);
+    expect(
+      reconcileSuspendedScheduledRun('personal-delivery', 'run-a', 'failed', { rootDir, ownerHash })
+    ).toBe(true);
+    expect(loadScheduleRegistry({ rootDir }).schedules[0]).toMatchObject({
+      lastStatus: 'failed',
+      consecutiveFailures: 1,
+    });
+  });
+
+  it('settles resumed success once and only after a matching delivery receipt', () => {
+    const rootDir = makeRootDir();
+    const now = new Date('2026-07-05T00:00:00Z');
+    registerScheduledPipeline(
+      {
+        id: 'delivery',
+        name: 'Delivery',
+        pipelinePath: 'pipelines/delivery.json',
+        actuator: 'run_pipeline',
+        enabled: true,
+        trigger: { type: 'interval', intervalMs: 60000 },
+        deliver_to: { surface: 'chronos', channel: 'operator' },
+      },
+      { rootDir }
+    );
+    const claimed = claimScheduledPipelineRun('delivery', { rootDir, now });
+    const binding = 'a'.repeat(64);
+    completeScheduledPipelineRun('delivery', claimed!.runLock!.token, 'suspended', {
+      rootDir,
+      now,
+      runId: 'run-a',
+      deliveryHash: binding,
+    });
+    const settle = (value: string) =>
+      reconcileSuspendedScheduledRun('delivery', 'run-a', 'succeeded', {
+        rootDir,
+        deliveryReceipt: { binding: value, messageId: 'message-a' },
+      });
+    expect(settle('b'.repeat(64))).toBe(false);
+    expect(settle(binding)).toBe(true);
+    expect(settle(binding)).toBe(false);
+  });
+
   it('tracks a failing streak and resets it on success', () => {
     const rootDir = makeRootDir();
     registerScheduledPipeline(
@@ -140,13 +221,18 @@ describe('pipeline scheduler', () => {
       },
       { rootDir }
     );
-    const run = (iso: string, status: 'succeeded' | 'failed', error?: string) => {
+    const run = (
+      iso: string,
+      status: Parameters<typeof completeScheduledPipelineRun>[2],
+      error?: string
+    ) => {
       const now = new Date(iso);
       const claimed = claimScheduledPipelineRun('flaky', { rootDir, now });
       return completeScheduledPipelineRun('flaky', claimed!.runLock!.token, status, {
         rootDir,
         now,
         ...(error ? { error } : {}),
+        runId: claimed?.runLock?.token,
       });
     };
     run('2026-07-05T00:00:00Z', 'failed', 'step system:exec: exit 1');
@@ -162,7 +248,23 @@ describe('pipeline scheduler', () => {
     // Still enabled: tracking never auto-disables here.
     expect(second?.enabled).toBe(true);
 
-    const healed = run('2026-07-05T00:04:00Z', 'succeeded');
+    const suspended = run('2026-07-05T00:04:00Z', 'suspended');
+    expect(suspended).toMatchObject({
+      lastStatus: 'suspended',
+      lastRunId: expect.any(String),
+      consecutiveFailures: 2,
+    });
+    expect(reconcileSuspendedScheduledRun('flaky', 'another-run', 'failed', { rootDir })).toBe(
+      false
+    );
+    expect(
+      reconcileSuspendedScheduledRun('flaky', suspended!.lastRunId!, 'failed', { rootDir })
+    ).toBe(true);
+    expect(
+      reconcileSuspendedScheduledRun('flaky', suspended!.lastRunId!, 'failed', { rootDir })
+    ).toBe(false);
+    expect(loadScheduleRegistry({ rootDir }).schedules[0]?.consecutiveFailures).toBe(3);
+    const healed = run('2026-07-05T00:06:00Z', 'succeeded');
     expect(healed?.consecutiveFailures).toBe(0);
     expect(healed?.failingSince).toBeUndefined();
     expect(healed?.lastError).toBeUndefined();

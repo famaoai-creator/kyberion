@@ -7,12 +7,14 @@ import {
   clearSurfaceDeadTarget,
   deadLetterSurfaceOutboxMessage,
   listSurfaceOutboxMessages,
+  transitionScheduledOutboxAttempt,
   clearSurfaceOutboxMessage,
   markSurfaceDeadTarget,
   updateSurfaceOutboxMessage,
 } from './surface-coordination-store.js';
 import { sendOpsAlert } from '../daemon/ops-alert.js';
 import { withLock } from '../foundation/lock-utils.js';
+import { assertChronosScopedDestination } from './chronos-delivery.js';
 import { resolveCustomerBinding } from '../organization/customer-channel-binding.js';
 import { resolveTenant } from '../organization/tenant-registry.js';
 import { clamp } from '../foundation/text.js';
@@ -33,6 +35,22 @@ export interface SurfaceOutboxRetryDecision {
  */
 export function assertSurfaceOutboxDeliveryAuthorized(message: SurfaceOutboxMessage): void {
   const scope = message.scope;
+  if (message.source === 'system' && message.correlation_id.startsWith('chronos:')) {
+    try {
+      assertChronosScopedDestination({ ...message, thread_ts: message.thread_ts }, scope);
+      if (scope?.tenant_slug) {
+        if (resolveCustomerBinding(message.surface, message.channel))
+          throw new Error('Customer channels require customer-specific disclosure policy');
+        resolveTenant(scope.tenant_slug);
+      }
+      return;
+    } catch (error) {
+      throw Object.assign(
+        new Error('[SURFACE_OUTBOX_SCHEDULE_DESTINATION_DENIED]', { cause: error }),
+        { status: 403 }
+      );
+    }
+  }
   if (!scope?.tenant_slug || scope.scope_kind === 'system') return;
   const binding = resolveCustomerBinding(message.surface, message.channel);
   if (!binding) {
@@ -114,7 +132,23 @@ export async function drainSurfaceOutbox(
     if (!isSurfaceOutboxDue(message)) continue;
     try {
       assertSurfaceOutboxDeliveryAuthorized(message);
-      await deliver(message);
+      const attempt = transitionScheduledOutboxAttempt(message, 'claim');
+      if (attempt === 'uncertain') throw new ScheduledDeliveryUncertain();
+      if (attempt !== 'sent') {
+        try {
+          await deliver(message);
+        } catch (error) {
+          if (attempt === 'claimed') {
+            // An explicit client-rejection response excludes delivery. A timeout,
+            // connection reset, or crash cannot disprove acceptance.
+            if (isDefiniteOutboxRejection(error))
+              transitionScheduledOutboxAttempt(message, 'rejected');
+            else throw new ScheduledDeliveryUncertain();
+          }
+          throw error;
+        }
+        if (attempt === 'claimed') transitionScheduledOutboxAttempt(message, 'acknowledge');
+      }
       recordSurfaceDeliverySuccess(surface, message.channel, message.scope);
       clearSurfaceOutboxMessage(surface, message.message_id, message.scope);
       // A delivered decision card starts its veto clock (never before delivery).
@@ -126,6 +160,12 @@ export async function drainSurfaceOutbox(
     }
   }
   return { delivered, failed };
+}
+
+class ScheduledDeliveryUncertain extends Error {
+  constructor() {
+    super('Scheduled delivery outcome unknown. Verify the provider before any new send.');
+  }
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -154,6 +194,11 @@ function statusCode(error: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function isDefiniteOutboxRejection(error: unknown): boolean {
+  const status = statusCode(error);
+  return status !== undefined && [400, 401, 403, 404, 413, 422, 429].includes(status);
+}
+
 function retryAfterMs(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const value = error as Record<string, unknown>;
@@ -170,6 +215,8 @@ function retryAfterMs(error: unknown): number | undefined {
 }
 
 export function classifySurfaceDeliveryError(error: unknown): SurfaceDeliveryFailure {
+  if (error instanceof ScheduledDeliveryUncertain)
+    return { kind: 'transient', retryable: false, reason: error.message };
   const reason = errorText(error).slice(0, 1_000);
   const normalized = reason.toLowerCase();
   const status = statusCode(error);
@@ -245,13 +292,17 @@ export function isSurfaceOutboxDue(
   return !Number.isFinite(next) || next <= now;
 }
 
+function unpartitionedSystemDelivery(scope: SurfaceOutboxMessage['scope']): boolean {
+  return scope?.scope_kind === 'system' && scope.tier === 'public' && !scope.tenant_slug;
+}
+
 export function settleSurfaceOutboxFailure(
   surface: SurfaceAsyncChannel,
   message: SurfaceOutboxMessage,
   error: unknown,
   now = Date.now()
 ): SurfaceOutboxRetryDecision {
-  const deliveryScope = message.scope?.scope_kind === 'system' ? undefined : message.scope;
+  const deliveryScope = unpartitionedSystemDelivery(message.scope) ? undefined : message.scope;
   const decision = planSurfaceOutboxRetry(message, classifySurfaceDeliveryError(error), now);
   if (decision.failure.kind === 'forbidden' || decision.failure.kind === 'not_found') {
     if (deliveryScope)
@@ -264,6 +315,8 @@ export function settleSurfaceOutboxFailure(
     } else {
       deadLetterSurfaceOutboxMessage(surface, message.message_id, decision.failure);
     }
+    if (message.scope?.tier === 'personal' || message.scope?.tier === 'confidential')
+      return decision;
     sendOpsAlert({
       severity: 'critical',
       title: `Surface delivery dead-lettered: ${surface}`,
@@ -275,7 +328,9 @@ export function settleSurfaceOutboxFailure(
         attempt_count: decision.attempt_count,
       },
       recommendation:
-        'Inspect the surface dead-letter record and repair the target or payload before replaying.',
+        error instanceof ScheduledDeliveryUncertain
+          ? 'Verify the provider outcome before requesting a new send.'
+          : 'Inspect the surface dead-letter record and repair the target or payload before replaying.',
       dedupe_key: `surface-dead-letter:${surface}:${message.channel}`,
     });
   } else {
@@ -297,7 +352,7 @@ export function recordSurfaceDeliverySuccess(
   channel: string,
   scope?: SurfaceOutboxMessage['scope']
 ): void {
-  const deliveryScope = scope?.scope_kind === 'system' ? undefined : scope;
+  const deliveryScope = unpartitionedSystemDelivery(scope) ? undefined : scope;
   if (deliveryScope) clearSurfaceDeadTarget(surface, channel, deliveryScope);
   else clearSurfaceDeadTarget(surface, channel);
 }

@@ -380,6 +380,7 @@ export function evaluateDotProposalGate(
     })
   );
   const learned = learnedDotDecisionFloor(charter.dot_id, {
+    scope: charter.scope,
     rootDir: deps.rootDir,
     now: deps.now,
   });

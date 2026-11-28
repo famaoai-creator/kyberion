@@ -3,6 +3,8 @@ import { assertSafeRepositoryPath, safeExistsSync } from '@agent/core/secure-io'
 import { pathResolver } from '@agent/core/path-resolver';
 import {
   registerGenerationSchedule,
+  findGenerationSchedulePath,
+  readGenerationSchedule,
   runGenerationScheduleAction as runGovernedGenerationScheduleAction,
   GENERATION_SCHEDULER_AUTHORITY,
 } from '@agent/core/generation-scheduler';
@@ -10,6 +12,8 @@ import { normalizeEventScope, type EventScopeInput } from '@agent/core/event-sco
 import { assertProtocolServiceRegistered } from '@agent/core/protocol-service-registry';
 import { recordProtocolServiceLifecycleBestEffort } from '@agent/core/protocol-service-lifecycle';
 import { withExecutionContext, withExecutionContextAsync } from '@agent/core/governance';
+import { currentScope } from '@agent/core/scope-context';
+import { scopedCompletionFeedback } from './lib/scoped-completion-feedback.js';
 import { createStandardYargs } from '@agent/core/cli-utils';
 import { defineScript, isDirectScript, stripSharedScriptFlags } from './lib/harness.js';
 
@@ -83,11 +87,91 @@ export async function runGenerationScheduleAction(argv: {
   }
 }
 
+function readGenerationScheduleResult(argv: {
+  schedule?: string;
+  scope?: EventScopeInput;
+  outcome?: string;
+  jobId?: string;
+}) {
+  if (argv.scope || !argv.schedule || !/^[a-z0-9][a-z0-9_-]{0,127}$/u.test(argv.schedule))
+    throw new Error('[GENERATION_RESULT] Select scope and provide the schedule ID');
+  const selected = currentScope();
+  if (selected.tier === 'personal') throw new Error('[GENERATION_RESULT_UNAVAILABLE]');
+  const scopeKind = selected.session_id
+    ? 'session'
+    : selected.task_id
+      ? 'task'
+      : selected.mission_id
+        ? 'mission'
+        : selected.project_id
+          ? 'project'
+          : selected.organization_id
+            ? 'organization'
+            : selected.tenant_slug
+              ? 'tenant'
+              : 'system';
+  const schedule = readGenerationSchedule(
+    findGenerationSchedulePath(argv.schedule, {
+      ...selected,
+      scope_kind: scopeKind,
+    })
+  );
+  const stored = normalizeEventScope(schedule.scope ?? { tier: 'public', scope_kind: 'system' });
+  const scopeKeys = [
+    'tier',
+    'tenant_slug',
+    'organization_id',
+    'project_id',
+    'mission_id',
+    'task_id',
+    'session_id',
+  ] as const;
+  if (
+    schedule.schedule_id !== argv.schedule ||
+    scopeKeys.some((key) => stored[key] !== selected[key])
+  )
+    throw new Error('[GENERATION_RESULT_UNAVAILABLE]');
+  const jobId = schedule.last_job_id;
+  if (argv.outcome && (!jobId || argv.jobId !== jobId))
+    throw new Error('[GENERATION_RESULT_CHANGED] Reload the schedule result');
+  return {
+    schedule_id: schedule.schedule_id,
+    job_id: jobId,
+    status: schedule.last_job_status ?? 'unrecorded',
+    ...(jobId
+      ? scopedCompletionFeedback({
+          terminal: schedule.last_job_status === 'succeeded' && Boolean(schedule.last_completed_at),
+          kind: 'generation',
+          id: schedule.schedule_id,
+          revision: jobId,
+          scope: selected,
+          argv: [
+            'pnpm',
+            'generation:schedule',
+            '--action',
+            'result',
+            '--schedule',
+            schedule.schedule_id,
+            '--job-id',
+            jobId,
+          ],
+          outcome: argv.outcome,
+        })
+      : {}),
+  };
+}
+
 export async function main(args: string[] = [], print: (value: unknown) => void = () => undefined) {
   const argv = await createStandardYargs(['node', 'run_generation_schedule', ...args])
-    .option('action', { type: 'string', choices: ['register', 'list', 'tick'], demandOption: true })
+    .option('action', {
+      type: 'string',
+      choices: ['register', 'list', 'tick', 'result'],
+      demandOption: true,
+    })
     .option('input', { alias: 'i', type: 'string' })
     .option('schedule', { type: 'string' })
+    .option('job-id', { type: 'string' })
+    .option('outcome', { type: 'string', choices: ['helpful', 'missed'] as const })
     .option('scope-kind', { type: 'string' })
     .option('tier', { type: 'string' })
     .option('tenant-slug', { type: 'string' })
@@ -110,6 +194,17 @@ export async function main(args: string[] = [], print: (value: unknown) => void 
     ...(argv.sessionId ? { session_id: String(argv.sessionId) } : {}),
   };
   const scope = Object.keys(scopeValues).length > 0 ? normalizeEventScope(scopeValues) : undefined;
+  if (argv.action === 'result') {
+    print(
+      readGenerationScheduleResult({
+        schedule: argv.schedule,
+        scope,
+        outcome: argv.outcome,
+        jobId: argv['job-id'],
+      })
+    );
+    return;
+  }
   const result = await runGenerationScheduleAction({
     action: String(argv.action),
     input: argv.input ? String(argv.input) : undefined,

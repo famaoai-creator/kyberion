@@ -105,7 +105,29 @@
       "properties": {
         "pipeline_template": { "type": "string", "minLength": 1 },
         "params_from_profile": { "type": "boolean" },
-        "profile_input": { "type": "string", "minLength": 1 }
+        "profile_input": { "type": "string", "minLength": 1 },
+        "reviewed_pipeline_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "output_directory_context_key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*_dir$"
+        },
+        "output_bindings": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*_path$" },
+          "additionalProperties": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" }
+        },
+        "require_selected_tenant": { "type": "boolean" },
+        "personal_artifact_inputs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*_(path|file)$" }
+        },
+        "profile_literals": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
       },
       "additionalProperties": false
     },
@@ -113,6 +135,36 @@
       "type": "object",
       "required": ["artifacts", "summary_format"],
       "properties": {
+        "aws_pricing": {
+          "type": "object",
+          "required": ["workload", "output"],
+          "properties": {
+            "workload": { "type": "string", "minLength": 1 },
+            "output": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "html_report": {
+          "type": "object",
+          "required": ["source", "output", "title", "subtitle"],
+          "properties": {
+            "source": { "type": "string", "minLength": 1 },
+            "output": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 },
+            "subtitle": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "json_required_fields": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*\\.json$" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          }
+        },
         "artifacts": {
           "type": "array",
           "minItems": 1,

@@ -21,8 +21,8 @@ import { appendJsonLine, writeJsonLines } from '../foundation/json.js';
 import { readJsonLinesBackward, streamJsonLines } from '../storage/jsonl-read.js';
 import { VETO_WINDOW_DECIDER } from '../governance/approval-veto-window.js';
 import type { AutonomousOpsGateResult } from '../governance/autonomous-ops-gate.js';
+import { dotOutcomesPromptLines } from './dot-outcomes.js';
 import type { ExecutionFeedbackOutcome } from '../knowledge/execution-feedback.js';
-import type { MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
 import { judgmentCanonicalHash } from '../organization/judgment-precedents.js';
 import type { SemanticJudgmentUsage } from '../organization/semantic-judgment.js';
 import {
@@ -245,7 +245,7 @@ function recentApprovedPrecedents(
   c: DotCharter,
   deps: Pick<DotSemanticLoopDeps, 'rootDir' | 'now'>
 ): Array<{ ref: string; summary: string }> {
-  return readDotFeedback(c.dot_id, deps)
+  return readDotFeedback(c.dot_id, { ...deps, scope: c.scope })
     .filter((row) => row.outcome === 'approved')
     .slice(-10)
     .reverse()
@@ -294,7 +294,10 @@ export async function observeLiveDotProposals(
       now: nowFn,
       charter,
     });
-  const feedbackLines = dotFeedbackPromptLines(charter.dot_id, deps, 10);
+  const feedbackLines = [
+    ...dotFeedbackPromptLines(charter.dot_id, { ...deps, scope: charter.scope }, 10),
+    ...dotOutcomesPromptLines(charter, { rootDir: deps.rootDir, now: nowFn }).slice(1),
+  ];
   const signalLines = dotSignalStatusLines(charter, deps).slice(0, 10);
   const precedents = recentApprovedPrecedents(charter, deps);
   const scopeHash = judgmentCanonicalHash(charter.scope);
@@ -509,30 +512,21 @@ async function emitDistillFeedbackDefault(input: {
   correction: string;
   scope: DotCharter['scope'];
 }): Promise<void> {
-  const { recordExecutionFeedback, materializeExecutionFeedbackCandidate } =
-    await import('../knowledge/execution-feedback.js');
-  const scope: MemoryScopeEnvelope = {
-    tier: input.scope.tier,
-    ...(input.scope.tenant_slug ? { tenant_slug: input.scope.tenant_slug } : {}),
-    ...(input.scope.organization_id ? { organization_id: input.scope.organization_id } : {}),
-    ...(input.scope.project_id ? { project_id: input.scope.project_id } : {}),
-  };
-  const feedback = recordExecutionFeedback({
-    scenario_id: `dot-semantic-judgment:${input.dot_id}`,
-    intent_id: input.action_id,
-    correlation_id: input.action_ref,
-    surface: 'dot',
-    outcome: input.outcome,
-    comment: input.comment,
-    correction: input.correction,
-    source: 'operator',
-    scope,
-  });
-  materializeExecutionFeedbackCandidate({
-    feedback,
-    procedureId: `dot-semantic-judgment:${input.dot_id}`,
-    scope,
-  });
+  const { submitExecutionFeedback } = await import('../knowledge/execution-feedback.js');
+  submitExecutionFeedback(
+    {
+      scenario_id: `dot-semantic-judgment:${input.dot_id}`,
+      intent_id: input.action_id,
+      correlation_id: input.action_ref,
+      surface: 'dot',
+      outcome: input.outcome,
+      comment: input.comment,
+      correction: input.correction,
+      source: 'operator',
+      scope: input.scope,
+    },
+    { procedureId: `dot-semantic-judgment:${input.dot_id}` }
+  );
 }
 
 export function latestReconciliationsByRef(
@@ -557,7 +551,7 @@ export async function reconcileDotSemanticFeedback(
 ): Promise<DotSemanticReconciliationRow[]> {
   const judgments = readDotSemanticJudgmentLedger(charter, deps);
   if (judgments.length === 0) return [];
-  const feedbackRows = readDotFeedback(charter.dot_id, deps);
+  const feedbackRows = readDotFeedback(charter.dot_id, { ...deps, scope: charter.scope });
   if (feedbackRows.length === 0) return [];
   const latestByRef = new Map<string, DotSemanticReconciliationRow>(
     readDotSemanticReconciliations(charter, deps).map((row) => [row.action_ref, row])
@@ -711,7 +705,7 @@ export function dotSemanticJudgmentMetrics(
   };
   const ledger = readDotSemanticJudgmentLedger(charter, deps);
   const reconciled = latestReconciliationsByRef(readDotSemanticReconciliations(charter, deps));
-  const feedback = readDotFeedback(charter.dot_id, deps);
+  const feedback = readDotFeedback(charter.dot_id, { ...deps, scope: charter.scope });
   const outcomes = [
     ...streamJsonLines<DotOutcomeRow>(ledgerAbs(charter, DOT_OUTCOMES_FILE, deps.rootDir), {
       onMalformed: 'skip',

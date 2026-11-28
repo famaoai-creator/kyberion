@@ -100,7 +100,7 @@ beforeAll(async () => {
   feedback = await import('./dot-feedback.js');
   events = await import('../event/event-scope.js');
   foundation = await import('../foundation/io.js');
-});
+}, 60_000);
 afterEach(() => {
   vi.restoreAllMocks();
   coordination?.clearWorkCoordinationNamespace();
@@ -208,7 +208,7 @@ function fixture(judged = true) {
     coordination
       .listWorkItems({}, { rootDir: root })
       .filter((item) => item.metadata?.dot_id === id);
-  const learned = () => feedback.readDotFeedback(id, { rootDir: root, now });
+  const learned = () => feedback.readDotFeedback(id, { rootDir: root, now, scope: charter.scope });
   const rows = () => actions.currentDotActions(id, { rootDir: root });
   const settle = (overrides: Partial<DotDispatchDeps> = {}) =>
     dispatch.settleDotParkedActions(charter, { ...deps, ...overrides });

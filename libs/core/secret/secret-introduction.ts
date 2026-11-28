@@ -537,8 +537,14 @@ export async function applySecretIntroduction(
 }
 
 /** Report which governed suffixes are present (never returns values). */
-export function describeIntroductionReadiness(serviceId: string): SecretIntroductionReadiness {
-  const identities = listServiceSecretIdentities(serviceId);
+export function describeIntroductionReadiness(
+  serviceId: string,
+  secretKey?: string
+): SecretIntroductionReadiness {
+  const selectedKey = secretKey?.toUpperCase();
+  const identities = listServiceSecretIdentities(serviceId).filter(
+    (identity) => !selectedKey || identity.secretKey === selectedKey
+  );
   const rows = identities.map((identity) => {
     let present = false;
     try {

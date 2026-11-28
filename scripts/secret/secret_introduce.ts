@@ -261,10 +261,10 @@ async function runSecretCliImpl(
 
   if (verb === 'status') {
     const serviceId = positional[0];
-    if (!serviceId) {
-      throw new ScriptExitError(1, 'Usage: kyberion secret status <serviceId>');
+    if (!serviceId || positional.length > 2) {
+      throw new ScriptExitError(1, 'Usage: kyberion secret status <serviceId> [secretKey]');
     }
-    const readiness = describeIntroductionReadiness(serviceId);
+    const readiness = describeIntroductionReadiness(serviceId, positional[1]);
     const result = {
       ...readiness,
       checks: {
@@ -295,7 +295,7 @@ async function runSecretCliImpl(
     1,
     'Usage: kyberion secret <introduce|status|apply> ...\n' +
       '  introduce <serviceId> <secretKey> [--from-file PATH] [--reason TEXT] [--no-auto-approve]\n' +
-      '  status <serviceId>\n' +
+      '  status <serviceId> [secretKey]\n' +
       '  apply <approvalId> [--from-file PATH]'
   );
 }

@@ -532,6 +532,10 @@ export interface DotFollowupRow {
 
 /** DL-08: a normalized inbound event, as stored in `events.jsonl`. */
 export interface DotInboundEvent {
+  /** Selected by local Ask routing; external events do not carry a target Dot. */
+  target_dot_id?: string;
+  /** Opaque binding to a verified local Ask requester. */
+  requester_binding?: string;
   /** Set from trusted collector scope; never from an external payload. */
   project_id?: string;
   event_id: string;

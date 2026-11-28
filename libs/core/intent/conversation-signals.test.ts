@@ -33,9 +33,24 @@ describe('conversation signal ledger', () => {
 
   it('joins guidance attempts to the latest follow-up within the report window', () => {
     const now = new Date('2026-10-05T10:00:00Z');
-    recordConversationSignal({ kind: 'guidance_offered', correlationId: 'a', now });
-    recordConversationSignal({ kind: 'guidance_offered', correlationId: 'a', now });
-    recordConversationSignal({ kind: 'guidance_offered', correlationId: 'b', now });
+    recordConversationSignal({
+      kind: 'guidance_offered',
+      correlationId: 'a',
+      detail: { topic: 'conversation' },
+      now,
+    });
+    recordConversationSignal({
+      kind: 'guidance_offered',
+      correlationId: 'a',
+      detail: { topic: 'conversation' },
+      now,
+    });
+    recordConversationSignal({
+      kind: 'guidance_offered',
+      correlationId: 'b',
+      detail: { topic: 'recovery' },
+      now,
+    });
     recordConversationSignal({ kind: 'guidance_offered', correlationId: 'c', now });
     for (const [correlationId, outcome] of [
       ['a', 'error'],
@@ -51,12 +66,29 @@ describe('conversation signal ledger', () => {
         now,
       });
     }
-    expect(summarizeConversationSignals(listConversationSignals()).guidance).toEqual({
+    const summary = summarizeConversationSignals(listConversationSignals());
+    expect(summary.guidance).toEqual({
       offered: 3,
       followed_up: 3,
       response_returned: 1,
       input_pending: 1,
       approval_pending: 1,
+    });
+    expect(summary.guidance_by_topic).toEqual({
+      conversation: {
+        offered: 1,
+        followed_up: 1,
+        response_returned: 1,
+        input_pending: 0,
+        approval_pending: 0,
+      },
+      recovery: {
+        offered: 1,
+        followed_up: 1,
+        response_returned: 0,
+        input_pending: 1,
+        approval_pending: 0,
+      },
     });
   });
 

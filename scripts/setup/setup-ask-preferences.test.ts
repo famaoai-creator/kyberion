@@ -20,7 +20,11 @@ vi.mock('@agent/core/scope-context', async (load) => ({
   currentScope: () => fixture.scope,
 }));
 
-import { recordSetupAskPreference, setupAskFeedbackActions } from './setup-ask-preferences.js';
+import {
+  completedGuidanceFeedback,
+  recordSetupAskPreference,
+  setupAskFeedbackActions,
+} from './setup-ask-preferences.js';
 import { resolveSetupAskGuidanceWithJudgment } from './setup-ask-judgment.js';
 
 const question = 'Kyberion を通して会話するには？';
@@ -116,7 +120,6 @@ it('rejects incomplete feedback and feedback submitted by agent sessions', () =>
 
 it('counts each correlated attempt once and uses its latest evaluation', async () => {
   const helpful = 'guide feedback conversation: channel helpful';
-  const missed = 'guide feedback conversation: channel missed';
   setupAskFeedbackActions('conversation', 'guidance:first');
   setupAskFeedbackActions('conversation', 'guidance:second');
   expect(recordSetupAskPreference(helpful, 'guidance:first')).toMatchObject({
@@ -125,12 +128,30 @@ it('counts each correlated attempt once and uses its latest evaluation', async (
   });
   expect(recordSetupAskPreference(helpful, 'guidance:first')?.ok).toBe(true);
   expect((await resolveSetupAskGuidanceWithJudgment(question))?.recommended).toBeUndefined();
-  expect(recordSetupAskPreference(helpful, 'guidance:second')?.ok).toBe(true);
+  const receipt = recordSetupAskPreference(helpful, 'guidance:second');
+  expect(receipt?.ok).toBe(true);
   expect((await resolveSetupAskGuidanceWithJudgment(question))?.recommended?.domain).toBe(
     'channel'
   );
-  expect(recordSetupAskPreference(missed, 'guidance:second')?.ok).toBe(true);
+  const correction = receipt && 'change_feedback' in receipt ? receipt.change_feedback : undefined;
+  expect(correction?.[3]).toBe('guide feedback conversation: channel missed');
+  expect(recordSetupAskPreference(correction![3]!, correction![5])?.ok).toBe(true);
   expect((await resolveSetupAskGuidanceWithJudgment(question))?.recommended).toBeUndefined();
+});
+
+it('retrieves feedback actions after the user leaves the CLI guide', () => {
+  const id = 'guidance:alternate';
+  setupAskFeedbackActions('conversation', id);
+  for (const route of ['channel', 'coordination']) {
+    const lookup = `guide actions conversation: ${route}`;
+    expect(recordSetupAskPreference(lookup, id)).toMatchObject({
+      ok: true,
+      feedback_actions: {
+        helpful: expect.arrayContaining([`guide feedback conversation: ${route} helpful`, id]),
+      },
+    });
+    expect(recordSetupAskPreference(lookup, 'guidance:unissued')?.ok).toBe(false);
+  }
 });
 
 it('offers runnable feedback actions for the scoped operator and omits them for agents', () => {
@@ -382,4 +403,23 @@ it('leaves choices open when the current question negates the stored preference'
   );
   expect(guidance?.recommended).toBeUndefined();
   expect(guidance?.explanation?.decision).toBe('negated_request');
+});
+
+it('only offers reply feedback for a valid conversation receipt in the current scope', () => {
+  const id = 'guidance:reply';
+  expect(completedGuidanceFeedback('conversation', 'conversation', id)).toBeUndefined();
+  setupAskFeedbackActions('recovery', id);
+  expect(completedGuidanceFeedback('recovery', 'surface', id)?.helpful).toContain(
+    'guide feedback recovery: surface helpful'
+  );
+  expect(completedGuidanceFeedback('conversation', 'conversation', id)).toBeUndefined();
+  setupAskFeedbackActions('conversation', id, 'channel');
+  expect(completedGuidanceFeedback('conversation', 'conversation', id)?.helpful).toContain(
+    'guide feedback conversation: conversation helpful'
+  );
+  fixture.scope = { tier: 'personal' };
+  expect(completedGuidanceFeedback('conversation', 'conversation', id)).toBeUndefined();
+  fixture.scope = { tier: 'public' };
+  recordSetupAskPreference('guide preference conversation: off');
+  expect(completedGuidanceFeedback('conversation', 'conversation', id)).toBeUndefined();
 });

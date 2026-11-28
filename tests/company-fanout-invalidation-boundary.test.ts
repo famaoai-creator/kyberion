@@ -33,6 +33,7 @@ const NEEDS_YOU_MUTATIONS = [
   'markInboxEntry',
   'acceptInboxEntryWithHumanReceipt',
   'reviewDeliverable',
+  'applyWorkflowDisposition',
   'findHygieneInquiry',
 ];
 const MUTATION_RE = new RegExp(`\\b(${NEEDS_YOU_MUTATIONS.join('|')})\\s*\\(`);
@@ -119,6 +120,7 @@ describe('company fan-out invalidation boundary', () => {
         `${API_DIR}/memory-queue/[id]/route.ts`,
         `${API_DIR}/outcomes/[id]/route.ts`,
         `${API_DIR}/hygiene/[id]/route.ts`,
+        `${API_DIR}/ops/workitems/[id]/disposition/route.ts`,
       ])
     );
     expect(

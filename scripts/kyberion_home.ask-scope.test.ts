@@ -113,6 +113,7 @@ describe('CLI ask scope and source correlation', () => {
     ['operations', '組織の定期オペレーションの実行履歴を見るには？'],
     ['project', '既存プロジェクトの状態を確認する方法は？'],
     ['track', 'プロジェクトのTrackで次のゲートと必要な成果物を確認するには？'],
+    ['track', 'トラックをどう使えばいいですか？'],
     ['mission', '既存ミッションを再開する前に次の手順を確認したい'],
     ['workitem', '既存WorkItemの担当と引き継ぎ状況を確認する方法は？'],
     ['artifact', 'ミッションの成果物とレビュー・配布状況を見るには？'],
@@ -253,13 +254,17 @@ describe('CLI ask scope and source correlation', () => {
       next.argv[next.message_arg_index] = 'Hello';
       const reply = await ask(next.argv.slice(2));
       expect(reply.text).toBe('Recorded.');
-      await expect(
-        ask(first.feedback_actions.conversation.helpful.slice(2))
-      ).resolves.toMatchObject({
+      const terminalOutput: unknown[] = [];
+      await main([...next.argv.slice(2), '--locale', 'ja'], (value) => terminalOutput.push(value));
+      expect(terminalOutput.join('\n')).toMatch(
+        /Recorded\.[\s\S]*この案内は役立ちましたか？[\s\S]*役立った[\s\S]*合わなかった/u
+      );
+      await expect(ask(reply.feedback_actions.helpful.slice(2))).resolves.toMatchObject({
         ok: true,
         correlation_id: first.correlation_id,
         learning: { evaluated_attempts: 1, suggested_route: null, source: null },
       });
+      expect((await ask(next.argv.slice(2))).feedback_actions).toBeUndefined();
 
       const second = await ask(question);
       expect(second.recommended).toBeUndefined();
@@ -335,6 +340,50 @@ describe('CLI ask scope and source correlation', () => {
     }
   });
 
+  it('includes an operator-selected targeted repair action with the recovery correlation ID', async () => {
+    const output: unknown[] = [];
+    await main(['ask', '一時停止して安全に再開するには？', '--json'], (value) =>
+      output.push(value)
+    );
+    const guide = JSON.parse(output.join('\n'));
+    expect(guide.follow_up).toEqual({
+      domain: 'surface',
+      surface_arg_index: 5,
+      argv: [
+        'pnpm',
+        'surfaces',
+        'repair',
+        '--',
+        '--surface',
+        'SURFACE_ID',
+        '--guidance-id',
+        guide.correlation_id,
+      ],
+    });
+    expect(guide.follow_ups).toEqual([
+      guide.follow_up,
+      {
+        domain: 'mission',
+        mission_arg_index: 3,
+        argv: ['pnpm', 'mission', 'resume', 'MISSION_ID', '--guidance-id', guide.correlation_id],
+      },
+      {
+        domain: 'track',
+        track_arg_index: 4,
+        argv: [
+          'pnpm',
+          'project',
+          'track',
+          'resume',
+          'TRACK_ID',
+          '--guidance-id',
+          guide.correlation_id,
+        ],
+      },
+    ]);
+    expect(mocks.conversation).not.toHaveBeenCalled();
+  });
+
   it.each(['What is a Track?', 'Trackとは何ですか？'])(
     'returns the glossary reference for %s',
     async (text) => {
@@ -401,16 +450,18 @@ describe('CLI ask scope and source correlation', () => {
     }
   );
 
-  it('passes the returned scoped feedback record unchanged into candidate materialization', async () => {
+  it('returns the improvement result from the shared conversation intake', async () => {
     mocks.scope = organizationScope;
-    const record = {
-      feedback_id: 'synthetic',
-      scope: organizationScope,
-      correlation_id: 'source-1',
-    };
-    mocks.conversation.mockResolvedValue({ text: 'Recorded.', executionFeedbackRecord: record });
-    await main(['ask', 'feedback use-case-synthetic: dissatisfied', '--json']);
-    expect(mocks.materialize).toHaveBeenCalledWith({ feedback: record });
+    const improvement = { candidate: { candidate_id: 'existing' } };
+    mocks.conversation.mockResolvedValue({
+      text: 'Recorded.',
+      executionFeedbackImprovement: improvement,
+    });
+    const output: unknown[] = [];
+    await main(['ask', 'feedback use-case-synthetic: dissatisfied', '--json'], (v) =>
+      output.push(v)
+    );
+    expect(JSON.parse(String(output[0])).improvement).toEqual(improvement);
   });
 
   it('records scoped feedback and a review-only learning candidate through the real entrypoint', async () => {
@@ -422,7 +473,6 @@ describe('CLI ask scope and source correlation', () => {
       '@agent/core/execution-feedback'
     );
     mocks.conversation.mockImplementation(actualConversation.runSurfaceMessageConversation);
-    mocks.materialize.mockImplementation(actualFeedback.materializeExecutionFeedbackCandidate);
     const output: unknown[] = [];
     try {
       await main(
@@ -508,6 +558,14 @@ describe('CLI ask scope and source correlation', () => {
     );
     const { dotIntake } = JSON.parse(String(output[0]));
     expect(dotIntake).toMatchObject({ status: 'accepted', dot_id: 'org-a-intake' });
+    expect(dotIntake.status_argv).toEqual([
+      'pnpm',
+      'kyberion',
+      'dot',
+      'intake',
+      'org-a-intake',
+      dotIntake.event_id,
+    ]);
     const events = readDotInboundEvents('synthetic-ask', { rootDir: ASK_ROOT });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({

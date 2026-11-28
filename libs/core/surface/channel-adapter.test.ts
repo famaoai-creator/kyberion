@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ appendDotInboxEntry: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  appendDotInboxEntry: vi.fn(),
+  recordFeedback: vi.fn(),
+  submitFeedback: vi.fn(),
+}));
 // The wake lane is a durable runtime file — runChannelTurn's emit is asserted
 // through the mock instead of leaking rows into the real inbox during tests.
 vi.mock('../dot/dot-inbox.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../dot/dot-inbox.js')>()),
   appendDotInboxEntry: mocks.appendDotInboxEntry,
+}));
+
+vi.mock('../knowledge/execution-feedback.js', async (load) => ({
+  ...(await load<typeof import('../knowledge/execution-feedback.js')>()),
+  recordExecutionFeedback: mocks.recordFeedback,
+  submitExecutionFeedback: mocks.submitFeedback,
 }));
 
 import {
@@ -522,4 +532,36 @@ describe('runChannelTurn', () => {
     expect(sent[0]).not.toContain('service_change');
     expect(result.text).toBe(sent[0]);
   });
+});
+
+it('binds a shared chat rating to the original sender and thread before recording it', async () => {
+  const replyId = '3ed71e20-c4d4-4cae-b905-0dab2bf78ce2';
+  const send = vi.fn();
+  const adapter = { channel: 'slack' as const, actorId: 'alice', send };
+  const input = { text: 'Question', channel: 'room', threadTs: 'thread', locale: 'en' as const };
+  const conversation = vi.fn(() => ({
+    text: 'Reply',
+    a2uiMessages: [],
+    a2aMessages: [],
+    delegationResults: [],
+    approvalRequests: [],
+  }));
+  mocks.recordFeedback.mockReturnValueOnce({ feedback_id: replyId });
+  await runChannelTurn(adapter, input, conversation);
+  expect(send.mock.calls[0]?.[0].text).toContain(`feedback satisfied ${replyId}`);
+  const receipt = { ...mocks.recordFeedback.mock.lastCall?.[0], feedback_id: replyId };
+  const persisted = vi.fn();
+  mocks.submitFeedback.mockImplementation((feedback, _review, check) => {
+    check([receipt]);
+    persisted(feedback);
+  });
+  const rating = { ...input, text: `feedback satisfied ${replyId}` };
+  await runChannelTurn({ ...adapter, actorId: 'bob' }, rating, conversation);
+  await runChannelTurn(adapter, { ...rating, threadTs: 'other-thread' }, conversation);
+  expect(persisted).not.toHaveBeenCalled();
+  await runChannelTurn(adapter, rating, conversation);
+  expect(persisted).toHaveBeenCalledWith(
+    expect.objectContaining({ outcome: 'satisfied', correlation_id: replyId })
+  );
+  expect(conversation).toHaveBeenCalledTimes(1);
 });

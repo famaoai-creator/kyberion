@@ -137,7 +137,7 @@ export function recordDotApprovalFeedback(
   outcome: DotFeedbackOutcome,
   deps: DotFeedbackDeps
 ): void {
-  if (hasDotFeedbackFor(charter.dot_id, row.action_ref, deps)) return;
+  if (hasDotFeedbackFor(charter.dot_id, row.action_ref, { ...deps, scope: charter.scope })) return;
   const decidedBy = approval?.decidedBy;
   recordDotFeedback(
     {
@@ -152,7 +152,7 @@ export function recordDotApprovalFeedback(
         ? { note: JSON.stringify(approval.changeRequest).slice(0, 300) }
         : {}),
     },
-    deps
+    { ...deps, scope: charter.scope }
   );
 }
 

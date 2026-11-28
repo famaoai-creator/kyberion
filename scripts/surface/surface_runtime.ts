@@ -2,6 +2,9 @@
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { resolveLocale } from '@agent/core/locale';
+import { feedbackCommands } from '../setup/setup-ask-preferences.js';
+import { formatCompletedGuidanceFeedback } from '../setup/setup-ask-output.js';
 import { createStandardYargs } from '@agent/core/cli-utils';
 import {
   loadSurfaceEnablementOverrides,
@@ -873,7 +876,7 @@ function formatSurfaceSetupReport(report: Awaited<ReturnType<typeof setupSurface
   return lines.join('\n');
 }
 
-async function repairSurfaceById(surfaceId: string, manifestPath: string) {
+async function repairSurfaceById(surfaceId: string, manifestPath: string, verifyRecovery = false) {
   const manifest = loadSurfaceManifest(manifestPath);
   const definition = manifest.surfaces.find((entry) => entry.id === surfaceId);
   if (!definition) {
@@ -917,6 +920,7 @@ async function repairSurfaceById(surfaceId: string, manifestPath: string) {
     const started = await startSurfaceById(surfaceId, manifestPath);
     return {
       ...started,
+      ...(verifyRecovery ? { prior_health: health.status } : {}),
       repairHint:
         health.status === 'healthy'
           ? 'already healthy before repair'
@@ -945,8 +949,19 @@ async function repairSurfaceById(surfaceId: string, manifestPath: string) {
   const restarted = await startSurfaceById(surfaceId, manifestPath);
   return {
     ...restarted,
+    ...(verifyRecovery ? { prior_health: health.status } : {}),
     repairHint: `restarted after ${health.detail}`,
   };
+}
+
+export async function verifyGuidedSurfaceRecovery(
+  status: string,
+  probe: () => Promise<{ status: string }>,
+  priorHealth?: string
+) {
+  if (status === 'already_healthy' || priorHealth === 'healthy') return 'already_healthy';
+  if (status === 'started' && (await probe()).status === 'healthy') return 'recovered';
+  return 'not_verified';
 }
 
 async function repairSurfaces(manifestPath: string, surfaceId?: string) {
@@ -1191,6 +1206,7 @@ const main = async (args: string[] = [], options: { dryRun?: boolean; check?: bo
       required: true,
     })
     .option('surface', { type: 'string' })
+    .option('guidance-id', { type: 'string' })
     .option('manifest', { type: 'string', default: surfaceManifestPath() })
     .option('cleanup', { type: 'boolean', default: false })
     .option('kind', { type: 'string', choices: ['ui', 'service', 'gateway'] })
@@ -1235,9 +1251,41 @@ const main = async (args: string[] = [], options: { dryRun?: boolean; check?: bo
     case 'setup':
       result = await setupSurfaces();
       break;
-    case 'repair':
-      result = await repairSurfaces(manifestPath, argv.surface as string | undefined);
+    case 'repair': {
+      const surfaceId = argv.surface;
+      const guidanceId = argv['guidance-id']?.trim();
+      if (guidanceId && !surfaceId) throw new Error('--guidance-id requires a targeted --surface');
+      if (!surfaceId || !guidanceId) {
+        result = await repairSurfaces(manifestPath, surfaceId);
+        break;
+      }
+      const repaired = await repairSurfaceById(surfaceId, manifestPath, true);
+      const recoveryVerification = await verifyGuidedSurfaceRecovery(
+        repaired.status,
+        async () => {
+          const definition = loadSurfaceManifest(manifestPath).surfaces.find(
+            ({ id }) => id === surfaceId
+          );
+          return definition
+            ? probeSurfaceHealth(normalizeSurfaceDefinition(definition))
+            : { status: 'unknown' };
+        },
+        'prior_health' in repaired ? repaired.prior_health : undefined
+      );
+      const feedbackActions =
+        recoveryVerification === 'recovered' && /^guidance:[a-f0-9-]{36}$/u.test(guidanceId)
+          ? feedbackCommands('recovery', 'surface', guidanceId)
+          : undefined;
+      result = {
+        ...repaired,
+        recovery_verification: recoveryVerification,
+        ...(recoveryVerification === 'not_verified'
+          ? { next_command: 'pnpm surfaces status' }
+          : {}),
+        feedback_actions: feedbackActions,
+      };
       break;
+    }
     case 'enable':
       if (!argv.surface) throw new Error('--surface is required for enable');
       result = await enableSurfaceById(argv.surface as string, manifestPath);
@@ -1286,7 +1334,17 @@ export const runSurfaceRuntime = defineScript({
       print(formatSurfaceSetupReport(result as Awaited<ReturnType<typeof setupSurfaces>>));
     else if (!json && typeof result === 'object' && result !== null && 'diagnostics' in result)
       print(formatSurfaceStatus(result as Awaited<ReturnType<typeof statusSurfaces>>));
-    else print(result);
+    else if (
+      !json &&
+      typeof result === 'object' &&
+      result !== null &&
+      'feedback_actions' in result
+    ) {
+      const { feedback_actions, ...displayResult } = result;
+      print(displayResult);
+      const actions = feedback_actions as ReturnType<typeof feedbackCommands> | undefined;
+      if (actions) print(formatCompletedGuidanceFeedback(actions, resolveLocale()));
+    } else print(result);
     return result;
   },
 });

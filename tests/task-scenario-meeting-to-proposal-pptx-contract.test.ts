@@ -29,9 +29,11 @@ describe('meeting-to-proposal-pptx TaskScenario contract', () => {
       repeat_run: {
         pipeline_template: 'knowledge/product/pipeline-templates/meeting-to-pptx-workflow.json',
         params_from_profile: true,
+        require_selected_tenant: true,
+        personal_artifact_inputs: ['meeting_notes_file'],
       },
       result: {
-        artifacts: ['proposal-deck.pptx', 'deck-brief.json'],
+        artifacts: ['proposal-deck.pptx', 'deck-brief.json', 'presentation-approval-gate.json'],
       },
       approval_boundary: {
         required_for: ['send_external', 'finalize_deck'],

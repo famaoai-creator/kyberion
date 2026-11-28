@@ -19,11 +19,54 @@ describe('ask lifecycle guidance and bounded judgment', () => {
   it.each([
     ['Kyberion 本体と話すには？', 'conversation'],
     ['チームのチャットで話すには？', 'channel'],
+    ['成果物をどこで確認すればいいですか？', 'artifact'],
     ['別のエージェントや Kyberion と連携するには？', 'coordination'],
   ])('resolves a named choice without judgment (%s)', async (text, domain) => {
     expect((await resolveSetupAskGuidanceWithJudgment(text))?.routes[0]?.id).toBe(domain);
     expect(mocks.ready).not.toHaveBeenCalled();
     expect(mocks.assist).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'パイプラインの実行結果を確認するには？',
+      'pipeline',
+      'pnpm pipeline --result <run-id> --json',
+    ],
+    ['WorkItem の担当と引き継ぎを確認するには？', 'workitem', 'pnpm kyberion work list-items'],
+  ])('offers a direct read command first for %s', async (text, domain, command) => {
+    const route = (await resolveSetupAskGuidanceWithJudgment(text))?.routes[0];
+    expect(route?.id).toBe(domain);
+    expect(route?.inspection_commands[0]).toContain(command);
+    expect(mocks.assist).not.toHaveBeenCalled();
+  });
+
+  it('opens the organization solution portfolio for an overview and keeps a single solution project in project guidance', async () => {
+    const portfolio =
+      await resolveSetupAskGuidanceWithJudgment('組織のソリューション一覧を見るには？');
+    expect(portfolio?.routes[0]).toMatchObject({
+      id: 'portfolio',
+      inspection_commands: expect.arrayContaining([
+        expect.stringContaining('pnpm organization status'),
+      ]),
+    });
+    const project =
+      await resolveSetupAskGuidanceWithJudgment('組織のソリューションプロジェクトを作るには？');
+    expect(project?.routes[0]?.id).toBe('project');
+    expect(mocks.assist).not.toHaveBeenCalled();
+  });
+
+  it('finds the reviewed TaskScenario by its catalog prompt without executing it', async () => {
+    const guidance = await resolveSetupAskGuidanceWithJudgment(
+      '問い合わせの見込み度と返信案を作ってもらう方法を教えて'
+    );
+    expect(guidance?.routes[0]?.inspection_commands).toContain(
+      'pnpm task:run sales-inbound-response --dry-run'
+    );
+    expect(mocks.assist).not.toHaveBeenCalled();
+    expect(
+      await resolveSetupAskGuidanceWithJudgment('問い合わせの見込み度と返信案を作って')
+    ).toBeUndefined();
   });
 
   it('keeps all choices without a hint or configured calibration', async () => {

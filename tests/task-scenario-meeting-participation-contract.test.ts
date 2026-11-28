@@ -33,8 +33,9 @@ describe('meeting-participation-request TaskScenario contract', () => {
         required_params: ['meeting_url', 'meeting_role_boundary', 'meeting_purpose'],
       },
       repeat_run: {
-        pipeline_template: 'knowledge/product/pipeline-templates/meeting-proxy-workflow.json',
+        pipeline_template: 'knowledge/product/pipeline-templates/meeting-participation-brief.json',
         params_from_profile: true,
+        output_bindings: { brief_path: 'meeting-participation-brief.json' },
       },
       approval_boundary: {
         required_for: ['speak_in_meeting', 'share_summary_externally', 'send_followup'],

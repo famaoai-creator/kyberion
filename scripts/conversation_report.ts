@@ -54,11 +54,12 @@ export function formatConversationReport(summary: ConversationSignalSummary, day
     lines.push(`Clarification: ${asked} asked, ${abandoned} unanswered after 24 h (${rate})`);
   }
 
-  if (summary.guidance) {
-    const { offered, followed_up, response_returned, input_pending, approval_pending } =
-      summary.guidance;
+  const guidanceRows = Object.entries(summary.guidance_by_topic ?? {});
+  if (summary.guidance) guidanceRows.unshift(['', summary.guidance]);
+  for (const [topic, counts] of guidanceRows) {
+    const { offered, followed_up, response_returned, input_pending, approval_pending } = counts;
     lines.push(
-      `Guidance: ${offered} offered, ${followed_up} followed up, ${response_returned} latest replies returned, ${input_pending} awaiting input, ${approval_pending} awaiting approval`
+      `Guidance${topic ? ` (${topic})` : ''}: ${offered} offered, ${followed_up} followed up, ${response_returned} latest replies returned, ${input_pending} awaiting input, ${approval_pending} awaiting approval`
     );
   }
 

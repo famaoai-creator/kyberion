@@ -42,7 +42,14 @@
       "produces": { "channel": "digest_markdown", "type": "WeeklyDigestMarkdown" },
       "params": {
         "instruction": "以下の入力をもとに、週次エグゼクティブダイジェストを Markdown で作成してください。\n\n必須セクション:\n# Weekly Executive Digest\n## 今週の重要変化\n## 滞留している意思決定\n## 顧客・営業\n## 開発・運用\n## リスク\n## 今週やるべきこと Top 5\n\n要件:\n- 事実と推測を分ける\n- 外部共有前に確認が必要な点を明確化する\n- 週次の確認対象が分かるように簡潔にまとめる",
-        "context": ["{{mission_id}}", "{{project_name}}", "{{digest_input}}"]
+        "context": [
+          "{{mission_id}}",
+          "{{project_name}}",
+          "{{target_projects}}",
+          "{{metrics_of_interest}}",
+          "{{red_flag_thresholds}}",
+          "{{digest_input}}"
+        ]
       }
     },
     {

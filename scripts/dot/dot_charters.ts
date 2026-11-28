@@ -1,3 +1,4 @@
+import { currentScope } from '@agent/core/scope-context';
 /**
  * scripts/dot/dot_charters.ts — resident-agent ('dot') charter commands.
  *
@@ -24,6 +25,8 @@
  * role and heartbeat uniqueness before flipping status.
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
+import { resolveAskRequesterBinding } from '../lib/operator-ask-scope.js';
 import { hasCliFlag, cliOptionValue, cliPositionals } from '@agent/core/cli-guard';
 import {
   findDotCharter,
@@ -43,9 +46,22 @@ import {
   readDotAutonomyShadow,
   readDotAutonomyState,
 } from '@agent/core/dot/dot-autonomy';
-import { dotOutcomeStats, readDotOutcomes } from '@agent/core/dot/dot-outcomes';
-import { readDotWorkResults, requestDotWorkItemRelease } from '@agent/core/dot/dot-executor';
-import { ingestLocalEvent, loadEventIntakePolicy } from '@agent/core/dot/dot-event-intake';
+import {
+  dotOutcomeFeedbackScenario,
+  dotOutcomeStats,
+  readDotOutcomes,
+} from '@agent/core/dot/dot-outcomes';
+import {
+  isTerminalWorkResult,
+  readDotWorkResults,
+  requestDotWorkItemRelease,
+} from '@agent/core/dot/dot-executor';
+import {
+  dotEventVisibleToCharter,
+  ingestLocalEvent,
+  loadEventIntakePolicy,
+  readDotInboundEvents,
+} from '@agent/core/dot/dot-event-intake';
 import { describeDotIntakePlan, type DotIntakePlan } from '@agent/core/dot/dot-intake-plan';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { safeReadFile } from '@agent/core/secure-io';
@@ -65,7 +81,13 @@ import { migrateLegacyDotState } from '@agent/core/dot/dot-state-paths';
 import { migrateLegacyDotActions, observeDotActions } from '@agent/core/dot/dot-action-ledger';
 import { dotTokensUsedToday, readScopedDotWakeLedger } from '@agent/core/dot/dot-runtime';
 import { appendDotInboxEntry, dotPreparationIntentPayload } from '@agent/core/dot/dot-inbox';
-import { resolveCliApprovalRequester } from '@agent/core/governance/cli-operator-principal';
+import { submitExecutionFeedback } from '@agent/core/execution-feedback';
+import { shellQuoteArg } from '@agent/core/organization/tenant-governance';
+import {
+  detectCliAgentPrincipal,
+  resolveCliOperatorIdentity,
+  resolveCliApprovalRequester,
+} from '@agent/core/governance/cli-operator-principal';
 import {
   dotDelegationCapacity,
   readDotSignalTriage,
@@ -106,6 +128,7 @@ const SUBCOMMANDS = [
   'kr',
   'autonomy',
   'outcomes',
+  'feedback',
   'work',
   'event',
   'intake',
@@ -448,7 +471,9 @@ function reportStatus(argv: string[]) {
         ...(entry.charter.notification.signal_alerts?.mode
           ? { signal_triage: asCharter(entry.charter, () => readDotSignalTriage(entry.charter)) }
           : {}),
-        recent_feedback: dotFeedbackPromptLines(entry.charter.dot_id),
+        recent_feedback: dotFeedbackPromptLines(entry.charter.dot_id, {
+          scope: entry.charter.scope,
+        }),
         sections: collectStatusSections(entry.charter),
       };
     });
@@ -464,6 +489,84 @@ function reportStatus(argv: string[]) {
 }
 
 const VIEW_LIMIT = 20;
+
+function dotOutcomeReviewer(charter: DotCharter): boolean {
+  if (detectCliAgentPrincipal()) return false;
+  const identity = resolveCliOperatorIdentity({ tenantSlug: charter.scope.tenant_slug });
+  return Boolean(identity.principalId && (!charter.scope.tenant_slug || identity.tenantRole));
+}
+
+function dotOutcomeFeedbackCommands(dotId: string, actionRef: string) {
+  return Object.fromEntries(
+    ['helpful', 'missed'].map((outcome) => [
+      outcome,
+      ['pnpm', 'kyberion', 'dot', 'feedback', dotId, '--feedback', actionRef, '--outcome', outcome],
+    ])
+  );
+}
+
+function reportDotOutcomeFeedback(argv: string[]) {
+  const dotId = argv[0];
+  const reference = cliOptionValue(argv, '--feedback');
+  const outcome = cliOptionValue(argv, '--outcome');
+  if (
+    !dotId ||
+    dotId.startsWith('--') ||
+    !reference ||
+    (outcome !== 'helpful' && outcome !== 'missed')
+  )
+    throw new Error(
+      'usage: pnpm kyberion dot feedback <dot-id> --feedback <action-ref> --outcome helpful|missed'
+    );
+  const { charter } = findDot(dotId);
+  if (!dotOutcomeReviewer(charter))
+    throw new Error('[DOT_OUTCOME_FEEDBACK] Requires an identified operator in the Dot scope');
+  return asCharter(charter, () => {
+    const result = readDotOutcomes(charter).find(
+      (row) =>
+        row.dot_id === charter.dot_id &&
+        row.action_ref === reference &&
+        row.verdict !== 'unmeasurable'
+    );
+    const work = result
+      ? undefined
+      : readDotWorkResults(charter)
+          .filter((row) => row.dot_id === dotId && row.action_ref === reference)
+          .at(-1);
+    if (!result && (work?.status !== 'done' || work.awaiting_approval))
+      throw new Error('[DOT_OUTCOME_FEEDBACK] Verified Dot outcome or completed work not found');
+    if (hasCliFlag(argv, '--dry-run'))
+      return { ok: true, status: 'dry_run', action_ref: reference, outcome };
+    return {
+      ok: true,
+      ...submitExecutionFeedback(
+        {
+          scenario_id: dotOutcomeFeedbackScenario(charter.dot_id),
+          intent_id: reference,
+          correlation_id: reference,
+          surface: 'dot',
+          outcome: outcome === 'helpful' ? 'satisfied' : 'dissatisfied',
+          source: 'operator',
+          scope: charter.scope,
+        },
+        { procedureId: `dot:${charter.dot_id}`, replaceCorrelated: true }
+      ),
+    };
+  });
+}
+
+function reportDotOutcomes(charter: DotCharter) {
+  const mayReview = dotOutcomeReviewer(charter);
+  return {
+    stats: dotOutcomeStats(charter),
+    recent: readDotOutcomes(charter, { limit: VIEW_LIMIT }).map((row) => ({
+      ...row,
+      ...(mayReview && row.verdict !== 'unmeasurable'
+        ? { feedback_actions: dotOutcomeFeedbackCommands(charter.dot_id, row.action_ref) }
+        : {}),
+    })),
+  };
+}
 
 /** Read-only per-dot views: `dot memory|followups|kr|autonomy|outcomes|work <dot_id>`. */
 function reportView(
@@ -487,11 +590,17 @@ function reportView(
         metrics: dotAutonomyMetrics(charter, deps),
         shadow: readDotAutonomyShadow(charter, {}).slice(-VIEW_LIMIT),
       }),
-      outcomes: () => ({
-        stats: dotOutcomeStats(charter),
-        recent: readDotOutcomes(charter, { limit: VIEW_LIMIT }),
+      outcomes: () => reportDotOutcomes(charter),
+      work: () => ({
+        recent: readDotWorkResults(charter, deps)
+          .slice(-VIEW_LIMIT)
+          .map((row) => ({
+            ...row,
+            ...(row.status === 'done' && !row.awaiting_approval && dotOutcomeReviewer(charter)
+              ? { feedback_actions: dotOutcomeFeedbackCommands(dotId, row.action_ref) }
+              : {}),
+          })),
       }),
-      work: () => ({ recent: readDotWorkResults(charter, deps).slice(-VIEW_LIMIT) }),
     };
     return viewReaders[view]?.() as Record<string, unknown>;
   });
@@ -590,12 +699,166 @@ function reportIntake(): { ok: true; intake: DotIntakePlan; schema_errors: strin
   };
 }
 
+export function intakeMatchesSelection(
+  event: { tenant_slug?: string; organization_id?: string; project_id?: string },
+  selection: ReturnType<typeof currentScope>
+): boolean {
+  return (
+    (!selection.tenant_slug || event.tenant_slug === selection.tenant_slug) &&
+    (!selection.organization_id || event.organization_id === selection.organization_id) &&
+    (!selection.project_id || event.project_id === selection.project_id)
+  );
+}
+
+interface IntakeWatchSnapshot {
+  status: string;
+  action_ledger_integrity: string;
+  wake_retained: boolean;
+  actions: Array<{ result_terminal?: boolean; awaiting_approval?: boolean }>;
+}
+
+export function classifyIntakeWatch(snapshot: IntakeWatchSnapshot) {
+  if (snapshot.action_ledger_integrity === 'integrity_error') return 'evidence_unavailable';
+  if (snapshot.wake_retained) return undefined;
+  if (snapshot.status === 'rejected') return 'rejected';
+  if (
+    snapshot.status !== 'delivered' ||
+    snapshot.action_ledger_integrity !== 'complete' ||
+    !snapshot.actions.length ||
+    !snapshot.actions.every((action) => action.result_terminal || action.awaiting_approval)
+  )
+    return undefined;
+  return snapshot.actions.some((action) => action.awaiting_approval)
+    ? 'awaiting_approval'
+    : 'settled';
+}
+
+async function watchIntakeResult<T extends IntakeWatchSnapshot>(read: () => T) {
+  const deadline = Date.now() + 60_000;
+  let result = read();
+  while (true) {
+    const watchStatus = classifyIntakeWatch(result);
+    if (watchStatus) return { ...result, watch_status: watchStatus };
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { ...result, watch_status: 'still_pending' };
+    await delay(Math.min(2000, remaining));
+    result = read();
+  }
+}
+
 async function main(argv: string[]): Promise<Record<string, unknown>> {
   const [sub, ...rest] = argv;
   const subcommand = (SUBCOMMANDS as readonly string[]).includes(sub)
     ? (sub as Subcommand)
     : 'list';
   const args = subcommand === sub ? rest : argv;
+  const intakeResult = (args: string[]) => {
+    const [dotId, eventId, option, ...extra] = args;
+    const watch = option === '--watch';
+    const mine = eventId === '--mine';
+    if (
+      !dotId ||
+      !eventId ||
+      (!mine && !/^evt_[a-f0-9]{24}$/u.test(eventId)) ||
+      (mine && option !== undefined) ||
+      (option !== undefined && !watch) ||
+      extra.length
+    )
+      throw new Error(
+        'usage: pnpm kyberion dot intake <dot-id> <event-id> [--watch] | <dot-id> --mine'
+      );
+    const { charter } = findDot(dotId);
+    const selection = currentScope();
+    const requester = charter.scope.tenant_slug
+      ? resolveAskRequesterBinding(charter.scope.tenant_slug)
+      : undefined;
+    if (mine) {
+      if (!requester)
+        throw new Error('[DOT_INTAKE] Verify your tenant membership to list your requests');
+      return asCharter(charter, () => {
+        const events = readDotInboundEvents(charter.scope.tenant_slug)
+          .filter(
+            (row) =>
+              row.requester_binding === requester &&
+              intakeMatchesSelection(row, selection) &&
+              dotEventVisibleToCharter(row, charter)
+          )
+          .slice(-VIEW_LIMIT)
+          .reverse();
+        const wakes = new Map(
+          readScopedDotWakeLedger(charter).map((row) => [row.trigger_key, row])
+        );
+        return {
+          ok: true,
+          dot_id: dotId,
+          requests: events.map((event) => ({
+            event_id: event.event_id,
+            received_at: event.received_at,
+            wake_status: wakes.get(`event:${event.event_id}`)?.outcome ?? 'no_wake_record',
+            status_argv: ['pnpm', 'kyberion', 'dot', 'intake', dotId, event.event_id],
+          })),
+        };
+      });
+    }
+    const read = () =>
+      asCharter(charter, () => {
+        const event = readDotInboundEvents(charter.scope.tenant_slug).find(
+          (row) =>
+            row.event_id === eventId &&
+            intakeMatchesSelection(row, selection) &&
+            dotEventVisibleToCharter(row, charter) &&
+            (row.requester_binding ? row.requester_binding === requester : !watch)
+        );
+        if (!event) throw new Error('[DOT_INTAKE] Event not found in the selected Dot scope');
+        const key = `event:${eventId}`;
+        const wakes = readScopedDotWakeLedger(charter).filter((row) => row.trigger_key === key);
+        const observation = observeDotActions(dotId);
+        const results = new Map(readDotWorkResults(charter).map((row) => [row.action_ref, row]));
+        const scopeHash = dotAdmissionScopeHash(charter);
+        const actions = observation.actions
+          .filter(
+            (row) => row.admission?.operation_key === key && row.admission.scope_hash === scopeHash
+          )
+          .map(({ action_ref, work_item_id, status }) => {
+            const result = results.get(action_ref);
+            return {
+              action_ref,
+              work_item_id,
+              status,
+              result_status: result?.status,
+              ...(result ? { result_terminal: isTerminalWorkResult(result) } : {}),
+              awaiting_approval: result?.awaiting_approval,
+              ...(result?.status === 'done' &&
+              !result.awaiting_approval &&
+              dotOutcomeReviewer(charter)
+                ? { feedback_actions: dotOutcomeFeedbackCommands(dotId, action_ref) }
+                : {}),
+              pipeline_run_id: result?.pipeline_run_id,
+              ...(result?.pipeline_run_id
+                ? {
+                    pipeline_result_argv: [
+                      'pnpm',
+                      'pipeline',
+                      '--result',
+                      result.pipeline_run_id,
+                      '--json',
+                    ],
+                  }
+                : {}),
+            };
+          });
+        return {
+          ok: true,
+          status: wakes.at(-1)?.outcome ?? 'no_wake_record',
+          wake_retained: wakes.at(-1)?.trigger_retained === true,
+          event_id: eventId,
+          dot_id: dotId,
+          action_ledger_integrity: observation.integrity,
+          actions,
+        };
+      });
+    return watch ? watchIntakeResult(read) : read();
+  };
   const reporters: Partial<Record<Subcommand, (args: string[]) => unknown>> = {
     'migrate-state': (args) => {
       const dotId = cliPositionals(args, ['--legacy-tier'])[0];
@@ -665,9 +928,10 @@ async function main(argv: string[]): Promise<Record<string, unknown>> {
     kr: (args) => reportView('kr', args),
     autonomy: (args) => reportView('autonomy', args),
     outcomes: (args) => reportView('outcomes', args),
+    feedback: reportDotOutcomeFeedback,
     work: (args) => reportView('work', args),
     event: reportEvent,
-    intake: () => reportIntake(),
+    intake: (args) => (args.length ? intakeResult(args) : reportIntake()),
     release: reportRelease,
     list: reportList,
   };
@@ -838,13 +1102,27 @@ function printReport(report: Record<string, unknown>, print: (line: string) => v
       if (key === 'kind' || key === 'dot_id') continue;
       if (Array.isArray(value)) {
         print(`  ${key}: ${value.length}`);
-        for (const row of value) print(`    ${JSON.stringify(row).slice(0, 300)}`);
+        for (const row of value) {
+          if (
+            (view.kind === 'outcomes' || view.kind === 'work') &&
+            row &&
+            typeof row === 'object' &&
+            'feedback_actions' in row
+          ) {
+            const { feedback_actions, ...entry } = row;
+            print(`    ${JSON.stringify(entry).slice(0, 300)}`);
+            for (const argv of Object.values(feedback_actions as Record<string, string[]>))
+              print(`      ${argv.map(shellQuoteArg).join(' ')}`);
+          } else print(`    ${JSON.stringify(row).slice(0, 300)}`);
+        }
       } else if (value && typeof value === 'object') {
         print(`  ${key}: ${compact(value, 400)}`);
       } else {
         print(`  ${key}: ${String(value)}`);
       }
     }
+  } else if (report.feedback || report.event_id || report.requests) {
+    print(JSON.stringify(report));
   } else if (report.ingested) {
     print(JSON.stringify(report.ingested));
   } else if (report.release_requested) {

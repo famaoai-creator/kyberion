@@ -1,3 +1,6 @@
+import { currentScope } from '@agent/core/scope-context';
+import { completedGuidanceFeedback } from './setup/setup-ask-preferences.js';
+import { formatCompletedGuidanceFeedback } from './setup/setup-ask-output.js';
 /**
  * scripts/mission_controller.ts
  * Kyberion Sovereign Mission Controller (KSMC) v2.0
@@ -549,7 +552,7 @@ async function createCheckpoint(taskId: string, note: string, explicitMissionId?
   return result;
 }
 
-async function resumeMission(id?: string) {
+async function resumeMission(id?: string, guidanceId?: string, json?: boolean) {
   const { missionLifecycleService } = await import('@agent/core/mission/mission-lifecycle-service');
   const { resumeAiDlcPhaseState } = await import('@agent/core/aidlc-phase-state');
   const result = await missionLifecycleService.resume(id);
@@ -562,6 +565,25 @@ async function resumeMission(id?: string) {
     const { printPromotedKnowledgeForActiveMission } =
       await import('@agent/core/mission/mission-operator-knowledge-surface');
     await printPromotedKnowledgeForActiveMission(id.toUpperCase());
+  }
+  if (id && guidanceId) {
+    const state = loadState(id.toUpperCase());
+    const scope = currentScope();
+    const actions =
+      state?.tier === scope.tier &&
+      state.tenant_slug === scope.tenant_slug &&
+      (!scope.organization_id || state.organization_id === scope.organization_id) &&
+      (!scope.project_id || state.relationships?.project?.project_id === scope.project_id) &&
+      (!scope.mission_id || scope.mission_id === state.mission_id) &&
+      !scope.task_id &&
+      scope.tier !== 'personal'
+        ? completedGuidanceFeedback('recovery', 'mission', guidanceId)
+        : undefined;
+    if (json) {
+      printOutput({ mission_id: id.toUpperCase(), status: 'focused', feedback_actions: actions });
+    } else if (actions) {
+      printOutput(formatCompletedGuidanceFeedback(actions, 'en'));
+    }
   }
   return result;
 }
@@ -839,9 +861,9 @@ async function listMissions(filterStatus?: string, jsonOutput = false) {
 
 async function showMissionStatus(
   id: string,
-  options: { follow?: boolean; json?: boolean; tenantSlug?: string } = {}
+  options: { follow?: boolean; json?: boolean; tenantSlug?: string; outcome?: string } = {}
 ) {
-  const { follow, json, tenantSlug } = options;
+  const { follow, json, tenantSlug, outcome } = options;
   const { missionLifecycleService } = await import('@agent/core/mission/mission-lifecycle-service');
   if (!id) {
     if (json) throw new Error('Usage: mission_controller status <MISSION_ID> --json');
@@ -849,6 +871,31 @@ async function showMissionStatus(
     return;
   }
   const view = missionLifecycleService.status(id);
+  if (!view && !follow) {
+    const { loadMissionStateIncludingArchive } = await import('@agent/core/mission/mission-state');
+    const selected = currentScope();
+    const archived = loadMissionStateIncludingArchive(id, { tenantSlug: selected.tenant_slug });
+    if (
+      archived?.status === 'archived' &&
+      archived.tier !== 'personal' &&
+      archived.tier === selected.tier &&
+      archived.tenant_slug === selected.tenant_slug &&
+      archived.organization_id === selected.organization_id &&
+      archived.relationships?.project?.project_id === selected.project_id
+    ) {
+      const { scopedCompletionFeedback } = await import('./lib/scoped-completion-feedback.js');
+      const evaluation = scopedCompletionFeedback({
+        terminal: archived.history.some(({ event }) => event === 'FINISH'),
+        kind: 'mission',
+        id: archived.mission_id,
+        outcome,
+        argv: ['pnpm', 'mission', 'status', archived.mission_id],
+        scope: { ...selected, mission_id: archived.mission_id },
+      });
+      printOutput({ mission_id: archived.mission_id, status: archived.status, ...evaluation });
+      return;
+    }
+  }
   if (
     !view ||
     view.state.mission_id.toUpperCase() !== id.trim().toUpperCase() ||
@@ -865,6 +912,27 @@ async function showMissionStatus(
     return;
   }
   const { state, missionPath, nextAction, recentHistory } = view;
+  const { scopedCompletionFeedback } = await import('./lib/scoped-completion-feedback.js');
+  const evaluation = scopedCompletionFeedback({
+    terminal:
+      state.status === 'completed' ||
+      (state.status === 'archived' && state.history.some(({ event }) => event === 'FINISH')),
+    kind: 'mission',
+    id: state.mission_id,
+    outcome,
+    argv: ['pnpm', 'mission', 'status', state.mission_id],
+    scope: {
+      tier: state.tier,
+      tenant_slug: state.tenant_slug,
+      organization_id: state.organization_id,
+      project_id: state.relationships?.project?.project_id,
+      mission_id: state.mission_id,
+    },
+  });
+  if (outcome) {
+    printOutput(evaluation);
+    return;
+  }
   if (json) {
     printOutput({
       mission_id: state.mission_id,
@@ -876,6 +944,7 @@ async function showMissionStatus(
       org_role: state.org_role,
       next_action: nextAction,
       recent_history: recentHistory,
+      ...evaluation,
     });
     return;
   }
@@ -886,6 +955,8 @@ async function showMissionStatus(
   printOutput('');
   printOutput(`  Mission:     ${state.mission_id}`);
   printOutput(`  Status:      ${renderStatus('mission', state.status, 'en')}`);
+  for (const command of Object.values(evaluation.feedback_actions ?? {}))
+    printOutput(command.join(' '));
   printOutput(`  Tier:        ${state.tier}`);
   printOutput(`  Org Role:    ${state.org_role}`);
   printOutput(`  Confidence:  ${state.confidence_score}`);

@@ -35,17 +35,19 @@ describe('meeting-action-items TaskScenario contract', () => {
         pipeline_template:
           'knowledge/product/pipeline-templates/meeting-facilitation-postprocess.json',
         params_from_profile: true,
+        personal_artifact_inputs: ['transcript_path'],
+        output_bindings: {
+          action_items_path: 'action-items-extracted.json',
+          speaker_fairness_path: 'speaker-fairness.json',
+        },
         profile_input: 'knowledge/personal/task-profiles/meeting-action-items.json',
       },
       result: {
-        artifacts: [
-          'action-items-extracted-{{mission_id}}.json',
-          'speaker-fairness-{{mission_id}}.json',
-        ],
+        artifacts: ['action-items-extracted.json', 'speaker-fairness.json'],
       },
       approval_boundary: {
         required_for: ['share_summary', 'send_followup'],
-        default_action: 'notify-only',
+        default_action: 'draft-only',
       },
     });
     expect((scenario as { first_run?: { questions?: string[] } }).first_run?.questions).toEqual([

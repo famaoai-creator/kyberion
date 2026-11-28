@@ -1,7 +1,13 @@
+import * as path from 'node:path';
 import type { ValidateFunction } from 'ajv';
 import { compileSchema, defineCatalog } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
-import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '@agent/core/secure-io';
+import {
+  assertSafeRepositoryPath,
+  safeExistsSync,
+  safeLstat,
+  safeReaddir,
+} from '@agent/core/secure-io';
 import { parseSafeJsonObjectValue, readSafeJsonValueFile } from './json-input.js';
 
 export type TaskTrigger =
@@ -16,8 +22,24 @@ export type TaskScenario = {
   trigger: TaskTrigger;
   input: { sources: string[]; required_params: string[]; optional_params?: string[] };
   first_run: { reasoning_required: boolean; questions: string[]; profile_output: string };
-  repeat_run: { pipeline_template: string; params_from_profile: boolean; profile_input?: string };
-  result: { artifacts: string[]; summary_format: 'markdown' | 'json' | 'text' };
+  repeat_run: {
+    pipeline_template: string;
+    params_from_profile: boolean;
+    profile_input?: string;
+    reviewed_pipeline_sha256?: string;
+    output_bindings?: Record<string, string>;
+    output_directory_context_key?: string;
+    profile_literals?: Record<string, string>;
+    personal_artifact_inputs?: string[];
+    require_selected_tenant?: boolean;
+  };
+  result: {
+    artifacts: string[];
+    summary_format: 'markdown' | 'json' | 'text';
+    json_required_fields?: Record<string, string[]>;
+    aws_pricing?: { workload: string; output: string };
+    html_report?: { source: string; output: string; title: string; subtitle: string };
+  };
   approval_boundary: {
     required_for: string[];
     default_action: 'draft-only' | 'notify-only' | 'requires-human-approval';
@@ -71,4 +93,19 @@ export function loadTaskRecord(filePath: string, label: string): Record<string, 
     throw new Error(`${label} must be an existing regular file: ${filePath}`);
   }
   return parseTaskRecord(readSafeJsonValueFile<unknown>(safeFilePath, label), label);
+}
+
+export const PRODUCT_TASK_SCENARIO_DIR = pathResolver.knowledge('product/task-scenarios');
+
+export function listTaskScenarioFiles(scenarioDir = PRODUCT_TASK_SCENARIO_DIR): string[] {
+  const safeScenarioDir = assertSafeRepositoryPath(scenarioDir, { allowMissingLeaf: true });
+  if (!safeExistsSync(safeScenarioDir) || !safeLstat(safeScenarioDir).isDirectory()) {
+    return [];
+  }
+
+  return safeReaddir(safeScenarioDir)
+    .filter((entry) => entry.endsWith('.json'))
+    .map((entry) => assertSafeRepositoryPath(path.join(safeScenarioDir, entry)))
+    .filter((filePath) => safeLstat(filePath).isFile())
+    .sort((left, right) => left.localeCompare(right));
 }

@@ -14,6 +14,7 @@ import {
   readConversationHistory,
   reserveConversationTurn,
   completeConversationTurn,
+  canRateConversationTurn,
   classifyConversationTurnOutcome,
   markConversationTurnUncertain,
   frontDeskRuntimeScope,
@@ -190,6 +191,70 @@ export async function GET(req: NextRequest) {
   }
 }
 
+async function handlePatch(req: NextRequest) {
+  const access = resolveHearingAccess(req, 'write', 'conversation.turn', { narrow: false });
+  if (access.response) return gateRefusal(access.response, 'conversation_access_denied', false);
+  const read = await readHearingBody(req);
+  const body = read.body as Record<string, unknown> | null;
+  const id = body?.request_id;
+  const rating = body?.outcome;
+  if (
+    read.invalid ||
+    typeof id !== 'string' ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(id) ||
+    (rating !== 'helpful' && rating !== 'missed')
+  ) {
+    return NextResponse.json(
+      { ok: false, error: 'invalid_conversation_feedback' },
+      { status: 400, headers: NO_STORE }
+    );
+  }
+  try {
+    const resolved = conversationViewer(
+      req,
+      {
+        tenant: queryValue(req, 'tenant'),
+        organizationId: queryValue(req, 'organizationId'),
+        projectId: queryValue(req, 'projectId'),
+      },
+      'receive',
+      id
+    );
+    if (resolved.response)
+      return gateRefusal(resolved.response, 'conversation_access_denied', false);
+    const viewer = resolved.viewer;
+    if (!canRateConversationTurn(viewer, id))
+      return NextResponse.json(
+        { ok: false, error: 'conversation_feedback_target_unavailable' },
+        { status: 404, headers: NO_STORE }
+      );
+    const { scope_kind: _kind, ...scope } = frontDeskRuntimeScope(viewer);
+    if (!scope.tier) throw new Error('conversation_scope_selection_required');
+    const { submitExecutionFeedback } = await import('@agent/core/execution-feedback');
+    const { receipt, improvement } = submitExecutionFeedback(
+      {
+        scenario_id: 'concierge:conversation-reply',
+        intent_id: 'conversation-reply',
+        correlation_id: id,
+        surface: 'concierge',
+        outcome: rating === 'helpful' ? 'satisfied' : 'dissatisfied',
+        source: 'user',
+        scope: { ...scope, tier: scope.tier },
+      },
+      { replaceCorrelated: true }
+    );
+    return NextResponse.json(
+      { ok: true, feedback_receipt: receipt, review_pending: Boolean(improvement.candidate) },
+      { headers: NO_STORE }
+    );
+  } catch (error) {
+    return NextResponse.json(
+      { ok: false, error: 'conversation_feedback_unavailable' },
+      { status: scopeDenied(error) ? 403 : 503, headers: NO_STORE }
+    );
+  }
+}
+
 async function handlePost(req: NextRequest) {
   const access = resolveHearingAccess(req, 'write', 'conversation.turn', { narrow: false });
   if (access.response) return gateRefusal(access.response, 'conversation_access_denied', false);
@@ -250,6 +315,28 @@ async function handlePost(req: NextRequest) {
     );
   }
   const requestId = parsed.data.request_id ?? randomUUID();
+  const feedbackAction = {
+    method: 'PATCH',
+    href:
+      req.nextUrl.pathname +
+      '?' +
+      new URLSearchParams(
+        Object.entries({
+          tenant,
+          organizationId: parsed.data.organizationId,
+          projectId: parsed.data.projectId,
+        }).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      ).toString(),
+    request_id: requestId,
+    outcomes: ['helpful', 'missed'],
+  };
+  const replayCanRate = () => {
+    try {
+      return canRateConversationTurn(viewer, requestId);
+    } catch {
+      return false;
+    }
+  };
   const navigation = () => {
     try {
       return (
@@ -306,6 +393,7 @@ async function handlePost(req: NextRequest) {
           shape: 'reply',
           mode: 'history',
           replayed: true,
+          ...(replayCanRate() ? { feedback_action: feedbackAction } : {}),
           navigation: navigation(),
           request_id: requestId,
           session_id: ref.sessionId,
@@ -385,14 +473,10 @@ async function handlePost(req: NextRequest) {
           )
         )
       : undefined;
+    const outcome = classifyConversationTurnOutcome(conversation);
     let historySaved = true;
     try {
-      completeConversationTurn(
-        viewer,
-        turn.id,
-        reply,
-        classifyConversationTurnOutcome(conversation)
-      );
+      completeConversationTurn(viewer, turn.id, reply, outcome);
     } catch {
       historySaved = false;
     }
@@ -411,6 +495,7 @@ async function handlePost(req: NextRequest) {
         request_id: requestId,
         session_id: ref.sessionId,
         historySaved,
+        ...(historySaved && outcome === 'answered' ? { feedback_action: feedbackAction } : {}),
         navigation: navigation(),
       },
       { headers: NO_STORE }
@@ -470,4 +555,5 @@ async function handlePost(req: NextRequest) {
  * reads task-session visibility there), so it follows the company fan-out
  * boundary: the personal fan-out cache is cleared once a turn settles.
  */
+export const PATCH = withCompanyFanoutInvalidation(handlePatch);
 export const POST = withCompanyFanoutInvalidation(handlePost);

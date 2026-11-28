@@ -12,7 +12,7 @@ import {
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '@agent/core/secure-io';
 import * as pathResolver from '@agent/core/path-resolver';
 import { runtimeSupervisor } from '@agent/core/tool/runtime-supervisor';
-import { spawnManagedProcess, stopManagedProcess } from '@agent/core/managed-process';
+import { spawnManagedProcess } from '@agent/core/managed-process';
 import {
   isRecordedProcessAlive,
   processStartMarker,
@@ -192,7 +192,6 @@ export async function handleAction(input: ProcessAction) {
               'the record is still owned; retry process:stop or inspect with process:status',
           };
         }
-        stopManagedProcess(params.resourceId, null);
         if (gone) {
           return {
             status: 'already_exited',

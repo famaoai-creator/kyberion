@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import AjvModule from 'ajv';
 import * as addFormatsModule from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
@@ -53,5 +54,17 @@ describe('aws-cost-estimate-from-vendor-docs TaskScenario contract', () => {
       true
     );
     expect(scenario.result.artifacts).toContain('aws-cost-estimate.html');
+    const template = safeReadFile(pathResolver.rootResolve(scenario.repeat_run.pipeline_template), {
+      encoding: 'utf8',
+    }) as string;
+    expect(createHash('sha256').update(template).digest('hex')).toBe(
+      scenario.repeat_run.reviewed_pipeline_sha256
+    );
+    expect(JSON.parse(template).steps.map((step: { op: string }) => step.op)).toEqual([
+      'media:document_digest',
+      'media:document_digest',
+      'reasoning:analyze',
+      'system:write_artifact',
+    ]);
   });
 });

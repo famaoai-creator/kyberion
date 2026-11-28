@@ -15,6 +15,7 @@
       "tenant_theme_id"
     ],
     "optional_params": [
+      "aws_price_list_path",
       "edp_discount_rate",
       "support_tier",
       "shield_advanced_coverage",
@@ -40,11 +41,29 @@
   "repeat_run": {
     "pipeline_template": "knowledge/product/pipeline-templates/aws-cost-estimate-from-vendor-docs.json",
     "params_from_profile": true,
+    "personal_artifact_inputs": [
+      "vendor_proposal_pdf_path",
+      "requirements_doc_pdf_path",
+      "aws_price_list_path"
+    ],
+    "output_bindings": {
+      "estimate_path": "aws-cost-estimate.html",
+      "workload_path": "aws-workload.json",
+      "summary_path": "cost-buildup-summary.md"
+    },
+    "reviewed_pipeline_sha256": "b6ee2a2e6e5904aaf35165c14e8f7d3b6e7cbc37b348482ecb4037cda3512b11",
     "profile_input": "knowledge/personal/task-profiles/aws-cost-estimate-from-vendor-docs.json"
   },
   "result": {
-    "artifacts": ["aws-cost-estimate.html", "cost-buildup-summary.md"],
-    "summary_format": "markdown"
+    "artifacts": ["aws-cost-estimate.html", "cost-buildup-summary.md", "aws-workload.json"],
+    "summary_format": "markdown",
+    "aws_pricing": { "workload": "aws-workload.json", "output": "cost-buildup-summary.md" },
+    "html_report": {
+      "source": "cost-buildup-summary.md",
+      "output": "aws-cost-estimate.html",
+      "title": "AWS 費用見積りの下書き",
+      "subtitle": "社外提示の前に単価、前提、未計上項目を確認してください。"
+    }
   },
   "approval_boundary": {
     "required_for": ["external_delivery", "customer_signoff"],

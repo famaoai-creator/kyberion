@@ -7,6 +7,7 @@ import {
   resolveReasoningApiKey,
   verifyReasoningApiCredential,
   matchesReasoningCredentialVersion,
+  resolveOpenAiWorkloadIdentityFromEnv,
 } from '@agent/core/reasoning/reasoning-api-credentials';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -144,6 +145,12 @@ async function runCredentialCommandImpl(
       'Registration uses the governed secret introduction flow and hidden terminal input. Verification sends one synthetic request (128 output tokens); --allow-paid authorizes possible charges.'
     );
     print(
+      'Claude subscription: run claude setup-token, then register --custody person --service claude-subscription --plan pro and enter the token in the hidden prompt. This credential is used by claude-cli.'
+    );
+    print(
+      'OpenAI workload identity: set the installation workload IDs and projected JWT file, then run status --provider openai. See the Commands Guide.'
+    );
+    print(
       'Tenant allocation: assign --provider <provider> --tenant <tenant> --purpose <text> [--days 30] [--approval <id>]'
     );
     print(
@@ -170,6 +177,29 @@ async function runCredentialCommandImpl(
     return 0;
   }
   const descriptor = requireReasoningApiProvider(options.provider);
+  const federation =
+    descriptor.adapter === 'openai-responses' ? resolveOpenAiWorkloadIdentityFromEnv() : undefined;
+  if (federation && federation.status !== 'not_configured') {
+    if (options.action === 'status') {
+      const configured = federation.status === 'configured';
+      print(
+        JSON.stringify({
+          provider: options.provider,
+          authentication: 'workload_identity',
+          status: federation.status,
+          configured,
+          verified: false,
+        })
+      );
+      return configured ? 0 : 1;
+    }
+    if (options.action === 'register') {
+      throw new ScriptExitError(
+        1,
+        'Workload identity is selected for this installation. Remove the workload identity settings before registering an API key.'
+      );
+    }
+  }
   if (options.action === 'status') {
     let configured = false;
     let verified = false;
@@ -254,7 +284,9 @@ async function runCredentialCommandImpl(
     model: options.model!,
     allowPaid: options.allowPaid,
   });
-  writeJson(verificationPath(options.provider), result);
+  if (!federation || federation.status === 'not_configured') {
+    writeJson(verificationPath(options.provider), result);
+  }
   print(JSON.stringify(result));
   return result.status === 'success' ? 0 : 1;
 }

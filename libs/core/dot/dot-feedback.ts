@@ -142,6 +142,7 @@ function dotSignalLedgerPath(charter?: DotCharter): string {
 }
 
 export interface DotFeedbackDeps {
+  scope?: DotCharter['scope'];
   rootDir?: string;
   now?: () => Date;
   /** Distill hook for rejections; production records execution feedback. */
@@ -169,15 +170,21 @@ function appendRow(
   });
 }
 
+function dotFeedbackPath(scope: DotFeedbackDeps['scope']): string {
+  return scope ? dotStatePath({ scope }, 'dot-feedback.jsonl') : DOT_FEEDBACK_PATH;
+}
+
 export function readDotFeedback(dotId: string, deps: DotFeedbackDeps = {}): DotFeedbackEntry[] {
   const cutoff = (deps.now?.() ?? new Date()).getTime() - DOT_FEEDBACK_WINDOW_MS;
-  // Backward scan to the window start: cost follows the window, not the file.
-  return readJsonLinesSince<DotFeedbackEntry>(runtimeFile(deps.rootDir, DOT_FEEDBACK_PATH), {
-    onMalformed: 'skip',
-    sinceMs: cutoff,
-    timeOf: feedbackTime,
-    chunkBytes: storeTuning.chunkBytes,
-  }).filter(
+  return readJsonLinesSince<DotFeedbackEntry>(
+    runtimeFile(deps.rootDir, dotFeedbackPath(deps.scope)),
+    {
+      onMalformed: 'skip',
+      sinceMs: cutoff,
+      timeOf: feedbackTime,
+      chunkBytes: storeTuning.chunkBytes,
+    }
+  ).filter(
     (row) =>
       row?.dot_id === dotId &&
       typeof row.action_id === 'string' &&
@@ -185,27 +192,25 @@ export function readDotFeedback(dotId: string, deps: DotFeedbackDeps = {}): DotF
   );
 }
 
-async function recordRejectionForDistill(entry: DotFeedbackEntry): Promise<void> {
-  const { recordExecutionFeedback, materializeExecutionFeedbackCandidate } =
-    await import('../knowledge/execution-feedback.js');
-  const feedback = recordExecutionFeedback({
-    scenario_id: `dot:${entry.dot_id}`,
-    intent_id: entry.action_id,
-    correlation_id: entry.action_ref,
-    surface: 'dot',
-    outcome: 'dissatisfied',
-    comment: `Operator rejected "${entry.title}"${entry.note ? `: ${entry.note}` : ''}`,
-    source: 'operator',
-  });
-  // D8: capture the review candidate in the dot charter's own scope; an
-  // unknown dot has none, so nothing is captured (scope is never guessed).
-  const { findDotCharter } = await import('./dot-charter.js');
-  const scope = findDotCharter(entry.dot_id)?.charter.scope;
-  materializeExecutionFeedbackCandidate({
-    feedback,
-    procedureId: `dot:${entry.dot_id}`,
-    ...(scope ? { scope } : {}),
-  });
+async function recordRejectionForDistill(
+  entry: DotFeedbackEntry,
+  scope: DotCharter['scope'] | undefined
+): Promise<void> {
+  if (!scope) return;
+  const { submitExecutionFeedback } = await import('../knowledge/execution-feedback.js');
+  submitExecutionFeedback(
+    {
+      scenario_id: `dot:${entry.dot_id}`,
+      intent_id: entry.action_id,
+      correlation_id: entry.action_ref,
+      surface: 'dot',
+      outcome: 'dissatisfied',
+      comment: `Operator rejected "${entry.title}"${entry.note ? `: ${entry.note}` : ''}`,
+      source: 'operator',
+      scope,
+    },
+    { procedureId: `dot:${entry.dot_id}` }
+  );
 }
 
 /** Append one settled decision; rejections also feed the distill pipeline. */
@@ -215,14 +220,14 @@ export function recordDotFeedback(
 ): DotFeedbackEntry {
   const now = deps.now?.() ?? new Date();
   const row: DotFeedbackEntry = { ...entry, recorded_at: now.toISOString() };
-  appendRow(DOT_FEEDBACK_PATH, row, deps.rootDir, feedbackPolicy, now);
+  appendRow(dotFeedbackPath(deps.scope), row, deps.rootDir, feedbackPolicy, now);
   if (row.outcome === 'rejected') {
     const hook =
       deps.onRejection ??
       ((rejected: DotFeedbackEntry) => {
-        void recordRejectionForDistill(rejected).catch((error) =>
+        void recordRejectionForDistill(rejected, deps.scope).catch((error) =>
           logger.warn(
-            `[dot-feedback] distill hand-off failed for ${rejected.dot_id} — ${error instanceof Error ? error.message : error} | next: the rejection is still in ${DOT_FEEDBACK_PATH}`
+            `[dot-feedback] distill hand-off failed for ${rejected.dot_id} — ${error instanceof Error ? error.message : error} | next: the rejection is still in ${dotFeedbackPath(deps.scope)}`
           )
         );
       });
@@ -257,12 +262,23 @@ export function learnedDotDecisionFloor(
   deps: DotFeedbackDeps = {}
 ): DotDecisionLevel | undefined {
   const rows = readDotFeedback(dotId, deps);
+  // Only the time of a legacy rejection can raise the approval floor.
+  // Scoped views, settlement and learning never receive the unscoped row.
+  const recorded = new Set(rows.map(({ action_ref }) => action_ref));
+  const legacyRejections = deps.scope
+    ? readDotFeedback(dotId, { ...deps, scope: undefined }).filter(
+        (row) => row.outcome === 'rejected' && !recorded.has(row.action_ref)
+      )
+    : [];
+  const decisions = [...legacyRejections, ...rows].sort((a, b) =>
+    a.recorded_at.localeCompare(b.recorded_at)
+  );
   let lastRejection = -1;
-  rows.forEach((row, index) => {
+  decisions.forEach((row, index) => {
     if (row.outcome === 'rejected') lastRejection = index;
   });
   if (lastRejection < 0) return undefined;
-  const approvalsSince = rows.slice(lastRejection + 1).filter(isHumanApproval).length;
+  const approvalsSince = decisions.slice(lastRejection + 1).filter(isHumanApproval).length;
   return approvalsSince >= DOT_FLOOR_RELEASE_APPROVALS ? undefined : 'approve';
 }
 

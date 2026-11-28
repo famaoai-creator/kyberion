@@ -1,4 +1,5 @@
-import type { EventScopeInput } from '../event/event-scope.js';
+import { createHash } from 'node:crypto';
+import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import {
   renderIntentAuthorityLabel,
   renderIntentOutcomeLabel,
@@ -12,6 +13,12 @@ import type {
   SurfaceConversationResult,
 } from './channel-surface-types.js';
 import { appendDotInboxEntry, isDotWakeChannel } from '../dot/dot-inbox.js';
+import {
+  CHANNEL_REPLY_RECEIPT_INTENT,
+  recordExecutionFeedback,
+  submitExecutionFeedback,
+} from '../knowledge/execution-feedback.js';
+import { assertMemoryScope } from '../knowledge/memory-scope.js';
 import { createLogger } from '../logger.js';
 
 const logger = createLogger('channel-adapter');
@@ -161,6 +168,92 @@ export interface RunChannelTurnOptions {
   afterTurn?: (result: SurfaceConversationResult) => void | Promise<void>;
 }
 
+const replyFeedbackIntent = 'channel-reply';
+const replyFeedbackCommand =
+  /^feedback\s+(satisfied|partially_satisfied|dissatisfied)\s+([a-f0-9-]{36})$/i;
+const replyRatings = {
+  satisfied: 'satisfied',
+  partially_satisfied: 'partially_satisfied',
+  dissatisfied: 'dissatisfied',
+} as const;
+
+function channelReplyBinding(adapter: ChannelAdapter, input: ChannelTurnInput) {
+  if (
+    !adapter.actorId.trim() ||
+    adapter.actorId === 'unknown' ||
+    !input.channel ||
+    !input.threadTs
+  ) {
+    throw new Error('Channel reply identity is unavailable');
+  }
+  const eventScope = normalizeEventScope(input.scope ?? { tier: 'public' });
+  const owner = eventScope.nhi_id ?? eventScope.viewer_principal;
+  if (eventScope.tier === 'personal' && !owner) {
+    throw new Error('Channel reply owner is unavailable');
+  }
+  const scope = assertMemoryScope({
+    ...eventScope,
+    ...(eventScope.tier === 'personal' ? { owner_nhi: owner } : {}),
+  });
+  const scenario_id = 'channel-conversation';
+  const actorThread = createHash('sha256')
+    .update(JSON.stringify([adapter.channel, adapter.actorId, input.channel, input.threadTs]))
+    .digest('hex');
+  return { feedback: { scenario_id, surface: adapter.channel, scope }, actorThread };
+}
+
+async function handleChannelReplyRating(
+  adapter: ChannelAdapter,
+  input: ChannelTurnInput,
+  match: RegExpMatchArray
+): Promise<SurfaceConversationResult> {
+  const locale = input.locale ?? resolveLocale();
+  let recorded = false;
+  try {
+    const { feedback, actorThread } = channelReplyBinding(adapter, input);
+    const outcome = replyRatings[match[1]!.toLowerCase() as keyof typeof replyRatings];
+    const correlation_id = match[2]!.toLowerCase();
+    submitExecutionFeedback(
+      { ...feedback, intent_id: replyFeedbackIntent, correlation_id, outcome },
+      { replaceCorrelated: true },
+      (entries) => {
+        if (
+          !entries.some(
+            (entry) =>
+              entry.intent_id === CHANNEL_REPLY_RECEIPT_INTENT &&
+              entry.feedback_id === correlation_id &&
+              entry.scenario_id === feedback.scenario_id &&
+              entry.surface === feedback.surface &&
+              entry.correlation_id === actorThread
+          )
+        )
+          throw new Error('Channel reply receipt is unavailable');
+      }
+    );
+    recorded = true;
+  } catch {
+    logger.debug('Channel reply feedback was unavailable for this turn');
+  }
+  const result: SurfaceConversationResult = {
+    text: t(
+      recorded ? 'bridge:reply_feedback_recorded' : 'bridge:reply_feedback_unavailable',
+      undefined,
+      locale
+    ),
+    a2uiMessages: [],
+    a2aMessages: [],
+    delegationResults: [],
+    approvalRequests: [],
+  };
+  await adapter.send({
+    text: result.text,
+    channel: input.channel,
+    threadTs: input.threadTs,
+    result,
+  });
+  return result;
+}
+
 /** Run the common thread-context, typing, conversation, and delivery sequence. */
 export async function runChannelTurn(
   adapter: ChannelAdapter,
@@ -168,6 +261,9 @@ export async function runChannelTurn(
   conversation: ChannelTurnConversation,
   options: RunChannelTurnOptions = {}
 ): Promise<SurfaceConversationResult> {
+  const rating = input.text.trim().match(replyFeedbackCommand);
+  if (rating) return handleChannelReplyRating(adapter, input, rating);
+
   let typing: ChannelTypingHandle | undefined;
   try {
     // Wake-lane producer for resident dots: an inbound channel turn is the
@@ -226,6 +322,31 @@ export async function runChannelTurn(
       deliveredResult.text.trim() &&
       (adapter.shouldSend ? await adapter.shouldSend(deliveryMessage) : true)
     ) {
+      if (
+        !result.approvalRequests.length &&
+        !result.missionProposals?.length &&
+        !result.executionFeedbackReceipt &&
+        result.intentResolution?.authority_level !== 'human_clarification_required' &&
+        result.intentResolution?.authority_level !== 'approval_required'
+      ) {
+        try {
+          const { feedback, actorThread } = channelReplyBinding(adapter, input);
+          const receipt = recordExecutionFeedback({
+            ...feedback,
+            correlation_id: actorThread,
+            intent_id: CHANNEL_REPLY_RECEIPT_INTENT,
+            outcome: 'partially_satisfied',
+          });
+          const prefix = t(
+            'bridge:reply_feedback_title',
+            undefined,
+            input.locale ?? resolveLocale()
+          );
+          deliveryMessage.text += `\n\n${prefix}: feedback satisfied ${receipt.feedback_id} | feedback partially_satisfied ${receipt.feedback_id} | feedback dissatisfied ${receipt.feedback_id}`;
+        } catch {
+          logger.debug('Channel reply feedback receipt could not be created');
+        }
+      }
       await adapter.send(deliveryMessage);
     }
     await options.afterTurn?.(deliveredResult);

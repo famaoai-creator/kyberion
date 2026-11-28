@@ -83,7 +83,10 @@ vi.mock('../task/capture-photo-task-session-executor.js', () => ({
 }));
 
 vi.mock('../knowledge/execution-feedback.js', () => ({
-  recordExecutionFeedback: mocks.recordExecutionFeedback,
+  submitExecutionFeedback: (input: unknown) => ({
+    feedback: mocks.recordExecutionFeedback(input),
+    improvement: null,
+  }),
   parseExecutionFeedbackText: mocks.parseExecutionFeedbackText,
 }));
 

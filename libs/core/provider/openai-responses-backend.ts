@@ -2,12 +2,20 @@
  * Reuse the shared structured-reasoning operations with a toolless transport.
  * CLI login/session state is never read by this adapter.
  */
+import { isAbsolute } from 'node:path';
+import type { WorkloadIdentity } from 'openai/auth';
+import { WorkloadIdentityAuth } from 'openai/auth/workload-identity-auth';
 import {
   OpenAiCompatibleBackend,
   type ChatMessage,
   type ChatCompletionResponse,
 } from './openai-compatible-backend.js';
-import { secureFetch, redactSensitiveObject, type SecureFetchOptions } from '../network.js';
+import {
+  secureFetch,
+  redactSensitiveObject,
+  SecureFetchError,
+  type SecureFetchOptions,
+} from '../network.js';
 import { assertReasoningEgressAllowedAtEndpoint } from '../reasoning/reasoning-egress-scope.js';
 import type { ReasoningCallOptions, ToolDefinition } from '../reasoning/reasoning-backend.js';
 import {
@@ -15,9 +23,65 @@ import {
   assertCredentialOwner,
   resolveProviderApiCredential,
 } from '../foundation/credential-binding.js';
+import { assertSandboxNetworkAllowed } from '../shell/sandbox-policy.js';
+import { getRegisteredEnvText } from '../foundation/env.js';
+import { isPathInside, pathResolver } from '../path-resolver.js';
+import { safeReadFileSnapshot, safeRealpath, withSensitivePathMediation } from '../secure-io.js';
 import { isRecord } from '../foundation/text.js';
 
+const OPENAI_TOKEN_ENDPOINT = 'https://auth.openai.com/oauth/token';
+
 export const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
+
+export function resolveOpenAiWorkloadIdentityFromEnv(env: NodeJS.ProcessEnv = process.env) {
+  const owner = credentialExecutionIdentity();
+  if (owner.tenantSlug || owner.personalClaim || owner.missionId || owner.taskId) {
+    return { status: 'not_configured' as const };
+  }
+  const identityProviderId = getRegisteredEnvText('KYBERION_OPENAI_WIF_IDENTITY_PROVIDER_ID', {
+    env,
+  })?.trim();
+  const serviceAccountId = getRegisteredEnvText('KYBERION_OPENAI_WIF_SERVICE_ACCOUNT_ID', {
+    env,
+  })?.trim();
+  const tokenFile = getRegisteredEnvText('KYBERION_OPENAI_WIF_TOKEN_FILE', { env })?.trim();
+  const vaultRoot = pathResolver.rootResolve('vault/secrets');
+  if (!identityProviderId && !serviceAccountId && !tokenFile) {
+    return { status: 'not_configured' as const };
+  }
+  if (
+    !identityProviderId ||
+    !serviceAccountId ||
+    !tokenFile ||
+    !isAbsolute(tokenFile) ||
+    !isPathInside(vaultRoot, tokenFile)
+  ) {
+    return { status: 'invalid_configuration' as const };
+  }
+  const identity: WorkloadIdentity = {
+    identityProviderId,
+    serviceAccountId,
+    provider: {
+      tokenType: 'jwt',
+      async getToken() {
+        const token = withSensitivePathMediation(() => {
+          const canonical = safeRealpath(tokenFile);
+          if (!isPathInside(safeRealpath(vaultRoot), canonical)) {
+            throw new Error('Projected workload identity resolved outside the secret vault');
+          }
+          return safeReadFileSnapshot(canonical, 16_384);
+        })
+          .toString('utf8')
+          .trim();
+        if (!/^[\w-]+\.[\w-]+\.[\w-]+$/u.test(token)) {
+          throw new Error('The projected workload identity must be a signed JWT');
+        }
+        return token;
+      },
+    },
+  };
+  return { status: 'configured' as const, identity };
+}
 
 export function extractOpenAiResponseText(body: unknown): string | null {
   if (!isRecord(body) || body.status !== 'completed' || body.error || !Array.isArray(body.output))
@@ -35,25 +99,74 @@ export function extractOpenAiResponseText(body: unknown): string | null {
 export class OpenAiResponsesBackend extends OpenAiCompatibleBackend {
   readonly name = 'openai-api';
   private readonly owner = credentialExecutionIdentity();
+  private readonly federation?: WorkloadIdentityAuth;
+
   constructor(
     private readonly config: {
-      apiKey: string;
       model: string;
       maxOutputTokens?: number;
       timeoutMs?: number;
+      maxResponseBytes?: number;
       endpoint?: string;
       credentialKeys?: readonly string[];
       request?: (options: SecureFetchOptions) => Promise<unknown>;
-    }
+    } & (
+      | { apiKey: string; workloadIdentity?: never }
+      | { apiKey?: never; workloadIdentity: WorkloadIdentity }
+    )
   ) {
+    const owner = credentialExecutionIdentity();
+    if (config.workloadIdentity) {
+      if (owner.tenantSlug || owner.personalClaim || owner.missionId || owner.taskId) {
+        throw new Error(
+          '[CREDENTIAL_OWNER_DENIED] Workload identity requires installation execution'
+        );
+      }
+      if (
+        config.apiKey !== undefined ||
+        (config.endpoint && config.endpoint !== OPENAI_RESPONSES_ENDPOINT)
+      ) {
+        throw new Error(
+          '[CREDENTIAL_OWNER_DENIED] Workload identity requires the official Responses endpoint and exclusive authentication'
+        );
+      }
+    }
     super({
       baseURL: config.endpoint ? new URL('.', config.endpoint).href : 'https://api.openai.com/v1',
-      apiKey: config.apiKey,
+      apiKey: config.workloadIdentity ? 'not-needed' : config.apiKey,
       model: config.model,
       endpointPolicy: 'public',
       toolsEnabled: false,
-      credentialKeys: config.credentialKeys ?? ['OPENAI_API_KEY'],
+      credentialKeys: config.workloadIdentity ? [] : (config.credentialKeys ?? ['OPENAI_API_KEY']),
     });
+    if (config.workloadIdentity) {
+      this.federation = new WorkloadIdentityAuth(config.workloadIdentity, async (input, init) => {
+        if (
+          String(input) !== OPENAI_TOKEN_ENDPOINT ||
+          init?.method !== 'POST' ||
+          typeof init.body !== 'string'
+        ) {
+          throw new Error('[CREDENTIAL_OWNER_DENIED] Invalid workload token exchange request');
+        }
+        assertSandboxNetworkAllowed(OPENAI_TOKEN_ENDPOINT);
+        return Response.json(
+          await (config.request ?? secureFetch)({
+            url: OPENAI_TOKEN_ENDPOINT,
+            method: 'POST',
+            timeout: config.timeoutMs ?? 15_000,
+            maxRedirects: 0,
+            maxContentLength: 64 * 1024,
+            authenticateRequest: true,
+            headers: { 'content-type': 'application/json' },
+            data: init.body,
+            kyberion_egress_context: {
+              tier: 'public',
+              purpose: 'OpenAI workload identity token exchange',
+            },
+          })
+        );
+      });
+    }
   }
 
   protected override async fetchChatCompletion(
@@ -75,10 +188,12 @@ export class OpenAiResponsesBackend extends OpenAiCompatibleBackend {
       throw new Error(
         '[CREDENTIAL_OWNER_DENIED] Tenant Responses transport must use the official endpoint'
       );
-    const key = resolveProviderApiCredential(
-      this.config.credentialKeys ?? ['OPENAI_API_KEY'],
-      this.owner.tenantSlug ? '' : this.config.apiKey
-    );
+    const current = credentialExecutionIdentity();
+    if (this.federation && (current.missionId || current.taskId)) {
+      throw new Error(
+        '[CREDENTIAL_OWNER_DENIED] Workload identity requires installation execution'
+      );
+    }
     assertReasoningEgressAllowedAtEndpoint(this.name, endpoint);
     if (
       opts.useTools ||
@@ -91,12 +206,23 @@ export class OpenAiResponsesBackend extends OpenAiCompatibleBackend {
         'OpenAI Responses adapter currently supports text and structured reasoning only.'
       );
     }
+    if (this.federation) assertSandboxNetworkAllowed(OPENAI_TOKEN_ENDPOINT);
+    const key = this.federation
+      ? await this.federation.getToken().catch(() => {
+          throw new Error('[openai] Workload identity token exchange failed');
+        })
+      : resolveProviderApiCredential(
+          this.config.credentialKeys ?? ['OPENAI_API_KEY'],
+          this.owner.tenantSlug ? '' : (this.config.apiKey ?? '')
+        );
+    if (opts.signal?.aborted) throw new Error('[DELEGATION_CANCELLED] OpenAI API request aborted');
     let body: unknown;
     try {
       body = await (this.config.request ?? secureFetch)({
         url: endpoint,
         method: 'POST',
         timeout: this.config.timeoutMs ?? 60_000,
+        maxContentLength: this.config.maxResponseBytes,
         maxRedirects: 0,
         authenticateRequest: true,
         signal: opts.signal,
@@ -109,7 +235,10 @@ export class OpenAiResponsesBackend extends OpenAiCompatibleBackend {
           stream: false,
         },
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof SecureFetchError && error.httpStatus === 401) {
+        this.federation?.invalidateToken();
+      }
       throw new Error('[openai] API request failed');
     }
     const text = extractOpenAiResponseText(body);

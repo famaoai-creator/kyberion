@@ -26,6 +26,9 @@
       "additionalProperties": false,
       "properties": {
         "action": { "type": "string", "minLength": 1 },
+        "installation_origin": {
+          "enum": ["managed_binary", "managed_python", "external_installer", "existing_runtime"]
+        },
         "command": { "type": "string" },
         "args": { "type": "array", "items": { "type": "string" } },
         "notes": { "type": "string" }

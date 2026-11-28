@@ -5,13 +5,13 @@
  * The fixture reproduces the failure classes that used to pass the layout
  * gate — a label wrapping in a chevron / home plate, a body box one line too
  * short, a one-sentence 18pt headline, labels in a dashed rounded rectangle —
- * next to known-good twins that must stay unflagged. When LibreOffice is
- * installed, the fixture is also rendered and the measured layout must report
+ * next to known-good twins that must stay unflagged. When LibreOffice and
+ * the calibration font are installed, the fixture is also rendered and the measured layout must report
  * the same issues as the model.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
-import { safeMkdir, safeReadFile, safeRmSync } from '@agent/core/secure-io';
+import { safeExecResult, safeMkdir, safeReadFile, safeRmSync } from '@agent/core/secure-io';
 import { convertDocumentToPdf, resolveSofficeBinary } from '@agent/core/visual-raster';
 import { generateNativePptx } from '@agent/core/media/native-pptx-engine/engine';
 import type { PptxDesignProtocol, PptxElement } from '@agent/core/contracts/pptx-protocol';
@@ -28,7 +28,7 @@ import {
   type PptxTextFitIssue,
   type RenderedTextRun,
 } from '../protocol-text-fit.js';
-import { buildTextFitFixtureProtocol } from './text-fit-fixture.js';
+import { buildTextFitFixtureProtocol, TEXT_FIT_FIXTURE_FONT } from './text-fit-fixture.js';
 
 function nameOf(protocol: PptxDesignProtocol, issue: PptxTextFitIssue): string {
   return protocol.slides[issue.slideIndex - 1]!.elements[issue.elementIndex]!.name ?? '';
@@ -355,26 +355,41 @@ describe('compareRenderedTextRuns (post-render)', () => {
   });
 });
 
-describe.skipIf(!resolveSofficeBinary({ refresh: true }))('LibreOffice calibration', () => {
-  const dir = pathResolver.sharedTmp(`protocol-text-fit-${process.pid}`);
-  afterAll(() => safeRmSync(dir, { recursive: true, force: true }));
+function calibrationPrerequisiteMissing(): boolean {
+  if (!resolveSofficeBinary({ refresh: true })) return true;
+  // Fontconfig may be unavailable. In that case keep the real rendering check.
+  const match = safeExecResult('fc-match', ['-f', '%{family}', TEXT_FIT_FIXTURE_FONT], {
+    timeout: 2_000,
+  });
+  return (
+    match.status === 0 &&
+    !match.stdout.split(',').some((family) => family.trim() === TEXT_FIT_FIXTURE_FONT)
+  );
+}
 
-  it('renders the fixture with the same issues and line counts the model predicts', async () => {
-    safeMkdir(dir, { recursive: true });
-    const protocol = buildTextFitFixtureProtocol();
-    const pptx = `${dir}/fixture.pptx`;
-    await generateNativePptx(protocol, pptx);
-    const converted = convertDocumentToPdf({ sourcePath: pptx, label: 'text-fit', workDir: dir });
-    expect(converted.available, converted.unavailable_reason).toBe(true);
-    const { runs } = await extractPdfTextRuns(
-      safeReadFile(converted.pdfPath!, { encoding: null }) as Buffer
-    );
-    const { boxes, skipped } = predictPptxTextBoxes(protocol);
-    const rendered = compareRenderedTextRuns(boxes, runs, skipped.length);
-    expect(rendered.unmatchedElements).toBe(0);
-    expect(flagged(protocol, rendered.issues)).toEqual(EXPECTED);
-    for (const box of rendered.boxes) {
-      expect(box.renderedLines, box.excerpt).toBe(box.predictedLines);
-    }
-  }, 120_000);
-});
+describe.skipIf(calibrationPrerequisiteMissing())(
+  'LibreOffice calibration with BIZ UDPGothic',
+  () => {
+    const dir = pathResolver.sharedTmp(`protocol-text-fit-${process.pid}`);
+    afterAll(() => safeRmSync(dir, { recursive: true, force: true }));
+
+    it('renders the fixture with the same issues and line counts the model predicts', async () => {
+      safeMkdir(dir, { recursive: true });
+      const protocol = buildTextFitFixtureProtocol();
+      const pptx = `${dir}/fixture.pptx`;
+      await generateNativePptx(protocol, pptx);
+      const converted = convertDocumentToPdf({ sourcePath: pptx, label: 'text-fit', workDir: dir });
+      expect(converted.available, converted.unavailable_reason).toBe(true);
+      const { runs } = await extractPdfTextRuns(
+        safeReadFile(converted.pdfPath!, { encoding: null }) as Buffer
+      );
+      const { boxes, skipped } = predictPptxTextBoxes(protocol);
+      const rendered = compareRenderedTextRuns(boxes, runs, skipped.length);
+      expect(rendered.unmatchedElements).toBe(0);
+      expect(flagged(protocol, rendered.issues)).toEqual(EXPECTED);
+      for (const box of rendered.boxes) {
+        expect(box.renderedLines, box.excerpt).toBe(box.predictedLines);
+      }
+    }, 120_000);
+  }
+);
