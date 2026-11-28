@@ -569,7 +569,12 @@ export async function hasBoundExecutionAuthorization(
   )
     return true;
   if (strict && target && opts?.runId && opts.resumeState?.suspended?.step_id === step.id) {
-    await awaitHumanExecutionAuthorization(step, target, opts);
+    // An external-operation suspension is held by its own governed request —
+    // the human-execution contract (execution_binding_hash, human_only
+    // accountability) cannot evaluate it. Re-dispatch and let the external
+    // gate admit the settled or veto-elapsed record, or re-suspend.
+    if (!opts.resumeState.suspended.approval_correlation_id)
+      await awaitHumanExecutionAuthorization(step, target, opts);
     return true;
   }
   if (target && authorizeDelegatedExecution(target).allowed) return true;
@@ -661,6 +666,12 @@ export async function requestHumanExecutionAuthorization<T>(
   effect: () => Promise<T>,
   explicit?: { channel: string; requestId: string }
 ): Promise<T> {
+  const suspended = opts.resumeState?.suspended;
+  if (!explicit && suspended?.step_id === step.id && suspended.approval_correlation_id) {
+    // This step is held by an external-operation request, not a human-execution
+    // one — re-dispatch so the external gate evaluates the settled record.
+    return effect();
+  }
   const { record, channel } = await awaitHumanExecutionAuthorization(step, target, opts, explicit);
   const { recordApprovalApplyResult } = await import('@agent/core/governance/approval-store');
   const claimed = claimHumanExecutionAuthorization(target, { channel, requestId: record.id });
@@ -712,9 +723,12 @@ async function awaitHumanExecutionAuthorization(
   } = await import('@agent/core/governance/approval-store');
   const binding = delegatedExecutionBindingHash(target);
   const suspended = opts.resumeState?.suspended;
+  // An external-operation suspension (approval_correlation_id set) is not a
+  // human-execution request — never select it as the resume target; a caller
+  // that genuinely needs human execution opens its own request.
   const selected =
     explicit ??
-    (suspended?.step_id === step.id
+    (suspended?.step_id === step.id && !suspended.approval_correlation_id
       ? { channel: suspended.storage_channel, requestId: suspended.approval_request_id }
       : undefined);
   assertHumanExecutionNotPreviouslyClaimed(target);

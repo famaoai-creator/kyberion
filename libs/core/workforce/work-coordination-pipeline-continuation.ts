@@ -79,12 +79,14 @@ export async function continueSuspendedPipelineWorkItem(
     { loadPipelineRunJournal },
     { loadApprovalRequest },
     { assertApprovalUsable },
+    { evaluateVetoWindow },
     registry,
     scopes,
   ] = await Promise.all([
     import('../pipeline/pipeline-run-journal.js'),
     import('../governance/approval-store-reader.js'),
     import('../governance/approval-separation-of-duties.js'),
+    import('../governance/approval-veto.js'),
     import('../governance/accountability-charter-registry.js'),
     import('../scope-envelope.js'),
   ]);
@@ -138,12 +140,28 @@ export async function continueSuspendedPipelineWorkItem(
     )
       deny('suspension handoff changed');
     const approval = loadApprovalRequest(input.storageChannel, input.approvalRequestId);
+    // Two request contracts reach this point. A human-execution request binds
+    // an execution permit via requestedByContext.executionBindingHash and
+    // human_only accountability. An external-operation request binds through
+    // its admission correlation and requestedByContext.stepId — a veto window
+    // (approved-equivalent once elapsed) or a system-settled decision carries
+    // neither field, so it is validated on its own terms.
+    const humanExecutionBound = Boolean(approval?.requestedByContext?.executionBindingHash);
+    const settledForResume =
+      approval?.status === 'approved' ||
+      (approval?.status === 'pending' &&
+        approval.veto !== undefined &&
+        evaluateVetoWindow(approval.veto) === 'elapsed');
     if (
       !approval ||
       (action === 'resume'
-        ? approval.status !== 'approved' || approval.decidedByType !== 'human'
+        ? humanExecutionBound
+          ? approval.status !== 'approved' || approval.decidedByType !== 'human'
+          : !settledForResume
         : !['rejected', 'cancelled', 'expired'].includes(approval.status) ||
-          (approval.status === 'rejected' && approval.decidedByType !== 'human') ||
+          (humanExecutionBound &&
+            approval.status === 'rejected' &&
+            approval.decidedByType !== 'human') ||
           (approval.status === 'expired' &&
             (!approval.expiresAt ||
               !Number.isFinite(Date.parse(approval.expiresAt)) ||
@@ -152,11 +170,11 @@ export async function continueSuspendedPipelineWorkItem(
       approval.applyClaim ||
       approval.applyResult ||
       approval.requestedByContext?.pipelineRunId !== input.runId ||
-      !approval.requestedByContext.executionBindingHash ||
-      approval.accountability?.finalDecision !== 'human_only' ||
-      approval.accountability.payloadHash !== approval.requestedByContext.executionBindingHash
+      (humanExecutionBound &&
+        (approval.accountability?.finalDecision !== 'human_only' ||
+          approval.accountability.payloadHash !== approval.requestedByContext.executionBindingHash))
     )
-      deny('exact human approval unavailable');
+      deny('exact settled approval unavailable');
     if (action === 'resume')
       assertApprovalUsable(approval!, { consumer: 'pipeline_work_item_continuation' });
     const tier = approval!.scope?.tier;
@@ -185,8 +203,12 @@ export async function continueSuspendedPipelineWorkItem(
       !suspension ||
       suspension.approval_request_id !== input.approvalRequestId ||
       suspension.storage_channel !== input.storageChannel ||
-      suspension.execution_binding_hash !== approval!.requestedByContext!.executionBindingHash ||
-      approval!.requestedByContext!.targetStepId !== suspension.step_id ||
+      (humanExecutionBound
+        ? suspension.execution_binding_hash !== approval!.requestedByContext!.executionBindingHash
+        : suspension.approval_correlation_id !== approval!.correlationId) ||
+      (humanExecutionBound
+        ? approval!.requestedByContext!.targetStepId !== suspension.step_id
+        : approval!.requestedByContext!.stepId !== suspension.step_id) ||
       journal.completed_nodes.has(suspension.step_id) ||
       (action === 'resume' ? Boolean(journal.finished) : journal.finished?.status !== 'aborted')
     )

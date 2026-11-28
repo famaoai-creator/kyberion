@@ -404,6 +404,37 @@ describe('operation-bound delegated execution', () => {
     expect(loadCharterUsage(charter, NOW, { rootDir: root }).spent_today).toBe(60);
   });
 
+  it('re-issues the permit for an external-admission suspension and replays once settled', async () => {
+    // A governed suspension carrying approval_correlation_id is a refused
+    // admission — the effect provably never ran — so the claim returns to
+    // 'issued' instead of the 'unknown' state that would force reconciliation.
+    const suspension = Object.assign(new Error('suspended for admission'), {
+      suspension: {
+        step_id: 'sign',
+        approval_request_id: 'req-external-1',
+        storage_channel: 'external-operation',
+        approval_correlation_id: 'external:corr-1',
+        on_timeout: 'deny',
+      },
+    });
+    const blocked = vi.fn(async () => {
+      throw suspension;
+    });
+    await expect(runDelegatedExecution(target(), blocked, options())).rejects.toThrow(
+      'suspended for admission'
+    );
+    expect(
+      readCharterLedger(charter, options())
+        .filter((entry) => entry.kind === 'delegated_execution')
+        .map((entry) => entry.state)
+    ).toEqual(['issued', 'executing', 'issued']);
+    expect(authorizeDelegatedExecution(target(), options()).allowed).toBe(true);
+    const settled = vi.fn(async () => 'signed');
+    expect(await runDelegatedExecution(target(), settled, options())).toBe('signed');
+    expect(settled).toHaveBeenCalledTimes(1);
+    await expect(runDelegatedExecution(target(), settled, options())).rejects.toThrow('replay');
+  });
+
   it('keeps unknown operations and generic payments on the separate approval/executor path', () => {
     expect(
       authorizeDelegatedExecution({ ...target(), operationId: 'unknown:effect' }, options()).allowed
