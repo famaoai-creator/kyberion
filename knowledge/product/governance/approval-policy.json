@@ -121,6 +121,12 @@
       },
       "requires_approval": true,
       "missing_requirements": ["approval_confirmation"]
+    },
+    {
+      "id": "vcs-publish",
+      "intent_ids": ["vcs:pr_create", "vcs:pr_merge", "vcs:push"],
+      "requires_approval": true,
+      "missing_requirements": ["approval_confirmation"]
     }
   ],
   "fallback_rules": [

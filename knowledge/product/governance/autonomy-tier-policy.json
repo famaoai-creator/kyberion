@@ -38,6 +38,7 @@
           "customer-outbound-send": "notify",
           "security-audit-deliver": "notify",
           "feature-expansion-release": "notify",
+          "vcs-publish": "notify",
           "decision-rights-escalation": "approve"
         }
       },
@@ -59,6 +60,7 @@
           "customer-outbound-send": "approve",
           "security-audit-deliver": "approve",
           "feature-expansion-release": "approve",
+          "vcs-publish": "approve",
           "decision-rights-escalation": "approve"
         }
       },

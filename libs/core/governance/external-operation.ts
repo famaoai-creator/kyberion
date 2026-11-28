@@ -272,8 +272,10 @@ export interface ExternalOperation {
   delegable?: boolean;
   /** Existing policy floor, supplied by the typed boundary, never action JSON.
    * Resolved in the same approval request so it preserves assurance/dual-key
-   * rules without asking for two independent decisions. */
-  approvalPolicy?: { intentId: string; scope: 'governance' | 'policy' | 'review_gate' };
+   * rules without asking for two independent decisions. `scope` is only needed
+   * when the floor is the config-policy rule (scope-conditioned); operations
+   * declaring their own intent omit it. */
+  approvalPolicy?: { intentId: string; scope?: 'governance' | 'policy' | 'review_gate' };
   authority?: ExternalOperationAuthority;
   /** Trusted typed boundary resolver, never deserialized from effect/action JSON. */
   interface?: () => OperationInterfaceBinding;
@@ -729,7 +731,7 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
     ? request!.reviewArtifacts(structuredClone(input.effect))
     : authority?.review?.artifactRefs;
   const approvalPayload = {
-    ...(input.approvalPolicy ? { scope: input.approvalPolicy.scope } : {}),
+    ...(input.approvalPolicy?.scope ? { scope: input.approvalPolicy.scope } : {}),
     effect_hash: effectHash,
     interface_binding: protection.binding,
     argument_evidence_digest: protection.argumentsCheck.evidence_digest,

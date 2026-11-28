@@ -46,6 +46,13 @@ location.
 - `notify_veto_window_minutes`: intent-level veto window (default 60, minimum
   5 — silence=consent must last long enough to be a real objection window).
 
+A caller that asserts `requireApproval` (e.g. every admitted external operation)
+requires that a _governed request exists_ — a `notify` veto-window request
+satisfies it, so `notify` applies to those callers too. A request-less `auto`
+verdict cannot satisfy the assertion and stays a human gate under
+`requireApproval`. Human-required floors — a charter outside its envelope and
+decision-rights escalations — block the veto path regardless of profile.
+
 ## What a profile can never change
 
 `hard_gate` in the policy file is the maintainer floor — it is schema-required

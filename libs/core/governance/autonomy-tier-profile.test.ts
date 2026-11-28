@@ -105,6 +105,36 @@ describe('autonomy-tier-profile', () => {
     expect(r.requiresApproval).toBe(true);
     expect(r.profileTier).toBeUndefined();
   });
+
+  it('vcs-publish resolves for the three vcs mutations: notify under hotl_default, approve under financial_services, legacy under baseline', () => {
+    for (const intentId of ['vcs:pr_create', 'vcs:pr_merge', 'vcs:push']) {
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'hotl_default');
+      const hotl = resolveApprovalPolicy({ intentId });
+      expect(hotl.matchedRuleId).toBe('vcs-publish');
+      expect(hotl.requiresApproval).toBe(true);
+      expect(hotl.profileTier).toBe('notify');
+      expect(hotl.profileVetoWindowMinutes).toBe(120);
+
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'financial_services');
+      expect(resolveApprovalPolicy({ intentId }).profileTier).toBe('approve');
+
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+      const legacy = resolveApprovalPolicy({ intentId });
+      expect(legacy.matchedRuleId).toBe('vcs-publish');
+      expect(legacy.requiresApproval).toBe(true);
+      expect(legacy.profileTier).toBeUndefined();
+    }
+  });
+
+  it('a business decision_type payload still resolves to decision-rights-escalation ahead of vcs-publish', () => {
+    vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'hotl_default');
+    const r = resolveApprovalPolicy({
+      intentId: 'vcs:pr_create',
+      payload: { decision_type: 'public_announcement' },
+    });
+    expect(r.matchedRuleId).toBe('decision-rights-escalation');
+    expect(r.profileTier).toBe('approve');
+  });
 });
 
 describe('autonomy-tier profile — autonomous-ops gate', () => {

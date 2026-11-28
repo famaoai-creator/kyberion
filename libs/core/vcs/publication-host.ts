@@ -157,14 +157,27 @@ export async function runVcsMutationWithApproval(
     );
   } catch (error) {
     if (error instanceof ExternalOperationApprovalRequired && error.approval.requestId) {
-      print(`${label} Human decision required: ${error.approval.requestId}`);
-      if (review) print(`${label} Review full publication: ${review.absolute_path}`);
-      print(
-        `${label} In a human terminal at ${pathResolver.rootDir()}: pnpm kyberion approvals --approve ${error.approval.requestId}`
-      );
-      print(
-        `${label} After approval, rerun the same ${mutation.operation === 'pr_create' ? 'pr create' : mutation.operation} command. Changed source or review text requires a new decision.`
-      );
+      const rerun = mutation.operation === 'pr_create' ? 'pr create' : mutation.operation;
+      if (error.approval.requestStatus === 'veto_window') {
+        // HOTL notify tier: the request proceeds once its veto window elapses —
+        // it is bounded-pending, not a blocking human gate. An operator may
+        // approve to skip the wait or deny to veto the publication.
+        print(`${label} Veto window open (bounded wait): ${error.approval.requestId}`);
+        if (review) print(`${label} Review full publication: ${review.absolute_path}`);
+        print(`${label} ${error.approval.message}`);
+        print(
+          `${label} Proceed now: pnpm kyberion approvals --approve ${error.approval.requestId} — veto: --deny. Silence consents once the window elapses; rerun the same ${rerun} command then.`
+        );
+      } else {
+        print(`${label} Human decision required: ${error.approval.requestId}`);
+        if (review) print(`${label} Review full publication: ${review.absolute_path}`);
+        print(
+          `${label} In a human terminal at ${pathResolver.rootDir()}: pnpm kyberion approvals --approve ${error.approval.requestId}`
+        );
+        print(
+          `${label} After approval, rerun the same ${rerun} command. Changed source or review text requires a new decision.`
+        );
+      }
     }
     throw error;
   }
