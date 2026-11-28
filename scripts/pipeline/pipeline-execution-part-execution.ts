@@ -21,6 +21,7 @@ import {
   selectJudgeRoute,
 } from '@agent/core/contracts/judge-route';
 import { compactStepOutputContext } from '@agent/core/output-artifacts';
+import { awaitDecisionRequestScope } from './pipeline-approval-resume-binding.js';
 import {
   executeAdfSteps,
   skipAdfStep,
@@ -528,13 +529,9 @@ export async function runStepsInternal(
                 requestedBy: `pipeline:${opts.runId || 'pending'}`,
                 kind: 'mission_gate',
                 expiresAt: new Date(Date.now() + escalationTimeoutMs).toISOString(),
+                scope: awaitDecisionRequestScope(opts, concreteTarget),
                 ...(concreteTarget && executionBindingHash
                   ? {
-                      scope: {
-                        tenant_slug: concreteTarget.tenantSlug,
-                        mission_id: concreteTarget.source.missionId,
-                        task_id: concreteTarget.source.taskId,
-                      },
                       accountability: {
                         finalDecision: 'human_only' as const,
                         payloadHash: executionBindingHash,
@@ -606,13 +603,9 @@ export async function runStepsInternal(
           requestedBy: `pipeline:${opts.runId || 'pending'}`,
           kind: 'mission_gate',
           expiresAt: timeoutAt,
+          scope: awaitDecisionRequestScope(opts, concreteTarget),
           ...(concreteTarget && executionBindingHash
             ? {
-                scope: {
-                  tenant_slug: concreteTarget.tenantSlug,
-                  mission_id: concreteTarget.source.missionId,
-                  task_id: concreteTarget.source.taskId,
-                },
                 accountability: {
                   finalDecision: 'human_only' as const,
                   payloadHash: executionBindingHash,

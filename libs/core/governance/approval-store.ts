@@ -1331,8 +1331,13 @@ function schedulePipelineApprovalResume(
       };
     }
     // Exact effect requests reserve applyClaim/applyResult for the actual
-    // one-shot operation. Launching its continuation is not applying it.
-    if (record.requestedByContext?.executionBindingHash) return;
+    // one-shot operation. Launching its continuation is not applying it. The
+    // same holds for external-operation records: the resumed step re-admits
+    // through the external gate, whose commit proof is the apply — a stamped
+    // applyResult would both misreport and make the work-item continuation
+    // refuse the record as already-applied.
+    if (record.requestedByContext?.executionBindingHash || record.channel === 'external-operation')
+      return;
     try {
       recordApprovalApplyResult(role, {
         channel: record.channel,

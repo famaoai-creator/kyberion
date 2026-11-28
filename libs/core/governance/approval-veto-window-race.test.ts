@@ -42,6 +42,7 @@ const MINUTE = 60_000;
 
 afterEach(() => {
   hooks.listed = null;
+  vi.useRealTimers();
   withExecutionContext('mission_controller', () => {
     for (const root of Object.values(approvalStoreRoots())) {
       const dir = pathResolver.rootResolve(`${root}/${CHANNEL}`);
@@ -52,6 +53,10 @@ afterEach(() => {
 
 describe('veto-window tick under the record lock', () => {
   it('does not auto-approve when a fallback was recorded after the listing', () => {
+    // requestedAt must share the fictional timeline — a deliveredAt stamp
+    // before the request existed is refused.
+    vi.useFakeTimers();
+    vi.setSystemTime(NOON);
     const record = createApprovalRequest('mission_controller', {
       channel: CHANNEL,
       threadTs: '',

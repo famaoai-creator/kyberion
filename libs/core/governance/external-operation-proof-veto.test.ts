@@ -32,7 +32,10 @@ const PAYLOAD = { title: 'Add HOTL tiers', head: 'msn/hotl', base: 'main' };
 const PAYLOAD_HASH = computeApprovalPayloadHash(PAYLOAD);
 
 function createBoundVetoRequest(now = T0) {
-  return createApprovalRequest('mission_controller', {
+  // requestedAt lands on the same fictional timeline as the deliveredAt
+  // stamps — a stamp before the request existed is refused.
+  viNow(now);
+  const record = createApprovalRequest('mission_controller', {
     channel: 'terminal',
     storageChannel: CHANNEL,
     subject: `intent:${OP}`,
@@ -46,6 +49,8 @@ function createBoundVetoRequest(now = T0) {
       effectBinding: OP,
     },
   });
+  vi.useRealTimers();
+  return record;
 }
 
 function deliver(recordId: string, at: number) {

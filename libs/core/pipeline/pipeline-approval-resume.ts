@@ -78,13 +78,17 @@ function approvalBindsToSuspendedRun(
     return 'approval requester is not bound to the pipeline run';
   }
   const externalCorrelation = state.suspended.approval_correlation_id;
+  // Veto-tier requests carry no accountability block (veto + human_only is a
+  // policy violation); their binding surface lives under veto.* instead.
+  const bound = record.veto
+    ? record.veto.effectBinding && record.veto.payloadHash
+    : record.accountability?.effectBinding && record.accountability?.payloadHash;
   if (
     externalCorrelation &&
     (state.suspended.storage_channel !== 'external-operation' ||
       record.channel !== 'external-operation' ||
       !/^external:[a-f0-9]{64}$/u.test(externalCorrelation) ||
-      !record.accountability?.effectBinding ||
-      !record.accountability?.payloadHash)
+      !bound)
   ) {
     return 'external approval binding is incomplete';
   }
@@ -138,20 +142,41 @@ export function resumePipelineRunAfterApproval(
     };
   }
 
-  const journalScope = record.scope?.tenant_slug
+  // The journal partition is <tier>/<tenant|shared>: a tier-only scope still
+  // names the right partition (tenant-less records live under 'shared').
+  const journalScope = record.scope?.tier
     ? { tier: record.scope.tier, tenantSlug: record.scope.tenant_slug }
     : undefined;
   let state: ReturnType<typeof loadPipelineRunJournal>;
   try {
     state = loadPipelineRunJournal(runId, missionId, journalScope);
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('[PIPELINE_JOURNAL] run not found'))
+    if (!(error instanceof Error && error.message.startsWith('[PIPELINE_JOURNAL] run not found')))
+      throw error;
+    if (!journalScope)
       return {
         status: 'not_applicable',
         reason: 'approval is not bound to a suspended pipeline run',
         resumeExpected: false,
       };
-    throw error;
+    // The record's declared scope is a locate hint, not an access decision —
+    // journals written before scoped requests existed (or under a partition
+    // the record can't name) are found by the unbounded candidate scan, and
+    // approvalBindsToSuspendedRun still enforces every durable binding.
+    try {
+      state = loadPipelineRunJournal(runId);
+    } catch (fallbackError) {
+      if (
+        fallbackError instanceof Error &&
+        fallbackError.message.startsWith('[PIPELINE_JOURNAL] run not found')
+      )
+        return {
+          status: 'not_applicable',
+          reason: 'approval is not bound to a suspended pipeline run',
+          resumeExpected: false,
+        };
+      throw fallbackError;
+    }
   }
   if (record.status !== 'approved' && (!journalScope || !state.started?.library_execution)) {
     return {
@@ -250,7 +275,11 @@ export function resumePipelineRunAfterApproval(
         '--resume',
         runId,
         ...(state.started?.library_execution && journalScope
-          ? ['--journal-tier', journalScope.tier, '--journal-tenant', journalScope.tenantSlug!]
+          ? [
+              '--journal-tier',
+              journalScope.tier,
+              ...(journalScope.tenantSlug ? ['--journal-tenant', journalScope.tenantSlug] : []),
+            ]
           : []),
       ],
       spawnOptions: {

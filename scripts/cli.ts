@@ -1034,6 +1034,15 @@ async function printApprovalRequests(channelArg?: string): Promise<void> {
     printText(
       `  status: ${request.status} · channel: ${request.storageChannel} · requested by: ${request.requestedBy}${request.requestedByDisplayName ? ` (${request.requestedByDisplayName})` : ''}`
     );
+    if (request.veto) {
+      printText(
+        `  veto window (${request.veto.windowMinutes} min active): ${
+          request.veto.deliveredAt
+            ? `delivered — proceeds at ${request.veto.proceedsAt ?? 'computed'} unless denied; silence consents`
+            : 'awaiting delivery — the clock starts when the notification reaches the operator'
+        }`
+      );
+    }
     if (request.target) {
       printText(
         `  target: ${request.target.serviceId}/${request.target.secretKey} (${request.target.mutation})`

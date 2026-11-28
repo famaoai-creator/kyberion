@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentScopeEnvelope } from '../scope-envelope.js';
+import { resolveScopeContext } from '../scope-context.js';
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import { enforceApprovalGate, type ApprovalGateResult } from './approval-gate.js';
 import type { ApprovalGateCharterInput } from './approval-gate-charter.js';
@@ -475,6 +476,21 @@ function stopExternalGovernance(
   throw new ExternalOperationApprovalRequired(approval);
 }
 
+/** Scope for a pipeline-originated approval record — the suspended run's own
+ * envelope (or resolved context on callers without one), never the payload. */
+function pipelineExternalRequestScope(): EventScopeInput | undefined {
+  const scope = currentScopeEnvelope()?.identity ?? resolveScopeContext();
+  if (!scope?.tier) return undefined;
+  return {
+    tier: scope.tier,
+    ...(scope.tenant_slug ? { tenant_slug: scope.tenant_slug } : {}),
+    ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
+    ...(scope.project_id ? { project_id: scope.project_id } : {}),
+    ...(scope.task_id ? { task_id: scope.task_id } : {}),
+    ...(scope.mission_id ? { mission_id: scope.mission_id } : {}),
+  };
+}
+
 function assertExternalBoundaryScope(tenantSlug: string | undefined, hasAuthority: boolean): void {
   const envelope = currentScopeEnvelope();
   if (envelope?.policy?.external_egress === 'deny')
@@ -767,6 +783,13 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
             }
           : {}),
         ...(enqueueRequest && request?.requestScope ? { requestScope: request.requestScope } : {}),
+        // Pipeline-originated requests carry no explicit request context; bind
+        // the durable record to the run's own scope so resume/continuation
+        // validators can verify the tenant partition the suspended journal
+        // lives in (journalScope is built from record.scope).
+        ...(authority?.pipelineContext && !request?.requestScope
+          ? { requestScope: pipelineExternalRequestScope() }
+          : {}),
         ...(charter ? { charter } : {}),
         ...(authority?.pipelineContext
           ? { requestedByContext: authority.pipelineContext, kind: 'mission_gate' as const }

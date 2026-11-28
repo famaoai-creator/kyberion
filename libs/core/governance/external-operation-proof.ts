@@ -2,6 +2,7 @@
 import { loadApprovalRequest, isApprovalRequestExpired } from './approval-store-reader.js';
 import { evaluateApprovalUsability } from './approval-separation-of-duties.js';
 import { evaluateVetoWindow } from './approval-veto.js';
+import { isOperationsHalted } from './operations-halt.js';
 import { computeApprovalPayloadHash } from './approval-presentation.js';
 import { findActiveCharter, loadCharterUsage } from './accountability-charter-registry.js';
 import type { ApprovalGateCharterInput } from './approval-gate-charter.js';
@@ -43,11 +44,13 @@ function currentApproval(requestId: string, operationId: string, payloadHash: st
     record.status === 'approved' &&
     (record.veto !== undefined || record.accountability?.finalDecision === 'human_only');
   // The gate evaluates, never decides: a pending veto whose window elapsed is
-  // approved-equivalent until tickVetoWindows or a human settles the record.
+  // approved-equivalent until tickVetoWindows or a human settles the record —
+  // except while operations are halted, where silent consent stays frozen.
   const vetoElapsed =
     record.status === 'pending' &&
     record.veto !== undefined &&
-    evaluateVetoWindow(record.veto) === 'elapsed';
+    evaluateVetoWindow(record.veto) === 'elapsed' &&
+    !isOperationsHalted();
   if (!bound || (!settled && !vetoElapsed))
     throw new Error(
       '[EXTERNAL_APPROVAL_CHANGED] Exact approval is absent, expired, revoked or changed'
@@ -73,6 +76,10 @@ const VOLATILE_RECORD_FIELDS = [
   'assuranceShortfall',
   'diagnosticDecision',
   'changeRequest',
+  // Apply-lifecycle writes (resume scheduler, one-shot claim) must not flip a
+  // commit proof captured before they landed.
+  'applyClaim',
+  'applyResult',
 ] as const;
 const VOLATILE_VETO_FIELDS = ['deliveredAt', 'proceedsAt', 'fallback'] as const;
 const omitVolatile = <T extends object>(obj: T, keys: readonly string[]) =>

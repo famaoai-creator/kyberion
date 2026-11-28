@@ -100,7 +100,10 @@ import {
   withDelegatedExecutionFrame,
   withDelegatedExecutionOptions,
 } from '@agent/core/governance/delegated-execution';
-import { evaluateVetoWindow } from '@agent/core/governance/approval-veto-window';
+import {
+  assertSuspendedApprovalBinding,
+  assertSuspendedApprovalSettled,
+} from './pipeline-approval-resume-binding.js';
 import { registerPipelineFileRunner } from '../lib/pipeline-file-runner.js';
 import {
   assertDiagnosticPipelineProfile,
@@ -380,6 +383,7 @@ async function executePipelineFileOnce(
             runId: libraryJournal?.runId,
             trustResolved: effectiveTrustResolved,
             projectTrustApprovalId: options.projectTrustApprovalId,
+            payloadScope: effectivePayloadScope,
             runPipelineFile: (nestedPath, nestedOptions = {}) =>
               nestedPipelineRun(() =>
                 executePipelineFile(nestedPath, {
@@ -691,25 +695,7 @@ export async function resumeLibraryPipelineRun(
           state.suspended!.storage_channel,
           state.suspended!.approval_request_id
         );
-        // External-operation suspensions carry the admission correlation
-        // (`external:*`); pipeline-internal mission gates use `pipeline:*`.
-        const expectedCorrelation =
-          state.suspended!.approval_correlation_id ??
-          `pipeline:${runId}:${state.suspended!.step_id}`;
-        if (
-          !approval ||
-          approval.kind !== 'mission_gate' ||
-          approval.requestedBy !== `pipeline:${runId}` ||
-          approval.requestedByContext?.pipelineRunId !== runId ||
-          approval.requestedByContext?.stepId !== state.suspended!.step_id ||
-          approval.correlationId !== expectedCorrelation ||
-          approval.scope?.tier !== scope.tier ||
-          approval.scope?.tenant_slug !== scope.tenantSlug
-        ) {
-          throw new Error(
-            '[PIPELINE_RESUME_DENIED] Approval does not bind the original scoped suspension'
-          );
-        }
+        assertSuspendedApprovalBinding(approval, runId, state.suspended!, scope);
         if (
           approval.status === 'rejected' ||
           approval.status === 'cancelled' ||
@@ -739,14 +725,7 @@ export async function resumeLibraryPipelineRun(
             runId,
           };
         }
-        // A pending veto whose window elapsed is approved-equivalent — the
-        // external gate evaluates it on re-dispatch (it never decides records).
-        const settledForResume =
-          approval.status === 'approved' ||
-          (approval.status === 'pending' &&
-            approval.veto !== undefined &&
-            evaluateVetoWindow(approval.veto) === 'elapsed');
-        if (!settledForResume) throw new Error('[PIPELINE_RESUME_DENIED] Approval is not decided');
+        assertSuspendedApprovalSettled(approval);
         const dotCharters = owner?.agentId.startsWith('dot:')
           ? await import('@agent/core/dot/dot-charter')
           : undefined;
@@ -1360,6 +1339,7 @@ async function runPipelineInput({
             runId,
             trustResolved: effectiveTrustResolved,
             projectTrustApprovalId,
+            payloadScope: { tier: payloadTier, tenant_slug: payload.tenant_slug },
             runPipelineFile: (nestedPath, nestedOptions = {}) =>
               nestedPipelineRun(() =>
                 executePipelineFile(nestedPath, {
@@ -1570,7 +1550,9 @@ async function runPipelineInput({
         `   [PIPELINE] Suspended: ${nodePath.relative(pathResolver.rootDir(), persisted.path) || persisted.path}`
       );
       logger.warn(
-        `⏸️ [PIPELINE] Awaiting decision ${err.suspension.approval_request_id}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
+        err.suspension.storage_channel === 'external-operation' && err.suspension.reason
+          ? `⏸️ [PIPELINE] Suspended on external approval ${err.suspension.approval_request_id}: ${err.suspension.reason}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
+          : `⏸️ [PIPELINE] Awaiting decision ${err.suspension.approval_request_id}. Resume with --resume ${runJournal?.runId || 'the run id'}.`
       );
       if (argv.failOnSuspend) throw new ScriptExitError(3, '', true);
       return;

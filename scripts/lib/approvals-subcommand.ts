@@ -111,6 +111,14 @@ export async function handleApprovalsSubcommand(
         printOutput(`      ${line}`);
       }
     }
+    if (request.veto)
+      printOutput(
+        `      veto window (${request.veto.windowMinutes} min active): ${
+          request.veto.deliveredAt
+            ? `delivered — proceeds at ${request.veto.proceedsAt ?? 'computed'} unless objected. Silence consents; --deny vetoes`
+            : 'awaiting delivery — the clock starts when the notification reaches the operator'
+        }`
+      );
     printOutput(
       `      requested by ${request.requestedBy}${request.requestedByDisplayName ? ` (${request.requestedByDisplayName})` : ''} via ${request.channel} at ${request.requestedAt}`
     );
