@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import * as path from 'node:path';
 import { safeAppendFileSync, safeRmSync } from '../secure-io.js';
@@ -16,6 +16,13 @@ import {
   type PrReadPort,
   type PrSummary,
 } from './pr-shadow.js';
+// Pin the pre-profile (HITL) verdicts: the shipped default profile 'hotl_default' intentionally relaxes these escalations to notify.
+beforeEach(() => {
+  vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const file = (path: string, lines = 10): PrFile => ({ path, additions: lines, deletions: 0 });
 

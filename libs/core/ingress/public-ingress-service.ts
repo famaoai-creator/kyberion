@@ -198,7 +198,14 @@ export function ingressEffectDigest(effect: {
 }
 
 export type IngressApprovalState =
-  'created' | 'pending' | 'rejected' | 'expired' | 'effect_mismatch' | 'human_required' | 'unknown';
+  | 'created'
+  | 'pending'
+  | 'rejected'
+  | 'expired'
+  | 'effect_mismatch'
+  | 'human_required'
+  | 'veto_window'
+  | 'unknown';
 
 export type ExposeSurfaceResult =
   | {

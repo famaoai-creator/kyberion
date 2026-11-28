@@ -112,11 +112,13 @@ export async function runAudibleSpeak<T>(
       const next =
         requestId && (!requestStatus || requestStatus === 'created' || requestStatus === 'pending')
           ? `Review approval ${requestId}. After approval, rerun the same speak command with --invocation-id ${invocation}.`
-          : requestStatus === 'expired' ||
-              requestStatus === 'rejected' ||
-              requestStatus === 'effect_mismatch'
-            ? 'Review the previous decision before starting a new invocation.'
-            : undefined;
+          : requestStatus === 'veto_window'
+            ? `Veto window for ${requestId} is counting; it proceeds automatically unless objected. Rerun the same speak command with --invocation-id ${invocation} after it settles.`
+            : requestStatus === 'expired' ||
+                requestStatus === 'rejected' ||
+                requestStatus === 'effect_mismatch'
+              ? 'Review the previous decision before starting a new invocation.'
+              : undefined;
       if (next) throw new Error(`${error.message}\nNext: ${next}`, { cause: error });
     }
     throw error;

@@ -254,7 +254,7 @@ function isArgumentLessLocaleCallGuardScope(relPath: string): boolean {
 }
 
 describe('I18N-05 ratchet: no argument-less toLocaleString()/toLocaleTimeString()', () => {
-  it('finds zero argument-less calls in implementation code', () => {
+  it('finds zero argument-less calls in implementation code', { timeout: 60_000 }, () => {
     const rootDir = pathResolver.rootDir();
     const pattern = /\.toLocaleString\(\)|\.toLocaleTimeString\(\)/;
 

@@ -255,6 +255,7 @@
 - [Audio Route Resource Lifecycle and Configuration Abstraction](./product/governance/audio-route-resource-lifecycle.md) (public | ecosystem_architect)
 - [Audit ledger recovery and canonical location](./product/governance/audit-ledger-recovery.md) (public | Unknown)
 - [Authority, Role & Persona Model (v3.0)](./product/governance/AUTHORITY_MODEL.md) (public | Unknown)
+- [Autonomy Tier Profiles — HOTL gate configuration (auto / notify / approve)](./product/governance/autonomy-tier-profiles.md) (public | Unknown)
 - [Browser onboarding runbook (Concierge web flow)](./product/governance/browser-onboarding-runbook.md) (public | Unknown)
 - [Build-Generation Receipt v1 — 設計レビュー (R12)](./product/governance/build-generation-receipt-review.ja.md) (public | Unknown)
 - [CLI 信頼性ゲート — CI レーンマップ](./product/governance/cli-reliability-gates.ja.md) (public | Unknown)

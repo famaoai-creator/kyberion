@@ -28,6 +28,9 @@ import {
 } from './dot-dispatch.js';
 import { learnedDotDecisionFloor } from './dot-feedback.js';
 
+// These tests pin legacy gate verdicts; run them under the baseline (HITL) profile.
+vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+
 const TEST_ROOT = 'active/shared/tmp/dot-dispatch-integration-tests';
 
 const CHARTER: DotCharter = {

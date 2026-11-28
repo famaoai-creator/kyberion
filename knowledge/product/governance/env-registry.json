@@ -612,6 +612,24 @@
       "documented": true
     },
     {
+      "name": "KYBERION_AUTONOMY_PROFILE",
+      "category": "runtime",
+      "type": "string",
+      "required": false,
+      "description": "Selects the active autonomy-tier profile (auto|notify|approve adjustments) declared in autonomy-tier-policy.json; overrides tenant_profiles and default_profile.",
+      "documented": true,
+      "subsystem": "governance"
+    },
+    {
+      "name": "KYBERION_AUTONOMY_TIER_POLICY_PATH",
+      "category": "path",
+      "type": "path",
+      "required": false,
+      "description": "Optional path override for the autonomy-tier profile catalog; the selected catalog remains schema-validated before a profile adjusts any gate.",
+      "documented": true,
+      "subsystem": "governance"
+    },
+    {
       "name": "KYBERION_AWS_SECRETS_PREFIX",
       "category": "secret",
       "type": "string",

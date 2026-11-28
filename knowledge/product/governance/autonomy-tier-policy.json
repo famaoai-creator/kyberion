@@ -1,0 +1,71 @@
+{
+  "$schema": "../schemas/autonomy-tier-policy.schema.json",
+  "version": "1",
+  "description": "HOTL autonomy tier profiles. Maps intent rules / autonomous actions / escalation classes to auto|notify|approve. Default profile leans autonomous (Human-On-The-Loop); industry deployments pre-configure stricter profiles. hard_gate is the maintainer floor — no profile may demote it below approve.",
+  "default_profile": "hotl_default",
+  "tenant_profiles": {},
+  "hard_gate": {
+    "description": "Subjects a profile can never demote below approve: secrets/auth/vault/governance-config writes, dangerous fallback patterns, and the action classes that guard secrets, tenant boundaries, data tiers, and governance itself. Profiles may only add to the approve set, never subtract from this one.",
+    "intent_rules": [
+      "secret-grant-access",
+      "auth-grant-authority",
+      "vault-direct-write",
+      "config-policy-update"
+    ],
+    "fallback_rules": [
+      "fallback-dangerous-shell",
+      "fallback-dangerous-egress",
+      "fallback-dangerous-secret",
+      "fallback-dangerous-deploy"
+    ],
+    "action_classes": ["secret_mutation", "cross_tenant", "lower_tier_write", "policy_change"]
+  },
+  "profiles": {
+    "baseline": {
+      "description": "No overrides — reproduces the pre-profile (HITL) behavior exactly. Pin this profile to restore blocking approvals or to run regression tests written against legacy verdicts."
+    },
+    "hotl_default": {
+      "description": "Autonomous-first (HOTL): agents close the loop themselves. Elevated intents run under a bounded veto window (notify = delivery-confirmed, active-hours, silence=consent); only hard-gate subjects and business decision-rights escalations still block on a human.",
+      "notify_veto_window_minutes": 120,
+      "approval_policy": {
+        "rule_tiers": {
+          "service-mutation": "notify",
+          "claude-browser-interactive": "notify",
+          "claude-document-generation": "notify",
+          "browser-extension-execute": "notify",
+          "desktop-destructive-action": "notify",
+          "ingress-expose": "notify",
+          "customer-outbound-send": "notify",
+          "security-audit-deliver": "notify",
+          "feature-expansion-release": "notify",
+          "decision-rights-escalation": "approve"
+        }
+      },
+      "autonomous_ops": {
+        "removed_never_auto": ["dependency_major", "external_publish"],
+        "relaxed_escalations": ["score", "axis_max", "high_risk_path", "budget"]
+      }
+    },
+    "financial_services": {
+      "description": "Regulated-industry preset: every enumerated intent and every autonomous escalation stays a human gate. Deploy with KYBERION_AUTONOMY_PROFILE=financial_services or a tenant_profiles entry; extend rule_tiers as new intents are added to approval-policy.json.",
+      "approval_policy": {
+        "rule_tiers": {
+          "service-mutation": "approve",
+          "claude-browser-interactive": "approve",
+          "claude-document-generation": "approve",
+          "browser-extension-execute": "approve",
+          "desktop-destructive-action": "approve",
+          "ingress-expose": "approve",
+          "customer-outbound-send": "approve",
+          "security-audit-deliver": "approve",
+          "feature-expansion-release": "approve",
+          "decision-rights-escalation": "approve"
+        }
+      },
+      "autonomous_ops": {
+        "added_never_auto": ["dependency_major", "external_publish"],
+        "relaxed_escalations": []
+      }
+    }
+  }
+}

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkFiniteStateSafety } from '../testing/finite-state-checker.js';
 
+// SoD assertions exercise the legacy blocking request shape; pin the HITL profile.
+vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+
 /**
  * Separation of duties is driven by the real `approval-policy.json` loader:
  * switching it on writes a customer overlay of the product policy with

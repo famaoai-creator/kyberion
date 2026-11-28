@@ -194,7 +194,7 @@ export async function continueExternalOperationApproval<T>(
           if (
             !(error instanceof ExternalOperationApprovalRequired) ||
             !observed?.approval.requestId ||
-            !['created', 'pending'].includes(observed.approval.requestStatus ?? '')
+            !['created', 'pending', 'veto_window'].includes(observed.approval.requestStatus ?? '')
           )
             throw error;
           await wait(observed);
