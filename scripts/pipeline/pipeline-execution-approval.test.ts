@@ -162,6 +162,10 @@ describe('exact human execution suspension', () => {
     const resumed: RunStepsOptions = {
       ...opts,
       resumeState: {
+        run_id: 'run-original',
+        path: '/tmp/journal.jsonl',
+        events: [],
+        completed_nodes: new Map(),
         suspended: {
           step_id: 'write',
           approval_request_id: 'external-1',
