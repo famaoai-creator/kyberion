@@ -142,7 +142,9 @@ export function resumePipelineRunAfterApproval(
     };
   }
 
-  const journalScope = record.scope?.tenant_slug
+  // The journal partition is <tier>/<tenant|shared>: a tier-only scope still
+  // names the right partition (tenant-less records live under 'shared').
+  const journalScope = record.scope?.tier
     ? { tier: record.scope.tier, tenantSlug: record.scope.tenant_slug }
     : undefined;
   let state: ReturnType<typeof loadPipelineRunJournal>;
@@ -254,7 +256,11 @@ export function resumePipelineRunAfterApproval(
         '--resume',
         runId,
         ...(state.started?.library_execution && journalScope
-          ? ['--journal-tier', journalScope.tier, '--journal-tenant', journalScope.tenantSlug!]
+          ? [
+              '--journal-tier',
+              journalScope.tier,
+              ...(journalScope.tenantSlug ? ['--journal-tenant', journalScope.tenantSlug] : []),
+            ]
           : []),
       ],
       spawnOptions: {

@@ -28,7 +28,7 @@ intent ルールが `requires_approval` を要求しても、`autonomy-tier-poli
 
 **自動 resume・決裁フックも同じ二契約である**（同監査の継続指摘）。(5) `pipeline-approval-resume`（決裁トリガの自動 resume スイープ）の束縛検証は veto レコードでは `accountability.*` ではなく `veto.effectBinding`/`veto.payloadHash` を要求する — veto レコードは `accountability` を持てないため旧条件は永遠に `not_applicable` で、窓経過 settle しても手動 `--resume` しか残らなかった。(6) `schedulePipelineApprovalResume` の `applyResult` スタンプは `external-operation` チャネルのレコードをスキップする — resume 子プロセスの起動は apply ではなく、スタンプすると work-item continuation が「適用済み」として拒否し、commit 証明の `recordHash` も途中で変わる（`applyClaim`/`applyResult` は揮発フィールドに追加済み）。(7) pipeline 起点の外部リクエストは `requestScope` を run 自身のスコープから派生させる — scope 無しのレコードは resume/continuation のテナント束縛を全て通らない。
 
-**時計と停止の不変条件**。(8) `markApprovalNotificationDelivered` の `deliveredAt` は `requestedAt ≤ deliveredAt ≤ now` の範囲外を拒否する — 過去に遡った配信スタンプは窓全体を崩壊させる。(9) pending+窓経過の approved 等価受理（gate・commit 証明・両 resume 経路）は `isOperationsHalted` を尊重する — オペレータが全停止中に沈黙の同意がアクションへ転じてはならない（`tickVetoWindows` と同じ不変条件）。halt 中の elapsed レコードは bounded-pending のまま留まり、解除後に進行する。(10) `vetoExpiresAt` を過ぎた pending veto レコードは gate のマッチングでスキップし、新しい bounded リクエストを開く — gate が elapsed 受理・証明が expired 拒否で永久に分岐するデッドロックを防ぐ。
+**時計と停止の不変条件**。(8) `markApprovalNotificationDelivered` の `deliveredAt` は `requestedAt` 未満を拒否する — 過去に遡った配信スタンプは窓全体を崩壊させる。未来のスタンプは `proceedsAt` を押し下げるだけなので受理する（悪用価値が無く、相手側時計のスキューも吸収できる）。(9) pending+窓経過の approved 等価受理（gate・commit 証明・両 resume 経路）は `isOperationsHalted` を尊重する — オペレータが全停止中に沈黙の同意がアクションへ転じてはならない（`tickVetoWindows` と同じ不変条件）。halt 中の elapsed レコードは bounded-pending のまま留まり、解除後に進行する。(10) `vetoExpiresAt` を過ぎた pending veto レコードは gate のマッチングでスキップし、新しい bounded リクエストを開く — gate が elapsed 受理・証明が expired 拒否で永久に分岐するデッドロックを防ぐ。
 
 ## Mission alignment への適用
 

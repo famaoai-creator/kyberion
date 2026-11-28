@@ -183,6 +183,7 @@ export async function runVcsMutationWithApproval(
       } else {
         print(`${label} Human decision required: ${error.approval.requestId}`);
         if (review) print(`${label} Review full publication: ${review.absolute_path}`);
+        print(`${label} ${error.approval.message}`);
         print(
           `${label} In a human terminal at ${pathResolver.rootDir()}: pnpm kyberion approvals --approve ${error.approval.requestId}`
         );
