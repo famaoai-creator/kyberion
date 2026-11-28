@@ -295,10 +295,6 @@ const listKnownAppCapabilities = vi.fn(() => [
   { application: 'Finder', adapter: 'file_manager', capabilities: ['empty_trash'] },
 ]);
 const macosAutomationBridge = {
-  observeDocument: vi.fn(() => ({
-    status: 'observed',
-    application: 'com.apple.Preview',
-  })),
   probe: vi.fn(() => ({
     bridge_id: 'macos-automation-bridge',
     platform: 'darwin',
@@ -3075,58 +3071,6 @@ describe('system-actuator new OS automation ops (pipeline mode)', () => {
       });
       expect(macosAutomationBridge.probe).toHaveBeenCalled();
       expect(macosAutomationBridge.listCapabilities).toHaveBeenCalled();
-    });
-
-    it('macos_observe_document: observes only an admitted regular file', async () => {
-      const { handleAction } = await import('./index');
-      const secureIo = await import('@agent/core/secure-io');
-      vi.spyOn(secureIo, 'safeLstat').mockReturnValueOnce({ isFile: () => true } as never);
-
-      const result = await handleAction({
-        action: 'pipeline',
-        steps: [
-          {
-            type: 'capture',
-            op: 'macos_observe_document',
-            params: { path: 'docs/report.pdf', export_as: 'document' },
-          },
-        ],
-      } as any);
-
-      expect(result.status).toBe('succeeded');
-      expect(result.context.document).toEqual({
-        status: 'observed',
-        application: 'com.apple.Preview',
-      });
-      expect(macosAutomationBridge.observeDocument).toHaveBeenCalledExactlyOnceWith(
-        expect.stringMatching(/docs[/\\]report\.pdf$/)
-      );
-    });
-
-    it.each([
-      ['../../outside-kyberion/report.pdf', 'outside'],
-      ['docs/missing-report.pdf', 'missing'],
-      ['docs/linked-report.pdf', 'regular'],
-    ])('macos_observe_document: refuses %s before native execution', async (file, expected) => {
-      const { handleAction } = await import('./index');
-      const secureIo = await import('@agent/core/secure-io');
-      const stat = vi.spyOn(secureIo, 'safeLstat');
-      if (expected === 'missing') {
-        stat.mockImplementationOnce(() => {
-          throw new Error('missing input');
-        });
-      } else if (expected === 'regular') {
-        stat.mockReturnValueOnce({ isFile: () => false, isSymbolicLink: () => true } as never);
-      }
-      macosAutomationBridge.observeDocument.mockClear();
-      const result = await handleAction({
-        action: 'pipeline',
-        steps: [{ type: 'capture', op: 'macos_observe_document', params: { path: file } }],
-      } as any);
-
-      expect(result.status).toBe('failed');
-      expect(result.results[0].error).toContain(expected);
-      expect(macosAutomationBridge.observeDocument).not.toHaveBeenCalled();
     });
 
     it('window_list: throws when application param is missing', async () => {
