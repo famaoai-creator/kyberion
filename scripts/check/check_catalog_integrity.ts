@@ -202,6 +202,11 @@ const CHECKS: CatalogCheck[] = [
     dataPath: 'knowledge/product/governance/autonomous-ops-policy.json',
   },
   {
+    id: 'autonomy-tier-policy',
+    schemaPath: 'knowledge/product/schemas/autonomy-tier-policy.schema.json',
+    dataPath: 'knowledge/product/governance/autonomy-tier-policy.json',
+  },
+  {
     id: 'factory-autonomy-policy',
     schemaPath: 'knowledge/product/schemas/factory-autonomy-policy.schema.json',
     dataPath: 'knowledge/product/governance/factory-autonomy-policy.json',
