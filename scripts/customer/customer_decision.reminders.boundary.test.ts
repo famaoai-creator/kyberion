@@ -39,6 +39,10 @@ vi.mock('@agent/core/reasoning/reasoning-bootstrap', async (importOriginal) => (
   installReasoningBackendsForService: vi.fn(() => false),
 }));
 
+// These tests assert legacy `approval_pending` verdicts; run under the baseline (HITL)
+// profile — 'hotl_default' relaxes customer-outbound-send to a veto-window notify.
+vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'baseline');
+
 const SOURCE_ROOT = rootDir();
 const ROOT = path.join(SOURCE_ROOT, 'active/shared/tmp/cd-reminders-boundary-' + process.pid);
 /** No charter in force. */
