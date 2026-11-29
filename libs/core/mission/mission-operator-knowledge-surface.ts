@@ -162,11 +162,12 @@ export async function printPromotedKnowledgeForTask(
   emit: (line: string) => void = (line) => logger.info(line)
 ): Promise<void> {
   try {
-    const state = loadState(missionId);
+    const upperId = missionId.toUpperCase();
+    const state = loadState(upperId);
     if (state?.status !== 'active') return;
-    const scope = operatorKnowledgeScope(missionId, state);
+    const scope = operatorKnowledgeScope(upperId, state);
     if (!scope) return;
-    const missionDir = missionPathOrNull(findMissionPath, missionId);
+    const missionDir = missionPathOrNull(findMissionPath, upperId);
     const task = missionDir
       ? readMissionNextTasks(missionDir).find(
           (entry) => String(entry.task_id || entry.id || '') === taskId
@@ -179,7 +180,7 @@ export async function printPromotedKnowledgeForTask(
       .filter(Boolean)
       .join(' ');
     for (const line of await surfacePromotedKnowledgeForOperator({
-      missionId,
+      missionId: upperId,
       topic,
       scope,
     })) {
