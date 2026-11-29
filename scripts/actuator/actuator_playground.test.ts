@@ -508,7 +508,9 @@ describe('actuator playground session recording → ADF emit', () => {
 
     const emitted = emitPlaygroundSessionAdf({ session: 'gated-flow', scratchDir });
     expect(emitted.gated_ops).toEqual(['browser:goto']);
-    expect((emitted.adf as Record<string, unknown>)._gated_ops).toEqual(['browser:goto']);
+    expect((emitted.adf as unknown as Record<string, unknown>)._gated_ops).toEqual([
+      'browser:goto',
+    ]);
     expect(emitted.adf.steps).toEqual([
       expect.objectContaining({ op: 'browser:goto', role: 'source' }),
     ]);

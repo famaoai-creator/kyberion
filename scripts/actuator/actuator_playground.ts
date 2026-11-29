@@ -790,7 +790,9 @@ export function buildPlaygroundEmitNextSteps(args: {
     ];
   }
   return [
-    `pnpm kyberion project-trust request ${args.adfRepoPath}`,
+    `pnpm kyberion project-trust request ${args.adfRepoPath} ` +
+      `(if an agent or worker will run this draft, add --allow-unattended — the ` +
+      `default approval binds to terminal runs only)`,
     approve('<request-id>'),
     `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval <request-id>${contextArg}`,
     promote,
@@ -1207,7 +1209,7 @@ export async function runPlayground(
     emit(`Session '${session}' (${file.steps.length} step(s)):`);
     file.steps.forEach((step, index) => {
       emit(
-        `  ${index + 1}. ${step.domain}:${step.op} [${step.kind}] ${JSON.stringify(step.params)}`
+        `  ${index + 1}. ${step.domain}:${step.op} [${step.kind}]${step.gated ? ' [gated — never executed]' : ''} ${JSON.stringify(step.params)}`
       );
     });
     return result;
