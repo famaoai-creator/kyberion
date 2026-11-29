@@ -1313,9 +1313,10 @@ export function inspectReadPermission(
   // Tier/tenant-partitioned runtime ledgers and durable state stores hold
   // tier data outside knowledge/: a tenant-bound reader never crosses tenants,
   // and a persona reads a partition only if it may read knowledge/<tier>/.
+  // Ledger tier directories keep their discovery rules; durable state protects those roots too.
   if (
     pathStartsWith(relativePath, 'active/shared/runtime/') &&
-    (/\/(?:personal|confidential)(?:\/|$)/u.test(relativePath) ||
+    (/\/(?:personal|confidential)\//u.test(relativePath) ||
       isProtectedRuntimeStatePath(relativePath))
   ) {
     const loaded = decided.getPolicy();

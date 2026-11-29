@@ -1806,6 +1806,12 @@ different served model, out-of-order attempts, a repeated retrospective and a
 second tenant when changing these paths. Verify a subsequent automatic dispatch
 actually selects the eligible winner, and that a fixed choice still wins.
 
+Model-performance storage protects its registered tier directories as well as
+the records inside them. When changing this guard, run
+`delegated-task-storage-boundary.test.ts` alongside `hearing-storage-boundary.test.ts`.
+The first checks host discovery of delegated records and notifications and refuses
+cross-tenant reads. The second checks the model-performance store's own permissions.
+
 When a mission report is empty despite a recorded task issue, check its
 `coordination/events/task-events.jsonl`. This stream holds the full issue;
 the shared copy omits the routing payload. Read supervisor rotations through
