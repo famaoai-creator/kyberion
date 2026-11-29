@@ -149,6 +149,47 @@ export async function printPromotedKnowledgeForActiveMission(
   }
 }
 
+/**
+ * Mid-mission touch: kickoff surfaces promoted records for the goal topic
+ * once, but the direct-work loop (record-evidence) never re-queries — a task
+ * whose title uses different vocabulary than the goal summary misses records
+ * that would have matched. Runs on task completion only, so the heartbeat
+ * stays bounded. Fail-open like the kickoff path.
+ */
+export async function printPromotedKnowledgeForTask(
+  missionId: string,
+  taskId: string,
+  emit: (line: string) => void = (line) => logger.info(line)
+): Promise<void> {
+  try {
+    const state = loadState(missionId);
+    if (state?.status !== 'active') return;
+    const scope = operatorKnowledgeScope(missionId, state);
+    if (!scope) return;
+    const missionDir = missionPathOrNull(findMissionPath, missionId);
+    const task = missionDir
+      ? readMissionNextTasks(missionDir).find(
+          (entry) => String(entry.task_id || entry.id || '') === taskId
+        )
+      : undefined;
+    const topic = [
+      String(task?.description || taskId),
+      task?.deliverable ? String(task.deliverable) : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    for (const line of await surfacePromotedKnowledgeForOperator({
+      missionId,
+      topic,
+      scope,
+    })) {
+      emit(`   ${line}`);
+    }
+  } catch {
+    // Fail-open — see module doc.
+  }
+}
+
 export async function surfacePromotedKnowledgeForOperator(input: {
   missionId: string;
   /** Retrieval topic — the mission goal summary or source text. */

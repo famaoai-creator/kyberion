@@ -974,6 +974,12 @@ export function listMemoryPromotionCandidates(scope?: MemoryScopeEnvelope): Memo
     .flatMap((queuePath) => readQueueRows(queuePath));
 }
 
+/** Queued-but-unreviewed count for backlog surfacing (finish/status lines). */
+export function countQueuedMemoryPromotionCandidates(scope?: MemoryScopeEnvelope): number {
+  return listMemoryPromotionCandidates(scope).filter((candidate) => candidate.status === 'queued')
+    .length;
+}
+
 export function loadMemoryPromotionCandidate(
   candidateId: string,
   scope?: MemoryScopeEnvelope

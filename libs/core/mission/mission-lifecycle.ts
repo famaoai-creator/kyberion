@@ -34,6 +34,7 @@ import { logger } from '../core.js';
 import { t } from '../localization/t.js';
 import { latestSnapshot } from '../intent/intent-snapshot-store.js';
 import {
+  countQueuedMemoryPromotionCandidates,
   listMemoryPromotionCandidates,
   queueMissionMemoryPromotionCandidate,
 } from '../knowledge/memory-promotion-queue.js';
@@ -1545,6 +1546,14 @@ export async function finishMission(
   };
   await saveState(upperId, state, { missionDir: archivePath });
   logger.success(`📦 Mission ${upperId} archived and finalized.`);
+  // Surfacing the promotion backlog at the moment lessons are freshest:
+  // queued candidates are invisible unless someone runs `memory-queue`.
+  const queuedCount = countQueuedMemoryPromotionCandidates();
+  if (queuedCount > 0) {
+    logger.info(
+      `🧠 [memory-queue] ${queuedCount} candidate(s) queued for promotion — review via \`pnpm mission memory-queue\` / \`memory-review <ID>\``
+    );
+  }
   if (boltReviewCommand) {
     logger.success(t('customer_decision:bolt_review_next_step', { command: boltReviewCommand }));
   }

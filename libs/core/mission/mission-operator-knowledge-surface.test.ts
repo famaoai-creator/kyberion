@@ -7,6 +7,7 @@ import { loadKnowledgeUsageAggregate } from '../knowledge/knowledge-feedback-loo
 import { knowledgeTextSha256 } from '../knowledge/knowledge-delivery-snapshot.js';
 import {
   printPromotedKnowledgeForActiveMission,
+  printPromotedKnowledgeForTask,
   recordOperatorKnowledgeUsage,
   surfacePromotedKnowledgeForOperator,
 } from './mission-operator-knowledge-surface.js';
@@ -97,6 +98,40 @@ describe('surfacePromotedKnowledgeForOperator', () => {
       rootDir: empty,
     });
     expect(lines).toEqual([]);
+  });
+});
+
+describe('printPromotedKnowledgeForTask', () => {
+  it('emits promoted hints on the completed-task vocabulary for an active public mission', async () => {
+    vi.mocked(loadState).mockReturnValue({
+      tier: 'public',
+      status: 'active',
+    } as ReturnType<typeof loadState>);
+    vi.mocked(findRelevantPromotedKnowledge).mockResolvedValueOnce([
+      {
+        path: 'knowledge/public/common/wisdom/generated/mem-task-hint.md',
+        title: 'Task-level hint',
+        excerpt: 'Relevant to the completing task.',
+        tags: [],
+        score: 0.9,
+      },
+    ]);
+    const emit = vi.fn();
+    await printPromotedKnowledgeForTask('MSN-TEST-TASK-HINT', 'execution-implement', emit);
+    expect(emit).toHaveBeenCalledWith(expect.stringContaining('mem-task-hint'));
+    expect(vi.mocked(findRelevantPromotedKnowledge).mock.calls[0]?.[0]?.topic).toContain(
+      'execution-implement'
+    );
+  });
+
+  it('emits nothing for a finished or unknown mission', async () => {
+    vi.mocked(loadState).mockReturnValue({
+      tier: 'public',
+      status: 'archived',
+    } as ReturnType<typeof loadState>);
+    const emit = vi.fn();
+    await printPromotedKnowledgeForTask('MSN-TEST-DONE', 'execution-implement', emit);
+    expect(emit).not.toHaveBeenCalled();
   });
 });
 

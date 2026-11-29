@@ -33,6 +33,9 @@ import { ScriptExitError } from '../lib/harness.js';
 import { requestScopedLearningApproval } from '@agent/core/knowledge/scoped-learning-approval';
 import { isScopedLearningCandidate } from '@agent/core/knowledge/scoped-learning-domain';
 import { resolveCliApprovalRequester } from '@agent/core/governance/cli-operator-principal';
+import { pathResolver } from '@agent/core/path-resolver';
+import { safeLstat, safeReadFile, safeReaddir } from '@agent/core/secure-io';
+import * as path from 'node:path';
 
 type Print = (value: unknown) => void;
 
@@ -144,6 +147,74 @@ export function showMemoryReview(
   );
 }
 
+/**
+ * Resolve a candidate evidence_ref to a real file. Refs are recorded as
+ * `active/missions/<tier>/<id>/...` but archived missions move under
+ * `active/archive/missions/<tier>/<scope>/<id>/...`, so fall back to the
+ * archive layout when the live path is gone.
+ */
+function resolveEvidenceRefPath(ref: string, rootDir?: string): string | undefined {
+  const resolve = (ref: string) =>
+    rootDir ? path.join(rootDir, ref) : pathResolver.rootResolve(ref);
+  try {
+    if (safeLstat(resolve(ref)).isFile()) return resolve(ref);
+  } catch {
+    // fall through to archive lookup
+  }
+  const match = /^active\/missions\/([^/]+)\/([^/]+)\/(.+)$/.exec(ref);
+  if (!match) return undefined;
+  const [, tier, missionId, rest] = match;
+  const archiveTierRoot = resolve(`active/archive/missions/${tier}`);
+  let scopes: string[] = [];
+  try {
+    scopes = safeReaddir(archiveTierRoot);
+  } catch {
+    return undefined;
+  }
+  for (const scope of scopes) {
+    const candidate = path.join(archiveTierRoot, scope, missionId, rest);
+    try {
+      if (safeLstat(candidate).isFile()) return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Build the curation record from the candidate's own distillation.md — the
+ * title/frontmatter, Summary section, and full body already carry the curated
+ * lesson, and the evidence_refs must equal the candidate's original refs, so
+ * a hand-written --curation-json duplicates information the queue has.
+ */
+export function buildCurationFromDistillation(
+  candidate: MemoryCandidate,
+  options: { rootDir?: string } = {}
+): NonNullable<MemoryCandidate['curation']> | undefined {
+  const distillRef = (candidate.evidence_refs || []).find((ref) =>
+    /distillation\.md$/.test(String(ref))
+  );
+  if (!distillRef) return undefined;
+  const filePath = resolveEvidenceRefPath(String(distillRef), options.rootDir);
+  if (!filePath) return undefined;
+  let text: string;
+  try {
+    text = String(safeReadFile(filePath, { encoding: 'utf8' }));
+  } catch {
+    return undefined;
+  }
+  const title = /^title:\s*"?([^"\n]+?)"?\s*$/m.exec(text)?.[1]?.trim();
+  const summary = /##\s*Summary\s*\n+([\s\S]*?)(?:\n##|\n---|\s*$)/.exec(text)?.[1]?.trim();
+  if (!title || !summary) return undefined;
+  return {
+    title,
+    summary: summary.split('\n')[0].trim(),
+    content: text,
+    evidence_refs: candidate.evidence_refs.map(String),
+  };
+}
+
 export function approveMemoryCandidate(
   candidateId: string,
   note?: string,
@@ -173,11 +244,24 @@ export function approveMemoryCandidate(
     const parsedCuration = curationJson
       ? parseSafeJsonInput(curationJson, 'memory candidate curation')
       : undefined;
-    const curation =
+    const explicitCuration =
       parsedCuration && typeof parsedCuration === 'object' && !Array.isArray(parsedCuration)
         ? (parsedCuration as NonNullable<MemoryCandidate['curation']>)
         : undefined;
-    if (curationJson && !curation) throw new Error('Curation must be a JSON object.');
+    if (curationJson && !explicitCuration) throw new Error('Curation must be a JSON object.');
+    // --curation-json stays the explicit path; when it is absent and
+    // missing_curation is the blocker, reuse the distilled lesson instead of
+    // forcing a hand-written copy of it.
+    const curation =
+      explicitCuration ??
+      (review.blockers.some((blocker) => blocker.code === 'missing_curation')
+        ? buildCurationFromDistillation(review.candidate)
+        : undefined);
+    if (!explicitCuration && curation) {
+      print(
+        'Curation: derived from the candidate distillation.md (use --curation-json to override).'
+      );
+    }
     // Fail fast with the FULL required-field list — the downstream queue
     // validator (ajv, allErrors off) reports only one missing property per
     // invocation, which turned approval into an error-driven loop.
