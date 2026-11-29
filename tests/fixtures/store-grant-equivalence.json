@@ -7466,7 +7466,25 @@
                 "path": "active/shared/inbox/entries.jsonl"
               },
               {
+                "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+              },
+              {
+                "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+              },
+              {
                 "pattern": "^active/shared/runtime/locks/deliverable-inbox-[a-f0-9]{64}\\.lock[.A-Za-z0-9_-]{0,160}$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/entries\\.jsonl$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/runtime/locks/deliverable-inbox-[a-f0-9]{64}\\.lock[.A-Za-z0-9_-]{0,160}$"
               }
             ],
             "mkdir": [
@@ -7474,10 +7492,28 @@
                 "path": "active/shared/inbox"
               },
               {
+                "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+              },
+              {
+                "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+              },
+              {
                 "path": "active/shared/runtime"
               },
               {
                 "path": "active/shared/runtime/locks"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+              },
+              {
+                "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/runtime(/locks)?$"
               }
             ]
           },
