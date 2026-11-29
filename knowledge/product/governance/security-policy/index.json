@@ -849,6 +849,36 @@
             "kind": "append_only_jsonl",
             "id_field": "entry_id",
             "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
           }
         ]
       }
