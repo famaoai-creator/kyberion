@@ -1,5 +1,12 @@
 import * as os from 'node:os';
-import { safeExec, safeExecShellScript } from './secure-io.js';
+import { safeExec, safeExecShellScript, safeWriteFile } from './secure-io.js';
+import {
+  runWindowsDesktopScript,
+  WINDOWS_CAPTURE_SCRIPT,
+  WINDOWS_DESKTOP_CAPABILITIES_SCRIPT,
+  WINDOWS_SPEAK_SCRIPT,
+  WINDOWS_WAV_PLAYBACK_SCRIPT,
+} from './virtual/windows-desktop-media.js';
 import { resolveFfmpegBin, resolveFfprobeBin } from './tool/tool-binary-resolvers.js';
 import { createLogger } from './logger.js';
 
@@ -161,107 +168,67 @@ class WindowsDriver implements OSDriver {
     return await commandExists(cmd);
   }
 
-  // gdigrab 'desktop' captures the virtual screen in physical pixels (it scales
-  // its DPI-virtualised bounds by DESKTOPHORZRES / HORZRES), which is the
-  // Windows click space (windows-os-automation): on a single monitor a mark on
-  // this capture maps to a click with scale 1 and origin 0,0.
   async captureScreen(outputPath: string): Promise<void> {
-    if (!(await commandExists(resolveFfmpegBin()))) {
-      throw new Error('ffmpeg not found; install FFmpeg to capture Windows screens');
-    }
-    await safeExec(resolveFfmpegBin(), [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'gdigrab',
-      '-framerate',
-      '1',
-      '-i',
-      'desktop',
-      '-frames:v',
-      '1',
-      '-y',
-      outputPath,
-    ]);
+    await this.capture(outputPath, 'desktop');
   }
 
   async captureFocusedWindow(outputPath: string): Promise<void> {
-    if (!(await commandExists(resolveFfmpegBin()))) {
-      throw new Error('ffmpeg not found; install FFmpeg to capture Windows screens');
-    }
-    // gdigrab's `title=` selector captures the foreground window without
-    // introducing a platform-specific Win32 dependency in the Node process.
-    const title = await this.getForegroundWindowTitle();
-    if (!title) return this.captureScreen(outputPath);
-    await safeExec(resolveFfmpegBin(), [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'gdigrab',
-      '-framerate',
-      '1',
-      '-i',
-      `title=${title}`,
-      '-frames:v',
-      '1',
-      '-y',
-      outputPath,
-    ]);
+    await this.capture(outputPath, 'focused_window');
   }
 
-  private async getForegroundWindowTitle(): Promise<string> {
-    if (!(await commandExists('powershell'))) return '';
-    try {
-      const script = [
-        'Add-Type @"',
-        'using System;',
-        'using System.Text;',
-        'using System.Runtime.InteropServices;',
-        'public static class Win32Foreground {',
-        ' [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
-        ' [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);',
-        '}',
-        '"@;',
-        '$h=[Win32Foreground]::GetForegroundWindow(); $s=New-Object Text.StringBuilder 1024;',
-        '[void][Win32Foreground]::GetWindowText($h,$s,$s.Capacity); $s.ToString()',
-      ].join('\n');
-      return safeExec('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]).trim();
-    } catch (error) {
-      logger.warn(`[WindowsDriver] Failed to resolve foreground window: ${error}`);
-      return '';
+  private async capture(outputPath: string, mode: 'desktop' | 'focused_window'): Promise<void> {
+    const format = /\.png$/i.test(outputPath) ? 'png' : 'jpeg';
+    const encoded = await runWindowsDesktopScript(
+      WINDOWS_CAPTURE_SCRIPT,
+      { KYBERION_CAPTURE_MODE: mode, KYBERION_CAPTURE_FORMAT: format },
+      { maxOutputMB: 48 }
+    );
+    const payload = encoded.trim();
+    if (payload === 'no_foreground_window') throw new Error('No foreground window available');
+    if (payload === 'window_capture_unavailable') {
+      throw new Error('Windows could not render the foreground window');
     }
+    const bytes = Buffer.from(payload, 'base64');
+    const signature = format === 'png' ? '89504e470d0a1a0a' : 'ffd8ff';
+    if (!bytes.subarray(0, signature.length / 2).equals(Buffer.from(signature, 'hex'))) {
+      throw new Error('Windows desktop capture returned invalid image data');
+    }
+    safeWriteFile(outputPath, bytes);
   }
 
   async listRunningApps(): Promise<string[]> {
-    if (!(await commandExists('powershell'))) return [];
     try {
-      const script =
-        'Get-Process | Where-Object {$_.MainWindowTitle} | Select-Object -ExpandProperty Name';
-      const output = safeExec('powershell', ['-Command', script]);
+      const output = await runWindowsDesktopScript(
+        'Get-Process | Where-Object {$_.MainWindowHandle -ne 0} | Select-Object -ExpandProperty ProcessName | Sort-Object -Unique'
+      );
       return output
-        .split('\r\n')
-        .map((s) => s.trim())
+        .split(/\r?\n/)
+        .map((name) => name.trim())
         .filter(Boolean);
-    } catch (err) {
-      logger.warn(`[WindowsDriver] Failed to list running apps: ${err}`);
+    } catch (error) {
+      logger.warn(`[WindowsDriver] Failed to list running apps: ${error}`);
       return [];
     }
   }
 
-  async speak(text: string): Promise<void> {
-    await safeExec('powershell', [
-      '-Command',
-      `Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('${text.replace(/'/g, "''")}')`,
-    ]);
+  async speak(text: string, options?: { voice?: string; rate?: number }): Promise<void> {
+    await runWindowsDesktopScript(
+      WINDOWS_SPEAK_SCRIPT,
+      {
+        KYBERION_SPEAK_REQUEST: JSON.stringify({ text, voice: options?.voice }),
+      },
+      { timeoutMs: 120_000 }
+    );
   }
 
   async playSound(path: string): Promise<void> {
-    await safeExec('powershell', [
-      '-Command',
-      `(New-Object Media.SoundPlayer '${path}').PlaySync()`,
-    ]);
+    await runWindowsDesktopScript(
+      WINDOWS_WAV_PLAYBACK_SCRIPT,
+      { KYBERION_WAV_PATH: path },
+      {
+        timeoutMs: 120_000,
+      }
+    );
   }
 
   async open(target: string): Promise<void> {
@@ -272,11 +239,16 @@ class WindowsDriver implements OSDriver {
   }
 
   async getCapabilities(): Promise<PlatformCapabilities> {
+    const [native, hasFFmpeg] = await Promise.all([
+      runWindowsDesktopScript(WINDOWS_DESKTOP_CAPABILITIES_SCRIPT).catch(() => ''),
+      commandExists(resolveFfmpegBin()),
+    ]);
+    const capabilities = native.trim().split(/\r?\n/);
     return {
-      hasSpeech: true,
-      hasScreenCapture: await commandExists(resolveFfmpegBin()),
-      hasAudioPlayback: true,
-      hasFFmpeg: await commandExists(resolveFfmpegBin()),
+      hasSpeech: capabilities.includes('speech'),
+      hasScreenCapture: capabilities.includes('screen'),
+      hasAudioPlayback: capabilities.includes('wav'),
+      hasFFmpeg,
       nativeTerminal: 'powershell.exe',
     };
   }
@@ -410,4 +382,4 @@ export const platform = getPlatformDriver();
 export const currentPlatform: Platform = normalizePlatform(process.platform);
 /** Raw Node platform token for consumers whose fields are typed `NodeJS.Platform`. */
 export const nodePlatform: NodeJS.Platform = process.platform;
-export const __test__ = { buildMacSpeakArgs, LinuxDriver };
+export const __test__ = { buildMacSpeakArgs, LinuxDriver, WindowsDriver };
