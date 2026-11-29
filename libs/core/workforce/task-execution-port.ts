@@ -27,6 +27,8 @@ export function buildTaskBackend(mode: string): ReasoningBackend | undefined {
 export interface TaskReasoningBackendOptions {
   mode?: ReasoningBackendMode;
   model?: string;
+  /** A task router suggestion, subordinate to operator bindings. */
+  advisoryModel?: string;
   role?: string;
   profile?: string;
   samplingParams?: SamplingParams;

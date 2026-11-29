@@ -998,6 +998,12 @@
       "note": "Saved seam provider defaults per tenant / organization / project (libs/core/provider/seam-selection-defaults.ts), tier/tenant partitioned — human judgment, never auto-deleted; offboarded with the tenant."
     },
     {
+      "path": "active/shared/runtime/model-performance",
+      "artifact_class": "state",
+      "action": "review_required",
+      "note": "Verified per-role model outcomes and explicit ratings, partitioned by tier and tenant. Tenant partitions follow the tenant backup and offboarding lifecycle."
+    },
+    {
       "path": "active/shared/runtime/hints",
       "artifact_class": "state",
       "action": "review_required",

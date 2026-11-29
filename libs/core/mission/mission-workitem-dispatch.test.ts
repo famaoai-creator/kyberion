@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as nodePath from 'node:path';
-import { readJsonLines } from '../foundation/json.js';
+import { readJson, readJsonLines } from '../foundation/json.js';
 import { validateA2ATaskContract } from '../mesh/a2a-task-contract.js';
 import { resolveRuntimeScope } from '../tool/runtime-scope.js';
 import * as routingJudgment from '../task/task-routing-judgment.js';
@@ -1135,6 +1135,7 @@ describe('mission work item dispatch', () => {
         timestamp: new Date().toISOString(),
       },
       payload: {
+        served_model: 'actual-outline-model',
         text: makeTaskResultText({
           summary: 'Completed the outline and stored it in the mission evidence directory.',
           artifacts: [{ path: 'deliverables/outline.md', kind: 'markdown' }],
@@ -1203,6 +1204,7 @@ describe('mission work item dispatch', () => {
         effort: 'low',
       }),
     });
+    expect(manifest.records[0].model_id).toBe('actual-outline-model');
     expect(response.prompt).toContain('Model hint: openai:gpt-5.6-luna (small/low)');
     expect(response.context_pack_path.replaceAll('\\', '/')).toContain(
       '/coordination/context-packs/'
@@ -1847,11 +1849,8 @@ describe('mission work item dispatch', () => {
         }),
       });
 
-      const responseArtifact = JSON.parse(
-        safeReadFile(
-          `${missionPath}/evidence/workitem-dispatch-${manifest.records[0].item_id}.json`,
-          { encoding: 'utf8' }
-        ) as string
+      const responseArtifact = readJson<{ prompt: string; response_text: string }>(
+        `${missionPath}/evidence/workitem-dispatch-${manifest.records[0].item_id}.json`
       );
       expect(responseArtifact).toMatchObject({
         reviewer_status: approved ? 'blocked' : 'refuted',
@@ -1999,11 +1998,8 @@ describe('mission work item dispatch', () => {
       last_review_runtime_id: manifest.records[0].review_runtime_id,
       last_review_output_ref: manifest.records[0].review_output_ref,
     });
-    const responseArtifact = JSON.parse(
-      safeReadFile(
-        `${missionPath}/evidence/workitem-dispatch-${manifest.records[0].item_id}.json`,
-        { encoding: 'utf8' }
-      ) as string
+    const responseArtifact = readJson(
+      `${missionPath}/evidence/workitem-dispatch-${manifest.records[0].item_id}.json`
     );
     expect(responseArtifact).toMatchObject({
       attempt_id: manifest.records[0].attempt_id,
@@ -2139,6 +2135,7 @@ describe('mission work item dispatch', () => {
       },
       payload: {
         runtime_id: 'runtime-restarted-review',
+        served_model: 'reviewer-only-model',
         text: JSON.stringify({
           approved: true,
           refuted: false,
@@ -2164,7 +2161,6 @@ describe('mission work item dispatch', () => {
       review_execution_surface_used: 'agent_runtime',
       reviewer_status: 'approved',
       provider: expect.any(String),
-      model_id: 'openai:gpt-5.6-luna',
       native_subagent: expect.objectContaining({
         provider: 'codex',
         model: 'gpt-5.6-luna',
@@ -2174,6 +2170,12 @@ describe('mission work item dispatch', () => {
       output_ref: `${item.item_id}:result`,
       review_output_ref: expect.any(String),
       review_runtime_id: 'runtime-restarted-review',
+    });
+    // The Codex native metadata above describes the requested model, and the
+    // reviewer ran on a separate runtime. Neither identifies the executing model.
+    expect(manifest.records[0].model_id).toBeUndefined();
+    expect(readJson(manifest.records[0].reviewer_path!)).toMatchObject({
+      reviewer_model_id: 'reviewer-only-model',
     });
     expect(durable).toMatchObject({ item_id: item.item_id, status: 'review' });
     expect(durable.lease_id).toBeUndefined();

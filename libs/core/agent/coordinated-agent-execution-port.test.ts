@@ -226,6 +226,7 @@ describe('CoordinatedAgentExecutionPort', () => {
     clearWorkCoordinationStore();
     const item = createWorkItem({
       itemId: 'WI-COORDINATED-001',
+      metadata: { model_id: 'operator-requested-model' },
       title: 'coordinated task',
       description: 'run through the shared execution boundary',
       projectId: 'MSN-COORDINATED-001',
@@ -271,10 +272,11 @@ describe('CoordinatedAgentExecutionPort', () => {
     expect(stored?.attempts?.[0]?.metadata).toMatchObject({
       attempt_id: expect.any(String),
       provider: 'codex-cli',
-      model_id: 'gpt-5.6-luna',
+      result: { served_model: 'gpt-5.6-luna' },
       native_subagent: { threadId: 'thread-1', turnId: 'turn-1' },
     });
     expect(stored?.status).toBe('done');
+    expect(stored?.metadata?.model_id).toBe('operator-requested-model');
     expect(listActiveWorkLeases()).toHaveLength(0);
     expect(delegatePort.delegate).toHaveBeenCalledTimes(1);
   });

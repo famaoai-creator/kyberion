@@ -100,7 +100,7 @@
         "type": "TaskModelRoutingSummaryResult"
       },
       "params": {
-        "output_path": "active/shared/tmp/task-model-routing-summary.json"
+        "export_as": "task_model_routing_summary"
       }
     },
     {
@@ -109,7 +109,7 @@
       "op": "system:log",
       "consumes": "task_model_routing_summary",
       "params": {
-        "message": "[WEEKLY-REVIEW] Task model routing summary written to active/shared/tmp/task-model-routing-summary.json."
+        "message": "[WEEKLY-REVIEW] Task model routing: {{task_model_routing_summary.samples.length}} observation records across {{task_model_routing_summary.rows.length}} role/tier groups."
       }
     },
     {

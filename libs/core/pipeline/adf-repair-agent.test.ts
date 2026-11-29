@@ -263,7 +263,6 @@ describe('validateAndRepairAdf', () => {
       attempt_id: expect.any(String),
       work_item_id: item.item_id,
       provider: 'legacy-test-backend',
-      model_id: 'legacy-test-model',
       lease_status: 'released',
       result: expect.objectContaining({ status: 'succeeded' }),
       security_scope: expect.objectContaining({
@@ -275,6 +274,7 @@ describe('validateAndRepairAdf', () => {
         write_tier: 'public',
       }),
     });
+    expect(stored.metadata?.model_id).toBeUndefined();
     expect(attempt.metadata).toMatchObject({
       work_item_id: item.item_id,
       security_scope: expect.objectContaining({
@@ -347,7 +347,6 @@ describe('validateAndRepairAdf', () => {
       attempt_id: expect.any(String),
       work_item_id: item.item_id,
       provider: 'test-native-provider',
-      model_id: 'test-native-model',
       native_subagent: expect.objectContaining({ adopter_id: 'test-native-adopter' }),
       lease_status: 'released',
       result: expect.objectContaining({ status: 'succeeded' }),
@@ -360,6 +359,7 @@ describe('validateAndRepairAdf', () => {
         write_tier: 'public',
       }),
     });
+    expect(stored.metadata?.model_id).toBeUndefined();
     expect(attempt.metadata).toMatchObject({
       work_item_id: item.item_id,
       security_scope: expect.objectContaining({

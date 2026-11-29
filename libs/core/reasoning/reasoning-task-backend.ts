@@ -63,6 +63,7 @@ export function constructTaskReasoningBackend(
     requestedProfile: options.profile,
     requestedMode: options.mode,
     requestedModel: options.model,
+    ...(options.advisoryModel ? { advisoryModel: options.advisoryModel } : {}),
     sampling: options.samplingParams,
   });
   const primary = routes[0];

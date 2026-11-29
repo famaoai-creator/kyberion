@@ -3445,6 +3445,7 @@
       "audience": "operator",
       "description": "cli_cmd_script_model_feedback",
       "group": "operate",
+      "effect": "state_change",
       "native_help": true
     },
     {
@@ -5147,6 +5148,17 @@
       "audience": "operator",
       "description": "cli_cmd_script_mission_residue",
       "group": "operate"
+    },
+    {
+      "id": "script.reasoning.stats",
+      "module": "scripts/summarize/summarize_task_model_routing.ts",
+      "command": "reasoning stats",
+      "noun": "reasoning",
+      "verb": "stats",
+      "audience": "operator",
+      "description": "cli_cmd_script_reasoning_stats",
+      "group": "inspect",
+      "native_help": true
     },
     {
       "id": "script.reasoning.compare",

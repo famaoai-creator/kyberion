@@ -11,6 +11,7 @@
     "team_role": { "type": "string", "minLength": 1 },
     "provider": { "type": "string", "minLength": 1 },
     "model_id": { "type": "string", "minLength": 1 },
+    "model_id_source": { "const": "provider_reported" },
     "final_status": { "type": "string", "minLength": 1 },
     "recorded_at": { "type": "string", "format": "date-time" }
   }
