@@ -111,7 +111,7 @@ class WindowsAudioPlaybackAdapter implements AudioPlaybackBackendAdapter {
   play({ source_path: filePath, options }: AudioOutputPlaybackBackendRequest): Promise<string> {
     return runWindowsDesktopScript(
       WINDOWS_WAV_PLAYBACK_SCRIPT,
-      { KYBERION_WAV_PATH: filePath },
+      { WINDOWS_DESKTOP_WAV_PATH: filePath },
       { executable: options.powershell_bin, timeoutMs: 120_000 }
     );
   }

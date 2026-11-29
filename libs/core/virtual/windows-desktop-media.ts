@@ -41,7 +41,7 @@ public static class KyberionCapture {
 if ([KyberionCapture]::SetThreadDpiAwarenessContext([IntPtr]::new(-4)) -eq [IntPtr]::Zero) {
   throw 'Per-monitor DPI awareness unavailable'
 }
-$focused = $env:KYBERION_CAPTURE_MODE -eq 'focused_window'
+$focused = $env:WINDOWS_DESKTOP_CAPTURE_MODE -eq 'focused_window'
 if ($focused) {
   $window = [KyberionCapture]::GetForegroundWindow()
   $rect = New-Object KyberionCapture+Rect
@@ -76,7 +76,7 @@ try {
       $graphics.CopyFromScreen($x, $y, 0, 0, $bitmap.Size)
     }
   } finally { $graphics.Dispose() }
-  $format = if ($env:KYBERION_CAPTURE_FORMAT -eq 'png') {
+  $format = if ($env:WINDOWS_DESKTOP_CAPTURE_FORMAT -eq 'png') {
     [Drawing.Imaging.ImageFormat]::Png
   } else { [Drawing.Imaging.ImageFormat]::Jpeg }
   $stream = [IO.MemoryStream]::new()
@@ -86,7 +86,7 @@ try {
   } finally { $stream.Dispose() }
 } finally { $bitmap.Dispose() }`;
 
-export const WINDOWS_WAV_PLAYBACK_SCRIPT = `$player = [System.Media.SoundPlayer]::new($env:KYBERION_WAV_PATH)
+export const WINDOWS_WAV_PLAYBACK_SCRIPT = `$player = [System.Media.SoundPlayer]::new($env:WINDOWS_DESKTOP_WAV_PATH)
 try { $player.PlaySync() } finally { $player.Dispose() }`;
 
 export const WINDOWS_DESKTOP_CAPABILITIES_SCRIPT = `if ([Environment]::UserInteractive) {
@@ -100,7 +100,7 @@ try {
 if ('System.Media.SoundPlayer' -as [type]) { [Console]::WriteLine('wav') }`;
 
 export const WINDOWS_SPEAK_SCRIPT = `Add-Type -AssemblyName System.Speech
-$request = ConvertFrom-Json -InputObject $env:KYBERION_SPEAK_REQUEST
+$request = ConvertFrom-Json -InputObject $env:WINDOWS_DESKTOP_SPEAK_REQUEST
 $speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new()
 try {
   if ($request.voice) {

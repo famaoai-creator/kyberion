@@ -30,8 +30,8 @@ describe('Windows native desktop operations', () => {
       powerShellStdinArgs(),
       expect.objectContaining({
         env: expect.objectContaining({
-          KYBERION_CAPTURE_MODE: 'focused_window',
-          KYBERION_CAPTURE_FORMAT: 'png',
+          WINDOWS_DESKTOP_CAPTURE_MODE: 'focused_window',
+          WINDOWS_DESKTOP_CAPTURE_FORMAT: 'png',
         }),
       })
     );
@@ -64,8 +64,8 @@ describe('Windows native desktop operations', () => {
     await driver.playSound(filePath);
     const speech = mocks.safeExecResultAsync.mock.calls[0][2];
     const audio = mocks.safeExecResultAsync.mock.calls[1][2];
-    expect(JSON.parse(speech.env.KYBERION_SPEAK_REQUEST)).toEqual({ text: message });
-    expect(audio.env.KYBERION_WAV_PATH).toBe(filePath);
+    expect(JSON.parse(speech.env.WINDOWS_DESKTOP_SPEAK_REQUEST)).toEqual({ text: message });
+    expect(audio.env.WINDOWS_DESKTOP_WAV_PATH).toBe(filePath);
     expect(speech.input).not.toContain(message);
     expect(audio.input).not.toContain(filePath);
   });

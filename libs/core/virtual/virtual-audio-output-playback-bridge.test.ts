@@ -162,7 +162,9 @@ describe('createVirtualAudioOutputPlaybackBridge', () => {
     expect(mocks.safeExecResultAsync).toHaveBeenCalledWith(
       'powershell.exe',
       expect.any(Array),
-      expect.objectContaining({ env: expect.objectContaining({ KYBERION_WAV_PATH: sourcePath }) })
+      expect.objectContaining({
+        env: expect.objectContaining({ WINDOWS_DESKTOP_WAV_PATH: sourcePath }),
+      })
     );
     expect(mocks.safeExec).not.toHaveBeenCalled();
   });

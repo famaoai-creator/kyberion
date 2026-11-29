@@ -180,7 +180,7 @@ class WindowsDriver implements OSDriver {
     const format = /\.png$/i.test(outputPath) ? 'png' : 'jpeg';
     const encoded = await runWindowsDesktopScript(
       WINDOWS_CAPTURE_SCRIPT,
-      { KYBERION_CAPTURE_MODE: mode, KYBERION_CAPTURE_FORMAT: format },
+      { WINDOWS_DESKTOP_CAPTURE_MODE: mode, WINDOWS_DESKTOP_CAPTURE_FORMAT: format },
       { maxOutputMB: 48 }
     );
     const payload = encoded.trim();
@@ -215,7 +215,7 @@ class WindowsDriver implements OSDriver {
     await runWindowsDesktopScript(
       WINDOWS_SPEAK_SCRIPT,
       {
-        KYBERION_SPEAK_REQUEST: JSON.stringify({ text, voice: options?.voice }),
+        WINDOWS_DESKTOP_SPEAK_REQUEST: JSON.stringify({ text, voice: options?.voice }),
       },
       { timeoutMs: 120_000 }
     );
@@ -224,7 +224,7 @@ class WindowsDriver implements OSDriver {
   async playSound(path: string): Promise<void> {
     await runWindowsDesktopScript(
       WINDOWS_WAV_PLAYBACK_SCRIPT,
-      { KYBERION_WAV_PATH: path },
+      { WINDOWS_DESKTOP_WAV_PATH: path },
       {
         timeoutMs: 120_000,
       }
