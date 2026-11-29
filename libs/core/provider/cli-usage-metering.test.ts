@@ -101,6 +101,7 @@ describe('native CLI usage envelopes', () => {
       .join('\n');
     expect(parseClaudeCliUsage(output)?.entries).toEqual([
       {
+        model: 'opus',
         usage: {
           prompt_tokens: 100,
           completion_tokens: 20,

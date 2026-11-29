@@ -13,6 +13,7 @@
     "REACTION_FAST": "openai:gpt-5.6-luna"
   },
   "task_model_routing": {
+    "feedback": { "minimum_gain": 0.1, "low_risk_trial_interval": 8 },
     "default": {
       "tier": "standard",
       "effort": "medium",

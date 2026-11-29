@@ -1,0 +1,22 @@
+{
+  "record_id": "mem-MSN-LEARNED-MODEL-ROUTING-20261129-2026_11_28",
+  "kind": "pattern",
+  "tier": "public",
+  "knowledge_domain": "product",
+  "title": "Attribute model outcomes to the provider response for each attempt",
+  "summary": "A scoped model and role comparison depends on the identity returned for the specific attempt.",
+  "candidate_id": "mem-MSN-LEARNED-MODEL-ROUTING-20261129-2026_11_28",
+  "evidence_refs": [
+    "active/missions/public/MSN-LEARNED-MODEL-ROUTING-20261129/evidence/implementation-report.md",
+    "active/missions/public/MSN-LEARNED-MODEL-ROUTING-20261129/evidence/test-report.md",
+    "active/missions/public/MSN-LEARNED-MODEL-ROUTING-20261129/evidence/REVIEW-execution-implement.md"
+  ],
+  "created_at": "2026-11-29T04:31:52.493Z",
+  "applicability": ["mission", "mission:MSN-LEARNED-MODEL-ROUTING-20261129"],
+  "reusable_steps": [
+    "A scoped model and role comparison depends on the identity returned for the specific attempt"
+  ],
+  "expected_outcome": "Carry an immutable attempt ID from delegation to completion. Clear the previous response model on retry, then record a model outcome only when the provider reports the identity of that response. Count each mission, work item, role and model outcome once across dispatch and retrospective replay. Compare eligible peers within the authorized partition and retain explicit selections and capability limits.",
+  "source_branch": "feat/learned-task-model-routing",
+  "source_commit": "cd47636b7c42667f003027c39f0b45c30c0e94dd"
+}

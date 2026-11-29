@@ -218,59 +218,66 @@ describe('openai-compatible-backend', () => {
     expect(firstBody.messages[1].content).not.toContain('sk-test-1234567890abcdef');
   });
 
-  it('reports summed tool-loop usage and the served model as delegation metadata (R5)', async () => {
-    const replies = [
-      {
-        model: 'served-local-model',
-        usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
-        choices: [
-          {
-            message: {
-              role: 'assistant',
-              content: '',
-              tool_calls: [
-                {
-                  id: 'call-1',
-                  type: 'function',
-                  function: { name: 'unknown_tool', arguments: '{}' },
-                },
-              ],
+  it.each([
+    ['served-local-model', 'served-local-model'],
+    ['changed-between-turns', undefined],
+    [undefined, undefined],
+  ])(
+    'reports summed tool-loop usage and attributes models across turns ending in %s',
+    async (lastModel, expectedModel) => {
+      const replies = [
+        {
+          model: 'served-local-model',
+          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'call-1',
+                    type: 'function',
+                    function: { name: 'unknown_tool', arguments: '{}' },
+                  },
+                ],
+              },
             },
-          },
-        ],
-      },
-      {
-        model: 'served-local-model',
-        usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 },
-        choices: [{ message: { role: 'assistant', content: 'done' } }],
-      },
-    ];
-    const fetchMock = vi.fn().mockImplementation(
-      async () =>
-        new Response(JSON.stringify(replies.shift()), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        })
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const backend = new OpenAiCompatibleBackend({
-      baseURL: 'http://127.0.0.1:11434/v1',
-      apiKey: 'not-needed',
-      model: 'requested-model',
-      toolsEnabled: true,
-    });
-    const { runWithDelegationExecutionTracker } =
-      await import('../workforce/delegation-execution-tracker.js');
-    const metadata = await runWithDelegationExecutionTracker(async (tracker) => {
-      await expect(backend.delegateTask('do it')).resolves.toBe('done');
-      return tracker.metadata;
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(metadata).toEqual({
-      usage: { input_tokens: 30, output_tokens: 7, total_tokens: 37 },
-      served_model: 'served-local-model',
-    });
-  });
+          ],
+        },
+        {
+          model: lastModel,
+          usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 },
+          choices: [{ message: { role: 'assistant', content: 'done' } }],
+        },
+      ];
+      const fetchMock = vi.fn().mockImplementation(
+        async () =>
+          new Response(JSON.stringify(replies.shift()), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const backend = new OpenAiCompatibleBackend({
+        baseURL: 'http://127.0.0.1:11434/v1',
+        apiKey: 'not-needed',
+        model: 'requested-model',
+        toolsEnabled: true,
+      });
+      const { runWithDelegationExecutionTracker } =
+        await import('../workforce/delegation-execution-tracker.js');
+      const metadata = await runWithDelegationExecutionTracker(async (tracker) => {
+        await expect(backend.delegateTask('do it')).resolves.toBe('done');
+        return tracker.metadata;
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(metadata).toEqual({
+        usage: { input_tokens: 30, output_tokens: 7, total_tokens: 37 },
+        served_model: expectedModel,
+      });
+    }
+  );
 
   it('keeps usage unmeasured when the server reports none or only for some turns', () => {
     expect(sumChatCompletionUsage([{}, {}])).toBeUndefined();

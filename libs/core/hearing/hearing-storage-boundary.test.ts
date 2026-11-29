@@ -146,6 +146,27 @@ afterAll(() => {
   }
 });
 
+describe('tenant-bound public model evaluations', () => {
+  it('denies raw access to another tenant’s ratings while allowing the caller’s own journal', () => {
+    const journal = (tenant: string) =>
+      path.join(
+        ROOT,
+        'active/shared/runtime/model-performance/public',
+        tenant,
+        'feedback/model-role-feedback.jsonl'
+      );
+    privileged(() => {
+      safeWriteFile(journal(TENANT), 'own rating');
+      safeWriteFile(journal(OTHER), 'other rating');
+    });
+    restricted(() => {
+      expect(safeReadFile(journal(TENANT), { encoding: 'utf8' })).toBe('own rating');
+      expect(() => safeReadFile(journal(OTHER))).toThrow(/tenant.scope_violation/);
+      expect(() => safeWriteFile(journal(OTHER), 'overwrite')).toThrow(/tenant.scope_violation/);
+    }, TENANT);
+  });
+});
+
 describe('durable hearing storage uses real secureIO tier and tenant boundaries', () => {
   it('classifies hearing tiers without changing legacy metrics classification', () => {
     expect(guard.detectTier(session())).toBe('confidential');

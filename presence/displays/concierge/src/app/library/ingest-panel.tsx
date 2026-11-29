@@ -38,6 +38,7 @@ export function IngestPanel() {
   const busy = pending !== null;
   const disabled = busy || loading || loadError || access !== null;
   const [dragOver, setDragOver] = React.useState(false);
+  const [multipleFilesDropped, setMultipleFilesDropped] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   React.useEffect(() => {
     if (!file && fileInputRef.current) fileInputRef.current.value = '';
@@ -111,11 +112,16 @@ export function IngestPanel() {
         onDrop={(event) => {
           event.preventDefault();
           setDragOver(false);
-          const dropped = event.dataTransfer.files?.[0];
-          if (dropped && !disabled) flow.changeSelection({ file: dropped });
+          const files = event.dataTransfer.files;
+          if (files.length > 0 && !disabled) {
+            setMultipleFilesDropped(files.length > 1);
+            flow.changeDryRun(true);
+            flow.changeSelection({ file: files.length === 1 ? files[0] : null });
+          }
         }}
       >
         <p className="item-body">{file ? file.name : t('ingest.drop_hint')}</p>
+        {multipleFilesDropped ? <p role="alert">{t('ingest.single_file_required')}</p> : null}
         <button
           type="button"
           className="action-button secondary"
@@ -130,7 +136,10 @@ export function IngestPanel() {
           hidden
           disabled={disabled}
           onChange={(event) => {
-            if (!disabled) flow.changeSelection({ file: event.target.files?.[0] || null });
+            if (!disabled) {
+              setMultipleFilesDropped(false);
+              flow.changeSelection({ file: event.target.files?.[0] || null });
+            }
           }}
         />
       </div>
@@ -245,6 +254,9 @@ export function IngestPanel() {
             <p className="item-meta">Shared organization library</p>
           ) : null}
           {result.outcome === 'duplicate' ? <p>{t('ingest.duplicate_note')}</p> : null}
+          {result.preview_text ? (
+            <p className="item-body whitespace-pre-wrap break-words">{result.preview_text}</p>
+          ) : null}
           {flow.canConfirm ? (
             <div className="button-row">
               {/* The honest second step: submit the reviewed client selection (not a server-bound token). */}

@@ -74,4 +74,17 @@ describe('scoped upload HTTP admission', () => {
     expect(mocks.ingest).not.toHaveBeenCalled();
     expect(mocks.stage).not.toHaveBeenCalled();
   });
+  it('marks authorized extracted previews as non-cacheable', async () => {
+    mocks.ingest.mockResolvedValueOnce({
+      outcome: 'would_commit',
+      preview_text: '# reusable context',
+      scope: { tier: 'public', project_id: 'project-a' },
+    });
+    const response = await POST(request('project-a', { dry_run: 'true' }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toMatchObject({
+      summary: { dry_run: true, outcome: 'would_commit', preview_text: '# reusable context' },
+    });
+  });
 });

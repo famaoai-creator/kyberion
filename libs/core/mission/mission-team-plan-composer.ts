@@ -610,6 +610,7 @@ export function composeMissionTeamPlan(input: {
       tenantSlug: input.tenantSlug?.trim() || null,
       tier: input.tier,
       providerPreference,
+      missionId: input.missionId,
       requestedSelection: input.selectionSettings?.[role],
       discoveredProviders: input.discoveredProviders,
       loadIndex,
@@ -1061,6 +1062,7 @@ export function extendMissionTeamPlanRoster(
     tenantSlug: plan.tenant_slug ?? null,
     tier: plan.tier,
     loadIndex: collectWorkforceLoad(),
+    missionId: plan.mission_id,
     requestedSelection: plan.selection_settings?.[teamRole],
   });
   if (selected.status !== 'assigned' || !selected.agent_id) {
@@ -1253,6 +1255,7 @@ export function resolveMissionTeamReceiver(input: {
     loadIndex: collectWorkforceLoad(),
     requestedSelection,
     tier: plan.tier,
+    missionId: plan.mission_id,
     organizationId: plan.organization_profile?.organization_id,
     tenantSlug: plan.tenant_slug ?? null,
     separation: { excludeAgents: input.excludedAgentIds },

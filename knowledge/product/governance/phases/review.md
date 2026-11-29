@@ -17,6 +17,7 @@ Capitalize on experience and perform environmental cleansing.
 2. **Evidence first, promotion second**: preserve raw distillation under the mission's `evidence/distillation.md`. Queueing is not approval or publication. A steward classifies its knowledge domain, selects and shapes durable lessons from the evidence set, then approves and promotes only the curated candidate.
 3. **Task Closure**: Complete the final report and move the mission folder to the archive. The retrospective task's deliverable `evidence/retrospective.md` is written by the team and recorded with `record-evidence` before `finish`. `finish` runs the retrospective generator, which writes the deterministic stats and improvement proposals to `evidence/retrospective-stats.md` and `evidence/retrospective.json`; it never creates or overwrites `evidence/retrospective.md`.
 4. **Audit Reporting**: Include results from security scanners, test runners, and performance metrics in the final summary.
+   Inspect the model evidence with `pnpm kyberion reasoning stats --mission-id <id> --json`. Cite the number of measured attempts when reporting averages or model quality. Only provider-reported identities can tie an outcome to a model.
 5. **Unhandled Intent Reconcile**: Run `pnpm pipeline --input pipelines/reconcile-unhandled-intents.json` during review so newly surfaced unhandled intents are written to proposals and summarized before closure.
 
 ## Distillation and promotion flow

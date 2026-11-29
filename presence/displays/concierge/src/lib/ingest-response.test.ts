@@ -12,6 +12,7 @@ describe('concierge ingest response boundary', () => {
         outcome: 'would_commit',
         file_name: 'a.txt',
         tenant: '',
+        preview_text: 'Extracted text.',
         scope: selectedWorkspace,
         selectedWorkspace,
       },
@@ -23,6 +24,13 @@ describe('concierge ingest response boundary', () => {
         selection: { project_id: 'docs' },
       })?.summary.selectedWorkspace
     ).toEqual(selectedWorkspace);
+    expect(parseConciergeIngestResponse(receipt)?.summary.preview_text).toBe('Extracted text.');
+    expect(
+      parseConciergeIngestResponse({
+        ...receipt,
+        summary: { ...receipt.summary, preview_text: 'x'.repeat(513) },
+      })
+    ).toBeUndefined();
     expect(
       parseConciergeIngestResponse(receipt, {
         tenant: '',

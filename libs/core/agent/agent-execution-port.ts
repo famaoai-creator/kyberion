@@ -234,7 +234,11 @@ export class SupervisorAgentExecutionPort implements AgentExecutionPort {
             `[AGENT_RUNTIME_TOOL_MODE_CHANGED] Runtime ${agentId} is no longer the read-only runtime this unclaimed delegation was ensured on`
           );
       }
+      let servedModel: string | undefined;
       const response = await askAgentRuntime(agentId, request.instruction, 'agent_execution_port', {
+        onServedModel: (model) => {
+          servedModel = model;
+        },
         timeoutMs: request.timeout_ms,
         correlationId: request.idempotency_key,
         missionId: request.mission_id,
@@ -256,7 +260,7 @@ export class SupervisorAgentExecutionPort implements AgentExecutionPort {
         agent_id: agentId,
         runtime_id: snapshot?.agent.agentId || handle.agentId,
         provider: snapshot?.agent.provider || handle.getRecord()?.provider,
-        model_id: snapshot?.agent.modelId || handle.getRecord()?.modelId,
+        ...(servedModel ? { model_id: servedModel } : {}),
         status: 'succeeded',
         started_at: startedAt,
         completed_at: nowIso(),

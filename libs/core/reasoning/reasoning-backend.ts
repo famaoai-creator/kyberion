@@ -1,4 +1,5 @@
 import { needsFixedReasoningGuard, pickRoleBackend } from './reasoning-fixed-binding.js';
+import { nativeModelIdForVendor } from './reasoning-model-routing.js';
 /**
  * Reasoning Backend Contract — where LLM reasoning actually runs.
  *
@@ -196,10 +197,6 @@ function candidateModelVendor(candidate: ReasoningBackendCandidate): string | nu
  * `provider/model` (provider-config `opencode-default` uses the slash form);
  * every other vendor's CLI takes the bare model name.
  */
-function nativeModelIdForVendor(model: string, vendor: string): string {
-  const name = model.slice(model.indexOf(':') + 1);
-  return vendor === 'opencode' ? `opencode/${name}` : name;
-}
 
 function recordReasoningPromptVisibility(
   content: string,

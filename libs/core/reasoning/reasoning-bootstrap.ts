@@ -164,6 +164,8 @@ export interface InstallReasoningOptions {
   mode?: ReasoningBackendMode;
   /** Override model for model-based backends. Defaults to the provider's standard model when omitted. */
   model?: string;
+  /** A task-local routing hint applied only to an eligible automatic candidate. */
+  advisoryModel?: string;
   /** Governed role/profile route; omitted preserves legacy automatic selection. */
   role?: string;
   profile?: string;

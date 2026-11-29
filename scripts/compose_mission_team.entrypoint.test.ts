@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { logger } from '@agent/core/core';
+import * as owners from '@agent/core/owner-scope';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeReadFile } from '@agent/core/secure-io';
 import { main, orgRoleArgument } from './compose_mission_team.js';
@@ -26,6 +27,23 @@ describe('mission team composition entrypoint', () => {
     );
 
     expect(source).not.toContain("setRegisteredEnv('KYBERION_BASE_ROLE'");
+  });
+
+  it('rejects using a tenant argument to relabel a stored shared mission before reading evidence', async () => {
+    const mission = 'MSN-COMPOSE-SCOPE';
+    const owner = vi.spyOn(owners, 'tryResolveOwnerScope').mockReturnValue({
+      owner: { kind: 'mission', id: mission },
+      tier: 'public',
+      tenant: 'shared',
+      dir: pathResolver.sharedTmp('absent-compose-scope'),
+    });
+    try {
+      await expect(main(['--mission-id', mission, '--tenant-slug', 'foreign'])).rejects.toThrow(
+        'requested tenant contradicts'
+      );
+    } finally {
+      owner.mockRestore();
+    }
   });
 
   it('handles help without requiring a mission or writing bindings', async () => {

@@ -129,6 +129,10 @@ Use when you want (as the CEO / sovereign):
 - 通常フローから外れた例外の確認
 - 組織・プロジェクトの管理(`/management`)、資料の取込(`/ingest`)、設定(`/settings`: メンバー・SSO・通知・責任チャーター)
 
+Mac で PDF を取り込むには、対象の組織またはプロジェクトを開き、Finder から
+「資料の取込」に PDF を1件ドロップします。プレビューで取り込み先と抽出した本文の
+冒頭を確認し、内容が合っていれば保存します。
+
 The concierge is the executive secretary (`http://127.0.0.1:3050`,
 `presence/displays/concierge`). It never shows execution machinery —
 only decisions and outcomes, in polite language (Japanese or English by locale).
@@ -186,6 +190,23 @@ Presence Studio is the companion workbench (相棒).
 
 For hands-free dictation on macOS, use `system:voice_input_toggle` as the fallback when browser-based capture is unavailable or the focused app expects the OS dictation shortcut. That keeps the shortcut in the OS-control layer instead of mixing it into `voice-actuator`.
 
+### Inspect task model routing and rate a result
+
+`pnpm kyberion reasoning stats` shows routed work visible in the active scope. Select a mission to see its attempts alongside the model-and-role history available to the router. Add `--json` to match an individual `routing_attempt_id` to its planned, configured and provider-reported model IDs.
+
+```sh
+pnpm kyberion reasoning stats --mission-id <mission-id>
+pnpm kyberion model feedback --mission-id <mission-id> --model-id <reported-model-id> --team-role <role> --rating 4 --dry-run
+```
+
+Preview the rating to check the destination, then remove `--dry-run` to record it. Ratings run from 1 (lowest) to 5 (highest). The default source is `user`. When role quality has enough observations for comparison, the router still checks model eligibility and the score improvement required by its policy.
+
+The report counts each observed execution attempt, including retries. An issue-only record has no matched execution. A model is identified when its provider reports the model it served. Each mean shows its own sample count, and estimated token usage is counted separately. If the report is empty, check the displayed scope and the mission ID. The execution and quality sections can fill independently.
+
+The role-quality heading names the history used for the comparison. A tenant-wide operator can see history for the selected tier and tenant. An organization, project or mission binding limits the report to the selected mission, and a task binding restricts it to the task. A session-bound report shows attempts only because outcome and rating journals do not record session IDs.
+
+Select an active or archived mission with `--mission-id` to use its managed event streams. For a private archived mission, use `--json` to read the report on stdout. For file-based diagnostics, supply `--task-events` or `--supervisor-events` from a storage floor matching the active tier and tenant.
+
 ### Background Bridges
 
 Use `pnpm env:bootstrap --manifest kyberion-toolchain` first when you want to confirm the local toolchain needed to build and run Kyberion from source. Then use `pnpm surfaces setup` when you want to confirm which credentials, CLI fallbacks, or host permissions are missing. After that, use `pnpm surfaces reconcile` when you want Kyberion to bring managed bridges and surfaces up to the manifest-defined state.
@@ -200,13 +221,13 @@ Kyberion doctor is **`pnpm kyberion doctor`** (`pnpm run doctor` is equivalent).
 
 `pnpm run doctor` also reports the pipeline schedule registry maintained by Chronos. For the volatile memory layer, expect these scheduled entries after `node dist/scripts/chronos/chronos_daemon.js` has started at least once:
 
-| Schedule                |          Cadence | Purpose                                                                                                                    |
-| ----------------------- | ---------------: | -------------------------------------------------------------------------------------------------------------------------- |
-| `volatile-gc-daily`     |  Daily 04:00 JST | Expire and roll over volatile working-memory faces.                                                                        |
-| `storage-janitor-daily` |  Daily 04:30 JST | Run governed TTL cleanup for tmp, logs, storage floors, legacy data-vault leftovers, and runtime retention directories.    |
-| `volatile-index-daily`  |  Daily 05:00 JST | Rebuild the volatile knowledge index.                                                                                      |
-| `daily-routine`         |  Daily 06:00 JST | Open daily journal/TODO and roll over pending items.                                                                       |
-| `weekly-review`         | Monday 07:00 JST | Open weekly review, nominate promotion candidates, write task-model routing stats, and summarize queued memory candidates. |
+| Schedule                |          Cadence | Purpose                                                                                                                        |
+| ----------------------- | ---------------: | ------------------------------------------------------------------------------------------------------------------------------ |
+| `volatile-gc-daily`     |  Daily 04:00 JST | Expire and roll over volatile working-memory faces.                                                                            |
+| `storage-janitor-daily` |  Daily 04:30 JST | Run governed TTL cleanup for tmp, logs, storage floors, legacy data-vault leftovers, and runtime retention directories.        |
+| `volatile-index-daily`  |  Daily 05:00 JST | Rebuild the volatile knowledge index.                                                                                          |
+| `daily-routine`         |  Daily 06:00 JST | Open daily journal/TODO and roll over pending items.                                                                           |
+| `weekly-review`         | Monday 07:00 JST | Open weekly review, nominate promotion candidates, summarize task-model routing stats, and summarize queued memory candidates. |
 
 Typical managed entries include:
 

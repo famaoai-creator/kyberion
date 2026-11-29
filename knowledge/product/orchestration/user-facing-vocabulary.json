@@ -9920,6 +9920,11 @@
         "ja": "終了したミッションの残留状態を掃除",
         "qps-ploc": "⟦Ṗůřɠė ŀėƒŧőṽėř şŧȧŧė ƒřőɱ ƒïñïşħėḓ ɱïşşïőñş ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
+      "cli_cmd_script_reasoning_stats": {
+        "en": "Inspect model choices, measurement coverage and scoped role quality",
+        "ja": "予定・実行モデル、計測件数、スコープ内の役割別評価を確認",
+        "qps-ploc": "⟦Ïñşṗėƈŧ ɱőḓėŀ ƈħőïƈėş, ɱėȧşůřėɱėñŧ ƈőṽėřȧɠė ȧñḓ şƈőṗėḓ řőŀė ɋůȧŀïŧẏ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
       "cli_cmd_script_reasoning_compare": {
         "en": "Compare reasoning backends on the same prompt",
         "ja": "同じプロンプトで推論バックエンドを比較",
@@ -10351,9 +10356,9 @@
         "qps-ploc": "⟦Şŧȧřŧ ŧħė ṗėřşőñȧŀ ẇőřķƀėñƈħ ŀőřėɱ ïṗş⟧"
       },
       "cli_cmd_script_model_feedback": {
-        "en": "Record model feedback",
-        "ja": "モデルへのフィードバックを記録",
-        "qps-ploc": "⟦Řėƈőřḓ ɱőḓėŀ ƒėėḓƀȧƈķ ŀőřėɱ ⟧"
+        "en": "Record a 1–5 model rating for a role, or preview it with --dry-run",
+        "ja": "役割ごとにモデルを5段階で評価。--dry-run で記録内容をプレビュー",
+        "qps-ploc": "⟦Řėƈőřḓ ȧ 1–5 ɱőḓėŀ řȧŧïñɠ ƒőř ȧ řőŀė, őř ṗřėṽïėẇ ïŧ ẇïŧħ --ḓřẏ-řůñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
       },
       "cli_cmd_script_agent_runtime_supervisor": {
         "en": "Run the agent runtime supervisor",
@@ -16784,9 +16789,14 @@
         "qps-ploc": "⟦Ƈőůŀḓ ñőŧ ṗřėṗȧřė ŧħė ïñŧȧķė ƒőřɱ: {error} ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
       "ingest.drop_hint": {
-        "en": "Drop a document here, or choose a file below.",
-        "ja": "ここに資料をドラッグ&ドロップするか、下のボタンでお選びください。",
-        "qps-ploc": "⟦Ḓřőṗ ȧ ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+        "en": "Drop one document here, or choose a file below.",
+        "ja": "資料を1件ここにドラッグ＆ドロップするか、下のボタンでファイルをお選びください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "ingest.single_file_required": {
+        "en": "Drop one document at a time.",
+        "ja": "資料は1件ずつドロップしてください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ȧŧ ȧ ŧïɱė. ŀőřėɱ ïṗş⟧"
       },
       "ingest.choose_file": {
         "en": "Choose a file",
