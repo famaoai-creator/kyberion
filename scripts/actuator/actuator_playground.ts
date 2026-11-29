@@ -77,8 +77,9 @@ Try a single op:
   --dry-run  capture ops run the handler; apply/transform/control validate only
   (neither)  live execution
 
-Record a session of successful live runs and emit a PipelineAdf draft:
-  --record <name>            append this run's step to session <name> (live runs only)
+Record a session of live runs and emit a PipelineAdf draft:
+  --record <name>            append this run's step to session <name> (successful
+                             live runs, plus approval-gated stops as 'gated')
   --record <name> --reset    clear session <name> before this run
   --record <name> --drop-last
                              remove the last recorded step (with --actuator/--op,
@@ -96,6 +97,18 @@ Record a session of successful live runs and emit a PipelineAdf draft:
   → tenant drafts: pipeline:promote --tenant <slug>
   A charter that delegates 'pipeline_trust_grant' skips the approval round-trip:
   pnpm pipeline --input <adf>.json --delegated-trust [person|tenant:<slug>]
+
+Choosing the surface:
+  - Agent-driven interactive browsing: pnpm kyberion browser control
+    (operator's real browser; page ops need the per-origin grant once).
+  - A run stopped at the approval gate still records under --record, marked
+    'gated': params are as-authored, never executed. --emit-adf flags them as
+    _gated_ops so the draft can go through project-trust approval.
+  - Read-only page fetches (GET) run approval-free via
+    network-actuator fetch; only writes and credentialed surfaces ask.
+  - terminal-actuator PTY sessions are per-invocation: spawn reports
+    persistent:false and a separate call cannot poll it — drive spawn/poll/
+    write as steps inside one envelope, or use 'pnpm terminal' (daemon).
 
 Other flags: --json (machine output) --quiet --help
 No flags:    interactive wizard
@@ -337,6 +350,14 @@ const SENSITIVE_PARAM_KEY =
 /** Manifest-boundary ops that dispatch as ADF step ops without a registry row. */
 const NON_REGISTRY_STEP_OPS = new Set(['pipeline']);
 
+/**
+ * Errors that mean the run stopped at a human boundary, not in the op — the
+ * step was never tried, but recording it is exactly what an agent needs to
+ * assemble an egress ADF it cannot execute yet.
+ */
+const APPROVAL_BOUNDARY_ERROR =
+  /\[(HUMAN_REQUIRED|EXTERNAL_APPROVAL_REQUIRED|EXTERNAL_ADMISSION_REQUIRED|TRUST_REQUIRED|APPROVAL_HUMAN_PROOF_REQUIRED)\]/;
+
 export interface PlaygroundRecordedStep {
   id: string;
   actuator_id: string;
@@ -345,6 +366,8 @@ export interface PlaygroundRecordedStep {
   kind: string;
   params: Record<string, unknown>;
   recorded_at: string;
+  /** Set when the step was recorded at the approval boundary — never executed. */
+  gated?: boolean;
 }
 
 export interface PlaygroundSessionFile {
@@ -602,11 +625,18 @@ function sanitizeRecordedParams(value: unknown, placeholders: Map<string, string
 export function buildSessionAdf(
   session: PlaygroundSessionFile,
   options: { name?: string } = {}
-): { adf: PipelineAdf; redacted_keys: string[]; unverified_ops: string[] } {
+): {
+  adf: PipelineAdf;
+  redacted_keys: string[];
+  unverified_ops: string[];
+  gated_ops: string[];
+} {
   const placeholders = new Map<string, string>();
   const unverified = new Set<string>();
+  const gated = new Set<string>();
   const steps = session.steps.map((step) => {
     const qualifiedOp = `${step.domain}:${step.op}`;
+    if (step.gated) gated.add(qualifiedOp);
     if (!NON_REGISTRY_STEP_OPS.has(step.op)) {
       try {
         determineActuatorStepType(step.domain, step.op);
@@ -640,6 +670,12 @@ export function buildSessionAdf(
   if (unverified.size > 0) {
     adf._unverified_ops = [...unverified];
   }
+  // Gated steps were recorded at the approval boundary and never executed —
+  // the draft must carry that so a reviewer knows these params are as-authored,
+  // not as-run.
+  if (gated.size > 0) {
+    adf._gated_ops = [...gated];
+  }
   if (placeholders.size > 0) {
     adf.parameters = Object.fromEntries(
       [...placeholders.keys()].map((key) => [
@@ -655,6 +691,7 @@ export function buildSessionAdf(
     adf: adf as unknown as PipelineAdf,
     redacted_keys: [...placeholders.keys()],
     unverified_ops: [...unverified],
+    gated_ops: [...gated],
   };
 }
 
@@ -668,6 +705,7 @@ export function emitPlaygroundSessionAdf(args: {
   steps: number;
   redacted_keys: string[];
   unverified_ops: string[];
+  gated_ops: string[];
   adf: PipelineAdf;
 } {
   const { file } = loadPlaygroundSession(args.session, args.scratchDir);
@@ -677,7 +715,9 @@ export function emitPlaygroundSessionAdf(args: {
         `Record with: pnpm playground -- --record ${args.session} --actuator <id> --op <op> --params '{...}'`
     );
   }
-  const { adf, redacted_keys, unverified_ops } = buildSessionAdf(file, { name: args.name });
+  const { adf, redacted_keys, unverified_ops, gated_ops } = buildSessionAdf(file, {
+    name: args.name,
+  });
   validatePipelineAdf(adf);
   const outPath = args.out
     ? assertSafeRepositoryPath(pathResolver.rootResolve(args.out), { allowMissingLeaf: true })
@@ -686,7 +726,14 @@ export function emitPlaygroundSessionAdf(args: {
         { allowMissingLeaf: true }
       );
   writePlaygroundJson(outPath, adf);
-  return { output_path: outPath, steps: file.steps.length, redacted_keys, unverified_ops, adf };
+  return {
+    output_path: outPath,
+    steps: file.steps.length,
+    redacted_keys,
+    unverified_ops,
+    gated_ops,
+    adf,
+  };
 }
 
 /**
@@ -721,7 +768,8 @@ export function buildPlaygroundEmitNextSteps(args: {
     ? `pnpm pipeline:promote --input ${args.adfRepoPath} --run <run-id> --tenant ${tenant}`
     : `pnpm pipeline:promote --input ${args.adfRepoPath} --run <run-id> --source-is-public`;
   const approve = (id: string) =>
-    `a human approves the request: pnpm kyberion approvals --approve ${id}`;
+    `a human approves the request: pnpm kyberion approvals --approve ${id} ` +
+    `(from an agent CLI append --new-window — the OS opens a terminal for the person)`;
   if (args.delegatedScope) {
     return [
       `pnpm pipeline --input ${args.adfRepoPath} --delegated-trust ${args.delegatedScope}${contextArg}`,
@@ -743,7 +791,7 @@ export function buildPlaygroundEmitNextSteps(args: {
   }
   return [
     `pnpm kyberion project-trust request ${args.adfRepoPath}`,
-    'a human approves the request: pnpm kyberion approvals --approve <request-id>',
+    approve('<request-id>'),
     `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval <request-id>${contextArg}`,
     promote,
   ];
@@ -1048,6 +1096,7 @@ export async function runPlayground(
           steps: emitted.steps,
           redacted_keys: emitted.redacted_keys,
           unverified_ops: emitted.unverified_ops,
+          gated_ops: emitted.gated_ops,
           output_path: emitted.output_path,
           scratch_dir: scratch.repoPath,
           scratch_tier: scratch.tier,
@@ -1067,6 +1116,11 @@ export async function runPlayground(
         if (emitted.unverified_ops.length > 0) {
           emit(
             `⚠️  Ops not in the actuator op registry — verify they dispatch as ADF steps: ${emitted.unverified_ops.join(', ')}`
+          );
+        }
+        if (emitted.gated_ops.length > 0) {
+          emit(
+            `⚠️  Recorded at the approval boundary (never executed) — params are as-authored: ${emitted.gated_ops.join(', ')}`
           );
         }
         if (trustRequested && trustRequestId) {
@@ -1682,6 +1736,36 @@ export async function runPlayground(
         logError(chalk.yellow('\nStderr:'));
         logError(chalk.red(err.stderr.toString().trim()));
       }
+      // An approval-boundary stop is not a broken step — under --record it is
+      // captured as gated so an egress ADF can still be assembled and sent
+      // through project-trust. The marker keeps "never executed" honest.
+      const allText = `${err.message ?? ''}\n${err.stdout ?? ''}\n${err.stderr ?? ''}`;
+      let gatedRecorded: Record<string, unknown> | undefined;
+      if (
+        cliParams.record !== undefined &&
+        options.dryRun !== true &&
+        APPROVAL_BOUNDARY_ERROR.test(allText)
+      ) {
+        const sessionFile = recordPlaygroundStep(
+          cliParams.record,
+          {
+            actuator_id: manifest.actuator_id,
+            domain: resolveActuatorDomain(manifest.actuator_id),
+            op,
+            kind: resolvedKind,
+            params: paramsObject,
+            gated: true,
+          },
+          options.scratchDir
+        );
+        gatedRecorded = { session: cliParams.record, steps: sessionFile.steps.length };
+        log(
+          chalk.gray(
+            `  Recorded gated step ${sessionFile.steps.length} into session '${cliParams.record}' (stopped at the approval boundary — never executed). ` +
+              `Assemble the ADF with: pnpm playground -- --emit-adf ${cliParams.record} --request-trust`
+          )
+        );
+      }
       rl.close();
       return {
         ok: false,
@@ -1690,6 +1774,7 @@ export async function runPlayground(
         operation: op,
         handler_invoked: true,
         error: err.message,
+        ...(gatedRecorded ? { recorded: gatedRecorded, gated: true } : {}),
         ...(err.stdout ? { stdout: String(err.stdout).trim() } : {}),
         ...(err.stderr ? { stderr: String(err.stderr).trim() } : {}),
       };

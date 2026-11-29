@@ -514,6 +514,7 @@
 - [Peer Network Catalog](./product/orchestration/peer-network.md) (public | Unknown)
 - [Perception Playbook (read / see / listen / watch — one entry per sense)](./product/orchestration/perception-playbook.md) (public | Ecosystem Architect)
 - [Pipeline Crystallization Loop](./product/orchestration/pipeline-crystallization-loop.md) (public | Kyberion)
+- [Playground & approval-boundary usability dogfood report](./product/orchestration/playground-usability-dogfood-report.md) (public | Unknown)
 - [Points Portal Clickout Playbook](./product/orchestration/points-portal-clickout-playbook.md) (public | Unknown)
 - [Polyglot Core Transformation Roadmap (Sidecar Architecture)](./product/orchestration/polyglot-roadmap.md) (public | Ecosystem Architect)
 - [Presentation Authoring Playbook](./product/orchestration/presentation-authoring-playbook.md) (public | Unknown)

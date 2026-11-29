@@ -475,6 +475,75 @@ describe('actuator playground session recording → ADF emit', () => {
     );
   });
 
+  it('records approval-gated stops as gated steps an egress ADF can assemble', async () => {
+    resetPlaygroundSession('gated-flow', scratchDir);
+    const result = await runPlayground(
+      [
+        '--record',
+        'gated-flow',
+        '--actuator',
+        'browser-actuator',
+        '--op',
+        'goto',
+        '--params',
+        '{"url":"https://example.com"}',
+      ],
+      {
+        json: true,
+        quiet: true,
+        scratchDir,
+        resolveExecutable: () => '/tmp/fake-browser.js',
+        executeActuator: () => {
+          throw new Error(
+            '[EXTERNAL_APPROVAL_REQUIRED] [HUMAN_REQUIRED] Human approval is required for this operation'
+          );
+        },
+      }
+    );
+    // The run still fails — but the step is captured so --emit-adf can produce
+    // an egress ADF without a successful live run ever having happened.
+    expect(result.ok).toBe(false);
+    expect(result.gated).toBe(true);
+    expect(result).toMatchObject({ recorded: { session: 'gated-flow', steps: 1 } });
+
+    const emitted = emitPlaygroundSessionAdf({ session: 'gated-flow', scratchDir });
+    expect(emitted.gated_ops).toEqual(['browser:goto']);
+    expect((emitted.adf as Record<string, unknown>)._gated_ops).toEqual(['browser:goto']);
+    expect(emitted.adf.steps).toEqual([
+      expect.objectContaining({ op: 'browser:goto', role: 'source' }),
+    ]);
+  });
+
+  it('does not gated-record failures that are not approval boundaries', async () => {
+    resetPlaygroundSession('crash-flow', scratchDir);
+    const result = await runPlayground(
+      [
+        '--record',
+        'crash-flow',
+        '--actuator',
+        'file-actuator',
+        '--op',
+        'read',
+        '--params',
+        '{"path":"package.json"}',
+      ],
+      {
+        json: true,
+        quiet: true,
+        scratchDir,
+        resolveExecutable: () => '/tmp/fake-file.js',
+        executeActuator: () => {
+          throw new Error('ENOENT: no such file');
+        },
+      }
+    );
+    expect(result.ok).toBe(false);
+    expect(result.recorded).toBeUndefined();
+    expect(() => emitPlaygroundSessionAdf({ session: 'crash-flow', scratchDir })).toThrow(
+      'has no recorded steps'
+    );
+  });
+
   it('redacts sensitive params into placeholders on emit', () => {
     resetPlaygroundSession('secrets-flow', scratchDir);
     recordPlaygroundStep(

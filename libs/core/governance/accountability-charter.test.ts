@@ -601,7 +601,7 @@ describe('run_manifest charters — grant isolation', () => {
         'manifest operation names another manifest',
       ]);
       expect(run(manifestAct({ principal_mode: 'unattended' }), { charter: c }).reasons).toEqual([
-        "run principal 'unattended' not approved for this manifest",
+        "run principal 'unattended' not approved for this manifest (approved principals: attended)",
       ]);
       expect(
         run(manifestAct({ principal_mode: 'unattended' }), {

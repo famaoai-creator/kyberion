@@ -851,7 +851,12 @@ export function enforceApprovalGate(
   // on its own once the delivery-confirmed window elapses.
   if (hasHuman(params) === false && params.enqueueRequest !== true && !vetoTierActive) {
     const reason =
-      'Human approval is required, but this execution boundary has no interactive human present.';
+      'Human approval is required, but this execution boundary has no interactive human present ' +
+      '| next: decide outside this boundary — if a caller printed an approval request id, ' +
+      '`pnpm kyberion approvals --approve <id> --new-window` opens an OS terminal for the human; ' +
+      "otherwise run the same command at the operator's own terminal or in a signed-in " +
+      'Concierge/Chronos session; for recurring work, a project-trust manifest (terminal runs) ' +
+      'or a delegated grant removes the ask';
     auditChain.record({
       agentId,
       action: 'approval_gate',

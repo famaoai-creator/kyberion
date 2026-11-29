@@ -1,0 +1,8 @@
+---
+category: Changed
+---
+
+- **Terminal spawn is honest about session scope** — `terminal-actuator` `spawn` now returns `persistent: false` and `session_scope: 'process'` with a note: PTY sessions live inside the invocation, so a separate `poll`/`write` call cannot reach them. Steps in one pipeline envelope share a process; cross-call sessions belong to the `pnpm terminal` daemon client. Fixes the false-positive where spawn reported `created` for a session that died with the child process.
+- **Playground `--record` captures approval-gated stops** — a run stopped at `[HUMAN_REQUIRED]`/`[EXTERNAL_APPROVAL_REQUIRED]`/`[TRUST_REQUIRED]` still appends the step marked `gated` (as-authored, never executed), and `--emit-adf` flags those ops as `_gated_ops` in the emitted draft. Egress ADFs can now be assembled by recording inside agent sessions, closing the record/approval chicken-and-egg.
+- **Runner-binding denials name the binding** — when an approved Run Manifest is run by a principal it does not cover (e.g. `unattended` under an attended-only approval), the session warning and the admission denial now say the approval exists but is bound to a different runner, name the approved principals, and give the remedy (run at the operator terminal, or re-request with unattended principal).
+- **`pnpm kyberion browser run` is wired** — the `browser` verb router now dispatches `run` to `scripts/run_browser_procedure` (`--procedure-id` / `--recording` / `--adf`), the command registered in `cli-commands.json`. Previously the router accepted only `browser control` and rejected `run`, making the documented command unreachable.

@@ -1,7 +1,7 @@
 ---
 title: Agent-facing actuator discovery and usage
 tags: [actuator, agent, browser-use, computer-use, discovery, cli]
-last_updated: 2026-10-26
+last_updated: 2026-11-29
 role_affinity: [implementer, operator, worker]
 phase_affinity: [alignment, execution]
 ---
@@ -38,6 +38,34 @@ declarative only today: no route handler dispatches a single actuator op for a
 user utterance, and the shape projects to `task_session`. Single ops reach the
 runtime through the routes above, all of which wrap a discovery-only op into
 the same one-step pipeline envelope production executes.
+
+## Boundaries that ask for a human (agent sessions)
+
+Verified by dogfooding on 2026-11-28 (report:
+[playground-usability-dogfood-report](./playground-usability-dogfood-report.md)).
+An agent session has `humanPresence: false` — anything needing a human decision
+fails closed with `[HUMAN_REQUIRED]`. The working exits:
+
+| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too |
+| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free                                                                                                                                  |
+| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only**, so an agent cannot self-run an approved ADF. The operator runs `pnpm pipeline --input <f> --project-trust-approval <id>`, or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip         |
+| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                |
+
+Two traps, both now handled:
+
+- **Approval-gated steps record under `--record`** — a run stopped at the
+  approval boundary (`[HUMAN_REQUIRED]` etc.) still appends the step marked
+  `gated` (params as-authored, never executed), and `--emit-adf` flags them as
+  `_gated_ops` in the draft. This closes the chicken-and-egg where an egress
+  ADF could never be assembled inside an agent session.
+- **`terminal-actuator` PTY sessions are per-invocation** — `spawn` returns
+  `persistent: false` / `session_scope: 'process'`: the session lives in the
+  child process that ran the op and dies with it, so a separate `poll`/`write`
+  call cannot reach it. Drive spawn/poll/write as steps inside one pipeline
+  envelope, or use `pnpm terminal <action>` (the daemon-backed client keeps
+  sessions across calls).
 
 ## Discover without execution
 
