@@ -39,6 +39,7 @@ import { resolveSecretIdentity } from '../secret/secret-identity.js';
 import { getSecretForIdentity } from '../secret/secret-guard.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { isCredentialBindingRequired } from '../foundation/credential-binding.js';
+import { listSubagentCapabilityProfileNames } from '../workforce/subagent-capability-profiles.js';
 import { createLogger } from '../logger.js';
 
 const logger = createLogger('reasoning-provider-registry');
@@ -130,6 +131,14 @@ export interface ReasoningProviderCliCapabilityProbe {
 }
 
 export type ReasoningProviderPermissionTier = 'implementer' | 'explorer' | 'planner' | 'analyst';
+
+/**
+ * Descriptor-accepted tier names, derived from the KD-05 profile registry so
+ * a new tier in SUBAGENT_CAPABILITY_PROFILES is descriptor-legal the moment
+ * it exists — no second list to forget (this union above still names the
+ * statically known projection keys).
+ */
+const KD05_DESCRIPTOR_TIERS: ReadonlySet<string> = new Set(listSubagentCapabilityProfileNames());
 
 /** XP-02 tier projection: an explicit grant (`args`) or an explicit refusal. */
 export type ReasoningProviderPermissionProjection =
@@ -549,26 +558,25 @@ function parseCli(value: unknown): ReasoningProviderCli | string {
     if (!isRecord(raw)) return 'cli.permission_profiles must be an object';
     permissionProfiles = {};
     for (const [tier, entry] of Object.entries(raw)) {
-      if (
-        tier !== 'implementer' &&
-        tier !== 'explorer' &&
-        tier !== 'planner' &&
-        tier !== 'analyst'
-      ) {
+      // Tier names derive from the KD-05 profile registry — adding a tier to
+      // SUBAGENT_CAPABILITY_PROFILES makes descriptors accept it without a
+      // second hand-edited list here.
+      if (!KD05_DESCRIPTOR_TIERS.has(tier)) {
         return `cli.permission_profiles.${tier} is not a KD-05 tier`;
       }
+      const tierKey = tier as ReasoningProviderPermissionTier;
       if (!isRecord(entry)) return `cli.permission_profiles.${tier} must be an object`;
       if (typeof entry.refused === 'string' && entry.refused.trim()) {
         if (entry.args !== undefined) {
           return `cli.permission_profiles.${tier} cannot both grant and refuse`;
         }
-        permissionProfiles[tier] = { refused: entry.refused };
+        permissionProfiles[tierKey] = { refused: entry.refused };
         continue;
       }
       if (!Array.isArray(entry.args) || !entry.args.every((arg) => typeof arg === 'string')) {
         return `cli.permission_profiles.${tier} needs args or refused`;
       }
-      permissionProfiles[tier] = {
+      permissionProfiles[tierKey] = {
         args: [...(entry.args as string[])],
         ...(typeof entry.notes === 'string' ? { notes: entry.notes } : {}),
         ...(entry.requires_full_sandbox_enforcement === true
