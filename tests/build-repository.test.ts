@@ -16,6 +16,9 @@ function dependencies() {
     clean: vi.fn(() => {
       stages.push('clean');
     }),
+    pruneScriptTestEmits: vi.fn(() => {
+      stages.push('pruneScriptTestEmits');
+    }),
     record: vi.fn(),
     readiness: async () => true,
     lock: async (build) => build(),
@@ -61,6 +64,7 @@ describe('governed compiler build', () => {
       reason: 'tsc failure',
     });
     expect(deps.clean).not.toHaveBeenCalled();
+    expect(deps.pruneScriptTestEmits).not.toHaveBeenCalled();
   });
 
   it('never counts acquisition failure as a compiler attempt', async () => {
@@ -97,11 +101,12 @@ describe('governed compiler build', () => {
   });
 
   it('retains the repair budget when the readiness scan fails', async () => {
-    const { deps } = dependencies();
+    const { deps, stages } = dependencies();
     deps.readiness = async () => {
       throw new Error('scan details');
     };
     await buildRepository('repo', deps);
+    expect(stages).toEqual(['pruneScriptTestEmits', 'repository', 'repository-scopes', 'bundles']);
     expect(deps.record).toHaveBeenCalledExactlyOnceWith({
       id: expect.any(String),
       passed: true,

@@ -145,6 +145,18 @@ export function resolveModuleBoundaryImport(
   importer: string,
   specifier: string
 ): string | undefined {
+  return resolveImport(importer, specifier, isRegularFile);
+}
+
+function isRegularFile(candidate: string): boolean {
+  return safeExistsSync(candidate) && safeLstat(candidate).isFile();
+}
+
+function resolveImport(
+  importer: string,
+  specifier: string,
+  isFile: (candidate: string) => boolean
+): string | undefined {
   let base: string;
   if (specifier.startsWith('.')) base = path.resolve(path.dirname(importer), specifier);
   else if (specifier === '@agent/core') base = pathResolver.rootResolve('libs/core/index');
@@ -170,7 +182,7 @@ export function resolveModuleBoundaryImport(
     `${sourceBase}.mts`,
     path.join(sourceBase, 'index.ts'),
   ];
-  return candidates.find((candidate) => safeExistsSync(candidate) && safeLstat(candidate).isFile());
+  return candidates.find(isFile);
 }
 
 /** Keep source offsets stable while removing comment text from import scans. */
@@ -277,14 +289,19 @@ function parseSourceImports(files: string[]): Map<string, ParsedImports> {
   return new Map(files.map((file) => [file, parseImports(file)]));
 }
 
-function resolveTargets(importer: string, specifiers: string[]): string[] {
+function resolveTargets(
+  importer: string,
+  specifiers: string[],
+  resolve: typeof resolveModuleBoundaryImport
+): string[] {
   return [...new Set(specifiers)]
-    .map((specifier) => resolveModuleBoundaryImport(importer, specifier))
+    .map((specifier) => resolve(importer, specifier))
     .filter((target): target is string => Boolean(target));
 }
 
 function buildGraph(
   modules: Map<string, ParsedImports>,
+  resolve: typeof resolveModuleBoundaryImport,
   includeDynamic = false
 ): Map<string, string[]> {
   const graph = new Map<string, string[]>();
@@ -293,21 +310,26 @@ function buildGraph(
       file,
       resolveTargets(
         file,
-        includeDynamic ? [...imports.runtimeStatic, ...imports.dynamic] : imports.runtimeStatic
+        includeDynamic ? [...imports.runtimeStatic, ...imports.dynamic] : imports.runtimeStatic,
+        resolve
       )
     );
   }
   return graph;
 }
 
-function collectDynamicImportEdges(modules: Map<string, ParsedImports>): DynamicImportEdge[] {
+function collectDynamicImportEdges(
+  modules: Map<string, ParsedImports>,
+  resolve: typeof resolveModuleBoundaryImport
+): DynamicImportEdge[] {
   const edges: DynamicImportEdge[] = [];
   for (const [source, imports] of modules) {
     // Compare against every static import, including type-only imports. The
     // runtime graph intentionally excludes type-only edges, but they are not
     // dynamic edges and must not be reported as such here.
-    const staticTargets = new Set(resolveTargets(source, imports.allStatic));
-    for (const target of resolveTargets(source, imports.dynamic)) {
+    if (imports.dynamic.length === 0) continue;
+    const staticTargets = new Set(resolveTargets(source, imports.allStatic, resolve));
+    for (const target of resolveTargets(source, imports.dynamic, resolve)) {
       if (!staticTargets.has(target)) {
         edges.push({ source: relative(source), target: relative(target) });
       }
@@ -440,18 +462,27 @@ export function checkModuleBoundaries(): {
   const manifest = config();
   const files = sourceFiles();
   const modules = parseSourceImports(files);
-  const graph = buildGraph(modules);
+  const fileChecks = new Map<string, boolean>();
+  const resolve: typeof resolveModuleBoundaryImport = (importer, specifier) =>
+    resolveImport(importer, specifier, (candidate) => {
+      const cached = fileChecks.get(candidate);
+      if (cached !== undefined) return cached;
+      const result = isRegularFile(candidate);
+      fileChecks.set(candidate, result);
+      return result;
+    });
+  const graph = buildGraph(modules, resolve);
   // Dynamic imports are runtime dependency edges too. Excluding them lets a
   // module hide a cycle behind `await import()` while the static graph stays
   // green. Test-only fixtures remain excluded by `buildGraph`'s production
   // edge policy.
-  const runtimeGraph = buildGraph(modules, true);
+  const runtimeGraph = buildGraph(modules, resolve, true);
   const cycles = findCycles(graph);
   const runtimeCycles = findCycles(runtimeGraph);
   const maxRuntimeSccSize = maxComponentSize(runtimeCycles);
   const directionViolations = findDirectionViolations(runtimeGraph, manifest);
   const directionExceptions = findDirectionExceptions(runtimeGraph, manifest);
-  const dynamicImportEdges = collectDynamicImportEdges(modules);
+  const dynamicImportEdges = collectDynamicImportEdges(modules, resolve);
   const baseline = safeExistsSync(BASELINE_PATH)
     ? readSafeJsonFile<BoundaryBaseline>(BASELINE_PATH, 'module boundary baseline')
     : {
@@ -516,8 +547,7 @@ export const runCheckModuleBoundaries = defineScript({
             {
               version: 1,
               cycles: report.cycles.length,
-              runtime_cycles: findCycles(buildGraph(parseSourceImports(sourceFiles()), true))
-                .length,
+              runtime_cycles: report.runtimeCycles.length,
               max_runtime_scc_size: report.maxRuntimeSccSize,
               direction_violations: report.directionViolations.length,
             },

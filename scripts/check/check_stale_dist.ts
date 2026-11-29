@@ -16,6 +16,8 @@ import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js
 
 import {
   BUNDLED_SCRIPT_NAMES,
+  isScriptTestEmit,
+  isScriptTestSource,
   PACKAGE_BUILD_OUTPUTS,
   ROOT_SOURCE_EXCLUSIONS,
 } from '../build-output-layout.js';
@@ -60,6 +62,7 @@ export interface StaleTargetSpec {
   checkOrphans?: boolean;
   extraEmits?: readonly string[];
   excludeTests?: boolean;
+  excludeScriptTests?: boolean;
 }
 
 function isSourceFile(filePath: string, excludeTests: boolean): boolean {
@@ -229,6 +232,7 @@ export const BUILD_CONFIG_INPUTS: readonly string[] = [
   'tsconfig.json',
   'tsconfig.packages.json',
   'tsconfig.bootstrap.json',
+  'tsconfig.typecheck.json',
   'tsconfig.base.json',
   'tsconfig.actuators.json',
   ...PACKAGE_BUILD_OUTPUTS.map(({ id }) => `${id}/tsconfig.json`),
@@ -254,6 +258,7 @@ export function fingerprintBuildInputs(
       sourceRoot,
       (filePath) =>
         isSourceFile(filePath, excludeTests) &&
+        !(spec.excludeScriptTests && isScriptTestSource(filePath)) &&
         !excluded.some((dir) => filePath.startsWith(dir + path.sep)) &&
         !(spec.excludeSourceFiles ?? []).some((file) => filePath === path.join(sourceRoot, file))
     );
@@ -320,6 +325,7 @@ function evaluateTarget(
     sourceRoot,
     (filePath) =>
       isSourceFile(filePath, excludeTests) &&
+      !(spec.excludeScriptTests && isScriptTestSource(filePath)) &&
       !excluded.some((dir) => filePath.startsWith(dir + path.sep)) &&
       !(spec.excludeSourceFiles ?? []).some((file) => filePath === path.join(sourceRoot, file))
   );
@@ -351,12 +357,19 @@ function evaluateTarget(
     dist_mtime_ms: dist.mtimeMs,
   };
   if (spec.checkOrphans && safeExistsSync(distRoot)) {
-    const emitted = scanSources(distRoot, (file) => file.endsWith('.js'));
+    const emitted = scanSources(
+      distRoot,
+      (file) => file.endsWith('.js') || (spec.excludeScriptTests && isScriptTestEmit(file))
+    );
     for (const file of emitted.files) {
       const relative = path.relative(distRoot, file).split(path.sep).join('/');
       if ((spec.extraEmits ?? []).includes(relative)) continue;
       const sourceStem = path.join(sourceRoot, relative.replace(/\.js$/u, ''));
-      if (!['.ts', '.tsx'].some((extension) => safeExistsSync(sourceStem + extension))) {
+      const excludedTest = spec.excludeScriptTests && isScriptTestEmit(relative);
+      if (
+        excludedTest ||
+        !['.ts', '.tsx'].some((extension) => safeExistsSync(sourceStem + extension))
+      ) {
         return {
           ...base,
           source_file: null,
@@ -364,8 +377,9 @@ function evaluateTarget(
           dist_file: toRepoRelative(file),
           dist_mtime_ms: fileMtime(file),
           reason: 'orphaned_emit',
-          detail:
-            'compiler output has no source; run the owned-output clean build after a delete or rename',
+          detail: excludedTest
+            ? 'obsolete script test output; run pnpm run build:repo'
+            : 'compiler output has no source; run the owned-output clean build after a delete or rename',
         };
       }
     }
@@ -539,6 +553,7 @@ export function defaultStaleDistTargets(): StaleTargetSpec[] {
       distRoot: 'dist/scripts',
       buildInfo: ['dist/.tsbuildinfo'],
       excludeSourceFiles: ROOT_SOURCE_EXCLUSIONS.scripts,
+      excludeScriptTests: true,
       extraEmits: BUNDLED_SCRIPT_NAMES.map((name) => name + '.bundle.js'),
       required: true,
       checkOrphans: true,

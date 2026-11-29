@@ -470,6 +470,13 @@ remain intact. Isolation is a bounded resource mitigation, not proof of a unique
 Keep the commands, checks, baselines, default six workers and per-gate deadlines
 unchanged; validate isolated costs and the complete selected set after a change.
 
+CI's integration and scripts shards pass `--skip-gate-tests`. It excludes
+exact files that a PR-scope gate runs through Vitest. Keep those shards paired
+with PR-scope validation on every event and leave local suite runs unfiltered.
+The module-boundary scanner reuses regular-file checks within each scan across
+its static and runtime graphs and dynamic-edge report. Start each scan with a
+fresh cache so the next run sees repository changes.
+
 A gate that times out on busy runs:
 
 1. Time it alone and under the concurrent run, and profile it (`node --cpu-prof`). Make it faster
