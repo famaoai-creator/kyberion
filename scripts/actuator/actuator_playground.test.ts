@@ -767,6 +767,87 @@ describe('actuator playground session recording → ADF emit', () => {
     expect(adf.session_id).toBe('secrets-flow');
   });
 
+  it('masks secret-named param values at rest — the session file never holds cleartext', () => {
+    resetPlaygroundSession('at-rest-flow', scratchDir);
+    recordPlaygroundStep(
+      'at-rest-flow',
+      {
+        actuator_id: 'http-actuator',
+        domain: 'http',
+        op: 'request',
+        kind: 'mutate',
+        params: { url: 'https://api.example.com', api_key: 'abc123', nested: { token: 'tok' } },
+      },
+      scratchDir
+    );
+    const file = JSON.parse(
+      String(safeReadFile(nodePath.join(scratchDir, 'sessions', 'at-rest-flow.json')))
+    );
+    expect(file.steps[0].params.api_key).toBe('{{api_key}}');
+    expect(file.steps[0].params.nested.token).toBe('{{token}}');
+    expect(file.steps[0].params.url).toBe('https://api.example.com');
+    // Emit stays byte-identical: re-sanitizing the masked file yields the
+    // same placeholders and redacted_keys as sanitizing cleartext.
+    const { adf, redacted_keys } = buildSessionAdf(file);
+    expect(redacted_keys).toEqual(['api_key', 'token']);
+    expect(adf.steps[0].params.api_key).toBe('{{api_key}}');
+    expect(adf.steps[0].params.nested.token).toBe('{{token}}');
+  });
+
+  it('--show masks cleartext secrets left over from pre-masking sessions', async () => {
+    const sessionPath = nodePath.join(scratchDir, 'sessions', 'legacy-leak.json');
+    safeMkdir(nodePath.dirname(sessionPath), { recursive: true });
+    safeWriteFile(
+      sessionPath,
+      JSON.stringify({
+        session: 'legacy-leak',
+        created_at: '2026-01-01T00:00:00.000Z',
+        steps: [
+          {
+            id: 'step-1-request',
+            actuator_id: 'http-actuator',
+            domain: 'http',
+            op: 'request',
+            kind: 'mutate',
+            params: { url: 'https://api.example.com', api_key: 'hunter2' },
+            recorded_at: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+    const result = await runPlayground(['--show', 'legacy-leak'], {
+      print: () => {},
+      scratchDir,
+      json: true,
+    });
+    const step = (result as { steps: { params: Record<string, unknown> }[] }).steps[0];
+    expect(step.params.api_key).toBe('{{api_key}}');
+    expect(step.params.url).toBe('https://api.example.com');
+  });
+
+  it('--drop-last masks the removed step params in its result', async () => {
+    resetPlaygroundSession('drop-leak', scratchDir);
+    recordPlaygroundStep(
+      'drop-leak',
+      {
+        actuator_id: 'http-actuator',
+        domain: 'http',
+        op: 'request',
+        kind: 'mutate',
+        params: { api_key: 'hunter2' },
+      },
+      scratchDir
+    );
+    const result = await runPlayground(['--record', 'drop-leak', '--drop-last'], {
+      print: () => {},
+      scratchDir,
+      json: true,
+    });
+    expect(
+      (result as { removed: { params: Record<string, unknown> } }).removed.params.api_key
+    ).toBe('{{api_key}}');
+  });
+
   it('emits via the CLI boundary and prints the verified-evidence run card', async () => {
     resetPlaygroundSession('cli-flow', scratchDir);
     recordPlaygroundStep(

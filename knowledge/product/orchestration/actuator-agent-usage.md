@@ -67,6 +67,12 @@ The traps, all now handled:
   `--sessions` lists a corrupt session file as `UNREADABLE` rather than
   hiding it, and `--show` on one reports the file as unreadable instead of
   misreading it as empty (`--record <name> --reset` repairs it).
+- **Secrets never rest in a session file** — param values under secret-named
+  keys (`pass|secret|token|otp|credential|api_key|private_key|cookie|
+authorization`, case-insensitive) are stored as `{{key}}` placeholders at
+  record time, and `--show`/`--drop-last` mask them at display — including
+  sessions recorded before the masking existed. `--emit-adf` output is
+  unchanged: the same placeholders land in `adf.parameters`.
 - **No flag is silently inert or swallowed** — an inspection verb
   (`--sessions`, `--show`, `--emit-adf`, `--list`, `--describe`) combined with
   a session-write or execution flag (`--record`, `--reset`, `--drop-last`,

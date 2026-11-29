@@ -619,6 +619,10 @@ export function recordPlaygroundStep(
   const ordinal = file.steps.length + 1;
   file.steps.push({
     ...entry,
+    // Mask secret-named values at rest — the session file is durable state on
+    // disk and must never hold cleartext credentials. Emit re-sanitizes into
+    // the same {{name}} placeholders, so adf.parameters output is unchanged.
+    params: sanitizeRecordedParams(entry.params, new Map()) as Record<string, unknown>,
     id: `step-${ordinal}-${entry.op}`,
     recorded_at: nowIso(),
   });
@@ -688,6 +692,11 @@ function sanitizeRecordedParams(value: unknown, placeholders: Map<string, string
     return out;
   }
   return value;
+}
+
+/** Display-time secret mask for recorded params (--show / --drop-last). */
+function maskRecordedParamsForDisplay(params: Record<string, unknown>): Record<string, unknown> {
+  return sanitizeRecordedParams(params, new Map()) as Record<string, unknown>;
 }
 
 /**
@@ -1604,10 +1613,16 @@ export async function runPlayground(
         `Playground session '${session}' has no recorded steps (check --sessions).`
       );
     }
-    const result = { ok: true, mode: 'show', session, steps: file.steps };
+    // Mask at display too — sessions recorded before record-time masking
+    // still hold cleartext secrets on disk; --show must never echo them.
+    const shownSteps = file.steps.map((step) => ({
+      ...step,
+      params: maskRecordedParamsForDisplay(step.params),
+    }));
+    const result = { ok: true, mode: 'show', session, steps: shownSteps };
     if (options.json) return result;
-    emit(`Session '${session}' (${file.steps.length} step(s)):`);
-    file.steps.forEach((step, index) => {
+    emit(`Session '${session}' (${shownSteps.length} step(s)):`);
+    shownSteps.forEach((step, index) => {
       emit(
         `  ${index + 1}. ${step.domain}:${step.op} [${step.kind}]${step.gated ? ' [gated — never executed]' : ''} ${JSON.stringify(step.params)}`
       );
@@ -1641,7 +1656,7 @@ export async function runPlayground(
           ok: true,
           mode: 'drop-last',
           session: cliParams.record,
-          removed,
+          removed: { ...removed, params: maskRecordedParamsForDisplay(removed.params) },
           remaining,
         };
         if (options.json) return result;
