@@ -93,7 +93,8 @@ function observeWriterLeaseMetric(event: WriterLeaseEvent, metricsPath?: string)
     durable[event.type] += 1;
     current[resourceId] = durable;
     safeMkdir(path.dirname(safeMetricsPath), { recursive: true });
-    safeWriteFile(safeMetricsPath, `${JSON.stringify(current, null, 2)}\n`);
+    // Best-effort counters: atomic, but not worth an fsync on every lease event.
+    safeWriteFile(safeMetricsPath, `${JSON.stringify(current, null, 2)}\n`, { durable: false });
     catalog.reset();
   } catch {
     // Metrics are best effort and must never alter lease safety.

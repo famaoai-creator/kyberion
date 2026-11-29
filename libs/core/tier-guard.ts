@@ -128,17 +128,44 @@ type PolicyLoad = { status: 'loaded'; policy: any } | { status: 'missing' } | { 
 let corruptPolicyWarned = false;
 
 /**
+ * The parsed policy (~100KB) is reused while the file's text is unchanged.
+ * Every guarded read and write consults the policy, and parsing plus the
+ * dangerous-key walk per decision made it one of the largest costs of a
+ * mission start. The text is still read on every call (cheap next to the
+ * parse), so any edit — however fast, whatever its mtime — reloads it, and an
+ * unparseable file is never cached so it keeps failing closed until repaired.
+ * The cached policy is deep-frozen so no caller can mutate the shared copy.
+ */
+let policyCache: { raw: string; load: PolicyLoad } | null = null;
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const nested of Object.values(value as Record<string, unknown>)) deepFreeze(nested);
+  }
+  return value;
+}
+
+/**
  * A missing policy preserves role-less bootstrap access outside protected durable state.
  * A policy that exists but cannot be parsed must NOT silently disable tier
  * isolation — protected tiers fail closed until the file is repaired.
  */
 function loadPolicy(): PolicyLoad {
-  if (!rawExistsSync(POLICY_PATH)) return { status: 'missing' };
+  if (!rawExistsSync(POLICY_PATH)) {
+    policyCache = null;
+    return { status: 'missing' };
+  }
   try {
-    const policy = parseSafeJsonObjectInput(rawReadTextFile(POLICY_PATH), 'security policy');
+    const raw = rawReadTextFile(POLICY_PATH);
+    if (policyCache?.raw === raw) return policyCache.load;
+    const policy = parseSafeJsonObjectInput(raw, 'security policy');
     if (!policy) throw new Error('security policy must not be empty');
-    return { status: 'loaded', policy };
+    const load: PolicyLoad = { status: 'loaded', policy: deepFreeze(policy) };
+    policyCache = { raw, load };
+    return load;
   } catch (err) {
+    policyCache = null;
     if (!corruptPolicyWarned) {
       corruptPolicyWarned = true;
       logger.error(

@@ -630,6 +630,15 @@ describe('fingerprintBuildInputs', () => {
     expect(fingerprintBuildInputs({ targets: [spec()] }).hash).not.toBe(before.hash);
   });
 
+  it('re-hashes a same-size edit even when its mtime is restored (hash memo stays honest)', () => {
+    write('src/a.ts', 'export const a = 1;\n');
+    setMtime('src/a.ts', T_NEW);
+    const before = fingerprintBuildInputs({ targets: [spec()] });
+    write('src/a.ts', 'export const a = 2;\n');
+    setMtime('src/a.ts', T_NEW);
+    expect(fingerprintBuildInputs({ targets: [spec()] }).hash).not.toBe(before.hash);
+  });
+
   it('honors source exclusions and test exclusion like the staleness scan', () => {
     write('src/a.ts', 'export const a = 1;\n');
     write('src/a.test.ts', 'export const t = 1;\n');
