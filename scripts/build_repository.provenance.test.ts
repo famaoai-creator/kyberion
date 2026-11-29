@@ -17,6 +17,7 @@ function provenanceDeps(overrides: Partial<BuildDependencies> = {}) {
   const deps: BuildDependencies = {
     run: vi.fn(async () => {}),
     clean: vi.fn(),
+    pruneScriptTestEmits: vi.fn(),
     readiness: async () => true,
     record: vi.fn((attempt) => {
       records.push(attempt);

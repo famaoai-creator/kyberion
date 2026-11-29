@@ -86,6 +86,22 @@ describe('check_stale_dist', () => {
     expect(scanWithTests.stale[0].source_file).toBe(`${FIXTURE_ROOT}/src/a.test.ts`);
   });
 
+  it('rejects historical script test output even while the test source exists', () => {
+    write('src/a.ts');
+    write('src/a.test.ts');
+    write('dist/a.js');
+    setMtime('src/a.ts', T_OLD);
+    setMtime('src/a.test.ts', T_NEW);
+    setMtime('dist/a.js', T_OLD + 500_000);
+    const targets = [spec({ excludeScriptTests: true, checkOrphans: true })];
+    expect(findStaleDistTargets({ targets }).stale).toEqual([]);
+
+    write('dist/a.test.d.ts.map');
+    expect(findStaleDistTargets({ targets }).stale).toMatchObject([
+      { reason: 'orphaned_emit', dist_file: FIXTURE_ROOT + '/dist/a.test.d.ts.map' },
+    ]);
+  });
+
   it('ignores excluded source subdirectories', () => {
     write('src/keep/a.ts');
     write('src/displays/standalone/b.ts');
@@ -627,6 +643,15 @@ describe('fingerprintBuildInputs', () => {
     write('src/a.ts', 'export const a = 1;\n');
     const before = fingerprintBuildInputs({ targets: [spec()] });
     write('src/a.ts', 'export const a = 2;\n');
+    expect(fingerprintBuildInputs({ targets: [spec()] }).hash).not.toBe(before.hash);
+  });
+
+  it('re-hashes a same-size edit even when its mtime is restored (hash memo stays honest)', () => {
+    write('src/a.ts', 'export const a = 1;\n');
+    setMtime('src/a.ts', T_NEW);
+    const before = fingerprintBuildInputs({ targets: [spec()] });
+    write('src/a.ts', 'export const a = 2;\n');
+    setMtime('src/a.ts', T_NEW);
     expect(fingerprintBuildInputs({ targets: [spec()] }).hash).not.toBe(before.hash);
   });
 

@@ -3,7 +3,6 @@ import {
   safeExistsSync,
   safeExec,
   safeLstat,
-  safeMkdir,
   safeReadFile,
   safeReaddir,
   safeWriteFile,
@@ -20,14 +19,7 @@ import {
   resolveCliActionKind,
   type ActuatorPipelineStepType,
 } from '@agent/core/actuator/actuator-sdk';
-import {
-  config,
-  createAjv,
-  nowIso,
-  readJsonIfPresent,
-  slugify,
-  writeJson,
-} from '@agent/core/foundation';
+import { config, createAjv, slugify } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
 import { compileSchemaFromPath } from '@agent/core/schema-loader';
 import { determineActuatorStepType } from '@agent/core/actuator/actuator-op-registry';
@@ -40,14 +32,7 @@ import {
   loadActuatorOpDiscoveryAtPath,
   type ActuatorOpDiscoveryOperation,
 } from '@agent/core/actuator/actuator-op-discovery';
-import { withExecutionContext, withExecutionContextAsync } from '@agent/core/authority';
 import { resolveScopeContext } from '@agent/core/scope-context';
-import {
-  STORAGE_DATA_TIERS,
-  classifyStorageFloorPath,
-  resolveStorageFloor,
-  type StorageDataTier,
-} from '@agent/core/storage-layout';
 import * as readline from 'node:readline';
 import chalk from 'chalk';
 import * as path from 'node:path';
@@ -62,6 +47,66 @@ import {
   parseSafeJsonObjectInput,
   readSafeJsonFile,
 } from '../lib/json-input.js';
+import {
+  APPROVAL_BOUNDARY_ERROR,
+  dedupePlaygroundOutput,
+  extractPlaygroundPrimaryError,
+} from './actuator-playground-output.js';
+import {
+  dropLastPlaygroundStep,
+  listPlaygroundSessions,
+  loadPlaygroundSession,
+  maskRecordedParamsForDisplay,
+  playgroundScratchDir,
+  playgroundTenantFromPath,
+  readPlaygroundSession,
+  recordPlaygroundStep,
+  resetPlaygroundSession,
+  resolveActuatorDomain,
+  resolvePlaygroundScratchLocation,
+  resolvePlaygroundSessionPath,
+  sanitizeRecordedParams,
+  withPlaygroundScratchRole,
+  writePlaygroundJson,
+  type PlaygroundSessionFile,
+  type PlaygroundScratchLocation,
+} from './actuator-playground-sessions.js';
+import { searchKyberionCommands, searchPipelines } from './actuator-playground-search.js';
+import {
+  closestPlaygroundFlag,
+  inertPlaygroundFlags,
+  throwInertFlagCombo,
+  unknownPlaygroundFlags,
+} from './actuator-playground-flags.js';
+export {
+  inertPlaygroundFlags,
+  unknownPlaygroundFlags,
+  dedupePlaygroundOutput,
+  dropLastPlaygroundStep,
+  extractPlaygroundPrimaryError,
+  listPlaygroundSessions,
+  playgroundTenantFromPath,
+  readPlaygroundSession,
+  recordPlaygroundStep,
+  resetPlaygroundSession,
+  resolveActuatorDomain,
+  resolvePlaygroundScratchLocation,
+  resolvePlaygroundSessionPath,
+  searchKyberionCommands,
+  searchPipelines,
+  withPlaygroundScratchRole,
+};
+export type { PlaygroundSessionFile, PlaygroundScratchLocation };
+export {
+  withPlaygroundPathRole,
+  withPlaygroundPathRoleSync,
+} from './actuator-playground-sessions.js';
+export type { PlaygroundRecordedStep } from './actuator-playground-sessions.js';
+export { APPROVAL_BOUNDARY_ERROR };
+export type {
+  PlaygroundCommandMatch,
+  PlaygroundPipelineMatch,
+} from './actuator-playground-search.js';
 
 type Print = (value: unknown) => void;
 
@@ -77,8 +122,9 @@ Try a single op:
   --dry-run  capture ops run the handler; apply/transform/control validate only
   (neither)  live execution
 
-Record a session of successful live runs and emit a PipelineAdf draft:
-  --record <name>            append this run's step to session <name> (live runs only)
+Record a session of live runs and emit a PipelineAdf draft:
+  --record <name>            append this run's step to session <name> (successful
+                             live runs, plus approval-gated stops as 'gated')
   --record <name> --reset    clear session <name> before this run
   --record <name> --drop-last
                              remove the last recorded step (with --actuator/--op,
@@ -89,6 +135,8 @@ Record a session of successful live runs and emit a PipelineAdf draft:
       [--name <slug>]        pipeline_id/name override (default: session name)
       [--out <path>]         output path override (repo-relative)
       [--request-trust]      open a project-trust approval request for the draft
+      [--allow-unattended]   (with --request-trust) also approve unattended runs;
+                             without it the request binds to terminal runs only
   Scratch root follows the active scope partition:
     active/shared/tmp/<tier>/<tenant|shared>/actuator-playground/
   Next steps (printed by --emit-adf): project-trust approve → pnpm pipeline run
@@ -97,7 +145,20 @@ Record a session of successful live runs and emit a PipelineAdf draft:
   A charter that delegates 'pipeline_trust_grant' skips the approval round-trip:
   pnpm pipeline --input <adf>.json --delegated-trust [person|tenant:<slug>]
 
-Other flags: --json (machine output) --quiet --help
+Choosing the surface:
+  - Agent-driven interactive browsing: pnpm kyberion browser control
+    (operator's real browser; page ops need the per-origin grant once).
+  - A run stopped at the approval gate still records under --record, marked
+    'gated': params are as-authored, never executed. --emit-adf flags them as
+    _gated_ops so the draft can go through project-trust approval.
+  - Read-only page fetches (GET) run approval-free via
+    network-actuator fetch; only writes and credentialed surfaces ask.
+  - terminal-actuator PTY sessions are per-invocation: spawn reports
+    persistent:false and a separate call cannot poll it — drive spawn/poll/
+    write as steps inside one envelope, or use 'pnpm terminal' (daemon).
+
+Other flags: --json (machine output) --quiet (no narration; the result still
+             prints as one line) --help
 No flags:    interactive wizard
 
 Examples:
@@ -120,16 +181,57 @@ function question(query: string): Promise<string> {
   });
 }
 
-function parseCliArgs(args: string[]) {
-  const parsed: Record<string, string> = {};
+interface ParsedCliArgs {
+  flags: Record<string, string>;
+  positionals: string[];
+  /** Keys set twice with different values — a silently-overridden intent. */
+  duplicates: { key: string; values: [string, string] }[];
+  /** Keys bound to '' — an empty value carries no intent for any flag here. */
+  emptyValues: string[];
+}
+
+/**
+ * GNU-shaped parsing: `--key value` and `--key=value` both bind; a bare `--`
+ * ends flag parsing; everything else is a positional we refuse to drop
+ * silently. `-h` is the only short flag (handled by the help branch).
+ */
+function parseCliArgs(args: string[]): ParsedCliArgs {
+  const flags: Record<string, string> = {};
+  const positionals: string[] = [];
+  const duplicates: { key: string; values: [string, string] }[] = [];
+  const emptyValues: string[] = [];
+  const bind = (key: string, value: string) => {
+    if (flags[key] !== undefined && flags[key] !== value)
+      duplicates.push({ key, values: [flags[key]!, value] });
+    flags[key] = value;
+    if (value === '') emptyValues.push(key);
+  };
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith('--')) {
-      const key = args[i].substring(2);
-      const value = args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : 'true';
-      parsed[key] = value;
+    const token = args[i]!;
+    if (token === '--') {
+      positionals.push(...args.slice(i + 1).filter((t) => t !== '-h'));
+      break;
+    }
+    if (token === '-h') continue;
+    if (!token.startsWith('--')) {
+      positionals.push(token);
+      continue;
+    }
+    const body = token.substring(2);
+    const eq = body.indexOf('=');
+    if (eq !== -1) {
+      bind(body.substring(0, eq), body.substring(eq + 1));
+      continue;
+    }
+    const next = args[i + 1];
+    if (next !== undefined && !next.startsWith('--')) {
+      bind(body, next);
+      i++;
+    } else {
+      bind(body, 'true');
     }
   }
-  return parsed;
+  return { flags, positionals, duplicates, emptyValues };
 }
 
 function tryCoerceValue(val: string): any {
@@ -329,269 +431,12 @@ export function assertPlaygroundSecretMutationAllowed(args: {
 // confidential browser discovery (e.g. 稟議 automation) never mixes into the
 // legacy unpartitioned scratch root.
 
-const PLAYGROUND_SESSION_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
-const PLAYGROUND_SCRATCH_DOMAIN = 'actuator-playground';
-/** Param keys whose recorded values are replaced by {{placeholders}} on emit. */
-const SENSITIVE_PARAM_KEY =
-  /pass|secret|token|otp|credential|api[-_]?key|private[-_]?key|cookie|authorization/i;
 /** Manifest-boundary ops that dispatch as ADF step ops without a registry row. */
 const NON_REGISTRY_STEP_OPS = new Set(['pipeline']);
-
-export interface PlaygroundRecordedStep {
-  id: string;
-  actuator_id: string;
-  domain: string;
-  op: string;
-  kind: string;
-  params: Record<string, unknown>;
-  recorded_at: string;
-}
-
-export interface PlaygroundSessionFile {
-  session: string;
-  created_at: string;
-  steps: PlaygroundRecordedStep[];
-}
-
-export interface PlaygroundScratchLocation {
-  absolutePath: string;
-  /** Repo-relative POSIX path for printed commands. */
-  repoPath: string;
-  tier: StorageDataTier;
-  /** Present when the active scope binds a tenant slug. */
-  tenant?: string;
-}
-
-/** ADF domain prefix for an actuator (`browser-actuator` → `browser`). */
-export function resolveActuatorDomain(actuatorId: string): string {
-  return actuatorId.replace(/-actuator$/u, '');
-}
 
 /** Repo-relative POSIX path for printed commands. */
 function playgroundRepoRelative(absolutePath: string): string {
   return path.relative(pathResolver.rootDir(), absolutePath).split(path.sep).join('/');
-}
-
-/**
- * Scratch root for playground sessions / ADF drafts / live input payloads.
- * Follows the active scope's storage partition so tenant trials stay tenant-owned.
- * Tests pass `scratchDir` to keep hermetic fixtures off the live floor.
- */
-export function resolvePlaygroundScratchLocation(scratchDir?: string): PlaygroundScratchLocation {
-  if (scratchDir) {
-    const absolutePath = assertSafeRepositoryPath(scratchDir, { allowMissingLeaf: true });
-    const classified = classifyStorageFloorPath(absolutePath);
-    const partition = classified?.partition;
-    if (partition && partition.kind === 'tier') {
-      return {
-        absolutePath,
-        repoPath: playgroundRepoRelative(absolutePath),
-        tier: partition.tier,
-        ...(partition.tenant ? { tenant: partition.tenant } : {}),
-      };
-    }
-    return {
-      absolutePath,
-      repoPath: playgroundRepoRelative(absolutePath),
-      tier: 'public',
-    };
-  }
-  const scope = resolveScopeContext();
-  const candidateTier = scope.tier || 'public';
-  const tier = (
-    STORAGE_DATA_TIERS.includes(candidateTier as StorageDataTier) ? candidateTier : 'public'
-  ) as StorageDataTier;
-  const tenant = scope.tenant_slug?.trim() || undefined;
-  const absolutePath = resolveStorageFloor(
-    'scratch',
-    { kind: 'tier', tier, ...(tenant ? { tenant } : {}) },
-    PLAYGROUND_SCRATCH_DOMAIN
-  );
-  return {
-    absolutePath,
-    repoPath: playgroundRepoRelative(absolutePath),
-    tier,
-    ...(tenant ? { tenant } : {}),
-  };
-}
-
-function playgroundScratchDir(scratchDir?: string): string {
-  return resolvePlaygroundScratchLocation(scratchDir).absolutePath;
-}
-
-/** Tenant slug when an ADF / scratch path sits on a confidential|personal tenant partition. */
-export function playgroundTenantFromPath(filePath: string): string | undefined {
-  const classified = classifyStorageFloorPath(filePath);
-  const partition = classified?.partition;
-  if (!partition || partition.kind !== 'tier' || !partition.tenant) return undefined;
-  if (partition.tier === 'public') return undefined;
-  return partition.tenant;
-}
-
-/**
- * Run `fn` under the tenant-bound `actuator_playground_worker` role when the
- * playground scratch sits on a protected tier. Writes on the tmp floor are
- * admitted by default_allow, but session / ADF / live-input reads — and child
- * actuators that inherit MISSION_ROLE through buildSafeExecEnv — need an
- * authorized identity on that partition. Public scratch stays grant-less.
- * A protected location without a tenant throws [ROLE_TENANT_SCOPE_REQUIRED]
- * rather than assuming unbound.
- */
-export async function withPlaygroundScratchRole<T>(
-  location: PlaygroundScratchLocation,
-  fn: () => T | Promise<T>
-): Promise<T> {
-  if (location.tier === 'public') return fn();
-  return withExecutionContextAsync('actuator_playground_worker', fn, 'worker', location.tenant);
-}
-
-function resolveProtectedPlaygroundLocation(filePath: string): PlaygroundScratchLocation | null {
-  let absolute: string;
-  try {
-    absolute = assertSafeRepositoryPath(pathResolver.rootResolve(filePath), {
-      allowMissingLeaf: true,
-    });
-  } catch {
-    return null;
-  }
-  const classified = classifyStorageFloorPath(absolute);
-  const partition = classified?.partition;
-  if (!partition || partition.kind !== 'tier' || partition.tier === 'public') return null;
-  const rel = playgroundRepoRelative(absolute);
-  if (!/(?:^|\/)actuator-playground(?:\/|$)/.test(rel)) return null;
-  return {
-    absolutePath: absolute,
-    repoPath: rel,
-    tier: partition.tier,
-    ...(partition.tenant ? { tenant: partition.tenant } : {}),
-  };
-}
-
-/**
- * When `filePath` sits on a protected-tier `actuator-playground/` partition,
- * run `fn` under {@link withPlaygroundScratchRole}. Used by `pnpm pipeline`
- * so a tenant scratch draft can be hashed, loaded, and re-read for the run
- * journal without a broader confidential grant. Non-playground paths (catalog
- * pipelines, knowledge/confidential/.../pipelines/, public scratch) are
- * unchanged.
- */
-export async function withPlaygroundPathRole<T>(
-  filePath: string,
-  fn: () => T | Promise<T>
-): Promise<T> {
-  const location = resolveProtectedPlaygroundLocation(filePath);
-  if (!location) return fn();
-  return withPlaygroundScratchRole(location, fn);
-}
-
-/** Sync counterpart of {@link withPlaygroundPathRole} for sync ADF loaders. */
-export function withPlaygroundPathRoleSync<T>(filePath: string, fn: () => T): T {
-  const location = resolveProtectedPlaygroundLocation(filePath);
-  if (!location || location.tier === 'public') return fn();
-  return withExecutionContext('actuator_playground_worker', fn, 'worker', location.tenant);
-}
-
-export function resolvePlaygroundSessionPath(session: string, scratchDir?: string): string {
-  if (!PLAYGROUND_SESSION_NAME.test(session)) {
-    throw new Error(`Invalid session name '${session}' (use letters, digits, ., _, -).`);
-  }
-  return assertSafeRepositoryPath(
-    path.join(playgroundScratchDir(scratchDir), 'sessions', `${session}.json`),
-    { allowMissingLeaf: true }
-  );
-}
-
-function loadPlaygroundSession(
-  session: string,
-  scratchDir?: string
-): { filePath: string; file: PlaygroundSessionFile } {
-  const filePath = resolvePlaygroundSessionPath(session, scratchDir);
-  const file = readJsonIfPresent<PlaygroundSessionFile>(filePath) ?? {
-    session,
-    created_at: nowIso(),
-    steps: [],
-  };
-  if (!Array.isArray(file.steps)) file.steps = [];
-  return { filePath, file };
-}
-
-function writePlaygroundJson(filePath: string, value: unknown): void {
-  safeMkdir(path.dirname(filePath), { recursive: true });
-  writeJson(filePath, value);
-}
-
-export function resetPlaygroundSession(session: string, scratchDir?: string): void {
-  const { filePath } = loadPlaygroundSession(session, scratchDir);
-  writePlaygroundJson(filePath, { session, created_at: nowIso(), steps: [] });
-}
-
-export function recordPlaygroundStep(
-  session: string,
-  entry: Omit<PlaygroundRecordedStep, 'id' | 'recorded_at'>,
-  scratchDir?: string
-): PlaygroundSessionFile {
-  const { filePath, file } = loadPlaygroundSession(session, scratchDir);
-  const ordinal = file.steps.length + 1;
-  file.steps.push({
-    ...entry,
-    id: `step-${ordinal}-${entry.op}`,
-    recorded_at: nowIso(),
-  });
-  writePlaygroundJson(filePath, file);
-  return file;
-}
-
-/** Read a recorded session for inspection (`--show`). */
-export function readPlaygroundSession(session: string, scratchDir?: string): PlaygroundSessionFile {
-  return loadPlaygroundSession(session, scratchDir).file;
-}
-
-/** List every recorded session on the scratch floor (`--sessions`). */
-export function listPlaygroundSessions(scratchDir?: string): PlaygroundSessionFile[] {
-  const sessionsDir = path.join(playgroundScratchDir(scratchDir), 'sessions');
-  if (!safeExistsSync(sessionsDir)) return [];
-  return safeReaddir(sessionsDir)
-    .filter((entry) => entry.endsWith('.json'))
-    .sort()
-    .map((entry) => readJsonIfPresent<PlaygroundSessionFile>(path.join(sessionsDir, entry)))
-    .filter((file): file is PlaygroundSessionFile => Boolean(file?.session));
-}
-
-/**
- * Remove the most recent step from a session (`--drop-last`). A step that ran
- * successfully but did the wrong thing should not force a full --reset.
- */
-export function dropLastPlaygroundStep(
-  session: string,
-  scratchDir?: string
-): { removed: PlaygroundRecordedStep; remaining: number } {
-  const { filePath, file } = loadPlaygroundSession(session, scratchDir);
-  const removed = file.steps.pop();
-  if (!removed) {
-    throw new Error(`Playground session '${session}' has no recorded steps to drop.`);
-  }
-  writePlaygroundJson(filePath, file);
-  return { removed, remaining: file.steps.length };
-}
-
-function sanitizeRecordedParams(value: unknown, placeholders: Map<string, string>): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeRecordedParams(item, placeholders));
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof item === 'string' && SENSITIVE_PARAM_KEY.test(key)) {
-        const name = key.replace(/[^a-zA-Z0-9_]/g, '_');
-        placeholders.set(name, key);
-        out[key] = `{{${name}}}`;
-      } else {
-        out[key] = sanitizeRecordedParams(item, placeholders);
-      }
-    }
-    return out;
-  }
-  return value;
 }
 
 /**
@@ -602,11 +447,18 @@ function sanitizeRecordedParams(value: unknown, placeholders: Map<string, string
 export function buildSessionAdf(
   session: PlaygroundSessionFile,
   options: { name?: string } = {}
-): { adf: PipelineAdf; redacted_keys: string[]; unverified_ops: string[] } {
+): {
+  adf: PipelineAdf;
+  redacted_keys: string[];
+  unverified_ops: string[];
+  gated_ops: string[];
+} {
   const placeholders = new Map<string, string>();
   const unverified = new Set<string>();
+  const gated = new Set<string>();
   const steps = session.steps.map((step) => {
     const qualifiedOp = `${step.domain}:${step.op}`;
+    if (step.gated) gated.add(qualifiedOp);
     if (!NON_REGISTRY_STEP_OPS.has(step.op)) {
       try {
         determineActuatorStepType(step.domain, step.op);
@@ -640,6 +492,12 @@ export function buildSessionAdf(
   if (unverified.size > 0) {
     adf._unverified_ops = [...unverified];
   }
+  // Gated steps were recorded at the approval boundary and never executed —
+  // the draft must carry that so a reviewer knows these params are as-authored,
+  // not as-run.
+  if (gated.size > 0) {
+    adf._gated_ops = [...gated];
+  }
   if (placeholders.size > 0) {
     adf.parameters = Object.fromEntries(
       [...placeholders.keys()].map((key) => [
@@ -655,6 +513,7 @@ export function buildSessionAdf(
     adf: adf as unknown as PipelineAdf,
     redacted_keys: [...placeholders.keys()],
     unverified_ops: [...unverified],
+    gated_ops: [...gated],
   };
 }
 
@@ -668,6 +527,7 @@ export function emitPlaygroundSessionAdf(args: {
   steps: number;
   redacted_keys: string[];
   unverified_ops: string[];
+  gated_ops: string[];
   adf: PipelineAdf;
 } {
   const { file } = loadPlaygroundSession(args.session, args.scratchDir);
@@ -677,7 +537,9 @@ export function emitPlaygroundSessionAdf(args: {
         `Record with: pnpm playground -- --record ${args.session} --actuator <id> --op <op> --params '{...}'`
     );
   }
-  const { adf, redacted_keys, unverified_ops } = buildSessionAdf(file, { name: args.name });
+  const { adf, redacted_keys, unverified_ops, gated_ops } = buildSessionAdf(file, {
+    name: args.name,
+  });
   validatePipelineAdf(adf);
   const outPath = args.out
     ? assertSafeRepositoryPath(pathResolver.rootResolve(args.out), { allowMissingLeaf: true })
@@ -686,7 +548,14 @@ export function emitPlaygroundSessionAdf(args: {
         { allowMissingLeaf: true }
       );
   writePlaygroundJson(outPath, adf);
-  return { output_path: outPath, steps: file.steps.length, redacted_keys, unverified_ops, adf };
+  return {
+    output_path: outPath,
+    steps: file.steps.length,
+    redacted_keys,
+    unverified_ops,
+    gated_ops,
+    adf,
+  };
 }
 
 /**
@@ -703,6 +572,8 @@ export function buildPlaygroundEmitNextSteps(args: {
   trustRequestId?: string | null;
   /** True when the id came from `--request-trust` (still needs a human decision). */
   trustRequested?: boolean;
+  /** True when the request was opened with --allow-unattended. */
+  unattendedRequested?: boolean;
   storageChannel?: string;
   /** Scope whose charter already delegates the trust grant (`person` / `tenant:<slug>`). */
   delegatedScope?: string;
@@ -721,7 +592,8 @@ export function buildPlaygroundEmitNextSteps(args: {
     ? `pnpm pipeline:promote --input ${args.adfRepoPath} --run <run-id> --tenant ${tenant}`
     : `pnpm pipeline:promote --input ${args.adfRepoPath} --run <run-id> --source-is-public`;
   const approve = (id: string) =>
-    `a human approves the request: pnpm kyberion approvals --approve ${id}`;
+    `a human approves the request: pnpm kyberion approvals --approve ${id} ` +
+    `(from an agent CLI append --new-window — the OS opens a terminal for the person)`;
   if (args.delegatedScope) {
     return [
       `pnpm pipeline --input ${args.adfRepoPath} --delegated-trust ${args.delegatedScope}${contextArg}`,
@@ -729,9 +601,12 @@ export function buildPlaygroundEmitNextSteps(args: {
     ];
   }
   if (args.trustRequestId && args.trustRequested) {
+    const binding = args.unattendedRequested
+      ? 'the request covers unattended runs — an agent or worker can run step 2'
+      : 'the request binds to terminal runs only — an agent-side run of step 2 will be denied (re-emit with --allow-unattended to cover it)';
     return [
       approve(args.trustRequestId),
-      `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval ${args.trustRequestId}${contextArg}`,
+      `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval ${args.trustRequestId}${contextArg} (${binding})`,
       promote,
     ];
   }
@@ -742,8 +617,10 @@ export function buildPlaygroundEmitNextSteps(args: {
     ];
   }
   return [
-    `pnpm kyberion project-trust request ${args.adfRepoPath}`,
-    'a human approves the request: pnpm kyberion approvals --approve <request-id>',
+    `pnpm kyberion project-trust request ${args.adfRepoPath} ` +
+      `(if an agent or worker will run this draft, add --allow-unattended — the ` +
+      `default approval binds to terminal runs only)`,
+    approve('<request-id>'),
     `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval <request-id>${contextArg}`,
     promote,
   ];
@@ -840,6 +717,8 @@ interface PlaygroundRunOptions {
   json?: boolean;
   quiet?: boolean;
   print?: Print;
+  /** Test seam: stdin TTY state for the interactive-wizard guard. */
+  stdinIsTTY?: boolean;
   /** Test seam: skip dist lookup. */
   resolveExecutable?: (actuatorId: string) => string | null;
   /** Test seam: intercept the compiled actuator process. */
@@ -850,7 +729,8 @@ interface PlaygroundRunOptions {
   findTrustApproval?: (adfRepoPath: string) => string | null | Promise<string | null>;
   /** Test seam: open a project-trust approval request for the draft. */
   requestTrustApproval?: (
-    adfRepoPath: string
+    adfRepoPath: string,
+    requestOptions?: { allowUnattended?: boolean }
   ) => { id: string; storageChannel: string } | Promise<{ id: string; storageChannel: string }>;
   /**
    * Test seam: ask an accountability charter whether it delegates the
@@ -900,13 +780,15 @@ async function defaultFindTrustApproval(adfRepoPath: string): Promise<string | n
 }
 
 async function defaultRequestTrustApproval(
-  adfRepoPath: string
+  adfRepoPath: string,
+  requestOptions: { allowUnattended?: boolean } = {}
 ): Promise<{ id: string; storageChannel: string }> {
   // Carries the draft's Run Manifest (v2) so the approval also pre-approves its external steps.
   const { requestPipelineFileTrust } = await import('@agent/core/pipeline/run-manifest');
   const { record } = requestPipelineFileTrust({
     inputPath: adfRepoPath,
     requestedBy: 'actuator-playground',
+    ...(requestOptions.allowUnattended === true ? { allowUnattended: true } : {}),
   });
   return { id: record.id, storageChannel: record.storageChannel };
 }
@@ -947,12 +829,59 @@ async function defaultEvaluateTrustDelegation(
     return null;
   }
 }
-
 export async function runPlayground(
   args: string[],
   options: PlaygroundRunOptions = {}
 ): Promise<Record<string, unknown> | undefined> {
-  const cliParams = parseCliArgs(args);
+  const { flags: cliParams, positionals, duplicates, emptyValues } = parseCliArgs(args);
+  // Arg-shape errors report before flag-vocabulary errors: a stray token, an
+  // empty value, or an overridden flag is a dropped intent either way.
+  if (emptyValues.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${emptyValues.map((k) => `--${k}`).join(', ')} given an empty value — pass a non-empty value or omit the flag.`
+    );
+  }
+  if (duplicates.length > 0) {
+    rl.close();
+    const rendered = duplicates
+      .map(
+        (d) =>
+          `--${d.key} given more than once with different values ('${d.values[0]}', '${d.values[1]}')`
+      )
+      .join('; ');
+    throw new ScriptExitError(1, `${rendered} — keep one.`);
+  }
+  if (positionals.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `unexpected argument(s): ${positionals.join(', ')} — flags take --key <value> form (see --help).`
+    );
+  }
+  // parseCliArgs accepts any `--key`; an unknown one rides through silently
+  // (a typo'd safety flag once degraded a check intent into a live run).
+  const unknownFlags = unknownPlaygroundFlags(cliParams);
+  if (unknownFlags.length > 0) {
+    rl.close();
+    const rendered = unknownFlags
+      .map((flag) => {
+        const near = closestPlaygroundFlag(flag);
+        return `--${flag}${near ? ` (did you mean --${near}?)` : ''}`;
+      })
+      .join(', ');
+    throw new ScriptExitError(1, `unknown flag(s): ${rendered} — see --help for the flag list.`);
+  }
+  if (cliParams['delegated-trust'] !== undefined) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      '--delegated-trust belongs to `pnpm pipeline`, not the playground — ' +
+        'delegation is evaluated automatically when the emitted ADF runs ' +
+        '(pass --delegated-trust on the `pnpm pipeline --input` step instead).'
+    );
+  }
   const emitAdfOnly = cliParams['emit-adf'] !== undefined;
   const discoveryOnly = cliParams.list !== undefined || cliParams.describe !== undefined;
   const machineOutput =
@@ -983,6 +912,17 @@ export async function runPlayground(
     if (session === 'true') {
       throw new ScriptExitError(1, '--emit-adf requires a session name.');
     }
+    if (cliParams['allow-unattended'] !== undefined && cliParams['request-trust'] === undefined) {
+      throw new ScriptExitError(
+        1,
+        '--allow-unattended requires --request-trust (it widens the opened approval request to unattended runs).'
+      );
+    }
+    // This verb writes the ADF unconditionally — a flag it would ignore
+    // (especially --check/--dry-run promising "no execution") must not ride
+    // through silently.
+    const emitInert = inertPlaygroundFlags('--emit-adf', cliParams, options);
+    if (emitInert.length > 0) throwInertFlagCombo('--emit-adf', emitInert);
     try {
       const scratch = resolvePlaygroundScratchLocation(options.scratchDir);
       return await withPlaygroundScratchRole(scratch, async () => {
@@ -1004,7 +944,9 @@ export async function runPlayground(
         if (cliParams['request-trust'] !== undefined) {
           const requestTrust = options.requestTrustApproval ?? defaultRequestTrustApproval;
           try {
-            const record = await requestTrust(adfRepoPath);
+            const record = await requestTrust(adfRepoPath, {
+              allowUnattended: cliParams['allow-unattended'] !== undefined,
+            });
             trustRequestId = record.id;
             storageChannel = record.storageChannel;
             trustRequested = true;
@@ -1037,6 +979,7 @@ export async function runPlayground(
           redactedKeys: emitted.redacted_keys,
           trustRequestId,
           trustRequested,
+          unattendedRequested: cliParams['allow-unattended'] !== undefined,
           ...(storageChannel ? { storageChannel } : {}),
           ...(delegatedScope ? { delegatedScope } : {}),
           ...(tenant ? { tenant } : { tenant: null }),
@@ -1048,6 +991,7 @@ export async function runPlayground(
           steps: emitted.steps,
           redacted_keys: emitted.redacted_keys,
           unverified_ops: emitted.unverified_ops,
+          gated_ops: emitted.gated_ops,
           output_path: emitted.output_path,
           scratch_dir: scratch.repoPath,
           scratch_tier: scratch.tier,
@@ -1067,6 +1011,11 @@ export async function runPlayground(
         if (emitted.unverified_ops.length > 0) {
           emit(
             `⚠️  Ops not in the actuator op registry — verify they dispatch as ADF steps: ${emitted.unverified_ops.join(', ')}`
+          );
+        }
+        if (emitted.gated_ops.length > 0) {
+          emit(
+            `⚠️  Recorded at the approval boundary (never executed) — params are as-authored: ${emitted.gated_ops.join(', ')}`
           );
         }
         if (trustRequested && trustRequestId) {
@@ -1101,6 +1050,61 @@ export async function runPlayground(
     rl.close();
     throw new ScriptExitError(1, '--request-trust requires --emit-adf <name>.');
   }
+  // Session writes must not run under a do-not-execute flag — --reset once
+  // wiped a session under --check while the result claimed nothing recorded.
+  const sessionWriteFlags = (['--reset', '--drop-last'] as const).filter(
+    (flag) => cliParams[flag.slice(2)] !== undefined
+  );
+  const checkRequested = options.check === true || cliParams.check !== undefined;
+  const dryRunRequested = options.dryRun === true || cliParams['dry-run'] !== undefined;
+  if (sessionWriteFlags.length > 0 && (checkRequested || dryRunRequested)) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${sessionWriteFlags.join(', ')} write to session '${cliParams.record}' — they cannot run under ${checkRequested ? '--check' : '--dry-run'}. Drop the safety flag or the write flag.`
+    );
+  }
+  // --check and --dry-run are different preview contracts (no execution vs
+  // capture-op execution) — passing both cannot satisfy either silently.
+  if (checkRequested && dryRunRequested) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      '--check and --dry-run select different preview modes — keep one.'
+    );
+  }
+
+  // Inspection verbs return before the execution path reads session-write or
+  // execution flags — a combined invocation would silently drop them (and for
+  // --reset, would even perform the write under a read verb).
+  for (const verb of ['--sessions', '--show', '--list', '--describe'] as const) {
+    if (cliParams[verb.slice(2)] !== undefined) {
+      const inert = inertPlaygroundFlags(verb, cliParams, options);
+      if (inert.length > 0) {
+        rl.close();
+        throwInertFlagCombo(verb, inert);
+      }
+    }
+  }
+  if (cliParams.search !== undefined && cliParams.list === undefined) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `--search filters --list output — add --list (e.g. pnpm playground -- --list --search '${cliParams.search}').`
+    );
+  }
+  // --name/--out/--allow-unattended belong to --emit-adf; everywhere else they
+  // are silently inert (inspection verbs already reported their own share).
+  const emitOnlyFlags = ['--name', '--out', '--allow-unattended'].filter(
+    (flag) => cliParams[flag.slice(2)] !== undefined
+  );
+  if (emitOnlyFlags.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${emitOnlyFlags.join(', ')} ${emitOnlyFlags.length === 1 ? 'applies' : 'apply'} to --emit-adf only — remove ${emitOnlyFlags.length === 1 ? 'it' : 'them'} or add --emit-adf <session>.`
+    );
+  }
 
   // --sessions / --show inspect recorded sessions without touching actuators.
   if (cliParams.sessions !== undefined) {
@@ -1111,6 +1115,8 @@ export async function runPlayground(
         session: file.session,
         created_at: file.created_at,
         steps: file.steps.length,
+        gated: file.steps.filter((step) => step.gated === true).length,
+        ...(file.corrupt === true ? { corrupt: true } : {}),
       }));
       const result = {
         ok: true,
@@ -1126,7 +1132,11 @@ export async function runPlayground(
         emit('No recorded playground sessions.');
       } else {
         sessions.forEach((entry) =>
-          emit(`  ${entry.session} — ${entry.steps} step(s), created ${entry.created_at}`)
+          entry.corrupt === true
+            ? emit(`  ${entry.session} — UNREADABLE session file (corrupt)`)
+            : emit(
+                `  ${entry.session} — ${entry.steps} step(s)${entry.gated > 0 ? ` (${entry.gated} gated — never executed)` : ''}, created ${entry.created_at}`
+              )
         );
       }
       return result;
@@ -1148,12 +1158,18 @@ export async function runPlayground(
         `Playground session '${session}' has no recorded steps (check --sessions).`
       );
     }
-    const result = { ok: true, mode: 'show', session, steps: file.steps };
+    // Mask at display too — sessions recorded before record-time masking
+    // still hold cleartext secrets on disk; --show must never echo them.
+    const shownSteps = file.steps.map((step) => ({
+      ...step,
+      params: maskRecordedParamsForDisplay(step.params),
+    }));
+    const result = { ok: true, mode: 'show', session, steps: shownSteps };
     if (options.json) return result;
-    emit(`Session '${session}' (${file.steps.length} step(s)):`);
-    file.steps.forEach((step, index) => {
+    emit(`Session '${session}' (${shownSteps.length} step(s)):`);
+    shownSteps.forEach((step, index) => {
       emit(
-        `  ${index + 1}. ${step.domain}:${step.op} [${step.kind}] ${JSON.stringify(step.params)}`
+        `  ${index + 1}. ${step.domain}:${step.op} [${step.kind}]${step.gated ? ' [gated — never executed]' : ''} ${JSON.stringify(step.params)}`
       );
     });
     return result;
@@ -1185,7 +1201,7 @@ export async function runPlayground(
           ok: true,
           mode: 'drop-last',
           session: cliParams.record,
-          removed,
+          removed: { ...removed, params: maskRecordedParamsForDisplay(removed.params) },
           remaining,
         };
         if (options.json) return result;
@@ -1277,7 +1293,7 @@ export async function runPlayground(
           .filter(
             (entry) =>
               !cliParams.search ||
-              `${actuator.manifest.actuator_id} ${entry.op}`
+              `${actuator.manifest.actuator_id} ${entry.op} ${entry.description ?? ''} ${actuator.manifest.description}`
                 .toLowerCase()
                 .includes(cliParams.search.toLowerCase())
           )
@@ -1307,6 +1323,15 @@ export async function runPlayground(
       mode: cliParams.describe !== undefined ? 'describe' : 'list',
       handler_invoked: false,
       actuators: records,
+      // --search routes across surfaces: 'I want to X' sees actuator ops,
+      // pnpm kyberion commands, and existing pipelines in one answer. Empty
+      // arrays mean "searched, nothing here" — the keys are always present.
+      ...(cliParams.search !== undefined
+        ? {
+            commands: searchKyberionCommands(cliParams.search),
+            pipelines: searchPipelines(cliParams.search),
+          }
+        : {}),
     };
     if (!options.json) emit(JSON.stringify(result, null, 2));
     return result;
@@ -1333,6 +1358,16 @@ export async function runPlayground(
       throw new ScriptExitError(
         1,
         'Machine mode requires --actuator and --op; omit them only for interactive mode.'
+      );
+    }
+    // Interactive prompting needs a terminal — a piped invocation would dump
+    // the menu and stall on stdin it cannot read. Name the non-interactive
+    // flags instead.
+    if ((options.stdinIsTTY ?? process.stdin.isTTY) !== true) {
+      rl.close();
+      throw new ScriptExitError(
+        1,
+        'Interactive mode needs a terminal — use --list to discover actuators or pass --actuator <id> --op <op>.'
       );
     }
     log(chalk.white('Available Actuators:'));
@@ -1386,6 +1421,13 @@ export async function runPlayground(
       );
     }
 
+    if ((options.stdinIsTTY ?? process.stdin.isTTY) !== true) {
+      rl.close();
+      throw new ScriptExitError(
+        1,
+        `Interactive mode needs a terminal — pass --op explicitly. Available ops: ${ops.map((o) => o.op).join(', ')}.`
+      );
+    }
     if (targetOp) {
       log(
         chalk.yellow(
@@ -1509,12 +1551,27 @@ export async function runPlayground(
     contractSchemaPath: isManifestOp ? manifest.contract_schema : undefined,
     mode: options.check === true ? 'check' : 'dry-run',
   });
+  // `--record` only records live runs — when check/dry-run is requested the
+  // flag is parsed but produces no session entry. Say so instead of dropping
+  // it silently, so an agent assembling a session knows why nothing appended.
+  const recordSkipNote =
+    cliParams.record !== undefined && (options.check === true || options.dryRun === true)
+      ? `--record '${cliParams.record}' ignored: ${options.check === true ? '--check' : '--dry-run'} runs are not recorded.`
+      : undefined;
   if (plan.ok === false) {
     rl.close();
-    if (options.check || options.dryRun) return { ...plan, handler_invoked: false };
+    const describeHint = `Use --actuator ${manifest.actuator_id} --op ${op} --describe --json.`;
+    if (options.check || options.dryRun) {
+      return {
+        ...plan,
+        ...(plan.error ? { error: `${plan.error} ${describeHint}` } : {}),
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
+        handler_invoked: false,
+      };
+    }
     throw new ScriptExitError(
       1,
-      `Invalid parameters for ${manifest.actuator_id}:${op}: ${plan.error}. Use --actuator ${manifest.actuator_id} --op ${op} --describe --json.`
+      `Invalid parameters for ${manifest.actuator_id}:${op}: ${plan.error}. ${describeHint}`
     );
   }
   if (isPipelineWrapped && !machineOutput) {
@@ -1548,7 +1605,11 @@ export async function runPlayground(
     // compiled actuator with `--dry-run` so the capture handler actually runs.
     if (options.check === true || plan.ok === false || plan.handler === 'skipped') {
       rl.close();
-      return { ...plan, handler_invoked: false };
+      return {
+        ...plan,
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
+        handler_invoked: false,
+      };
     }
   }
 
@@ -1670,18 +1731,72 @@ export async function runPlayground(
         executable_path: execPath,
         stdout: stdout.trim(),
         ...(recorded ? { recorded } : {}),
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
       };
     } catch (err: any) {
+      const stdoutText = err.stdout ? String(err.stdout).trim() : '';
+      const stderrText = err.stderr ? String(err.stderr).trim() : '';
+      const allText = `${err.message ?? ''}\n${stdoutText}\n${stderrText}`;
+      const primary = extractPlaygroundPrimaryError(allText) || String(err.message);
+      const isApprovalBoundary = APPROVAL_BOUNDARY_ERROR.test(allText);
       logError(chalk.bold.red('\n❌ Execution error encountered:'));
-      logError(chalk.red(err.message));
-      if (err.stdout) {
-        logError(chalk.yellow('\nStdout:'));
-        logError(chalk.white(err.stdout.toString().trim()));
+      logError(chalk.red(primary));
+      if (isApprovalBoundary) {
+        // The child's stderr and the exec error message both repeat this same
+        // diagnostic several times — show it once; --json carries full output.
+        logError(
+          chalk.gray('  (full child stdout/stderr available in the result fields or with --json)')
+        );
+      } else {
+        if (stdoutText) {
+          logError(chalk.yellow('\nStdout:'));
+          logError(chalk.white(dedupePlaygroundOutput(stdoutText)));
+        }
+        if (stderrText) {
+          logError(chalk.yellow('\nStderr:'));
+          logError(chalk.red(dedupePlaygroundOutput(stderrText)));
+        }
       }
-      if (err.stderr) {
-        logError(chalk.yellow('\nStderr:'));
-        logError(chalk.red(err.stderr.toString().trim()));
+      // An approval-boundary stop is not a broken step — under --record it is
+      // captured as gated so an egress ADF can still be assembled and sent
+      // through project-trust. The marker keeps "never executed" honest.
+      let gatedRecorded: Record<string, unknown> | undefined;
+      if (
+        cliParams.record !== undefined &&
+        options.dryRun !== true &&
+        APPROVAL_BOUNDARY_ERROR.test(allText)
+      ) {
+        const sessionFile = recordPlaygroundStep(
+          cliParams.record,
+          {
+            actuator_id: manifest.actuator_id,
+            domain: resolveActuatorDomain(manifest.actuator_id),
+            op,
+            kind: resolvedKind,
+            params: paramsObject,
+            gated: true,
+          },
+          options.scratchDir
+        );
+        gatedRecorded = { session: cliParams.record, steps: sessionFile.steps.length };
+        log(
+          chalk.gray(
+            `  Recorded gated step ${sessionFile.steps.length} into session '${cliParams.record}' (stopped at the approval boundary — never executed). ` +
+              `Assemble the ADF with: pnpm playground -- --emit-adf ${cliParams.record} --request-trust`
+          )
+        );
       }
+      // A failed live run records nothing — say so. Gated steps record
+      // because they carry intent; a proven-broken step would only pollute
+      // an --emit-adf draft, so the honest shape is the skip note (R4's
+      // contract extended past check/dry-run to live failures).
+      const failedRunSkipNote =
+        recordSkipNote === undefined &&
+        gatedRecorded === undefined &&
+        cliParams.record !== undefined &&
+        options.dryRun !== true
+          ? `--record '${cliParams.record}' ignored: failed runs are not recorded.`
+          : undefined;
       rl.close();
       return {
         ok: false,
@@ -1689,9 +1804,13 @@ export async function runPlayground(
         actuator_id: manifest.actuator_id,
         operation: op,
         handler_invoked: true,
-        error: err.message,
-        ...(err.stdout ? { stdout: String(err.stdout).trim() } : {}),
-        ...(err.stderr ? { stderr: String(err.stderr).trim() } : {}),
+        error: primary,
+        ...(gatedRecorded ? { recorded: gatedRecorded, gated: true } : {}),
+        ...((recordSkipNote ?? failedRunSkipNote)
+          ? { record_skipped: (recordSkipNote ?? failedRunSkipNote) as string }
+          : {}),
+        ...(stdoutText ? { stdout: stdoutText } : {}),
+        ...(stderrText ? { stderr: stderrText } : {}),
       };
     }
   });
@@ -1700,10 +1819,14 @@ export async function runPlayground(
 const script = defineScript({
   name: 'actuator:playground',
   flags: ['json', 'dry-run', 'check', 'quiet'],
-  run: ({ argv, dryRun, check, json, quiet, print }) =>
+  run: ({ argv, dryRun, check, json, quiet, print, printResult }) =>
     runPlayground(stripSharedScriptFlags(argv), { dryRun, check, json, quiet, print }).then(
       (result) => {
-        if (result && (json || dryRun || check)) print(result);
+        // quiet suppresses narration, not the answer — a run whose result
+        // prints nowhere leaves 'did it work?' answerable only by exit code,
+        // whichever mode produced the result.
+        if (result && (json || dryRun || check || quiet))
+          (quiet ? (printResult ?? print) : print)(result);
         if (result?.ok === false)
           throw new ScriptExitError(
             1,

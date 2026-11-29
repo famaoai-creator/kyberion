@@ -18,7 +18,15 @@ export interface ScriptFlags {
 export interface ScriptContext extends ScriptFlags {
   name: string;
   argv: string[];
+  /** Narration channel — suppressed entirely under `--quiet`. */
   print(value: unknown): void;
+  /**
+   * Result channel — prints even under `--quiet`. `--quiet` silences narration,
+   * not the answer a run exists to produce; scripts whose plain `print` result
+   * would otherwise vanish under quiet emit it here instead. Objects render as
+   * one compact JSON line.
+   */
+  printResult?(value: unknown): void;
 }
 
 export type ScriptFlag = 'json' | 'dry-run' | 'check' | 'quiet';
@@ -200,20 +208,27 @@ export function defineScript<T>(options: {
     const previousLogLevel = getRegisteredEnvText('LOG_LEVEL');
     const suppressLogs = flags.quiet || flags.json;
     if (suppressLogs) setRegisteredEnv('LOG_LEVEL', 'silent');
+    const render = (value: unknown, indent?: number): string =>
+      flags.json && typeof value === 'string'
+        ? value
+        : flags.json || (typeof value === 'object' && value !== null)
+          ? JSON.stringify(value, null, indent ?? 2)
+          : String(value);
     const output = (value: unknown): void => {
-      if (!flags.quiet) {
-        const rendered =
-          flags.json && typeof value === 'string'
-            ? value
-            : flags.json || (typeof value === 'object' && value !== null)
-              ? JSON.stringify(value, null, 2)
-              : String(value);
-        console.log(rendered);
-      }
+      if (!flags.quiet) console.log(render(value));
+    };
+    const outputResult = (value: unknown): void => {
+      console.log(render(value, flags.json ? undefined : 0));
     };
     try {
       try {
-        return await options.run({ ...flags, name: options.name, argv, print: output });
+        return await options.run({
+          ...flags,
+          name: options.name,
+          argv,
+          print: output,
+          printResult: outputResult,
+        });
       } catch (error) {
         const exitCode = error instanceof ScriptExitError ? error.code : 1;
         const silent = error instanceof ScriptExitError && error.silent;

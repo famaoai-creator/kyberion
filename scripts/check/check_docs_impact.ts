@@ -314,6 +314,15 @@ export function writeDocsImpactReport(
       message.includes('RESOURCE_PATH_SCOPE') ||
       explainPolicyViolation(message).violationType === 'persona_write_denied';
     if (!missionRoot?.trim() || !recoverable) {
+      // A write aimed at a mission's evidence dir fails closed on purpose — but
+      // for the denials the flag actually fixes, name the escape instead of
+      // leaving the reader to discover --mission-root by reading this script.
+      if (recoverable && !missionRoot?.trim() && /(^|\/)active\/missions\//.test(resolvedOut)) {
+        throw new Error(
+          `${message} | next: pass --mission-root <checkout root> to permit --out inside ` +
+            `its active/missions/** (e.g. --mission-root . when the mission lives in this checkout)`
+        );
+      }
       throw error;
     }
   }

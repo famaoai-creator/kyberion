@@ -399,6 +399,10 @@ export interface GoalDrivenLoopResult {
 
 const DEFAULT_MAX_TURNS = 100;
 const CONTEXT_REWIND_TOOL_NAME = 'context_rewind';
+/** Tool-history messages injected per turn; the elided head leaves a notice. */
+const REWIND_HISTORY_INJECTION_WINDOW = 16;
+/** Per-entry cap inside the injected tail — a huge tool_result must not blow the turn prompt. */
+const REWIND_HISTORY_ENTRY_CHAR_LIMIT = 4000;
 
 function manualDriveAdmissionBlocked(value: unknown): value is {
   status: 'awaiting_approval' | 'blocked' | 'failed' | 'idle';
@@ -809,14 +813,32 @@ export async function runGoalDrivenLoop(
             )
           )?.trim()
         : undefined;
+      const rewindMessages = rewindContext.getMessages();
+      const rewindTail = rewindMessages.slice(-REWIND_HISTORY_INJECTION_WINDOW);
+      const elidedCount = rewindMessages.length - rewindTail.length;
       const prompt = [
         options.systemPrompt ?? '',
         renderInjectionsAsSystemReminders(injections),
         toolSearchAnnouncement,
-        rewindContext.getMessages().length
+        // CTX_MANAGEMENT REQ-2: the slice is still the bound, but the elided
+        // head now leaves a deterministic notice — silent truncation meant
+        // dropped tool history looked identical to an empty context, and the
+        // worker had no signal that rollback-relevant state existed.
+        elidedCount > 0
+          ? `[context] ${elidedCount} earlier tool-history message(s) elided from this turn's injected history — the full bounded context is retained; context_rewind lists checkpoints for rollback.`
+          : '',
+        rewindMessages.length
           ? frameUntrustedInput({
               source: 'bounded worker tool history',
-              data: JSON.stringify(rewindContext.getMessages().slice(-16)),
+              data: JSON.stringify(
+                rewindTail.map((message) => ({
+                  ...message,
+                  content:
+                    message.content.length > REWIND_HISTORY_ENTRY_CHAR_LIMIT
+                      ? `${message.content.slice(0, REWIND_HISTORY_ENTRY_CHAR_LIMIT)}…[truncated ${message.content.length - REWIND_HISTORY_ENTRY_CHAR_LIMIT} chars]`
+                      : message.content,
+                }))
+              ),
             })
           : '',
         ...preStepMessages,

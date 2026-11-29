@@ -36,6 +36,7 @@ import { useSetupChecklist } from '../../lib/setup-checklist-client';
 import { companySetupHref } from '../setup/company/company-setup-model';
 import { ReasoningSection } from './sections/ReasoningSection';
 import { SetupChecklistCard } from './sections/SetupChecklistCard';
+import { AutonomousLoopReadinessCard } from './sections/AutonomousLoopReadinessCard';
 import { SettingMeta } from './sections/settings-ia-parts';
 import {
   BudgetCard,
@@ -1241,8 +1242,10 @@ export default function SettingsPage() {
             locale={locale}
             state={checklist}
             diagnostics={extraDiagnostics}
+            companyHref={selectedTenant ? companySetupHref(selectedTenant) : '/setup/company'}
             onNavigate={jumpToSection}
           >
+            <AutonomousLoopReadinessCard locale={locale} selectedTenant={selectedTenant} />
             <SetupOverview
               key={selectedTenant}
               setup={setup}
@@ -1326,7 +1329,7 @@ export default function SettingsPage() {
       case 'settings-tenant-cli':
         return <TenantCliCard locale={locale} />;
       case 'settings-reasoning':
-        return <ReasoningSection locale={locale} />;
+        return <ReasoningSection locale={locale} onNavigate={jumpToSection} />;
       case 'settings-authority':
         return (
           <AuthoritySection

@@ -216,6 +216,7 @@
 
 ## 📁 product/architecture/decisions
 - [Concept Model v2: WorkItem as Issue, one Lease, Tenant 1:N Organization, Stance as acting-for, Grant = principal × scope × operation, one intent resolver, a closed memory loop](./product/architecture/decisions/2026-11-10-concept-model-v2.md) (public | Ecosystem Architect)
+- [Concept Model v3 (proposed): a time-boxed Project, Deliverable as the scope promise, Asset as what outlives it, one work graph, and Software Factory as a capability](./product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md) (public | Ecosystem Architect)
 - [Constrain Mesh Hub v1 to a Same-Tenant Single-Writer Control Plane](./product/architecture/decisions/2026-06-24-mesh-hub-v1-boundaries.md) (public | Ecosystem Architect)
 - [Keep Nine Mission Classes and Treat `knowledge_lifecycle` as a Category](./product/architecture/decisions/2026-06-22-knowledge-lifecycle-taxonomy-decision.md) (public | Ecosystem Architect)
 - [Outcome, Artifact, Evidence, Delivery and Result](./product/architecture/decisions/2026-11-12-outcome-result-model.md) (public | Unknown)
@@ -514,6 +515,7 @@
 - [Peer Network Catalog](./product/orchestration/peer-network.md) (public | Unknown)
 - [Perception Playbook (read / see / listen / watch — one entry per sense)](./product/orchestration/perception-playbook.md) (public | Ecosystem Architect)
 - [Pipeline Crystallization Loop](./product/orchestration/pipeline-crystallization-loop.md) (public | Kyberion)
+- [Playground & approval-boundary usability dogfood report](./product/orchestration/playground-usability-dogfood-report.md) (public | Unknown)
 - [Points Portal Clickout Playbook](./product/orchestration/points-portal-clickout-playbook.md) (public | Unknown)
 - [Polyglot Core Transformation Roadmap (Sidecar Architecture)](./product/orchestration/polyglot-roadmap.md) (public | Ecosystem Architect)
 - [Presentation Authoring Playbook](./product/orchestration/presentation-authoring-playbook.md) (public | Unknown)

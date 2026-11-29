@@ -13,6 +13,7 @@ vi.mock('./co-session-hook.js', () => ({
 }));
 
 import { writeJson } from '../foundation/json.js';
+import { readTextFile } from '../foundation/text.js';
 import { safeExistsSync, safeMkdir, safeRmSync } from '../secure-io.js';
 import * as path from 'node:path';
 import { buildUserPromptSubmitContext, recordPostToolUse } from './claude-code-hook.js';
@@ -23,6 +24,7 @@ import {
   SESSION_LENGTH_PROMPT_THRESHOLD,
   SESSION_LENGTH_RENUDGE_EVERY_PROMPTS,
   SESSION_LENGTH_TOOL_THRESHOLD,
+  sessionHandoffBriefPath,
   sessionLengthStatePath,
   shouldNudgeSessionLength,
   type SessionLengthState,
@@ -60,6 +62,10 @@ afterEach(() => {
   }
   const filePath = sessionLengthStatePath('claude', sessionId);
   if (filePath && safeExistsSync(filePath)) safeRmSync(filePath, { force: true });
+  const briefPath = sessionHandoffBriefPath('claude', sessionId);
+  if (briefPath && safeExistsSync(briefPath)) safeRmSync(briefPath, { force: true });
+  if (briefPath && safeExistsSync(`${briefPath}.json`))
+    safeRmSync(`${briefPath}.json`, { force: true });
 });
 
 function state(partial: Partial<SessionLengthState>): SessionLengthState {
@@ -109,7 +115,7 @@ describe('per-session counters', () => {
     seed({ prompts: SESSION_LENGTH_PROMPT_THRESHOLD - 2 });
     expect(recordSessionPromptForNudge('claude', sessionId)).toBeNull();
     const hint = recordSessionPromptForNudge('claude', sessionId);
-    expect(hint).toMatch(/handoff note/);
+    expect(hint).toMatch(/handoff brief auto-written/);
     expect(hint).toMatch(/\/clear/);
     expect(recordSessionPromptForNudge('claude', sessionId)).toBeNull();
     recordSessionToolEventForNudge('claude', sessionId);
@@ -131,6 +137,20 @@ describe('per-session counters', () => {
     seed({ session_id: 'someone-else', prompts: 999 });
     expect(recordSessionPromptForNudge('claude', sessionId)).toBeNull();
     expect(loadSessionLengthState('claude', sessionId)?.prompts).toBe(1);
+  });
+
+  it('auto-writes a handoff brief when the nudge fires and names it in the hint', () => {
+    seed({ prompts: SESSION_LENGTH_PROMPT_THRESHOLD - 1 });
+    const hint = recordSessionPromptForNudge('claude', sessionId);
+    const briefPath = sessionHandoffBriefPath('claude', sessionId)!;
+    expect(hint).toContain(briefPath.split('/').slice(-1)[0]);
+    expect(safeExistsSync(briefPath)).toBe(true);
+    expect(safeExistsSync(`${briefPath}.json`)).toBe(true);
+    const brief = readTextFile(briefPath);
+    expect(brief).toContain(`# Session Handoff — claude-${sessionId}`);
+    expect(brief).toContain(`- Session: ${sessionId}`);
+    expect(brief).toContain(`${SESSION_LENGTH_PROMPT_THRESHOLD} prompts`);
+    expect(brief).toContain('## Resume');
   });
 });
 

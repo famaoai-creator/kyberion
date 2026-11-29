@@ -5,6 +5,7 @@ import {
   saveLlmSelectionPreferences,
   saveReasoningEndpoint,
 } from '@agent/core/llm-selection-preferences';
+import { loadReasoningLevelPolicy } from '@agent/core/reasoning/reasoning-level-policy';
 import { requireConciergeMutationAccess } from '../../../lib/api-guard';
 import { readRequestObject } from '../../../lib/request-input';
 import { resolveConciergeViewer } from '../../../lib/viewer-context';
@@ -14,6 +15,22 @@ const response = (value: unknown, status = 200) => NextResponse.json(value, { st
 const failure = (error: unknown) =>
   response({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400);
 
+function readTaskModelRouting() {
+  try {
+    const routing = loadReasoningLevelPolicy()?.task_model_routing;
+    if (!routing) return null;
+    return {
+      default: routing.default,
+      ...(routing.feedback ? { feedback: routing.feedback } : {}),
+      phases: Object.fromEntries(
+        Object.entries(routing.phases ?? {}).map(([phase, cfg]) => [phase, cfg.default])
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const resolved = resolveConciergeViewer(req);
   if (resolved.response) return resolved.response;
@@ -21,7 +38,7 @@ export async function GET(req: NextRequest) {
     const snapshot = await withExecutionContextAsync('sovereign_concierge', () =>
       getLlmSelectionSnapshot()
     );
-    return response({ ok: true, ...snapshot });
+    return response({ ok: true, ...snapshot, task_model_routing: readTaskModelRouting() });
   } catch (error) {
     return NextResponse.json(
       { ok: false, error: error instanceof Error ? error.message : String(error) },
