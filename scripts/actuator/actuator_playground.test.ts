@@ -868,6 +868,76 @@ describe('actuator playground session recording → ADF emit', () => {
     );
   });
 
+  it('reports a corrupt session file instead of misreading it as empty', async () => {
+    const corruptPath = nodePath.join(scratchDir, 'sessions', 'broken-file.json');
+    safeWriteFile(corruptPath, '{not valid json');
+    await expect(
+      runPlayground(['--show', 'broken-file'], { json: true, scratchDir })
+    ).rejects.toThrow('unreadable/corrupt');
+    const listed = await runPlayground(['--sessions'], { json: true, scratchDir });
+    expect(listed?.sessions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ session: 'broken-file', corrupt: true })])
+    );
+    safeRmSync(corruptPath, { force: true });
+  });
+
+  it('repairs a corrupt session with --reset instead of failing on it', async () => {
+    const corruptPath = nodePath.join(scratchDir, 'sessions', 'broken-reset.json');
+    safeWriteFile(corruptPath, '{nope');
+    const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    await runPlayground(
+      [
+        '--record',
+        'broken-reset',
+        '--reset',
+        '--actuator',
+        'file-actuator',
+        '--op',
+        'read',
+        '--params',
+        '{"path":"package.json"}',
+      ],
+      { json: true, check: true, executeActuator, scratchDir }
+    );
+    expect(readPlaygroundSession('broken-reset', scratchDir).steps).toHaveLength(0);
+    safeRmSync(corruptPath, { force: true });
+  });
+
+  it('notes when --record is ignored under --check or --dry-run', async () => {
+    const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    const checked = await runPlayground(
+      [
+        '--actuator',
+        'file-actuator',
+        '--op',
+        'read',
+        '--params',
+        '{"path":"package.json"}',
+        '--record',
+        'check-rec',
+      ],
+      { json: true, check: true, executeActuator, scratchDir }
+    );
+    expect(String(checked?.record_skipped)).toContain('not recorded');
+    const dryRan = await runPlayground(
+      [
+        '--actuator',
+        'file-actuator',
+        '--op',
+        'read',
+        '--params',
+        '{"path":"package.json"}',
+        '--record',
+        'dry-rec',
+      ],
+      { json: true, dryRun: true, executeActuator, scratchDir }
+    );
+    expect(String(dryRan?.record_skipped)).toContain('not recorded');
+    // Nothing landed in the session files.
+    expect(() => readPlaygroundSession('check-rec', scratchDir).steps.length).not.toThrow();
+    expect(readPlaygroundSession('check-rec', scratchDir).steps).toHaveLength(0);
+  });
+
   it('collapses repeated child output and extracts one primary diagnostic', () => {
     const diag = '[EXTERNAL_APPROVAL_REQUIRED] [HUMAN_REQUIRED] no human | next: decide outside';
     const stderr = [

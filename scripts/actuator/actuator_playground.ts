@@ -24,6 +24,7 @@ import {
   config,
   createAjv,
   nowIso,
+  readJson,
   readJsonIfPresent,
   slugify,
   writeJson,
@@ -112,7 +113,8 @@ Choosing the surface:
     persistent:false and a separate call cannot poll it — drive spawn/poll/
     write as steps inside one envelope, or use 'pnpm terminal' (daemon).
 
-Other flags: --json (machine output) --quiet --help
+Other flags: --json (machine output) --quiet (no narration; the result still
+             prints as one line) --help
 No flags:    interactive wizard
 
 Examples:
@@ -376,6 +378,8 @@ export interface PlaygroundSessionFile {
   session: string;
   created_at: string;
   steps: PlaygroundRecordedStep[];
+  /** Set by listPlaygroundSessions when the file exists but cannot be parsed. */
+  corrupt?: boolean;
 }
 
 export interface PlaygroundScratchLocation {
@@ -531,13 +535,24 @@ function loadPlaygroundSession(
   scratchDir?: string
 ): { filePath: string; file: PlaygroundSessionFile } {
   const filePath = resolvePlaygroundSessionPath(session, scratchDir);
-  const file = readJsonIfPresent<PlaygroundSessionFile>(filePath) ?? {
-    session,
-    created_at: nowIso(),
-    steps: [],
+  // A session file that exists but cannot be parsed is a corrupt artifact —
+  // report it as such instead of misdiagnosing it as an empty session (which
+  // would also let a later --record silently overwrite the broken content).
+  if (safeExistsSync(filePath)) {
+    try {
+      const file = readJson<PlaygroundSessionFile>(filePath);
+      if (!Array.isArray(file.steps)) file.steps = [];
+      return { filePath, file };
+    } catch (err) {
+      throw new Error(
+        `Playground session file exists but is unreadable/corrupt: ${playgroundRepoRelative(filePath)} (${err instanceof Error ? err.message : String(err)})`
+      );
+    }
+  }
+  return {
+    filePath,
+    file: { session, created_at: nowIso(), steps: [] },
   };
-  if (!Array.isArray(file.steps)) file.steps = [];
-  return { filePath, file };
 }
 
 function writePlaygroundJson(filePath: string, value: unknown): void {
@@ -546,7 +561,9 @@ function writePlaygroundJson(filePath: string, value: unknown): void {
 }
 
 export function resetPlaygroundSession(session: string, scratchDir?: string): void {
-  const { filePath } = loadPlaygroundSession(session, scratchDir);
+  // Resolve the path directly — reset is the repair path for a corrupt file,
+  // so it must not load the content it is about to discard.
+  const filePath = resolvePlaygroundSessionPath(session, scratchDir);
   writePlaygroundJson(filePath, { session, created_at: nowIso(), steps: [] });
 }
 
@@ -578,8 +595,19 @@ export function listPlaygroundSessions(scratchDir?: string): PlaygroundSessionFi
   return safeReaddir(sessionsDir)
     .filter((entry) => entry.endsWith('.json'))
     .sort()
-    .map((entry) => readJsonIfPresent<PlaygroundSessionFile>(path.join(sessionsDir, entry)))
-    .filter((file): file is PlaygroundSessionFile => Boolean(file?.session));
+    .map((entry) => {
+      const filePath = path.join(sessionsDir, entry);
+      const parsed = readJsonIfPresent<PlaygroundSessionFile>(filePath);
+      if (parsed?.session) return parsed;
+      // Present but unparseable — keep the session visible and marked rather
+      // than silently dropping it from the listing.
+      return {
+        session: entry.replace(/\.json$/u, ''),
+        created_at: '',
+        steps: [],
+        corrupt: true,
+      };
+    });
 }
 
 /**
@@ -1220,6 +1248,7 @@ export async function runPlayground(
         created_at: file.created_at,
         steps: file.steps.length,
         gated: file.steps.filter((step) => step.gated === true).length,
+        ...(file.corrupt === true ? { corrupt: true } : {}),
       }));
       const result = {
         ok: true,
@@ -1235,9 +1264,11 @@ export async function runPlayground(
         emit('No recorded playground sessions.');
       } else {
         sessions.forEach((entry) =>
-          emit(
-            `  ${entry.session} — ${entry.steps} step(s)${entry.gated > 0 ? ` (${entry.gated} gated — never executed)` : ''}, created ${entry.created_at}`
-          )
+          entry.corrupt === true
+            ? emit(`  ${entry.session} — UNREADABLE session file (corrupt)`)
+            : emit(
+                `  ${entry.session} — ${entry.steps} step(s)${entry.gated > 0 ? ` (${entry.gated} gated — never executed)` : ''}, created ${entry.created_at}`
+              )
         );
       }
       return result;
@@ -1620,6 +1651,13 @@ export async function runPlayground(
     contractSchemaPath: isManifestOp ? manifest.contract_schema : undefined,
     mode: options.check === true ? 'check' : 'dry-run',
   });
+  // `--record` only records live runs — when check/dry-run is requested the
+  // flag is parsed but produces no session entry. Say so instead of dropping
+  // it silently, so an agent assembling a session knows why nothing appended.
+  const recordSkipNote =
+    cliParams.record !== undefined && (options.check === true || options.dryRun === true)
+      ? `--record '${cliParams.record}' ignored: ${options.check === true ? '--check' : '--dry-run'} runs are not recorded.`
+      : undefined;
   if (plan.ok === false) {
     rl.close();
     const describeHint = `Use --actuator ${manifest.actuator_id} --op ${op} --describe --json.`;
@@ -1627,6 +1665,7 @@ export async function runPlayground(
       return {
         ...plan,
         ...(plan.error ? { error: `${plan.error} ${describeHint}` } : {}),
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
         handler_invoked: false,
       };
     }
@@ -1666,7 +1705,11 @@ export async function runPlayground(
     // compiled actuator with `--dry-run` so the capture handler actually runs.
     if (options.check === true || plan.ok === false || plan.handler === 'skipped') {
       rl.close();
-      return { ...plan, handler_invoked: false };
+      return {
+        ...plan,
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
+        handler_invoked: false,
+      };
     }
   }
 
@@ -1788,6 +1831,7 @@ export async function runPlayground(
         executable_path: execPath,
         stdout: stdout.trim(),
         ...(recorded ? { recorded } : {}),
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
       };
     } catch (err: any) {
       const stdoutText = err.stdout ? String(err.stdout).trim() : '';
@@ -1851,6 +1895,7 @@ export async function runPlayground(
         handler_invoked: true,
         error: primary,
         ...(gatedRecorded ? { recorded: gatedRecorded, gated: true } : {}),
+        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
         ...(stdoutText ? { stdout: stdoutText } : {}),
         ...(stderrText ? { stderr: stderrText } : {}),
       };
@@ -1861,10 +1906,14 @@ export async function runPlayground(
 const script = defineScript({
   name: 'actuator:playground',
   flags: ['json', 'dry-run', 'check', 'quiet'],
-  run: ({ argv, dryRun, check, json, quiet, print }) =>
+  run: ({ argv, dryRun, check, json, quiet, print, printResult }) =>
     runPlayground(stripSharedScriptFlags(argv), { dryRun, check, json, quiet, print }).then(
       (result) => {
-        if (result && (json || dryRun || check)) print(result);
+        // quiet suppresses narration, not the answer — a run whose result
+        // prints nowhere leaves 'did it work?' answerable only by exit code,
+        // whichever mode produced the result.
+        if (result && (json || dryRun || check || quiet))
+          (quiet ? (printResult ?? print) : print)(result);
         if (result?.ok === false)
           throw new ScriptExitError(
             1,

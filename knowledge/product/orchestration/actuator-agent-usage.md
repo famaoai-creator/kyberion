@@ -59,7 +59,12 @@ Three traps, all now handled:
   approval boundary (`[HUMAN_REQUIRED]` etc.) still appends the step marked
   `gated` (params as-authored, never executed), and `--emit-adf` flags them as
   `_gated_ops` in the draft. This closes the chicken-and-egg where an egress
-  ADF could never be assembled inside an agent session.
+  ADF could never be assembled inside an agent session. `--record` under
+  `--check`/`--dry-run` records nothing (the op never runs) — the result
+  carries a `record_skipped` note instead of silently dropping the flag.
+  `--sessions` lists a corrupt session file as `UNREADABLE` rather than
+  hiding it, and `--show` on one reports the file as unreadable instead of
+  misreading it as empty.
 - **`terminal-actuator` PTY sessions are per-invocation** — `spawn` returns
   `persistent: false` / `session_scope: 'process'`: the session lives in the
   child process that ran the op and dies with it, so a separate `poll`/`write`
