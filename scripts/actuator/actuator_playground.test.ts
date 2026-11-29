@@ -16,9 +16,11 @@ import {
   buildPlaygroundEmitNextSteps,
   buildPlaygroundPayload,
   buildSessionAdf,
+  dedupePlaygroundOutput,
   dropLastPlaygroundStep,
   emitPlaygroundSessionAdf,
   evaluatePlaygroundDryRun,
+  extractPlaygroundPrimaryError,
   listPlaygroundSessions,
   lookupDiscoveryOpKind,
   parsePlaygroundParams,
@@ -294,6 +296,17 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     );
   });
 
+  it('matches --search against description text, not only ids and op names', async () => {
+    // 'diagnostics' appears in system-actuator's manifest description, not in
+    // any op name — before this fix the search returned zero actuators.
+    const result = await runPlayground(['--list', '--search', 'diagnostics'], { json: true });
+    expect(result?.actuators).toEqual(
+      expect.arrayContaining([expect.objectContaining({ actuator_id: 'system-actuator' })])
+    );
+    const empty = await runPlayground(['--list', '--search', 'qqq-no-such-token'], { json: true });
+    expect(empty?.actuators).toEqual([]);
+  });
+
   it('rejects missing fine-grained parameters before checking or executing a handler', async () => {
     const executeActuator = vi.fn();
     const args = ['--actuator', 'agent-actuator', '--op', 'snapshot', '--params', '{}'];
@@ -304,6 +317,8 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
       parameter_validation: 'authored-schema',
       handler_invoked: false,
     });
+    // The check path carries the same --describe hint the live path throws.
+    expect(String(result?.error)).toContain('--describe --json');
     await expect(runPlayground(args, { json: true, executeActuator })).rejects.toThrow(
       'Invalid parameters'
     );
@@ -661,12 +676,63 @@ describe('actuator playground session recording → ADF emit', () => {
       },
     });
     expect(requestTrustApproval).toHaveBeenCalledWith(
-      expect.stringContaining('trust-flow.adf.json')
+      expect.stringContaining('trust-flow.adf.json'),
+      { allowUnattended: false }
     );
     expect(result).toMatchObject({ trust_request_id: 'req-999' });
     const steps = result?.next_steps as string[];
     expect(steps[0]).toContain('approvals --approve req-999');
     expect(steps[1]).toContain('--project-trust-approval req-999');
+    expect(steps[1]).toContain('binds to terminal runs only');
+  });
+
+  it('passes --allow-unattended into the trust request and says the card covers it', async () => {
+    resetPlaygroundSession('trust-flow-unattended', scratchDir);
+    recordPlaygroundStep(
+      'trust-flow-unattended',
+      {
+        actuator_id: 'file-actuator',
+        domain: 'file',
+        op: 'read',
+        kind: 'capture',
+        params: { path: 'package.json' },
+      },
+      scratchDir
+    );
+    const requestTrustApproval = vi.fn(() => ({
+      id: 'req-1000',
+      storageChannel: 'project-trust',
+    }));
+    const result = await runPlayground(
+      ['--emit-adf', 'trust-flow-unattended', '--request-trust', '--allow-unattended'],
+      { json: true, scratchDir, requestTrustApproval, findTrustApproval: () => null }
+    );
+    expect(requestTrustApproval).toHaveBeenCalledWith(expect.any(String), {
+      allowUnattended: true,
+    });
+    const steps = result?.next_steps as string[];
+    expect(steps[1]).toContain('covers unattended runs');
+  });
+
+  it('rejects --allow-unattended without --request-trust', async () => {
+    resetPlaygroundSession('unattended-alone', scratchDir);
+    recordPlaygroundStep(
+      'unattended-alone',
+      {
+        actuator_id: 'file-actuator',
+        domain: 'file',
+        op: 'read',
+        kind: 'capture',
+        params: { path: 'package.json' },
+      },
+      scratchDir
+    );
+    await expect(
+      runPlayground(['--emit-adf', 'unattended-alone', '--allow-unattended'], {
+        json: true,
+        scratchDir,
+      })
+    ).rejects.toThrow('--allow-unattended requires --request-trust');
   });
 
   it('prints the delegated run when a charter covers the trust grant', async () => {
@@ -780,6 +846,43 @@ describe('actuator playground session recording → ADF emit', () => {
     await expect(runPlayground(['--show', 'no-such'], { json: true, scratchDir })).rejects.toThrow(
       'has no recorded steps'
     );
+  });
+
+  it('marks sessions containing gated steps in --sessions', async () => {
+    resetPlaygroundSession('gated-listed', scratchDir);
+    recordPlaygroundStep(
+      'gated-listed',
+      {
+        actuator_id: 'browser-actuator',
+        domain: 'browser',
+        op: 'goto',
+        kind: 'capture',
+        params: { url: 'https://example.com' },
+        gated: true,
+      },
+      scratchDir
+    );
+    const listed = await runPlayground(['--sessions'], { json: true, scratchDir });
+    expect(listed?.sessions).toEqual(
+      expect.arrayContaining([expect.objectContaining({ session: 'gated-listed', gated: 1 })])
+    );
+  });
+
+  it('collapses repeated child output and extracts one primary diagnostic', () => {
+    const diag = '[EXTERNAL_APPROVAL_REQUIRED] [HUMAN_REQUIRED] no human | next: decide outside';
+    const stderr = [
+      '[INFO] launching',
+      `[ERROR] Step failed (goto): ${diag}`,
+      `[act] handleAction failed: ${diag}`,
+      `[act] handleAction failed: ${diag}`,
+    ].join('\n');
+    const deduped = dedupePlaygroundOutput(stderr);
+    expect(deduped.split('handleAction failed')).toHaveLength(2);
+    const primary = extractPlaygroundPrimaryError(`Command failed: node x\n${stderr}`);
+    expect(primary).toContain('[HUMAN_REQUIRED]');
+    expect(primary).toContain('| next:');
+    const nonBoundary = extractPlaygroundPrimaryError('Command failed\nsome other error');
+    expect(nonBoundary).toBe('Command failed');
   });
 
   it('drops the last recorded step standalone and as a run replacement', async () => {

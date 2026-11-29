@@ -46,14 +46,14 @@ Verified by dogfooding on 2026-11-28 (report:
 An agent session has `humanPresence: false` — anything needing a human decision
 fails closed with `[HUMAN_REQUIRED]`. The working exits:
 
-| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too |
-| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free                                                                                                                                  |
-| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only**, so an agent cannot self-run an approved ADF. The operator runs `pnpm pipeline --input <f> --project-trust-approval <id>`, or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip         |
-| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                |
+| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too                                    |
+| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free                                                                                                                                                                     |
+| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only** unless the request was opened with `--allow-unattended` (`pnpm playground -- --emit-adf <s> --request-trust --allow-unattended` opens one covering workers), or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip entirely |
+| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                                                   |
 
-Two traps, both now handled:
+Three traps, all now handled:
 
 - **Approval-gated steps record under `--record`** — a run stopped at the
   approval boundary (`[HUMAN_REQUIRED]` etc.) still appends the step marked
@@ -66,6 +66,11 @@ Two traps, both now handled:
   call cannot reach it. Drive spawn/poll/write as steps inside one pipeline
   envelope, or use `pnpm terminal <action>` (the daemon-backed client keeps
   sessions across calls).
+- **`--emit-adf --request-trust` opens an attended-bound request by default** —
+  an agent following the printed card runs into the runner-binding denial after
+  the human approves. Pass `--allow-unattended` so the request covers workers
+  (`UNATTENDED RUNS ENABLED` on the request), or take the `--delegated-trust`
+  route when a charter already delegates `pipeline_trust_grant`.
 
 ## Discover without execution
 
@@ -76,7 +81,9 @@ pnpm playground -- --actuator agent-actuator --op snapshot --describe --json
 ```
 
 `--list` optionally filters by actuator, exact `--op`, or case-insensitive
-`--search` over actuator/operation names. `--describe` requires actuator and op.
+`--search` over actuator/operation names **and descriptions** — intent words
+that appear in an actuator's manifest description (e.g. `diagnostics` →
+system-actuator) reach it. `--describe` requires actuator and op.
 Both are read-only, noninteractive and never invoke a handler or build actuators.
 The list shows operation names and kinds; description shows catalog schemas,
 examples and forwarding/deprecation metadata when present.

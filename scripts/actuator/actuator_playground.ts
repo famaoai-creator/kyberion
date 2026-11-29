@@ -90,6 +90,8 @@ Record a session of live runs and emit a PipelineAdf draft:
       [--name <slug>]        pipeline_id/name override (default: session name)
       [--out <path>]         output path override (repo-relative)
       [--request-trust]      open a project-trust approval request for the draft
+      [--allow-unattended]   (with --request-trust) also approve unattended runs;
+                             without it the request binds to terminal runs only
   Scratch root follows the active scope partition:
     active/shared/tmp/<tier>/<tenant|shared>/actuator-playground/
   Next steps (printed by --emit-adf): project-trust approve → pnpm pipeline run
@@ -750,6 +752,8 @@ export function buildPlaygroundEmitNextSteps(args: {
   trustRequestId?: string | null;
   /** True when the id came from `--request-trust` (still needs a human decision). */
   trustRequested?: boolean;
+  /** True when the request was opened with --allow-unattended. */
+  unattendedRequested?: boolean;
   storageChannel?: string;
   /** Scope whose charter already delegates the trust grant (`person` / `tenant:<slug>`). */
   delegatedScope?: string;
@@ -777,9 +781,12 @@ export function buildPlaygroundEmitNextSteps(args: {
     ];
   }
   if (args.trustRequestId && args.trustRequested) {
+    const binding = args.unattendedRequested
+      ? 'the request covers unattended runs — an agent or worker can run step 2'
+      : 'the request binds to terminal runs only — an agent-side run of step 2 will be denied (re-emit with --allow-unattended to cover it)';
     return [
       approve(args.trustRequestId),
-      `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval ${args.trustRequestId}${contextArg}`,
+      `pnpm pipeline --input ${args.adfRepoPath} --project-trust-approval ${args.trustRequestId}${contextArg} (${binding})`,
       promote,
     ];
   }
@@ -900,7 +907,8 @@ interface PlaygroundRunOptions {
   findTrustApproval?: (adfRepoPath: string) => string | null | Promise<string | null>;
   /** Test seam: open a project-trust approval request for the draft. */
   requestTrustApproval?: (
-    adfRepoPath: string
+    adfRepoPath: string,
+    requestOptions?: { allowUnattended?: boolean }
   ) => { id: string; storageChannel: string } | Promise<{ id: string; storageChannel: string }>;
   /**
    * Test seam: ask an accountability charter whether it delegates the
@@ -950,13 +958,15 @@ async function defaultFindTrustApproval(adfRepoPath: string): Promise<string | n
 }
 
 async function defaultRequestTrustApproval(
-  adfRepoPath: string
+  adfRepoPath: string,
+  requestOptions: { allowUnattended?: boolean } = {}
 ): Promise<{ id: string; storageChannel: string }> {
   // Carries the draft's Run Manifest (v2) so the approval also pre-approves its external steps.
   const { requestPipelineFileTrust } = await import('@agent/core/pipeline/run-manifest');
   const { record } = requestPipelineFileTrust({
     inputPath: adfRepoPath,
     requestedBy: 'actuator-playground',
+    ...(requestOptions.allowUnattended === true ? { allowUnattended: true } : {}),
   });
   return { id: record.id, storageChannel: record.storageChannel };
 }
@@ -998,6 +1008,39 @@ async function defaultEvaluateTrustDelegation(
   }
 }
 
+/**
+ * Collapse consecutive duplicate lines in captured child output — the browser
+ * actuator logs its own failure several times, and printing the raw stream
+ * turns one diagnostic into a wall of identical paragraphs.
+ */
+export function dedupePlaygroundOutput(text: string): string {
+  const lines = String(text).split('\n');
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line.trim() !== '' && out.length > 0 && out[out.length - 1] === line) continue;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+/**
+ * The one line a human should read from a failed child run: the approval-boundary
+ * diagnostic when present (its `| next:` guidance is the actionable text), else
+ * the last "Step failed"/ERROR line, else the first non-empty message line.
+ * `result.error` carries this so the ScriptExitError re-print stays short.
+ */
+export function extractPlaygroundPrimaryError(allText: string): string {
+  const lines = String(allText).split('\n');
+  const boundary = lines.filter((line) => APPROVAL_BOUNDARY_ERROR.test(line));
+  if (boundary.length > 0) return boundary[boundary.length - 1].trim();
+  const stepFailed = lines.filter(
+    (line) => /Step failed|\[ERROR\]/u.test(line) && line.trim() !== ''
+  );
+  if (stepFailed.length > 0) return stepFailed[stepFailed.length - 1].trim();
+  const firstNonEmpty = lines.find((line) => line.trim() !== '');
+  return firstNonEmpty?.trim() ?? '';
+}
+
 export async function runPlayground(
   args: string[],
   options: PlaygroundRunOptions = {}
@@ -1033,6 +1076,12 @@ export async function runPlayground(
     if (session === 'true') {
       throw new ScriptExitError(1, '--emit-adf requires a session name.');
     }
+    if (cliParams['allow-unattended'] !== undefined && cliParams['request-trust'] === undefined) {
+      throw new ScriptExitError(
+        1,
+        '--allow-unattended requires --request-trust (it widens the opened approval request to unattended runs).'
+      );
+    }
     try {
       const scratch = resolvePlaygroundScratchLocation(options.scratchDir);
       return await withPlaygroundScratchRole(scratch, async () => {
@@ -1054,7 +1103,9 @@ export async function runPlayground(
         if (cliParams['request-trust'] !== undefined) {
           const requestTrust = options.requestTrustApproval ?? defaultRequestTrustApproval;
           try {
-            const record = await requestTrust(adfRepoPath);
+            const record = await requestTrust(adfRepoPath, {
+              allowUnattended: cliParams['allow-unattended'] !== undefined,
+            });
             trustRequestId = record.id;
             storageChannel = record.storageChannel;
             trustRequested = true;
@@ -1087,6 +1138,7 @@ export async function runPlayground(
           redactedKeys: emitted.redacted_keys,
           trustRequestId,
           trustRequested,
+          unattendedRequested: cliParams['allow-unattended'] !== undefined,
           ...(storageChannel ? { storageChannel } : {}),
           ...(delegatedScope ? { delegatedScope } : {}),
           ...(tenant ? { tenant } : { tenant: null }),
@@ -1167,6 +1219,7 @@ export async function runPlayground(
         session: file.session,
         created_at: file.created_at,
         steps: file.steps.length,
+        gated: file.steps.filter((step) => step.gated === true).length,
       }));
       const result = {
         ok: true,
@@ -1182,7 +1235,9 @@ export async function runPlayground(
         emit('No recorded playground sessions.');
       } else {
         sessions.forEach((entry) =>
-          emit(`  ${entry.session} — ${entry.steps} step(s), created ${entry.created_at}`)
+          emit(
+            `  ${entry.session} — ${entry.steps} step(s)${entry.gated > 0 ? ` (${entry.gated} gated — never executed)` : ''}, created ${entry.created_at}`
+          )
         );
       }
       return result;
@@ -1333,7 +1388,7 @@ export async function runPlayground(
           .filter(
             (entry) =>
               !cliParams.search ||
-              `${actuator.manifest.actuator_id} ${entry.op}`
+              `${actuator.manifest.actuator_id} ${entry.op} ${entry.description ?? ''} ${actuator.manifest.description}`
                 .toLowerCase()
                 .includes(cliParams.search.toLowerCase())
           )
@@ -1567,10 +1622,17 @@ export async function runPlayground(
   });
   if (plan.ok === false) {
     rl.close();
-    if (options.check || options.dryRun) return { ...plan, handler_invoked: false };
+    const describeHint = `Use --actuator ${manifest.actuator_id} --op ${op} --describe --json.`;
+    if (options.check || options.dryRun) {
+      return {
+        ...plan,
+        ...(plan.error ? { error: `${plan.error} ${describeHint}` } : {}),
+        handler_invoked: false,
+      };
+    }
     throw new ScriptExitError(
       1,
-      `Invalid parameters for ${manifest.actuator_id}:${op}: ${plan.error}. Use --actuator ${manifest.actuator_id} --op ${op} --describe --json.`
+      `Invalid parameters for ${manifest.actuator_id}:${op}: ${plan.error}. ${describeHint}`
     );
   }
   if (isPipelineWrapped && !machineOutput) {
@@ -1728,20 +1790,32 @@ export async function runPlayground(
         ...(recorded ? { recorded } : {}),
       };
     } catch (err: any) {
+      const stdoutText = err.stdout ? String(err.stdout).trim() : '';
+      const stderrText = err.stderr ? String(err.stderr).trim() : '';
+      const allText = `${err.message ?? ''}\n${stdoutText}\n${stderrText}`;
+      const primary = extractPlaygroundPrimaryError(allText) || String(err.message);
+      const isApprovalBoundary = APPROVAL_BOUNDARY_ERROR.test(allText);
       logError(chalk.bold.red('\n❌ Execution error encountered:'));
-      logError(chalk.red(err.message));
-      if (err.stdout) {
-        logError(chalk.yellow('\nStdout:'));
-        logError(chalk.white(err.stdout.toString().trim()));
-      }
-      if (err.stderr) {
-        logError(chalk.yellow('\nStderr:'));
-        logError(chalk.red(err.stderr.toString().trim()));
+      logError(chalk.red(primary));
+      if (isApprovalBoundary) {
+        // The child's stderr and the exec error message both repeat this same
+        // diagnostic several times — show it once; --json carries full output.
+        logError(
+          chalk.gray('  (full child stdout/stderr available in the result fields or with --json)')
+        );
+      } else {
+        if (stdoutText) {
+          logError(chalk.yellow('\nStdout:'));
+          logError(chalk.white(dedupePlaygroundOutput(stdoutText)));
+        }
+        if (stderrText) {
+          logError(chalk.yellow('\nStderr:'));
+          logError(chalk.red(dedupePlaygroundOutput(stderrText)));
+        }
       }
       // An approval-boundary stop is not a broken step — under --record it is
       // captured as gated so an egress ADF can still be assembled and sent
       // through project-trust. The marker keeps "never executed" honest.
-      const allText = `${err.message ?? ''}\n${err.stdout ?? ''}\n${err.stderr ?? ''}`;
       let gatedRecorded: Record<string, unknown> | undefined;
       if (
         cliParams.record !== undefined &&
@@ -1775,10 +1849,10 @@ export async function runPlayground(
         actuator_id: manifest.actuator_id,
         operation: op,
         handler_invoked: true,
-        error: err.message,
+        error: primary,
         ...(gatedRecorded ? { recorded: gatedRecorded, gated: true } : {}),
-        ...(err.stdout ? { stdout: String(err.stdout).trim() } : {}),
-        ...(err.stderr ? { stderr: String(err.stderr).trim() } : {}),
+        ...(stdoutText ? { stdout: stdoutText } : {}),
+        ...(stderrText ? { stderr: stderrText } : {}),
       };
     }
   });
