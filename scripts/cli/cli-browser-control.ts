@@ -82,7 +82,9 @@ export const BROWSER_CONTROL_USAGE = `Usage: pnpm kyberion browser control <verb
 
   Page-touching ops (snapshot/screenshot/click/fill/extract/download/upload)
   need the per-origin grant once: Side Panel "connect this tab" on a tab of
-  that origin. tabs|tab|navigate work without it.`;
+  that origin. tabs|tab|navigate work without it.
+  Decisions that need a human: from an agent CLI append --new-window to the
+  printed approvals command — the OS opens a terminal for the person.`;
 
 const STEP_OPS = new Set([
   'snapshot',
@@ -435,7 +437,8 @@ export async function runBrowserControlCommand(
       }
     }
     print(
-      `waiting for operator approval: pnpm kyberion approvals --approve ${approval_request_id}`
+      `waiting for operator approval: pnpm kyberion approvals --approve ${approval_request_id} ` +
+        '(from an agent CLI add --new-window — the OS opens a terminal for the human to decide)'
     );
     await waitForApproval(approval_request_id, timeoutMs(parsed));
     const minted = mintSessionIfApproved(approval_request_id, {

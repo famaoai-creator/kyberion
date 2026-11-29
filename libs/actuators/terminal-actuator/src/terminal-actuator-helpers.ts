@@ -146,7 +146,16 @@ export async function handleAction(input: TerminalAction): Promise<TerminalResul
         KYBERION_RUN_ORIGIN: 'agent',
       };
       const sessionId = ptyEngine.spawn(shell, args, cwd, env, params.threadId);
-      return { status: 'created', sessionId };
+      // Sessions are in-process PTY state: a one-shot call ends the process and
+      // the session with it, so a separate invocation can never poll this id.
+      // Report that honestly — 'created' is true, persistence is not.
+      return {
+        status: 'created',
+        sessionId,
+        persistent: false,
+        session_scope: 'process',
+        note: "PTY sessions live only inside this invocation; a separate spawn/poll call cannot reach this session. For a session that survives across calls, run spawn/poll/write as steps inside one pipeline envelope, or use the daemon-backed client ('pnpm terminal spawn ...' auto-starts the resident daemon).",
+      };
     },
 
     poll: async () => {

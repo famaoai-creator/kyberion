@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { safeReadFile } from '@agent/core/secure-io';
+import { pathResolver } from '@agent/core/path-resolver';
+import { BOOLEAN_FLAGS, VALUE_FLAGS } from '@agent/core/mission/mission-types';
 
 import { extractMissionControllerPositionalArgs } from '../scripts/refactor/mission-cli-args.js';
 import {
@@ -81,6 +84,91 @@ describe('extractMissionControllerPositionalArgs', () => {
         projectKey: 'KYB',
       },
     });
+  });
+
+  it('rejects an unknown --flag instead of consuming it as a positional', () => {
+    expect(() =>
+      extractMissionControllerPositionalArgs([
+        'record-evidence',
+        'MSN-X',
+        '--task',
+        'alignment-requirements',
+      ])
+    ).toThrow(/unknown flag '--task'.*did you mean/);
+  });
+
+  it('names the closest known flag in the unknown-flag error', () => {
+    expect(() =>
+      extractMissionControllerPositionalArgs(['verify', 'MSN-X', 'verified', '--jsn'])
+    ).toThrow(/unknown flag '--jsn' — did you mean '--json'/);
+  });
+
+  it('treats a bare -- as end-of-options: later --words stay positional', () => {
+    expect(
+      extractMissionControllerPositionalArgs(['checkpoint', 'MSN-X', '--', '--flag-ish', 'note'])
+    ).toEqual(['checkpoint', 'MSN-X', '--flag-ish', 'note']);
+  });
+
+  it('dispatch flags are skipped as value flags, not leaked into positionals', () => {
+    expect(
+      extractMissionControllerPositionalArgs([
+        'dispatch-tickets',
+        'MSN-123',
+        '--ticket-targets',
+        'workitem,github',
+        '--live-ticket-targets',
+        'github',
+        '--github-owner',
+        'org',
+        '--github-repo',
+        'repo',
+        '--jira-domain',
+        'x.atlassian.net',
+        '--jira-project-key',
+        'KYB',
+      ])
+    ).toEqual(['dispatch-tickets', 'MSN-123']);
+  });
+
+  it('drift guard: every --flag read by mission CLI code is in the vocabulary', () => {
+    const files = [
+      'scripts/mission_controller.ts',
+      ...[
+        'mission-cli-args.ts',
+        'mission-controller-args.ts',
+        'mission-controller-router.ts',
+        'mission-controller-routing-context.ts',
+        'mission-controller-help.ts',
+      ].map((name) => `scripts/refactor/${name}`),
+      ...['cli-help.ts', 'cli-flag-parser.ts'].map((name) => `scripts/lib/cli/${name}`),
+      ...['decided-by-args.ts', 'harness.ts', 'json-input.ts'].map((name) => `scripts/lib/${name}`),
+    ];
+    const source = files
+      .filter((file) => {
+        try {
+          pathResolver.rootResolve(file);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .map((file) => String(safeReadFile(pathResolver.rootResolve(file))))
+      .join('\n');
+    const getterPatterns = [
+      /(?:getOptionValue|getValue|parseCsvOption|getAllowedOption|getAllowedCsvOption|getOptionalInteger|getOptional[A-Za-z]*)\s*\(\s*['"](--[a-z0-9-]+)['"]/g,
+      /hasCliFlag\s*\([^,]+,\s*['"](--[a-z0-9-]+)['"]/g,
+    ];
+    const vocabulary = new Set([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);
+    const missing = new Set<string>();
+    for (const pattern of getterPatterns) {
+      for (const match of source.matchAll(pattern)) {
+        if (!vocabulary.has(match[1]!)) missing.add(match[1]!);
+      }
+    }
+    expect(
+      [...missing].sort(),
+      'flags read by mission CLI getters must be registered in BOOLEAN_FLAGS/VALUE_FLAGS — unregistered flags leak into positional args'
+    ).toEqual([]);
   });
 
   it('resolves dispatch workitem options from argv', () => {

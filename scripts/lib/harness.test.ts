@@ -59,6 +59,28 @@ describe('script harness', () => {
     expect(process.env.LOG_LEVEL).toBeUndefined();
   });
 
+  it('keeps print silent under --quiet but still emits printResult', async () => {
+    const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const main = defineScript({
+        name: 'harness-quiet-result-test',
+        run: (context) => {
+          context.print({ narration: true });
+          context.printResult?.({ answer: 42 });
+          return { status: 'ok' };
+        },
+      });
+
+      const result = await main(['--quiet']);
+
+      expect(result).toEqual({ status: 'ok' });
+      expect(out).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(out.mock.calls[0]?.[0]))).toEqual({ answer: 42 });
+    } finally {
+      out.mockRestore();
+    }
+  });
+
   it('suppresses dependency logs while a JSON report is being rendered', async () => {
     delete process.env.LOG_LEVEL;
     const main = defineScript({

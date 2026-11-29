@@ -240,7 +240,14 @@ export function resolveRunManifestCharterAuthority(
     charter.envelope.principal_modes ?? DEFAULT_RUN_PRINCIPAL_MODES
   );
   if (!modes?.includes(principal))
-    return { ok: false, reason: `run principal '${principal}' not approved` };
+    return {
+      ok: false,
+      reason:
+        `run principal '${principal}' is not approved by this charter (approved principals: ` +
+        `${(modes ?? []).join(', ') || 'none'}) — the approval exists but is bound to a different ` +
+        `runner | next: run at the operator terminal, or re-request with unattended runs ` +
+        `enabled (pnpm kyberion project-trust request <file> --allow-unattended)`,
+    };
   const grant = grantFor(charter, step.entryId);
   if (!grant) return { ok: false, reason: `step ${step.entryId} has no manifest grant` };
   // Every admission attempt of the entry counts toward its occurrence bound.

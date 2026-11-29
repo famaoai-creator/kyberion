@@ -408,12 +408,13 @@ async function startMission(
     // Direct_cli delivery seam (MEMORY_LOOP_CLOSURE): dispatched workers get
     // promoted records in their context pack; the operator path delivers the
     // same lane at start so KP-05 telemetry sees direct_cli retrievals too.
-    const { printPromotedKnowledgeForActiveMission } =
+    const { printPromotedKnowledgeForActiveMission, printVolatileWorkingMemory } =
       await import('@agent/core/mission/mission-operator-knowledge-surface');
     await printPromotedKnowledgeForActiveMission(targetId, (line) => {
       knowledgeLines.push(line.trim());
       logger.info(line);
     });
+    printVolatileWorkingMemory(targetId);
   }
   return { knowledgeLines };
 }
@@ -562,9 +563,10 @@ async function resumeMission(id?: string, guidanceId?: string, json?: boolean) {
     } catch {
       // Older missions may not have HO-02 state yet; lifecycle resume remains valid.
     }
-    const { printPromotedKnowledgeForActiveMission } =
+    const { printPromotedKnowledgeForActiveMission, printVolatileWorkingMemory } =
       await import('@agent/core/mission/mission-operator-knowledge-surface');
     await printPromotedKnowledgeForActiveMission(id.toUpperCase());
+    printVolatileWorkingMemory(id.toUpperCase());
   }
   if (id && guidanceId) {
     const state = loadState(id.toUpperCase());
