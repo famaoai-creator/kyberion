@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Disclosure } from '@agent/shared-ui';
+import { Badge, Button, Disclosure, SettingRow, StatusPill } from '@agent/shared-ui';
 import { frontDeskText, type ConciergeLocale } from '../../../lib/i18n';
 import { opsApiPath } from '../../../lib/ops/ops-api-path';
 import {
@@ -51,66 +51,90 @@ export function SetupOverview({
 
   return (
     <Disclosure summary={label('setup_inventory')}>
-      <dl>
-        <dt>{label('setup_inventory_agent')}</dt>
-        <dd>
+      <SettingRow label={label('setup_inventory_agent')}>
+        <span className="kb-text kb-text--body">
           {[agent?.display_name || agent?.agent_id, agent?.provider, agent?.model_id]
             .filter(Boolean)
             .join(' · ') || label('setup_inventory_unknown')}
-        </dd>
-        <dt>{label('setup_inventory_scope')}</dt>
-        <dd>
+        </span>
+      </SettingRow>
+      <SettingRow label={label('setup_inventory_scope')}>
+        <span className="kb-text kb-text--body">
           {viewing ? `${viewing.display_name} · ${viewing.role}` : label('setup_inventory_unknown')}
-        </dd>
-      </dl>
-      <h3>{label('setup_inventory_runtime')}</h3>
-      <p className="kb-text kb-text--muted">{label('setup_inventory_auth')}</p>
-      <div aria-busy={loading}>
-        <Button
-          variant="secondary"
-          label={label('setup_inventory_probe')}
-          disabled={loading}
-          onClick={() => void checkProviders()}
-        />
-        {loading && <p role="status">{t('setup.loading')}</p>}
-        {unavailable && <p role="status">{label('setup_inventory_unavailable')}</p>}
+        </span>
+      </SettingRow>
+
+      <div className="settings-row-block">
+        <h3 className="kb-text kb-text--body">{label('setup_inventory_runtime')}</h3>
+        <p className="kb-text kb-text--muted">{label('setup_inventory_auth')}</p>
+        <div className="settings-inline-actions settings-row-actions--start" aria-busy={loading}>
+          <Button
+            variant="secondary"
+            label={label('setup_inventory_probe')}
+            disabled={loading}
+            onClick={() => void checkProviders()}
+          />
+          {loading && <p role="status">{t('setup.loading')}</p>}
+          {unavailable && <p role="status">{label('setup_inventory_unavailable')}</p>}
+        </div>
         {providers && providers.length > 0 && (
-          <ul>
+          <div className="settings-readiness-rows">
             {providers.map((provider) => (
-              <li key={provider.provider}>
-                {provider.provider} ·{' '}
-                {label(provider.installed ? 'setup_inventory_detected' : 'setup_inventory_missing')}
-                {provider.models.length > 0 && ` · ${provider.models.join(', ')}`}
-              </li>
+              <SettingRow
+                key={provider.provider}
+                label={provider.provider}
+                description={provider.models.length > 0 ? provider.models.join(', ') : undefined}
+              >
+                <StatusPill
+                  status={provider.installed ? 'available' : 'unavailable'}
+                  label={label(
+                    provider.installed ? 'setup_inventory_detected' : 'setup_inventory_missing'
+                  )}
+                />
+              </SettingRow>
             ))}
-          </ul>
+          </div>
         )}
       </div>
-      <h3>{label('settings_nav_services')}</h3>
-      <ul>
-        {setup.service_catalog.map((service) => (
-          <li key={service.id}>
-            {service.label} ·{' '}
-            {setup.connections?.some(
-              (connection) =>
-                connection.service_id === service.id && connection.readiness === 'ready'
-            )
-              ? label('setup_inventory_connection')
-              : label('setup_inventory_unknown')}
-          </li>
-        ))}
-      </ul>
+
+      <div className="settings-row-block">
+        <h3 className="kb-text kb-text--body">{label('settings_nav_services')}</h3>
+        <div className="settings-readiness-rows">
+          {setup.service_catalog.map((service) => {
+            const ready = Boolean(
+              setup.connections?.some(
+                (connection) =>
+                  connection.service_id === service.id && connection.readiness === 'ready'
+              )
+            );
+            return (
+              <SettingRow key={service.id} label={service.label} description={service.auth}>
+                <StatusPill
+                  status={ready ? 'connected' : 'needs_setup'}
+                  label={label(ready ? 'setup_inventory_connection' : 'setup_inventory_unknown')}
+                />
+              </SettingRow>
+            );
+          })}
+        </div>
+      </div>
+
       {setup.capabilities.length > 0 && (
-        <>
-          <h3>{label('setup_inventory_capabilities')}</h3>
-          <ul>
+        <div className="settings-row-block">
+          <h3 className="kb-text kb-text--body">{label('setup_inventory_capabilities')}</h3>
+          <div className="settings-inline-actions settings-row-actions--start">
             {setup.capabilities.map((capability) => (
-              <li key={capability.id}>{capability.label}</li>
+              <Badge
+                key={capability.id}
+                label={capability.label}
+                tone={capability.status === 'ready' ? 'success' : 'neutral'}
+              />
             ))}
-          </ul>
-        </>
+          </div>
+        </div>
       )}
-      <div className="settings-inline-actions">
+
+      <div className="settings-row-actions settings-row-actions--start">
         <Button
           variant="secondary"
           label={label('settings_nav_services')}
