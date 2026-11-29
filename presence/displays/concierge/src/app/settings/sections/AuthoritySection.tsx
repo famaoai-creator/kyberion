@@ -50,7 +50,7 @@ export function AuthoritySection({
         tenants={authorityTenants}
         selectedTenant={selectedTenant}
       />
-      <GovernanceSection t={t} />
+      <GovernanceSection t={t} selectedTenant={selectedTenant} />
       <CharterPane t={t} />
     </div>
   );

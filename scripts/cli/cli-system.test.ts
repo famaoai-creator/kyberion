@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { safeReadFile } from '@agent/core/secure-io';
+import { safeExecResult, safeReadFile } from '@agent/core/secure-io';
 import { runSystemCommand } from './cli-system.js';
 
 interface ExecCall {
@@ -9,19 +9,23 @@ interface ExecCall {
 
 const execCalls: ExecCall[] = [];
 
-// Intercept only safeExec: the input file is still written for real so the
+// Intercept only safeExecResult: the input file is still written for real so the
 // mock can read back exactly the ADF the actuator would receive.
 vi.mock('@agent/core/secure-io', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@agent/core/secure-io')>();
   return {
     ...actual,
-    safeExec: vi.fn((_cmd: string, args: string[]) => {
+    safeExecResult: vi.fn((_cmd: string, args: string[]) => {
       const inputPath = args[args.indexOf('--input') + 1];
       execCalls.push({
         args,
         input: JSON.parse(String(safeReadFile(inputPath, { encoding: 'utf8' }))),
       });
-      return JSON.stringify({ results: [{ status: 'success' }] });
+      return {
+        stdout: JSON.stringify({ results: [{ status: 'success' }] }),
+        stderr: '',
+        status: 0,
+      };
     }),
   };
 });
@@ -32,6 +36,46 @@ function capture() {
 }
 
 describe('pnpm kyberion system', () => {
+  it('returns the actuator recovery receipt and a failing exit code when AX is unavailable', async () => {
+    const receipt = {
+      status: 'failed',
+      code: 'TOOL_UNAVAILABLE',
+      disposition: { delivery: 'not_delivered', retry: 'safe' },
+      recovery: { strategy: 'install_tool_runtime', retryable: false },
+    };
+    vi.mocked(safeExecResult).mockReturnValueOnce({
+      stdout: JSON.stringify({
+        ...receipt,
+        context: { detail: 'untrusted action parameters', url: 'https://example.test/private' },
+      }),
+      stderr: 'actuator execution failed',
+      status: 1,
+    });
+    const out = capture();
+
+    await expect(runSystemCommand(['interact', 'ax_snapshot'], out.print)).rejects.toMatchObject({
+      code: 1,
+      silent: true,
+    });
+    expect(JSON.parse(out.lines.join('\n'))).toEqual(receipt);
+  });
+
+  it.each([1, null])('discards partial failed stdout with exit status %s', async (status) => {
+    vi.mocked(safeExecResult).mockReturnValueOnce({
+      stdout: 'partial child stdout',
+      stderr: 'actuator execution failed',
+      status,
+    });
+    const out = capture();
+
+    await expect(runSystemCommand(['interact', 'ax_snapshot'], out.print)).rejects.toMatchObject({
+      code: 1,
+      message: 'actuator execution failed',
+      silent: false,
+    });
+    expect(out.lines).toEqual([]);
+  });
+
   it('lists the system op vocabulary grouped by kind', async () => {
     const out = capture();
     await runSystemCommand(['ops'], out.print);

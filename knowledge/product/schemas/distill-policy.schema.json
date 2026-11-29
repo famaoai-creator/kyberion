@@ -62,6 +62,10 @@
                 "type": "string",
                 "enum": ["argv", "stdin"],
                 "description": "How the shell-json runner passes the prompt: stdin keeps it out of argv (default argv substitutes {prompt})."
+              },
+              "terminated": {
+                "type": "boolean",
+                "description": "Skip this profile during resolution — the upstream binary is retired for the default audience; org/user profile_overrides may set terminated:false to re-enable (e.g. Enterprise)."
               }
             }
           }

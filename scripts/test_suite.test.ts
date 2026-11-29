@@ -86,7 +86,7 @@ describe('test suite dispatcher', () => {
     ).toEqual(['tests/a.test.ts', 'tests/b.test.ts']);
   });
 
-  it('skips the real registration-tests files in the CI integration suite', () => {
+  it('skips the real registration-tests files in the CI integration and scripts shards', () => {
     const manifest = JSON.parse(
       String(
         safeReadFile(pathResolver.rootResolve('knowledge/product/governance/ci-gates.json'), {
@@ -97,11 +97,15 @@ describe('test suite dispatcher', () => {
     const covered = gateCoveredTestFiles(manifest);
     expect(covered).toContain('tests/foundation-io-boundary.test.ts');
     expect(covered).toContain('tests/runtime-child-process-boundary.test.ts');
+    expect(covered).toContain('scripts/check/check_store_catalog.test.ts');
     const ci = String(
       safeReadFile(pathResolver.rootResolve('.github/workflows/ci.yml'), { encoding: 'utf8' })
     );
     expect(ci).toContain('pnpm test -- --suite integration --skip-gate-tests --shard=1/2');
     expect(ci).toContain('pnpm test -- --suite integration --skip-gate-tests --shard=2/2');
+    for (const shard of [1, 2, 3]) {
+      expect(ci).toContain(`pnpm test -- --suite scripts --skip-gate-tests --shard=${shard}/3`);
+    }
   });
 
   it('ratchets pr gate files that a PR suite already runs (no new duplicates)', () => {

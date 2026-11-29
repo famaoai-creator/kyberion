@@ -9,6 +9,7 @@ import {
 import { readTenantProfile } from '@agent/core/organization/tenant-registry';
 import {
   attestTenantProvider,
+  previewTenantProviderAttestation,
   PROVIDER_ATTESTATION_APPROVAL_CHANNEL,
   requestTenantProviderAttestationApproval,
   type AttestationInvoker,
@@ -143,6 +144,12 @@ export async function POST(req: NextRequest) {
     invoker,
   };
   try {
+    if (action === 'preview') {
+      const decision = await withExecutionContextAsync('sovereign_concierge', async () =>
+        previewTenantProviderAttestation(input)
+      );
+      return response({ ok: true, decision });
+    }
     if (action === 'request') {
       const result = await withExecutionContextAsync('sovereign_concierge', async () =>
         requestTenantProviderAttestationApproval(input)
@@ -160,7 +167,7 @@ export async function POST(req: NextRequest) {
       );
       return response({ ok: true, ...result });
     }
-    return response({ ok: false, error: "action must be 'request' or 'record'" }, 400);
+    return response({ ok: false, error: "action must be 'preview', 'request', or 'record'" }, 400);
   } catch (error) {
     return response(
       { ok: false, error: error instanceof Error ? error.message : String(error) },

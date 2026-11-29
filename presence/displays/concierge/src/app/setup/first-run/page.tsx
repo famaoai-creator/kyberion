@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { Callout, PageHeader, SettingRow, SettingsGroup, StatusPill } from '@agent/shared-ui';
 import { createSigninRequestGuard } from '../../../lib/signin-request-guard';
 import { useConciergeI18n } from '../../../lib/use-concierge-i18n';
 import { frontDeskText } from '../../../lib/i18n';
@@ -8,6 +9,7 @@ import { storeFrontDeskToken } from '../../../lib/front-desk-auth-token';
 import { IdentityLinkSection } from '../identity-link-section';
 import { SsoSettingsForm } from '../sso-settings-form';
 import { companySetupHref } from '../company/company-setup-model';
+import '../../settings/settings.css';
 
 /**
  * First-run setup: open only while no owner can sign in from a browser. The
@@ -122,124 +124,213 @@ export default function FirstRunSetupPage() {
     }
   };
 
+  const activeStep = claimed ? 3 : code.trim() ? 2 : 1;
+
   if (claimed) {
     return (
-      <section className="pane" aria-label={frontDeskText('first_run_done_title', locale)}>
-        <h2>{frontDeskText('first_run_done_title', locale)}</h2>
-        <p className="pane-subtitle">{frontDeskText('first_run_token_lead', locale)}</p>
-        <p>
-          <code style={{ userSelect: 'all', wordBreak: 'break-all' }}>{claimed.token}</code>
-        </p>
-        {error ? (
-          <p className="notice error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {tokenStored ? <SsoSettingsForm /> : null}
-        {tokenStored ? <IdentityLinkSection /> : null}
-        <div className="button-row">
-          {tokenStored ? (
-            <a className="action-button" href={companySetupHref(claimed.tenant_slug)}>
-              {t('company_setup.entry')}
-            </a>
-          ) : (
-            <button
-              className="action-button"
-              onClick={() => {
-                const saved = storeFrontDeskToken(claimed.token);
-                setTokenStored(saved);
-                setError(saved ? null : frontDeskText('signin_storage_error', locale));
-              }}
-            >
-              {frontDeskText('signin_submit', locale)}
-            </button>
-          )}
-        </div>
-      </section>
+      <main className="kb-page settings-page kb-settings" data-width="default">
+        <PageHeader
+          title={frontDeskText('first_run_title', locale)}
+          subtitle={frontDeskText('first_run_done_title', locale)}
+        />
+        <ol className="first-run-steps">
+          <li className="first-run-steps__item" data-state="done">
+            {t('first_run_step_code')}
+          </li>
+          <li className="first-run-steps__item" data-state="done">
+            {t('first_run_step_owner')}
+          </li>
+          <li className="first-run-steps__item" data-state="current" aria-current="step">
+            {t('first_run_step_connect')}
+          </li>
+        </ol>
+        <section className="pane" aria-label={frontDeskText('first_run_done_title', locale)}>
+          <SettingsGroup
+            id="first-run-claimed"
+            title={frontDeskText('first_run_done_title', locale)}
+            description={frontDeskText('first_run_token_lead', locale)}
+          >
+            <div className="settings-row-block">
+              <div className="settings-inline-actions settings-row-actions--start">
+                <StatusPill status="completed" label={t('first_run_step_owner')} />
+              </div>
+              <code className="first-run-token">{claimed.token}</code>
+            </div>
+            {error ? (
+              <div className="settings-row-block">
+                <p className="notice error" role="alert">
+                  {error}
+                </p>
+              </div>
+            ) : null}
+            {tokenStored ? (
+              <div className="settings-row-block settings-sso">
+                <SsoSettingsForm />
+                <IdentityLinkSection />
+              </div>
+            ) : null}
+            <div className="settings-row-actions settings-row-actions--start">
+              {tokenStored ? (
+                <a
+                  className="kb-btn kb-btn--primary action-button"
+                  href={companySetupHref(claimed.tenant_slug)}
+                >
+                  {t('company_setup.entry')}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="kb-btn kb-btn--primary action-button"
+                  onClick={() => {
+                    const saved = storeFrontDeskToken(claimed.token);
+                    setTokenStored(saved);
+                    setError(saved ? null : frontDeskText('signin_storage_error', locale));
+                  }}
+                >
+                  {frontDeskText('signin_submit', locale)}
+                </button>
+              )}
+            </div>
+          </SettingsGroup>
+        </section>
+      </main>
     );
   }
 
   return (
-    <section className="pane" aria-label={frontDeskText('first_run_title', locale)}>
-      <h2>{frontDeskText('first_run_title', locale)}</h2>
-      {state === 'loading' ? (
-        <p className="notice" role="status">
-          {frontDeskText('first_run_loading', locale)}
-        </p>
-      ) : state === 'unavailable' ? (
-        <>
-          <p className="notice error" role="alert">
-            {frontDeskText('first_run_unavailable', locale)}
-          </p>
-          <div className="button-row">
-            <button
-              className="action-button"
-              onClick={() => setStatusAttempt((value) => value + 1)}
-            >
-              {frontDeskText('first_run_retry', locale)}
-            </button>
-          </div>
-        </>
-      ) : state === 'claimed' ? (
-        <>
-          <p className="notice">{frontDeskText('first_run_claimed', locale)}</p>
-          <div className="button-row">
-            <a className="action-button" href="/login">
-              {frontDeskText('first_run_signin_link', locale)}
-            </a>
-          </div>
-        </>
-      ) : state === 'unclaimed' ? (
-        <>
-          <p className="pane-subtitle">{frontDeskText('first_run_lead', locale)}</p>
-          <label>
-            {frontDeskText('first_run_code_label', locale)}
-            <input
-              value={code}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setCode(event.target.value)}
-            />
-          </label>
-          <p className="pane-subtitle">{frontDeskText('first_run_code_hint', locale)}</p>
-          <label>
-            {frontDeskText('first_run_tenant_slug_label', locale)}
-            <input
-              value={tenantSlug}
-              maxLength={31}
-              pattern="[a-z][a-z0-9-]{1,30}"
-              autoComplete="off"
-              onChange={(event) => setTenantSlug(event.target.value.toLowerCase())}
-            />
-          </label>
-          <label>
-            {frontDeskText('first_run_tenant_name_label', locale)}
-            <input
-              value={tenantName}
-              maxLength={80}
-              onChange={(event) => setTenantName(event.target.value)}
-            />
-          </label>
-          <label>
-            {frontDeskText('first_run_display_name_label', locale)}
-            <input
-              value={displayName}
-              maxLength={80}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </label>
-          {error ? <p className="notice error">{error}</p> : null}
-          <div className="button-row">
-            <button
-              className="action-button"
-              disabled={busy || !code.trim() || !tenantSlug.trim() || !displayName.trim()}
-              onClick={() => void submit()}
-            >
-              {frontDeskText('first_run_submit', locale)}
-            </button>
-          </div>
-        </>
-      ) : null}
-    </section>
+    <main className="kb-page settings-page kb-settings" data-width="default">
+      <PageHeader
+        title={frontDeskText('first_run_title', locale)}
+        subtitle={frontDeskText('first_run_lead', locale)}
+      />
+      <ol className="first-run-steps">
+        <li
+          className="first-run-steps__item"
+          data-state={activeStep > 1 ? 'done' : 'current'}
+          aria-current={activeStep === 1 ? 'step' : undefined}
+        >
+          {t('first_run_step_code')}
+        </li>
+        <li
+          className="first-run-steps__item"
+          data-state={activeStep === 2 ? 'current' : 'upcoming'}
+          aria-current={activeStep === 2 ? 'step' : undefined}
+        >
+          {t('first_run_step_owner')}
+        </li>
+        <li className="first-run-steps__item" data-state="upcoming">
+          {t('first_run_step_connect')}
+        </li>
+      </ol>
+      <section className="pane" aria-label={frontDeskText('first_run_title', locale)}>
+        <SettingsGroup id="first-run-setup" title={frontDeskText('first_run_title', locale)}>
+          {state === 'loading' ? (
+            <div className="settings-row-block">
+              <p className="notice" role="status">
+                {frontDeskText('first_run_loading', locale)}
+              </p>
+            </div>
+          ) : state === 'unavailable' ? (
+            <>
+              <div className="settings-row-block">
+                <Callout tone="danger" title={frontDeskText('first_run_unavailable', locale)} />
+              </div>
+              <div className="settings-row-actions settings-row-actions--start">
+                <button
+                  type="button"
+                  className="kb-btn kb-btn--secondary action-button"
+                  onClick={() => setStatusAttempt((value) => value + 1)}
+                >
+                  {frontDeskText('first_run_retry', locale)}
+                </button>
+              </div>
+            </>
+          ) : state === 'claimed' ? (
+            <>
+              <div className="settings-row-block">
+                <Callout tone="info" title={frontDeskText('first_run_claimed', locale)} />
+              </div>
+              <div className="settings-row-actions settings-row-actions--start">
+                <a className="kb-btn kb-btn--primary action-button" href="/login">
+                  {frontDeskText('first_run_signin_link', locale)}
+                </a>
+              </div>
+            </>
+          ) : state === 'unclaimed' ? (
+            <>
+              <SettingRow
+                label={frontDeskText('first_run_code_label', locale)}
+                description={frontDeskText('first_run_code_hint', locale)}
+                control_id="first-run-code"
+              >
+                <input
+                  id="first-run-code"
+                  className="kb-input"
+                  value={code}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </SettingRow>
+              <SettingRow
+                label={frontDeskText('first_run_tenant_slug_label', locale)}
+                control_id="first-run-tenant-slug"
+              >
+                <input
+                  id="first-run-tenant-slug"
+                  className="kb-input"
+                  value={tenantSlug}
+                  maxLength={31}
+                  pattern="[a-z][a-z0-9-]{1,30}"
+                  autoComplete="off"
+                  onChange={(event) => setTenantSlug(event.target.value.toLowerCase())}
+                />
+              </SettingRow>
+              <SettingRow
+                label={frontDeskText('first_run_tenant_name_label', locale)}
+                control_id="first-run-tenant-name"
+              >
+                <input
+                  id="first-run-tenant-name"
+                  className="kb-input"
+                  value={tenantName}
+                  maxLength={80}
+                  onChange={(event) => setTenantName(event.target.value)}
+                />
+              </SettingRow>
+              <SettingRow
+                label={frontDeskText('first_run_display_name_label', locale)}
+                control_id="first-run-display-name"
+              >
+                <input
+                  id="first-run-display-name"
+                  className="kb-input"
+                  value={displayName}
+                  maxLength={80}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                />
+              </SettingRow>
+              {error ? (
+                <div className="settings-row-block">
+                  <p className="notice error" role="alert">
+                    {error}
+                  </p>
+                </div>
+              ) : null}
+              <div className="settings-row-actions">
+                <button
+                  type="button"
+                  className="kb-btn kb-btn--primary action-button"
+                  disabled={busy || !code.trim() || !tenantSlug.trim() || !displayName.trim()}
+                  onClick={() => void submit()}
+                >
+                  {frontDeskText('first_run_submit', locale)}
+                </button>
+              </div>
+            </>
+          ) : null}
+        </SettingsGroup>
+      </section>
+    </main>
   );
 }

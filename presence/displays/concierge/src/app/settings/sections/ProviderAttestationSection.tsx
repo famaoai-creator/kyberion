@@ -6,6 +6,7 @@ import { frontDeskFetch as fetch } from '../../../lib/front-desk-fetch';
 import type { ConciergeLocale } from '../../../lib/i18n';
 import { FormScope, asText, type SettingsTranslate } from './form-scope';
 import {
+  Badge,
   Button,
   Callout,
   Segmented,
@@ -14,6 +15,8 @@ import {
   SettingsGroup,
   TextField,
 } from '@agent/shared-ui';
+import { ProviderTierMatrix, type ProviderAvailabilityReport } from './ProviderTierMatrix';
+import { CliAccountProbePanel } from './CliAccountProbePanel';
 
 type PendingRequest = {
   request_id: string;
@@ -29,9 +32,15 @@ type Attestation = {
   attested_by?: string;
   expires_at?: string;
 };
+type PreviewDecision =
+  | { status: 'direct'; authorization: string }
+  | { status: 'delegated'; delegation: { charter_id: string; scope_kind?: string } }
+  | { status: 'interactive'; reason: string }
+  | { status: 'blocked'; reason: string };
 type Overview = {
   providers: string[];
   attestations: Record<string, Attestation>;
+  availability?: ProviderAvailabilityReport;
   pending_requests: PendingRequest[];
 };
 type MemberOption = { member_id: string; display_name: string };
@@ -47,13 +56,22 @@ function readOverview(value: unknown): Overview | null {
   if (record(value.attestations))
     for (const [key, entry] of Object.entries(value.attestations))
       if (record(entry)) attestations[key] = entry as Attestation;
+  const availability =
+    record(value.availability) && Array.isArray(value.availability.tiers)
+      ? (value.availability as unknown as ProviderAvailabilityReport)
+      : undefined;
   const pending: PendingRequest[] = Array.isArray(value.pending_requests)
     ? value.pending_requests.filter(
         (item): item is PendingRequest =>
           record(item) && typeof item.request_id === 'string' && typeof item.status === 'string'
       )
     : [];
-  return { providers: value.providers as string[], attestations, pending_requests: pending };
+  return {
+    providers: value.providers as string[],
+    attestations,
+    ...(availability ? { availability } : {}),
+    pending_requests: pending,
+  };
 }
 
 function readMembers(value: unknown): MemberOption[] {
@@ -98,6 +116,7 @@ export function ProviderAttestationSection({
   const [validDays, setValidDays] = React.useState('180');
   const [members, setMembers] = React.useState<MemberOption[]>([]);
   const [overview, setOverview] = React.useState<Overview | null>(null);
+  const [previewDecision, setPreviewDecision] = React.useState<PreviewDecision | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -110,6 +129,7 @@ export function ProviderAttestationSection({
   }, []);
 
   React.useEffect(() => {
+    setPreviewDecision(null);
     void load(tenant);
   }, [tenant, load]);
 
@@ -162,14 +182,30 @@ export function ProviderAttestationSection({
     label: member.display_name,
   }));
 
+  const trainingBadgeTone = (value?: string): 'success' | 'danger' | 'warning' | 'neutral' => {
+    if (value === 'none') return 'success';
+    if (value === 'used') return 'danger';
+    if (value === 'unknown') return 'warning';
+    return 'neutral';
+  };
+
   return (
     <FormScope
       fields={{
-        'attestation.tenant': (value) => setTenant(asText(value)),
-        'attestation.provider': (value) => setProvider(asText(value)),
+        'attestation.tenant': (value) => {
+          setTenant(asText(value));
+          setPreviewDecision(null);
+        },
+        'attestation.provider': (value) => {
+          setProvider(asText(value));
+          setPreviewDecision(null);
+        },
         'attestation.training_use': (value) => {
           const next = asText(value);
-          if (next === 'none' || next === 'used' || next === 'unknown') setTrainingUse(next);
+          if (next === 'none' || next === 'used' || next === 'unknown') {
+            setTrainingUse(next);
+            setPreviewDecision(null);
+          }
         },
         'attestation.plan': (value) => setPlan(asText(value)),
         'attestation.basis': (value) => setBasis(asText(value)),
@@ -195,6 +231,22 @@ export function ProviderAttestationSection({
             }))}
           />
         </SettingRow>
+        {overview?.availability ? (
+          <ProviderTierMatrix availability={overview.availability} t={t} />
+        ) : null}
+        {tenant ? (
+          <CliAccountProbePanel
+            tenant={tenant}
+            busy={busy}
+            t={t}
+            onPrefill={(nextProvider, nextPlan) => {
+              setProvider(nextProvider);
+              if (nextPlan) setPlan(nextPlan);
+              setPreviewDecision(null);
+            }}
+            onBatchRegistered={() => load(tenant)}
+          />
+        ) : null}
         {overview && (
           <div className="settings-row-block">
             <table className="kb-table">
@@ -202,6 +254,8 @@ export function ProviderAttestationSection({
                 <tr>
                   <th>{t('attestation.provider')}</th>
                   <th>{t('attestation.training_use')}</th>
+                  <th>{t('attestation.col_plan')}</th>
+                  <th>{t('attestation.col_attested_by')}</th>
                   <th>{t('attestation.expires')}</th>
                 </tr>
               </thead>
@@ -211,8 +265,19 @@ export function ProviderAttestationSection({
                   return (
                     <tr key={id}>
                       <td>{id}</td>
-                      <td>{att?.training_use ?? '—'}</td>
-                      <td>{att?.expires_at ?? '—'}</td>
+                      <td>
+                        {att?.training_use ? (
+                          <Badge
+                            label={att.training_use}
+                            tone={trainingBadgeTone(att.training_use)}
+                          />
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>{att?.plan ?? '—'}</td>
+                      <td>{att?.attested_by ?? '—'}</td>
+                      <td>{att?.expires_at ? att.expires_at.slice(0, 10) : '—'}</td>
                     </tr>
                   );
                 })}
@@ -279,9 +344,9 @@ export function ProviderAttestationSection({
             value={trainingUse}
             disabled={busy}
             options={[
-              { value: 'none', label: 'none' },
-              { value: 'used', label: 'used' },
-              { value: 'unknown', label: 'unknown' },
+              { value: 'none', label: t('attestation.training_none_desc') },
+              { value: 'used', label: t('attestation.training_used_desc') },
+              { value: 'unknown', label: t('attestation.training_unknown_desc') },
             ]}
           />
         </SettingRow>
@@ -339,7 +404,44 @@ export function ProviderAttestationSection({
             options={VALID_DAY_OPTIONS}
           />
         </SettingRow>
+        {previewDecision ? (
+          <div className="settings-row-block">
+            <Callout
+              tone={
+                previewDecision.status === 'blocked'
+                  ? 'danger'
+                  : previewDecision.status === 'interactive'
+                    ? 'warning'
+                    : 'success'
+              }
+              title={
+                previewDecision.status === 'direct'
+                  ? t('attestation.decision_direct')
+                  : previewDecision.status === 'delegated'
+                    ? t('attestation.decision_delegated', {
+                        charter: previewDecision.delegation.charter_id,
+                      })
+                    : previewDecision.status === 'interactive'
+                      ? t('attestation.decision_interactive')
+                      : t('attestation.decision_blocked', { reason: previewDecision.reason })
+              }
+            />
+          </div>
+        ) : null}
         <div className="settings-row-actions">
+          <Button
+            label={t('attestation.preview_check')}
+            variant="secondary"
+            disabled={busy || !tenant || !provider}
+            onClick={() =>
+              void run(async () => {
+                const result = await post({ action: 'preview', ...attestationInput() });
+                if (record(result.decision)) {
+                  setPreviewDecision(result.decision as PreviewDecision);
+                }
+              })
+            }
+          />
           <Button
             label={
               busy

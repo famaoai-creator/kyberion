@@ -1,11 +1,6 @@
 import path from 'node:path';
 import { readJsonLines } from '@agent/core/foundation';
-import {
-  assertSafeRepositoryPath,
-  safeExistsSync,
-  safeLstat,
-  safeReaddir,
-} from '@agent/core/secure-io';
+import { assertSafeRepositoryPath, safeLstat, safeReaddir } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
   eventScopeMatches,
@@ -25,42 +20,74 @@ import {
   type CollaborationStreamEvent,
 } from '../../../../../lib/ops/collaboration-stream';
 
-export function eventFiles(rootPath = pathResolver.shared('logs/worker-events')): string[] {
+const EVENT_FILE_NAME = /^worker-events-\d{4}-\d{2}-\d{2}\.jsonl$/;
+
+function scanEventFiles(rootPath: string): { files: string[]; version?: string } {
+  const revisions = new Map<string, number[]>();
+  let complete = true;
+  const recordFile = (file: string, stat: ReturnType<typeof safeLstat>) => {
+    revisions.set(file, [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+  };
+  const inspect = (file: string) => {
+    const safeFile = assertSafeRepositoryPath(file, { allowMissingLeaf: true });
+    return { safeFile, stat: safeLstat(safeFile) };
+  };
+
   try {
-    const root = assertSafeRepositoryPath(rootPath, { allowMissingLeaf: true });
-    if (!safeExistsSync(root) || !safeLstat(root).isDirectory()) return [];
-    const files: string[] = [];
-    const addRegularFile = (filePath: string): void => {
+    const { safeFile: root, stat: rootStat } = inspect(rootPath);
+    if (!rootStat.isDirectory()) return { files: [] };
+    for (const entry of safeReaddir(root)) {
       try {
-        const safeFile = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
-        if (safeExistsSync(safeFile) && safeLstat(safeFile).isFile()) files.push(safeFile);
-      } catch {
-        // A symlink, malformed, or concurrently removed event resource is skipped.
-      }
-    };
-    const rootEntries = safeReaddir(root);
-    for (const entry of rootEntries) {
-      if (/^worker-events-\d{4}-\d{2}-\d{2}\.jsonl$/.test(entry)) {
-        addRegularFile(path.join(root, entry));
-      }
-    }
-    for (const entry of rootEntries) {
-      const missionDir = path.join(root, entry);
-      try {
-        const safeMissionDir = assertSafeRepositoryPath(missionDir, { allowMissingLeaf: true });
-        if (!safeExistsSync(safeMissionDir) || !safeLstat(safeMissionDir).isDirectory()) continue;
-        for (const file of safeReaddir(safeMissionDir)) {
-          if (/^worker-events-\d{4}-\d{2}-\d{2}\.jsonl$/.test(file))
-            addRegularFile(path.join(safeMissionDir, file));
+        const { safeFile: entryPath, stat } = inspect(path.join(root, entry));
+        if (stat.isFile() && EVENT_FILE_NAME.test(entry)) recordFile(entryPath, stat);
+        if (!stat.isDirectory()) continue;
+        for (const name of safeReaddir(entryPath)) {
+          if (!EVENT_FILE_NAME.test(name)) continue;
+          try {
+            const { safeFile, stat: fileStat } = inspect(path.join(entryPath, name));
+            if (fileStat.isFile()) recordFile(safeFile, fileStat);
+          } catch {
+            complete = false;
+          }
         }
       } catch {
-        // A concurrently removed mission partition is harmless.
+        complete = false;
       }
     }
-    return Array.from(new Set(files)).sort();
   } catch {
-    return [];
+    return { files: [] };
   }
+
+  const files = [...revisions.keys()].sort();
+  const version = complete
+    ? JSON.stringify(files.map((file) => [file, revisions.get(file)]))
+    : undefined;
+  return { files, version };
+}
+
+export function eventFiles(rootPath = pathResolver.shared('logs/worker-events')): string[] {
+  return scanEventFiles(rootPath).files;
+}
+
+/** Keep the scan cursor and file revisions local to a single viewer connection. */
+export function createEventPoller(
+  cursor: string | null,
+  read: (afterId: string | null, files: readonly string[]) => ReturnType<typeof readEvents>,
+  rootPath = pathResolver.shared('logs/worker-events')
+): () => CollaborationStreamEvent[] {
+  let lastReadVersion: string | undefined;
+  return () => {
+    const before = scanEventFiles(rootPath);
+    if (before.version !== undefined && before.version === lastReadVersion) return [];
+
+    lastReadVersion = undefined;
+    const result = read(cursor, before.files);
+    if (result.lastSeenId) cursor = result.lastSeenId;
+    // Verify this pre-read revision against the next poll's fresh scan.
+    // Recording a post-read revision could hide an append the read missed.
+    lastReadVersion = before.version;
+    return result.events;
+  };
 }
 
 export function readEvents(
@@ -75,24 +102,29 @@ export function readEvents(
   let lastSeenId: string | undefined;
   let foundCursor = !afterId;
   for (const file of files) {
-    const entries = readJsonLines<{ id: string; value: unknown }>(file, {
+    let malformedCursorLine: number | undefined;
+    const entries = readJsonLines<{ id: string; lineNumber: number; value: unknown }>(file, {
       map: (value, lineNumber) => ({
         id: `${file}:${lineNumber - 1}`,
+        lineNumber,
         value,
       }),
       onMalformed: (_error, lineNumber) => {
-        const id = `${file}:${lineNumber - 1}`;
-        if (!foundCursor) {
-          if (id === afterId) foundCursor = true;
-          return;
+        // Accept old cursors on torn rows, but keep new scan cursors off them:
+        // a subsequent append can complete the row without changing its ID.
+        if (!foundCursor && `${file}:${lineNumber - 1}` === afterId) {
+          malformedCursorLine = lineNumber;
         }
-        lastSeenId = id;
       },
     });
-    for (const { id, value } of entries) {
+    for (const { id, lineNumber, value } of entries) {
       if (!foundCursor) {
-        if (id === afterId) foundCursor = true;
-        continue;
+        if (malformedCursorLine !== undefined && lineNumber > malformedCursorLine) {
+          foundCursor = true;
+        } else {
+          if (id === afterId) foundCursor = true;
+          continue;
+        }
       }
       lastSeenId = id;
       try {
@@ -135,6 +167,7 @@ export function readEvents(
         // valid subsequent record without poisoning the stream.
       }
     }
+    if (malformedCursorLine !== undefined) foundCursor = true;
   }
   // A browser can reconnect with a cursor from a rotated log file. In that
   // case replay the bounded tail instead of silently waiting forever for a

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../secure-io.js', async (importOriginal) => {
@@ -35,6 +36,19 @@ function restorePlatform() {
 }
 
 describe('os-app-adapters', () => {
+  it('opens documents through Launch Services and reveals them in Finder using path arguments', async () => {
+    const secureIo = await import('../secure-io.js');
+    const { resolveFileManagerPlatform } = await import('./os-app-adapters.js');
+    const finder = resolveFileManagerPlatform('darwin')!;
+    const relativePath = '-報告書 "draft".pdf';
+    const absolutePath = path.resolve(relativePath);
+
+    finder.openPath(relativePath);
+    expect(secureIo.safeExec).toHaveBeenLastCalledWith('/usr/bin/open', [absolutePath]);
+    finder.revealPath(relativePath);
+    expect(secureIo.safeExec).toHaveBeenLastCalledWith('/usr/bin/open', ['-R', absolutePath]);
+  });
+
   it('lists known app capabilities', async () => {
     mockDarwinPlatform();
     const adapters = await import('./os-app-adapters.js');

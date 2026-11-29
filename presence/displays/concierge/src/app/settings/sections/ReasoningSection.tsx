@@ -4,10 +4,12 @@ import * as React from 'react';
 import {
   Badge,
   Button,
+  Callout,
   SecretField,
   Select,
   SettingRow,
   SettingsGroup,
+  StatusPill,
   TextField,
 } from '@agent/shared-ui';
 import { frontDeskFetch as fetch } from '../../../lib/front-desk-fetch';
@@ -37,10 +39,21 @@ type Candidate = {
   reason: string;
   setup?: CandidateSetup;
 };
+type PhaseRoutingTarget = {
+  tier: string;
+  effort: string;
+  model_id: string;
+};
+type TaskModelRouting = {
+  default: PhaseRoutingTarget;
+  feedback?: { minimum_gain: number; low_risk_trial_interval: number };
+  phases: Record<string, PhaseRoutingTarget>;
+};
 type Snapshot = {
   ok: boolean;
   preferences: { provider?: string; model_id?: string } | null;
   candidates: Candidate[];
+  task_model_routing?: TaskModelRouting | null;
   error?: string;
 };
 
@@ -59,6 +72,14 @@ function kindKey(kind: SetupKind | undefined): FrontDeskMessageKey {
   return 'ia_settings_reasoning_kind_cli';
 }
 
+type LocalProbeResult = {
+  status: 'passed' | 'invalid_configuration' | 'unavailable' | 'incorrect_result' | 'timed_out';
+  provider: string;
+  endpoint?: string;
+  model?: string;
+  next_step: string;
+};
+
 /**
  * エージェントと自律度 › 推論エンジンとモデル (`#settings-reasoning`): the one
  * place the reasoning engine and model are chosen (`/api/llm-selection`).
@@ -68,8 +89,15 @@ function kindKey(kind: SetupKind | undefined): FrontDeskMessageKey {
  * and `unsupported` engines stay collapsed. Saving happens only on the
  * explicit button; the typed secret value never enters component state.
  */
-export function ReasoningSection({ locale }: { locale: ConciergeLocale }) {
-  const text = (key: FrontDeskMessageKey) => frontDeskText(key, locale);
+export function ReasoningSection({
+  locale,
+  onNavigate,
+}: {
+  locale: ConciergeLocale;
+  onNavigate?: (target: string) => void;
+}) {
+  const text = (key: FrontDeskMessageKey, params?: Record<string, string | number>) =>
+    frontDeskText(key, locale, params);
   const [snapshot, setSnapshot] = React.useState<Snapshot | null>(null);
   const [provider, setProvider] = React.useState('');
   const [model, setModel] = React.useState('');
@@ -78,6 +106,8 @@ export function ReasoningSection({ locale }: { locale: ConciergeLocale }) {
   const [openSetup, setOpenSetup] = React.useState<string | null>(null);
   const [setupState, setSetupState] = React.useState<Record<string, SetupState>>({});
   const [endpointUrl, setEndpointUrl] = React.useState<Record<string, string>>({});
+  const [localProbeBusy, setLocalProbeBusy] = React.useState(false);
+  const [localProbe, setLocalProbe] = React.useState<LocalProbeResult | null>(null);
 
   const load = React.useCallback(() => {
     const failed = () =>
@@ -338,6 +368,49 @@ export function ReasoningSection({ locale }: { locale: ConciergeLocale }) {
     );
   }
 
+  async function runLocalProbe() {
+    setLocalProbeBusy(true);
+    setLocalProbe(null);
+    try {
+      const res = await fetch('/api/llm-selection/probe-local', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...(endpointUrl.ollama?.trim() ? { url: endpointUrl.ollama.trim() } : {}),
+          ...(provider === 'ollama' && model ? { model } : {}),
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        probe?: LocalProbeResult;
+        error?: string;
+      } | null;
+      if (body?.ok && body.probe) {
+        setLocalProbe(body.probe);
+      } else {
+        setLocalProbe({
+          status: 'unavailable',
+          provider: 'ollama',
+          next_step: body?.error || text('ia_settings_reasoning_probe_failed'),
+        });
+      }
+    } catch {
+      setLocalProbe({
+        status: 'unavailable',
+        provider: 'ollama',
+        next_step: text('ia_settings_reasoning_probe_failed'),
+      });
+    } finally {
+      setLocalProbeBusy(false);
+    }
+  }
+
+  const ollamaCandidate = candidates.find((c) => c.provider === 'ollama');
+  const showLocalProbe =
+    provider === 'ollama' ||
+    saved?.provider === 'ollama' ||
+    Boolean(ollamaCandidate?.selectable || ollamaCandidate?.setup?.endpoint_configured);
+
   return (
     <FormScope
       fields={{
@@ -436,6 +509,90 @@ export function ReasoningSection({ locale }: { locale: ConciergeLocale }) {
                     </li>
                   ))}
                 </ul>
+              </div>
+            </details>
+          ) : null}
+          <div className="settings-row-actions settings-row-actions--start">
+            {showLocalProbe ? (
+              <Button
+                label={
+                  localProbeBusy
+                    ? text('ia_settings_reasoning_probe_running')
+                    : text('ia_settings_reasoning_probe_local')
+                }
+                variant="secondary"
+                disabled={busy || localProbeBusy}
+                onClick={() => void runLocalProbe()}
+              />
+            ) : null}
+            <Button
+              label={text('ia_settings_reasoning_egress_link')}
+              variant="ghost"
+              href={onNavigate ? undefined : '#settings-provider-attestation'}
+              onClick={onNavigate ? () => onNavigate('#settings-provider-attestation') : undefined}
+            />
+          </div>
+          {localProbe ? (
+            <div className="settings-row-block">
+              <div className="settings-inline-actions settings-row-actions--start">
+                <StatusPill
+                  status={localProbe.status === 'passed' ? 'completed' : 'failed'}
+                  label={text(
+                    localProbe.status === 'passed'
+                      ? 'ia_settings_reasoning_probe_passed'
+                      : 'ia_settings_reasoning_probe_failed'
+                  )}
+                />
+                {localProbe.model ? <Badge label={localProbe.model} tone="neutral" /> : null}
+              </div>
+              <Callout
+                tone={localProbe.status === 'passed' ? 'success' : 'warning'}
+                title={localProbe.status}
+                body={localProbe.next_step}
+              />
+            </div>
+          ) : null}
+          {snapshot?.task_model_routing ? (
+            <details className="kb-disclosure settings-disclosure">
+              <summary>{text('ia_settings_reasoning_routing_title')}</summary>
+              <div className="kb-disclosure__body" data-testid="task-model-routing-panel">
+                <p className="kb-text kb-text--muted">
+                  {text('ia_settings_reasoning_routing_desc')}
+                </p>
+                {snapshot.task_model_routing.feedback ? (
+                  <div className="settings-inline-actions settings-row-actions--start">
+                    <Badge
+                      label={text('ia_settings_reasoning_routing_feedback', {
+                        gain: snapshot.task_model_routing.feedback.minimum_gain,
+                        interval: snapshot.task_model_routing.feedback.low_risk_trial_interval,
+                      })}
+                      tone="info"
+                    />
+                  </div>
+                ) : null}
+                <div className="settings-readiness-grid">
+                  {Object.entries(snapshot.task_model_routing.phases).map(([phase, target]) => (
+                    <div key={phase} className="settings-metric-tile">
+                      <span className="kb-text kb-text--caption">{phase}</span>
+                      <strong className="kb-text kb-text--body">{target.model_id}</strong>
+                      <span className="kb-text kb-text--caption">
+                        {target.tier} · {target.effort}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <CliSettingRow
+                  locale={locale}
+                  label={text('ia_settings_reasoning_routing_stats_cmd')}
+                  description={text('ia_settings_cli_lead')}
+                  command="pnpm kyberion reasoning stats --mission-id <id>"
+                />
+                <CliSettingRow
+                  locale={locale}
+                  label={text('ia_settings_reasoning_routing_feedback_cmd')}
+                  description={text('ia_settings_cli_lead')}
+                  command="pnpm kyberion model feedback --mission-id <id> --model-id <model> --team-role <role> --rating 4 --dry-run"
+                />
               </div>
             </details>
           ) : null}

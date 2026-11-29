@@ -617,6 +617,31 @@ describe('runGoalDrivenLoop — acceptance #5: context_rewind fires inside a goa
     expect(recordGovernanceAction).toHaveBeenCalled();
   });
 
+  it('leaves an elision notice and truncates oversized entries when tool history exceeds the injection window', async () => {
+    const seeded = Array.from({ length: 18 }, (_, i) => ({
+      role: 'tool_result' as const,
+      content: i === 17 ? 'x'.repeat(5000) : `history-${i}`,
+    }));
+    const rewindContext = new RewindableWorkerContext(seeded, 'MSN-GOAL-ELIDE');
+    const backend = scriptedBackend([goalUpdate({ status: 'complete', reason: 'done' })]);
+
+    const result = await runGoalDrivenLoop({
+      objective: 'observe bounded history injection',
+      goalId: 'g5e',
+      backend,
+      rewindContext,
+    });
+    await flushAsyncObservability();
+
+    expect(result.finalState).toBe('complete');
+    const prompt = backend.prompts[0];
+    expect(prompt).toContain('2 earlier tool-history message(s) elided');
+    expect(prompt).toContain('context_rewind lists checkpoints for rollback');
+    expect(prompt).toContain('[truncated 1000 chars]');
+    expect(prompt).not.toContain('history-0');
+    expect(prompt).toContain('history-2');
+  });
+
   it('respects the existing guard: a rewind is refused after a real-world effect', async () => {
     const rewindContext = new RewindableWorkerContext([{ role: 'user', content: 'seed' }]);
     const backend = scriptedBackend([

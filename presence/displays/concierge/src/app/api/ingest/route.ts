@@ -132,18 +132,21 @@ export async function POST(req: NextRequest) {
           dryRun,
         })
       );
-      return NextResponse.json({
-        ok: true,
-        message: t(dryRun ? 'api.ingest.previewed' : 'api.ingest.committed', {
-          name: sanitizeFileName(file.name),
-        }),
-        summary: {
-          ...result,
-          dry_run: dryRun,
-          file_name: sanitizeFileName(file.name),
-          tenant: workspace.selection.tenant_slug || '',
+      return NextResponse.json(
+        {
+          ok: true,
+          message: t(dryRun ? 'api.ingest.previewed' : 'api.ingest.committed', {
+            name: sanitizeFileName(file.name),
+          }),
+          summary: {
+            ...result,
+            dry_run: dryRun,
+            file_name: sanitizeFileName(file.name),
+            tenant: workspace.selection.tenant_slug || '',
+          },
         },
-      });
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
     // The tenant ceremony cannot broaden an organization/project-restricted
     // uploader's authority just because the client omitted its selection.

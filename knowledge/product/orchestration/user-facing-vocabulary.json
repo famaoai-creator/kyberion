@@ -16789,9 +16789,14 @@
         "qps-ploc": "⟦Ƈőůŀḓ ñőŧ ṗřėṗȧřė ŧħė ïñŧȧķė ƒőřɱ: {error} ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
       "ingest.drop_hint": {
-        "en": "Drop a document here, or choose a file below.",
-        "ja": "ここに資料をドラッグ&ドロップするか、下のボタンでお選びください。",
-        "qps-ploc": "⟦Ḓřőṗ ȧ ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+        "en": "Drop one document here, or choose a file below.",
+        "ja": "資料を1件ここにドラッグ＆ドロップするか、下のボタンでファイルをお選びください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "ingest.single_file_required": {
+        "en": "Drop one document at a time.",
+        "ja": "資料は1件ずつドロップしてください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ȧŧ ȧ ŧïɱė. ŀőřėɱ ïṗş⟧"
       },
       "ingest.choose_file": {
         "en": "Choose a file",
@@ -22152,6 +22157,256 @@
         "en": "Attachments",
         "ja": "添付",
         "qps-ploc": "⟦Ȧŧŧȧƈħɱėñŧş ŀőř⟧"
+      },
+      "attestation.tier_matrix_title": {
+        "en": "LLM availability by data tier",
+        "ja": "データ階層ごとの LLM 利用可否",
+        "qps-ploc": "⟦ĿĿⱮ ȧṽȧïŀȧƀïŀïŧẏ ƀẏ ḓȧŧȧ ŧïėř ŀőřėɱ ïṗş⟧"
+      },
+      "attestation.tier_matrix_desc": {
+        "en": "Shows which providers can receive material at each confidentiality level under current attestations.",
+        "ja": "現在の申告（attestation）で、各機密レベルのデータ送信を許可されているプロバイダーです。",
+        "qps-ploc": "⟦Şħőẇş ẇħïƈħ ṗřőṽïḓėřş ƈȧñ řėƈėïṽė ɱȧŧėřïȧŀ ȧŧ ėȧƈħ ƈőñƒïḓėñŧïȧŀïŧẏ ŀėṽėŀ ůñḓėř ƈůřřėñŧ ȧŧŧėşŧȧŧïőñş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧ⟧"
+      },
+      "attestation.tier_public": {
+        "en": "Public",
+        "ja": "Public（公開）",
+        "qps-ploc": "⟦Ṗůƀŀïƈ ŀőř⟧"
+      },
+      "attestation.tier_confidential": {
+        "en": "Confidential",
+        "ja": "Confidential（社外秘）",
+        "qps-ploc": "⟦Ƈőñƒïḓėñŧïȧŀ ŀőř⟧"
+      },
+      "attestation.tier_personal": {
+        "en": "Personal",
+        "ja": "Personal（個人）",
+        "qps-ploc": "⟦Ṗėřşőñȧŀ ŀőř⟧"
+      },
+      "attestation.tier_usable": {
+        "en": "Allowed",
+        "ja": "送信可",
+        "qps-ploc": "⟦Ȧŀŀőẇėḓ ŀőř⟧"
+      },
+      "attestation.tier_none_usable": {
+        "en": "Blocked",
+        "ja": "送信不可",
+        "qps-ploc": "⟦Ƀŀőƈķėḓ ŀőř⟧"
+      },
+      "attestation.tier_denied_count": {
+        "en": "{count} provider(s) denied",
+        "ja": "{count} 件の送信が拒否されています",
+        "qps-ploc": "⟦{count} ṗřőṽïḓėř(ş) ḓėñïėḓ ŀőřėɱ ïṗ⟧"
+      },
+      "attestation.tier_basis_local_only": {
+        "en": "Local only",
+        "ja": "ローカル実行",
+        "qps-ploc": "⟦Ŀőƈȧŀ őñŀẏ ŀőř⟧"
+      },
+      "attestation.tier_basis_tenant_attestation": {
+        "en": "Tenant attestation",
+        "ja": "テナント申告済み",
+        "qps-ploc": "⟦Ŧėñȧñŧ ȧŧŧėşŧȧŧïőñ ŀőřėɱ⟧"
+      },
+      "attestation.tier_basis_policy": {
+        "en": "Policy",
+        "ja": "ポリシー許可",
+        "qps-ploc": "⟦Ṗőŀïƈẏ ŀőř⟧"
+      },
+      "attestation.cli_probe_title": {
+        "en": "Installed CLI accounts",
+        "ja": "インストール済み CLI アカウント検出",
+        "qps-ploc": "⟦Ïñşŧȧŀŀėḓ ƇĿÏ ȧƈƈőůñŧş ŀőřėɱ ï⟧"
+      },
+      "attestation.cli_probe_desc": {
+        "en": "Detect installed coding CLIs and observed subscription plans without transmitting confidential data.",
+        "ja": "導入済み CLI（Codex / Claude / Agy / Grok / Devin / Cursor）の契約プランを自動検出し、まとめて仮登録できます。",
+        "qps-ploc": "⟦Ḓėŧėƈŧ ïñşŧȧŀŀėḓ ƈőḓïñɠ ƇĿÏş ȧñḓ őƀşėřṽėḓ şůƀşƈřïṗŧïőñ ṗŀȧñş ẇïŧħőůŧ ŧřȧñşɱïŧŧïñɠ ƈőñƒïḓėñŧïȧŀ ḓȧŧȧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧ⟧"
+      },
+      "attestation.cli_probe_run": {
+        "en": "Detect installed CLIs",
+        "ja": "インストール済み CLI を検出",
+        "qps-ploc": "⟦Ḓėŧėƈŧ ïñşŧȧŀŀėḓ ƇĿÏş ŀőřėɱ ⟧"
+      },
+      "attestation.cli_probe_running": {
+        "en": "Checking installed CLI accounts…",
+        "ja": "CLI アカウントを確認しています…",
+        "qps-ploc": "⟦Ƈħėƈķïñɠ ïñşŧȧŀŀėḓ ƇĿÏ ȧƈƈőůñŧş… ŀőřėɱ ïṗşů⟧"
+      },
+      "attestation.cli_status_already_registered": {
+        "en": "Registered",
+        "ja": "登録済み",
+        "qps-ploc": "⟦Řėɠïşŧėřėḓ ŀőř⟧"
+      },
+      "attestation.cli_status_would_register": {
+        "en": "Ready to register",
+        "ja": "登録可能",
+        "qps-ploc": "⟦Řėȧḓẏ ŧő řėɠïşŧėř ŀőřėɱ⟧"
+      },
+      "attestation.cli_status_plan_unavailable": {
+        "en": "Plan unavailable",
+        "ja": "プラン未取得",
+        "qps-ploc": "⟦Ṗŀȧñ ůñȧṽȧïŀȧƀŀė ŀőřėɱ⟧"
+      },
+      "attestation.cli_status_cli_unavailable": {
+        "en": "CLI unavailable",
+        "ja": "CLI 未検出",
+        "qps-ploc": "⟦ƇĿÏ ůñȧṽȧïŀȧƀŀė ŀőřė⟧"
+      },
+      "attestation.apply_to_form": {
+        "en": "Fill form",
+        "ja": "フォームに反映",
+        "qps-ploc": "⟦Ƒïŀŀ ƒőřɱ ŀőř⟧"
+      },
+      "attestation.batch_confirm": {
+        "en": "I have reviewed the observed plans and want to register them as training_use: unknown (does not open confidential egress).",
+        "ja": "検出された契約プランを確認し、training_use: unknown（機密データの送信は開放しない）として一括登録することに同意します。",
+        "qps-ploc": "⟦Ï ħȧṽė řėṽïėẇėḓ ŧħė őƀşėřṽėḓ ṗŀȧñş ȧñḓ ẇȧñŧ ŧő řėɠïşŧėř ŧħėɱ ȧş ŧřȧïñïñɠ_ůşė: ůñķñőẇñ (ḓőėş ñőŧ őṗėñ ƈőñƒïḓėñŧïȧŀ ėɠřėşş). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓï⟧"
+      },
+      "attestation.batch_register": {
+        "en": "Register reviewed plans",
+        "ja": "検出済みプランを一括登録",
+        "qps-ploc": "⟦Řėɠïşŧėř řėṽïėẇėḓ ṗŀȧñş ŀőřėɱ ï⟧"
+      },
+      "attestation.batch_registered_msg": {
+        "en": "Registered {count} CLI plan(s).",
+        "ja": "{count} 件の CLI プランを登録しました。",
+        "qps-ploc": "⟦Řėɠïşŧėřėḓ {count} ƇĿÏ ṗŀȧñ(ş). ŀőřėɱ ïṗşů⟧"
+      },
+      "attestation.training_none_desc": {
+        "en": "No training (opens confidential egress after approval)",
+        "ja": "学習に使わない（承認後に confidential 送信を許可）",
+        "qps-ploc": "⟦Ñő ŧřȧïñïñɠ (őṗėñş ƈőñƒïḓėñŧïȧŀ ėɠřėşş ȧƒŧėř ȧṗṗřőṽȧŀ) ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "attestation.training_used_desc": {
+        "en": "Used for training (blocks confidential egress)",
+        "ja": "学習に利用（confidential 送信は拒否）",
+        "qps-ploc": "⟦Ůşėḓ ƒőř ŧřȧïñïñɠ (ƀŀőƈķş ƈőñƒïḓėñŧïȧŀ ėɠřėşş) ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "attestation.training_unknown_desc": {
+        "en": "Unknown (blocks confidential egress)",
+        "ja": "不明（安全のため confidential 送信は拒否）",
+        "qps-ploc": "⟦Ůñķñőẇñ (ƀŀőƈķş ƈőñƒïḓėñŧïȧŀ ėɠřėşş) ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "attestation.preview_check": {
+        "en": "Check authority",
+        "ja": "権限・委任を事前確認",
+        "qps-ploc": "⟦Ƈħėƈķ ȧůŧħőřïŧẏ ŀőřė⟧"
+      },
+      "attestation.decision_direct": {
+        "en": "Can be recorded directly without an approval queue request.",
+        "ja": "承認キューを経由せず、このまま直接記録できます。",
+        "qps-ploc": "⟦Ƈȧñ ƀė řėƈőřḓėḓ ḓïřėƈŧŀẏ ẇïŧħőůŧ ȧñ ȧṗṗřőṽȧŀ ɋůėůė řėɋůėşŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "attestation.decision_delegated": {
+        "en": "Delegated by active charter ({charter}). Ready to record directly.",
+        "ja": "有効な委任チャーター（{charter}）により事前許可済みです。このまま記録できます。",
+        "qps-ploc": "⟦Ḓėŀėɠȧŧėḓ ƀẏ ȧƈŧïṽė ƈħȧřŧėř ({charter}). Řėȧḓẏ ŧő řėƈőřḓ ḓïřėƈŧŀẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "attestation.decision_interactive": {
+        "en": "Requires human approval before recording (opens a request in /inbox).",
+        "ja": "機密データ送信を開くため、記録前に人間の承認申請（/inbox）が必要です。",
+        "qps-ploc": "⟦Řėɋůïřėş ħůɱȧñ ȧṗṗřőṽȧŀ ƀėƒőřė řėƈőřḓïñɠ (őṗėñş ȧ řėɋůėşŧ ïñ /ïñƀőẋ). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧ⟧"
+      },
+      "attestation.decision_blocked": {
+        "en": "Blocked: {reason}",
+        "ja": "適用不可: {reason}",
+        "qps-ploc": "⟦Ƀŀőƈķėḓ: {reason} ŀőřėɱ⟧"
+      },
+      "attestation.col_plan": {
+        "en": "Plan",
+        "ja": "契約プラン",
+        "qps-ploc": "⟦Ṗŀȧñ ŀőř⟧"
+      },
+      "attestation.col_attested_by": {
+        "en": "Attested by",
+        "ja": "申告者",
+        "qps-ploc": "⟦Ȧŧŧėşŧėḓ ƀẏ ŀőř⟧"
+      },
+      "governance.autonomy_profile_title": {
+        "en": "HOTL autonomy profile",
+        "ja": "HOTL 自律度プロファイル",
+        "qps-ploc": "⟦ĦŐŦĿ ȧůŧőñőɱẏ ṗřőƒïŀė ŀőřėɱ ⟧"
+      },
+      "governance.autonomy_profile_desc": {
+        "en": "Controls which actions run automatically, notify with a veto window, or block on human approval. Hard-gate boundaries never relax.",
+        "ja": "操作を「自動実行」「通知＋拒否猶予」「必須承認」のどの階層で扱うかを決めます。Hard Gate（機密・権限・越境）は常に必須承認です。",
+        "qps-ploc": "⟦Ƈőñŧřőŀş ẇħïƈħ ȧƈŧïőñş řůñ ȧůŧőɱȧŧïƈȧŀŀẏ, ñőŧïƒẏ ẇïŧħ ȧ ṽėŧő ẇïñḓőẇ, őř ƀŀőƈķ őñ ħůɱȧñ ȧṗṗřőṽȧŀ. Ħȧřḓ-ɠȧŧė ƀőůñḓȧřïėş ñėṽėř řėŀȧẋ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïş⟧"
+      },
+      "governance.veto_window": {
+        "en": "Veto window: {minutes} min",
+        "ja": "拒否猶予ウィンドウ: {minutes} 分",
+        "qps-ploc": "⟦Ṽėŧő ẇïñḓőẇ: {minutes} ɱïñ ŀőřėɱ ïṗ⟧"
+      },
+      "governance.tier_auto": {
+        "en": "Auto",
+        "ja": "自動",
+        "qps-ploc": "⟦Ȧůŧő ŀőř⟧"
+      },
+      "governance.tier_notify": {
+        "en": "Notify + Veto",
+        "ja": "通知 + 猶予",
+        "qps-ploc": "⟦Ñőŧïƒẏ + Ṽėŧő ŀőřė⟧"
+      },
+      "governance.tier_approve": {
+        "en": "Human Approval",
+        "ja": "必須承認",
+        "qps-ploc": "⟦Ħůɱȧñ Ȧṗṗřőṽȧŀ ŀőřė⟧"
+      },
+      "governance.hard_gate_title": {
+        "en": "Hard-gate floor (always human approval)",
+        "ja": "Hard Gate 境界（常に人間が承認）",
+        "qps-ploc": "⟦Ħȧřḓ-ɠȧŧė ƒŀőőř (ȧŀẇȧẏş ħůɱȧñ ȧṗṗřőṽȧŀ) ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "governance.hard_gate_desc": {
+        "en": "Secrets, authority grants, vault writes, policy edits, and cross-tenant writes cannot be demoted by any profile.",
+        "ja": "シークレット・権限付与・Vault書き込み・ポリシー変更・テナント越境は、どのプロファイルでも自動・通知に緩和されません。",
+        "qps-ploc": "⟦Şėƈřėŧş, ȧůŧħőřïŧẏ ɠřȧñŧş, ṽȧůŀŧ ẇřïŧėş, ṗőŀïƈẏ ėḓïŧş, ȧñḓ ƈřőşş-ŧėñȧñŧ ẇřïŧėş ƈȧññőŧ ƀė ḓėɱőŧėḓ ƀẏ ȧñẏ ṗřőƒïŀė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
+      },
+      "governance.hard_gate_badge": {
+        "en": "Hard Gate",
+        "ja": "Hard Gate",
+        "qps-ploc": "⟦Ħȧřḓ Ɠȧŧė ŀőř⟧"
+      },
+      "governance.profiles_available": {
+        "en": "Available profiles",
+        "ja": "利用可能なプロファイル",
+        "qps-ploc": "⟦Ȧṽȧïŀȧƀŀė ṗřőƒïŀėş ŀőřėɱ⟧"
+      },
+      "governance.profile_active_badge": {
+        "en": "Active",
+        "ja": "適用中",
+        "qps-ploc": "⟦Ȧƈŧïṽė ŀőř⟧"
+      },
+      "company_setup.stage_count": {
+        "en": "Step {current} of {total}",
+        "ja": "ステップ {current} / {total}",
+        "qps-ploc": "⟦Şŧėṗ {current} őƒ {total} ŀőřėɱ ïṗ⟧"
+      },
+      "company_setup.step_done": {
+        "en": "Done",
+        "ja": "完了",
+        "qps-ploc": "⟦Ḓőñė ŀőř⟧"
+      },
+      "company_setup.step_pending": {
+        "en": "Upcoming",
+        "ja": "未完了",
+        "qps-ploc": "⟦Ůṗƈőɱïñɠ ŀőř⟧"
+      },
+      "first_run_step_code": {
+        "en": "1. Verify code",
+        "ja": "1. 招待コード確認",
+        "qps-ploc": "⟦1. Ṽėřïƒẏ ƈőḓė ŀőřė⟧"
+      },
+      "first_run_step_owner": {
+        "en": "2. Create owner",
+        "ja": "2. オーナー作成",
+        "qps-ploc": "⟦2. Ƈřėȧŧė őẇñėř ŀőřė⟧"
+      },
+      "first_run_step_connect": {
+        "en": "3. Link SSO & company",
+        "ja": "3. SSO・会社設定",
+        "qps-ploc": "⟦3. Ŀïñķ ŞŞŐ & ƈőɱṗȧñẏ ŀőřėɱ ⟧"
       }
     },
     "onboarding": {
@@ -35967,6 +36222,191 @@
         "en": "Command-line tool",
         "ja": "コマンドラインツール",
         "qps-ploc": "⟦Ƈőɱɱȧñḓ-ŀïñė ŧőőŀ ŀőřėɱ⟧"
+      },
+      "ia_settings_routes_title": {
+        "en": "Choose your onboarding path",
+        "ja": "利用目的に合わせた導入ルート",
+        "qps-ploc": "⟦Ƈħőőşė ẏőůř őñƀőȧřḓïñɠ ṗȧŧħ ŀőřėɱ ïṗ⟧"
+      },
+      "ia_settings_routes_lead": {
+        "en": "Follow the route that fits how you use Kyberion. Personal use does not require a company tenant.",
+        "ja": "使い方に合ったルートを選んで順番に進められます。個人利用のみの場合は会社テナント登録は不要です。",
+        "qps-ploc": "⟦Ƒőŀŀőẇ ŧħė řőůŧė ŧħȧŧ ƒïŧş ħőẇ ẏőů ůşė Ķẏƀėřïőñ. Ṗėřşőñȧŀ ůşė ḓőėş ñőŧ řėɋůïřė ȧ ƈőɱṗȧñẏ ŧėñȧñŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈ⟧"
+      },
+      "ia_settings_routes_personal_title": {
+        "en": "1. Personal assistant",
+        "ja": "1. 個人利用",
+        "qps-ploc": "⟦1. Ṗėřşőñȧŀ ȧşşïşŧȧñŧ ŀőřėɱ ⟧"
+      },
+      "ia_settings_routes_personal_desc": {
+        "en": "Set your profile, choose a reasoning engine, configure notifications, and start your first task.",
+        "ja": "自分のプロフィール・推論エンジン・通知先を設定して、すぐに最初の仕事を試せます。",
+        "qps-ploc": "⟦Şėŧ ẏőůř ṗřőƒïŀė, ƈħőőşė ȧ řėȧşőñïñɠ ėñɠïñė, ƈőñƒïɠůřė ñőŧïƒïƈȧŧïőñş, ȧñḓ şŧȧřŧ ẏőůř ƒïřşŧ ŧȧşķ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈ⟧"
+      },
+      "ia_settings_routes_personal_steps": {
+        "en": "Profile → Reasoning → Notifications → Trial task",
+        "ja": "プロフィール → 推論エンジン → 通知 → お試しタスク",
+        "qps-ploc": "⟦Ṗřőƒïŀė → Řėȧşőñïñɠ → Ñőŧïƒïƈȧŧïőñş → Ŧřïȧŀ ŧȧşķ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "ia_settings_routes_personal_cta": {
+        "en": "Set up profile",
+        "ja": "プロフィール設定へ",
+        "qps-ploc": "⟦Şėŧ ůṗ ṗřőƒïŀė ŀőřė⟧"
+      },
+      "ia_settings_routes_company_title": {
+        "en": "2. AI company",
+        "ja": "2. AI 会社を立ち上げる",
+        "qps-ploc": "⟦2. ȦÏ ƈőɱṗȧñẏ ŀőřė⟧"
+      },
+      "ia_settings_routes_company_desc": {
+        "en": "Register an organization, probe and activate its tenant, delegate authority, and prepare first work.",
+        "ja": "会社・組織を登録し、テナント有効化と委任権限（チャーター）を設定して最初の業務を準備します。",
+        "qps-ploc": "⟦Řėɠïşŧėř ȧñ őřɠȧñïẑȧŧïőñ, ṗřőƀė ȧñḓ ȧƈŧïṽȧŧė ïŧş ŧėñȧñŧ, ḓėŀėɠȧŧė ȧůŧħőřïŧẏ, ȧñḓ ṗřėṗȧřė ƒïřşŧ ẇőřķ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧ⟧"
+      },
+      "ia_settings_routes_company_steps": {
+        "en": "Profile → Company setup → Authority & LLM → First project",
+        "ja": "プロフィール → 会社セットアップ → 権限とLLM → プロジェクト",
+        "qps-ploc": "⟦Ṗřőƒïŀė → Ƈőɱṗȧñẏ şėŧůṗ → Ȧůŧħőřïŧẏ & ĿĿⱮ → Ƒïřşŧ ṗřőĵėƈŧ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
+      "ia_settings_routes_company_cta": {
+        "en": "Open company setup",
+        "ja": "会社セットアップを開く",
+        "qps-ploc": "⟦Őṗėñ ƈőɱṗȧñẏ şėŧůṗ ŀőřėɱ⟧"
+      },
+      "ia_settings_routes_org_title": {
+        "en": "3. Existing organization / tenant",
+        "ja": "3. 既存テナント・組織を追加",
+        "qps-ploc": "⟦3. Ėẋïşŧïñɠ őřɠȧñïẑȧŧïőñ / ŧėñȧñŧ ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "ia_settings_routes_org_desc": {
+        "en": "Verify members, configure LLM provider attestations per confidentiality tier, and bind projects.",
+        "ja": "メンバー権限・機密階層ごとの LLM 送信許可・既存プロジェクトの連携状態を確認します。",
+        "qps-ploc": "⟦Ṽėřïƒẏ ɱėɱƀėřş, ƈőñƒïɠůřė ĿĿⱮ ṗřőṽïḓėř ȧŧŧėşŧȧŧïőñş ṗėř ƈőñƒïḓėñŧïȧŀïŧẏ ŧïėř, ȧñḓ ƀïñḓ ṗřőĵėƈŧş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈ⟧"
+      },
+      "ia_settings_routes_org_steps": {
+        "en": "Members → Provider attestation → Authority → Projects",
+        "ja": "メンバー → プロバイダー申告 → 権限委任 → プロジェクト",
+        "qps-ploc": "⟦Ɱėɱƀėřş → Ṗřőṽïḓėř ȧŧŧėşŧȧŧïőñ → Ȧůŧħőřïŧẏ → Ṗřőĵėƈŧş ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "ia_settings_routes_org_cta": {
+        "en": "Review members & authority",
+        "ja": "メンバー・権限を確認",
+        "qps-ploc": "⟦Řėṽïėẇ ɱėɱƀėřş & ȧůŧħőřïŧẏ ŀőřėɱ ïṗ⟧"
+      },
+      "ia_settings_autonomy_loop_title": {
+        "en": "Autonomous loop readiness",
+        "ja": "自律運用ループの準備状況",
+        "qps-ploc": "⟦Ȧůŧőñőɱőůş ŀőőṗ řėȧḓïñėşş ŀőřėɱ ïṗ⟧"
+      },
+      "ia_settings_autonomy_loop_lead": {
+        "en": "Live health of background daemons, active Dot charters, memory delivery, and factory execution.",
+        "ja": "常駐デーモン・Dot チャーター・知識循環・ファクトリー実行の稼働状況をリアルタイムに確認します。",
+        "qps-ploc": "⟦Ŀïṽė ħėȧŀŧħ őƒ ƀȧƈķɠřőůñḓ ḓȧėɱőñş, ȧƈŧïṽė Ḓőŧ ƈħȧřŧėřş, ɱėɱőřẏ ḓėŀïṽėřẏ, ȧñḓ ƒȧƈŧőřẏ ėẋėƈůŧïőñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "ia_settings_autonomy_loop_refresh": {
+        "en": "Refresh status",
+        "ja": "状態を更新",
+        "qps-ploc": "⟦Řėƒřėşħ şŧȧŧůş ŀőřė⟧"
+      },
+      "ia_settings_autonomy_loop_status_ready": {
+        "en": "Ready",
+        "ja": "自律稼働可能",
+        "qps-ploc": "⟦Řėȧḓẏ ŀőř⟧"
+      },
+      "ia_settings_autonomy_loop_status_degraded": {
+        "en": "Attention needed",
+        "ja": "一部注意",
+        "qps-ploc": "⟦Ȧŧŧėñŧïőñ ñėėḓėḓ ŀőřėɱ⟧"
+      },
+      "ia_settings_autonomy_loop_status_blocked": {
+        "en": "Blocked",
+        "ja": "停止・要対応",
+        "qps-ploc": "⟦Ƀŀőƈķėḓ ŀőř⟧"
+      },
+      "ia_settings_autonomy_loop_heartbeats": {
+        "en": "Daemon heartbeats",
+        "ja": "デーモン稼働",
+        "qps-ploc": "⟦Ḓȧėɱőñ ħėȧřŧƀėȧŧş ŀőřėɱ⟧"
+      },
+      "ia_settings_autonomy_loop_dots": {
+        "en": "Dot charters (7d)",
+        "ja": "Dot チャーター (7日)",
+        "qps-ploc": "⟦Ḓőŧ ƈħȧřŧėřş (7ḓ) ŀőřėɱ⟧"
+      },
+      "ia_settings_autonomy_loop_memory": {
+        "en": "Memory loop",
+        "ja": "知識循環ループ",
+        "qps-ploc": "⟦Ɱėɱőřẏ ŀőőṗ ŀőř⟧"
+      },
+      "ia_settings_autonomy_loop_factory": {
+        "en": "Factory readiness",
+        "ja": "ファクトリー準備",
+        "qps-ploc": "⟦Ƒȧƈŧőřẏ řėȧḓïñėşş ŀőřėɱ⟧"
+      },
+      "ia_settings_autonomy_loop_next_check": {
+        "en": "Recommended next check",
+        "ja": "推奨される次の確認",
+        "qps-ploc": "⟦Řėƈőɱɱėñḓėḓ ñėẋŧ ƈħėƈķ ŀőřėɱ ï⟧"
+      },
+      "ia_settings_autonomy_loop_unavailable": {
+        "en": "Could not load autonomous loop readiness.",
+        "ja": "自律運用ループの準備状況を取得できませんでした。",
+        "qps-ploc": "⟦Ƈőůŀḓ ñőŧ ŀőȧḓ ȧůŧőñőɱőůş ŀőőṗ řėȧḓïñėşş. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "ia_settings_checklist_remaining": {
+        "en": "Est. {minutes} min remaining",
+        "ja": "残り目安: 約 {minutes} 分",
+        "qps-ploc": "⟦Ėşŧ. {minutes} ɱïñ řėɱȧïñïñɠ ŀőřėɱ ïṗş⟧"
+      },
+      "ia_settings_reasoning_probe_local": {
+        "en": "Test local Ollama",
+        "ja": "ローカル Ollama 疎通テスト",
+        "qps-ploc": "⟦Ŧėşŧ ŀőƈȧŀ Őŀŀȧɱȧ ŀőřėɱ⟧"
+      },
+      "ia_settings_reasoning_probe_running": {
+        "en": "Testing local Ollama…",
+        "ja": "ローカル Ollama にテスト委任中…",
+        "qps-ploc": "⟦Ŧėşŧïñɠ ŀőƈȧŀ Őŀŀȧɱȧ… ŀőřėɱ ⟧"
+      },
+      "ia_settings_reasoning_probe_passed": {
+        "en": "Local test passed",
+        "ja": "ローカル疎通成功",
+        "qps-ploc": "⟦Ŀőƈȧŀ ŧėşŧ ṗȧşşėḓ ŀőřėɱ⟧"
+      },
+      "ia_settings_reasoning_probe_failed": {
+        "en": "Local test failed",
+        "ja": "ローカル疎通失敗",
+        "qps-ploc": "⟦Ŀőƈȧŀ ŧėşŧ ƒȧïŀėḓ ŀőřėɱ⟧"
+      },
+      "ia_settings_reasoning_egress_link": {
+        "en": "Check provider egress & CLI accounts",
+        "ja": "データ階層別の送信許可・CLI検出を確認",
+        "qps-ploc": "⟦Ƈħėƈķ ṗřőṽïḓėř ėɠřėşş & ƇĿÏ ȧƈƈőůñŧş ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "ia_settings_reasoning_routing_title": {
+        "en": "Task model routing",
+        "ja": "タスクモデル自動ルーティング",
+        "qps-ploc": "⟦Ŧȧşķ ɱőḓėŀ řőůŧïñɠ ŀőřėɱ⟧"
+      },
+      "ia_settings_reasoning_routing_desc": {
+        "en": "Automatic model choices per work phase, refined from verified role outcomes and 1–5 operator ratings within scope.",
+        "ja": "作業フェーズごとの自動モデル割り当てです。スコープ内の検証済み実績と5段階評価に応じて最適化されます。",
+        "qps-ploc": "⟦Ȧůŧőɱȧŧïƈ ɱőḓėŀ ƈħőïƈėş ṗėř ẇőřķ ṗħȧşė, řėƒïñėḓ ƒřőɱ ṽėřïƒïėḓ řőŀė őůŧƈőɱėş ȧñḓ 1–5 őṗėřȧŧőř řȧŧïñɠş ẇïŧħïñ şƈőṗė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ⟧"
+      },
+      "ia_settings_reasoning_routing_feedback": {
+        "en": "Feedback refinement: min gain {gain}, trial every {interval} low-risk tasks",
+        "ja": "評価学習条件: 最小改善幅 {gain} / 低リスク試行間隔 {interval} 回",
+        "qps-ploc": "⟦Ƒėėḓƀȧƈķ řėƒïñėɱėñŧ: ɱïñ ɠȧïñ {gain}, ŧřïȧŀ ėṽėřẏ {interval} ŀőẇ-řïşķ ŧȧşķş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "ia_settings_reasoning_routing_stats_cmd": {
+        "en": "Inspect scoped routing stats & role quality",
+        "ja": "スコープ別のルーティング統計・役割品質を確認",
+        "qps-ploc": "⟦Ïñşṗėƈŧ şƈőṗėḓ řőůŧïñɠ şŧȧŧş & řőŀė ɋůȧŀïŧẏ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "ia_settings_reasoning_routing_feedback_cmd": {
+        "en": "Preview a 1–5 role rating (--dry-run)",
+        "ja": "役割ごとの5段階モデル評価をプレビュー",
+        "qps-ploc": "⟦Ṗřėṽïėẇ ȧ 1–5 řőŀė řȧŧïñɠ (--ḓřẏ-řůñ) ŀőřėɱ ïṗşůɱ ⟧"
       }
     },
     "operator": {

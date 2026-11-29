@@ -50,6 +50,8 @@ describe('module boundary ratchet', () => {
       'libs/core/secure-io.ts -> libs/core/governance/execution-agent-id.ts',
       'libs/core/secure-io.ts -> libs/core/shell/sandbox-policy.ts',
       'libs/core/secure-io.ts -> libs/core/tier-guard.ts',
+      // CLI verb dispatch reaching the registered procedure runner entrypoint.
+      'scripts/cli/cli-command-handlers.ts -> scripts/run_browser_procedure.ts',
     ]);
     expect(report.staleDirectionExceptions).toEqual([]);
   });

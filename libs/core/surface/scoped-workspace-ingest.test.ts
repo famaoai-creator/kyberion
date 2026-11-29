@@ -245,6 +245,7 @@ describe('scoped workspace document intake using the real reader, PII gate and a
       dryRun: true,
     });
     expect(dry.outcome).toBe('would_commit');
+    expect(dry).toHaveProperty('preview_text', 'Preview only.');
     expect(dry).not.toHaveProperty('artifact_id');
     await expect(
       ingest.ingestScopedWorkspaceDocument({
