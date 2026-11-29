@@ -1072,8 +1072,11 @@ export async function recordEvidence(args: {
           heldIds.length === 0 &&
           !ownHold
         ) {
+          const nextStep = autoComplete.blockers?.review_receipt_missing
+            ? `record the review via pnpm mission review-task ${upperId} ${args.taskId} <reviewer-agent-id> (a review task closes only through review-task, never through record-evidence)`
+            : 'write the deliverable / close the listed dependencies, then record-evidence again';
           logger.warn(
-            `task ${args.taskId} not completed — ${autoComplete.reason} | next: write the deliverable / close the listed dependencies, then record-evidence again | mission=${upperId}`
+            `task ${args.taskId} not completed — ${autoComplete.reason} | next: ${nextStep} | mission=${upperId}`
           );
         }
         if (autoComplete.completed) {

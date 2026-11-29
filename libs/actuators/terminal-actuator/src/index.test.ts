@@ -138,6 +138,11 @@ describe('terminal-actuator computer_interaction adapter', () => {
 
     expect(result.status).toBe('created');
     expect(result.sessionId).toBeDefined();
+    // Spawn must disclose that the session is in-process and cannot persist
+    // across separate invocations — an honest 'created', not a false promise.
+    expect(result.persistent).toBe(false);
+    expect(result.session_scope).toBe('process');
+    expect(String(result.note)).toMatch(/envelope|daemon/);
   });
 
   it('lists terminal sessions through the computer_interaction contract', async () => {

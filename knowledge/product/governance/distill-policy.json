@@ -14,9 +14,10 @@
         "response_format": "json_envelope"
       },
       "standard": {
-        "description": "General purpose — validation, summarization",
+        "description": "General purpose — validation, summarization [terminated: gemini-cli retired for individual Code Assist (exit 41); Enterprise may re-enable via profile_overrides]",
         "command": "gemini",
         "adapter": "gemini-cli",
+        "terminated": true,
         "args": [],
         "timeout_ms": 120000,
         "response_format": "json_envelope"
@@ -53,11 +54,12 @@
     },
     "purpose_map": {
       "distill": "heavy",
-      "validate": "standard",
+      "validate": "light",
       "summarize": "light",
-      "classify": "light"
+      "classify": "light",
+      "workflow-reuse": "light"
     },
-    "default_profile": "standard"
+    "default_profile": "light"
   },
   "rules": [
     {

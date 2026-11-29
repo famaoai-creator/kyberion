@@ -777,7 +777,7 @@ function manifestOperationDenial(charter: Charter, action: CharterAction): strin
     return 'manifest entry not granted by this charter';
   const modes = parseRunPrincipalModes(envelope.principal_modes ?? DEFAULT_RUN_PRINCIPAL_MODES);
   if (!modes?.includes(claim.principal_mode))
-    return `run principal '${claim.principal_mode}' not approved for this manifest`;
+    return `run principal '${claim.principal_mode}' not approved for this manifest (approved principals: ${(modes ?? []).join(', ') || 'none'})`;
   return undefined;
 }
 

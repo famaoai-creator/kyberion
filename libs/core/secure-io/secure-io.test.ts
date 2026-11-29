@@ -18,6 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
     fstatSync: vi.fn(actual.fstatSync),
     lstatSync: vi.fn(actual.lstatSync),
     closeSync: vi.fn(actual.closeSync),
+    fsyncSync: vi.fn(actual.fsyncSync),
   };
 });
 import {
@@ -71,6 +72,22 @@ describe('secure-io core', () => {
     safeWriteFile(target, 'atomic replacement bytes');
     expect(String(safeReadFile(target))).toBe('atomic replacement bytes');
     expect(safeReaddir(tmpDir)).toEqual([name]);
+  });
+
+  it('fsyncs a default write and skips fsync for an explicitly non-durable write', () => {
+    const target = path.join(tmpDir, 'metrics.json');
+    const fsync = vi.mocked(fs.fsyncSync);
+
+    fsync.mockClear();
+    safeWriteFile(target, 'durable');
+    expect(fsync).toHaveBeenCalled();
+
+    fsync.mockClear();
+    safeWriteFile(target, 'best effort', { durable: false });
+    expect(fsync).not.toHaveBeenCalled();
+    // Still an atomic replacement: full content, no temp sibling left behind.
+    expect(String(safeReadFile(target))).toBe('best effort');
+    expect(safeReaddir(tmpDir)).toEqual(['metrics.json']);
   });
 
   it('keeps long-name write siblings unique even with a repeated clock and weak random suffix', () => {

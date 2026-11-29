@@ -6,23 +6,23 @@ import { useConciergeI18n } from '../../../lib/use-concierge-i18n';
 import { NeedsYouLink } from '../../../components/needs-you-link';
 import { Button, Callout, Select, SettingRow, SettingsGroup, Badge } from '@agent/shared-ui';
 import { FormScope, asText, type SettingsTranslate } from './form-scope';
+import {
+  AutonomyProfileCard,
+  type AutonomyProfileSummary,
+  type AutonomyRuleSummary,
+} from './AutonomyProfileCard';
 
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
-type ApprovalRule = {
-  id: string;
-  intent_ids: string[];
-  decision_types: string[];
-  min_assurance: string;
-};
 type Member = {
   member_id: string;
   display_name: string;
   external_identities: { issuer: string; subject: string; email?: string }[];
 };
 type Overview = {
-  approval_rules: ApprovalRule[];
+  approval_rules: AutonomyRuleSummary[];
+  autonomy_profile?: AutonomyProfileSummary | null;
   members: Member[];
   current_identity: { issuer: string; subject: string; email?: string } | null;
   viewer_member_id: string | null;
@@ -32,8 +32,11 @@ function readOverview(value: unknown): Overview | null {
   if (!record(value) || value.ok !== true) return null;
   return {
     approval_rules: Array.isArray(value.approval_rules)
-      ? (value.approval_rules as ApprovalRule[])
+      ? (value.approval_rules as AutonomyRuleSummary[])
       : [],
+    autonomy_profile: record(value.autonomy_profile)
+      ? (value.autonomy_profile as unknown as AutonomyProfileSummary)
+      : null,
     members: Array.isArray(value.members) ? (value.members as Member[]) : [],
     current_identity: record(value.current_identity)
       ? (value.current_identity as Overview['current_identity'])
@@ -42,7 +45,19 @@ function readOverview(value: unknown): Overview | null {
   };
 }
 
-export function GovernanceSection({ t }: { t: SettingsTranslate }) {
+const TIER_BADGE_TONE: Record<'auto' | 'notify' | 'approve', 'success' | 'warning' | 'danger'> = {
+  auto: 'success',
+  notify: 'warning',
+  approve: 'danger',
+};
+
+export function GovernanceSection({
+  t,
+  selectedTenant,
+}: {
+  t: SettingsTranslate;
+  selectedTenant?: string;
+}) {
   const { locale } = useConciergeI18n();
   const [data, setData] = React.useState<Overview | null>(null);
   const [linkMember, setLinkMember] = React.useState('');
@@ -52,12 +67,15 @@ export function GovernanceSection({ t }: { t: SettingsTranslate }) {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/governance-overview', { cache: 'no-store' });
+      const url = selectedTenant
+        ? `/api/governance-overview?tenant=${encodeURIComponent(selectedTenant)}`
+        : '/api/governance-overview';
+      const res = await fetch(url, { cache: 'no-store' });
       setData(readOverview(await res.json().catch(() => null)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [selectedTenant]);
 
   React.useEffect(() => {
     void load();
@@ -106,6 +124,10 @@ export function GovernanceSection({ t }: { t: SettingsTranslate }) {
         <NeedsYouLink reason="approval" locale={locale} />
       </div>
 
+      {data.autonomy_profile ? (
+        <AutonomyProfileCard profile={data.autonomy_profile} rules={data.approval_rules} t={t} />
+      ) : null}
+
       <div className="settings-row-block">
         <h4>{t('governance.rules_title')}</h4>
         {ruleGroups.map((group) => (
@@ -116,7 +138,16 @@ export function GovernanceSection({ t }: { t: SettingsTranslate }) {
             <ul>
               {group.rules.map((rule) => (
                 <li key={rule.id} className="kb-text">
-                  <code>{rule.id}</code>
+                  <code>{rule.id}</code>{' '}
+                  {rule.effective_tier ? (
+                    <Badge
+                      label={t(`governance.tier_${rule.effective_tier}`)}
+                      tone={TIER_BADGE_TONE[rule.effective_tier]}
+                    />
+                  ) : null}{' '}
+                  {rule.hard_gate ? (
+                    <Badge label={t('governance.hard_gate_badge')} tone="danger" />
+                  ) : null}{' '}
                   {rule.min_assurance !== 'A1' && (
                     <Badge label={rule.min_assurance} tone="warning" />
                   )}{' '}

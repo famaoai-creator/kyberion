@@ -1,7 +1,7 @@
 ---
 title: Agent-facing actuator discovery and usage
 tags: [actuator, agent, browser-use, computer-use, discovery, cli]
-last_updated: 2026-10-26
+last_updated: 2026-11-29
 role_affinity: [implementer, operator, worker]
 phase_affinity: [alignment, execution]
 ---
@@ -39,6 +39,75 @@ user utterance, and the shape projects to `task_session`. Single ops reach the
 runtime through the routes above, all of which wrap a discovery-only op into
 the same one-step pipeline envelope production executes.
 
+## Boundaries that ask for a human (agent sessions)
+
+Verified by dogfooding on 2026-11-28 (report:
+[playground-usability-dogfood-report](./playground-usability-dogfood-report.md)).
+An agent session has `humanPresence: false` — anything needing a human decision
+fails closed with `[HUMAN_REQUIRED]`. The working exits:
+
+| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too                                    |
+| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free                                                                                                                                                                     |
+| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only** unless the request was opened with `--allow-unattended` (`pnpm playground -- --emit-adf <s> --request-trust --allow-unattended` opens one covering workers), or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip entirely |
+| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                                                   |
+
+The traps, all now handled:
+
+- **Approval-gated steps record under `--record`** — a run stopped at the
+  approval boundary (`[HUMAN_REQUIRED]` etc.) still appends the step marked
+  `gated` (params as-authored, never executed), and `--emit-adf` flags them as
+  `_gated_ops` in the draft. This closes the chicken-and-egg where an egress
+  ADF could never be assembled inside an agent session. `--record` under
+  `--check`/`--dry-run` records nothing (the op never runs) — the result
+  carries a `record_skipped` note instead of silently dropping the flag, and
+  a failed live run carries the same note (a proven-broken step is never
+  recorded into a draft).
+  `--sessions` lists a corrupt session file as `UNREADABLE` rather than
+  hiding it, and `--show` on one reports the file as unreadable instead of
+  misreading it as empty (`--record <name> --reset` repairs it).
+- **Secrets never rest in a session file** — param values under secret-named
+  keys (`pass|secret|token|otp|credential|api_key|private_key|cookie|
+authorization`, case-insensitive) are stored as `{{key}}` placeholders at
+  record time, and `--show`/`--drop-last` mask them at display — including
+  sessions recorded before the masking existed. `--emit-adf` output is
+  unchanged: the same placeholders land in `adf.parameters`.
+- **No flag is silently inert or swallowed** — an inspection verb
+  (`--sessions`, `--show`, `--emit-adf`, `--list`, `--describe`) combined with
+  a session-write or execution flag (`--record`, `--reset`, `--drop-last`,
+  `--actuator`, `--op`, `--params`) fails fast naming the inert flag, as does
+  `--emit-adf` combined with `--check`/`--dry-run` (emit writes regardless —
+  the do-not-execute signal cannot ride through). The emit-only flags
+  (`--name`, `--out`, `--allow-unattended`; `--request-trust` already
+  demanded `--emit-adf`) under an execution run fail the same way. An
+  unrecognized flag is rejected outright with a did-you-mean hint (a typo'd
+  `--check` once degraded a do-not-execute intent into a live run);
+  `--delegated-trust` is recognized but belongs to `pnpm pipeline` and says
+  so. Argument shape is checked too: stray positional args error
+  (`flags take --key <value> form`), empty values name the flag, and a flag
+  given twice with different values errors rather than last-winning
+  silently; GNU `--flag=value` is accepted. Session writes are held to the
+  same contract: `--reset`/`--drop-last` refuse to run under
+  `--check`/`--dry-run` (a do-not-execute flag cannot ride through a write),
+  and `--check` with `--dry-run` errors as contradictory preview modes. Bare
+  `--search` errors naming `--list` as its companion.
+- **Non-TTY stdin never hangs** — piped input where the interactive wizard
+  would run (bare invocation, or `--actuator` without `--op`) errors instead
+  of stalling on a menu no one can answer: pass `--actuator`/`--op`
+  explicitly or use `--list`.
+- **`terminal-actuator` PTY sessions are per-invocation** — `spawn` returns
+  `persistent: false` / `session_scope: 'process'`: the session lives in the
+  child process that ran the op and dies with it, so a separate `poll`/`write`
+  call cannot reach it. Drive spawn/poll/write as steps inside one pipeline
+  envelope, or use `pnpm terminal <action>` (the daemon-backed client keeps
+  sessions across calls).
+- **`--emit-adf --request-trust` opens an attended-bound request by default** —
+  an agent following the printed card runs into the runner-binding denial after
+  the human approves. Pass `--allow-unattended` so the request covers workers
+  (`UNATTENDED RUNS ENABLED` on the request), or take the `--delegated-trust`
+  route when a charter already delegates `pipeline_trust_grant`.
+
 ## Discover without execution
 
 ```sh
@@ -48,7 +117,20 @@ pnpm playground -- --actuator agent-actuator --op snapshot --describe --json
 ```
 
 `--list` optionally filters by actuator, exact `--op`, or case-insensitive
-`--search` over actuator/operation names. `--describe` requires actuator and op.
+`--search` over actuator/operation names **and descriptions** — intent words
+that appear in an actuator's manifest description (e.g. `diagnostics` →
+system-actuator) reach it. `--describe` requires actuator and op.
+
+**`--search` also routes across surfaces.** When `--search` is present the
+result carries `commands` (matching `pnpm kyberion` verbs, resolved from the
+cli-commands registry with English descriptions) and `pipelines` (existing
+`pipelines/` definitions — run via `pnpm pipeline --input pipelines/<file>` —
+plus parameterized `pipeline-templates/` with a README hint) alongside
+`actuators`. "I want to X" therefore gets one answer naming every surface
+that can do X; keys are always present when `--search` is used and empty
+arrays mean that surface had no match. Command descriptions are resolved in
+English, so English terms match the command registry most reliably.
+
 Both are read-only, noninteractive and never invoke a handler or build actuators.
 The list shows operation names and kinds; description shows catalog schemas,
 examples and forwarding/deprecation metadata when present.

@@ -470,6 +470,13 @@ remain intact. Isolation is a bounded resource mitigation, not proof of a unique
 Keep the commands, checks, baselines, default six workers and per-gate deadlines
 unchanged; validate isolated costs and the complete selected set after a change.
 
+CI's integration and scripts shards pass `--skip-gate-tests`. It excludes
+exact files that a PR-scope gate runs through Vitest. Keep those shards paired
+with PR-scope validation on every event and leave local suite runs unfiltered.
+The module-boundary scanner reuses regular-file checks within each scan across
+its static and runtime graphs and dynamic-edge report. Start each scan with a
+fresh cache so the next run sees repository changes.
+
 A gate that times out on busy runs:
 
 1. Time it alone and under the concurrent run, and profile it (`node --cpu-prof`). Make it faster
@@ -716,6 +723,17 @@ This covers directories and top-level `*.jsonl` / `*.json` files.
 - An unexpected failure of the customer-facing verbs is audited with a reason code (`diagnosticCode`, never the token or the message); the customer room logs that code as a warning and never forwards it.
 - The room spawns the facade with `facadeChildEnv` only (exec allowlist, ambient role / persona / sudo / mission keys blanked, `SYSTEM_ROLE` cleared, `KYBERION_TENANT`, `KYBERION_ROOT`); `--dir` is accepted only in test runs.
 - Regression gates: `scripts/customer/customer_decision.test.ts` (fault injection after the ledger and after the receipt, then status / retry repair; deal-note role and failure; coded traces; `--dir` gating), `presence/displays/customer-room/src/server/facade.integration.test.ts` (concurrent built-facade respond children: no lost decision, unique ids, one receipt per double submit; child env), `libs/core/customer-decision/store.test.ts` (lock exclusivity, journal records).
+
+### Hot paths: parse once, probe concurrently, fsync only what must survive
+
+Baseline-check and mission start grew slow enough that CI `golden` / `registration-tests` timed out and load-sensitive tests flaked (profiled 2026-11-29, MSN-PERF-HOTPATH-20261129). Each cause was work repeated per call that only needs doing once per input:
+
+- **Governed policy reads**: `tier-guard` parses `security-policy.json` once per distinct file text (still read each call, so edits apply immediately; an unparseable file is never cached and keeps failing closed; the cached object is deep-frozen). Do not add a policy reader that re-parses per decision.
+- **Per-call construction**: build `Intl.DateTimeFormat` (and similar costly objects) once per key — `cron-utils` reuses one formatter per timezone, because missed-occurrence scans evaluate every minute of a week. Look-ups by name go through an index (`foundation/env.ts` `entryByName`), not a linear `find` per call.
+- **Provider CLI probes**: callers that can await use `loadProviderCapabilityRegistryAsync`, which runs the independent version / auth / sandbox probes concurrently and feeds the unchanged synchronous verdict logic. Never retry a prefetched probe that failed.
+- **Repeated hashing**: one inspection that hashes the same inputs several times memoizes by stat identity (inode, size, mtime, ctime — `check_stale_dist.ts` `hashFile`), never by mtime alone.
+- **Durability**: `safeWriteFile` fsyncs the file and its directory by default. Pass `{ durable: false }` only for re-derivable, best-effort data such as counters and metrics (`writer-lease-metrics.json`); state, leases, journals and receipts stay durable. The write stays atomic either way.
+- Regression gates: `libs/core/pipeline/cron-utils.catchup.test.ts` (one formatter per timezone), `libs/core/tier-guard/tier-guard-policy-corruption.test.ts` (no mixed policy versions, corrupt policy fails closed), `libs/core/provider/provider-capability-registry.test.ts` (concurrent probes match sync verdicts; failed probe not retried), `scripts/check/check_stale_dist.test.ts` (same-size edit with restored mtime is re-hashed), `libs/core/secure-io/secure-io.test.ts` (non-durable write skips fsync and stays atomic). Measure with `node --cpu-prof` before and after; never raise a gate timeout to absorb the cost.
 
 ## §3 Daemons and child processes
 

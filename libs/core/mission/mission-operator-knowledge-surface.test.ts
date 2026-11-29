@@ -7,15 +7,22 @@ import { loadKnowledgeUsageAggregate } from '../knowledge/knowledge-feedback-loo
 import { knowledgeTextSha256 } from '../knowledge/knowledge-delivery-snapshot.js';
 import {
   printPromotedKnowledgeForActiveMission,
+  printPromotedKnowledgeForTask,
+  printVolatileWorkingMemory,
   recordOperatorKnowledgeUsage,
   surfacePromotedKnowledgeForOperator,
 } from './mission-operator-knowledge-surface.js';
 import { loadState } from './mission-state.js';
+import { findMissionPath } from '../path-resolver.js';
 import { inspectInstalledPersonalRuntime } from '../organization/personal-runtime-identity.js';
 import { detectAgentExecutionContext } from '../agent/agent-execution-context.js';
 import { findRelevantPromotedKnowledge } from '../knowledge/promoted-knowledge-retrieval.js';
 
 vi.mock('./mission-state.js', () => ({ loadState: vi.fn() }));
+vi.mock('../path-resolver.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../path-resolver.js')>();
+  return { ...actual, findMissionPath: vi.fn(actual.findMissionPath) };
+});
 vi.mock('../organization/personal-runtime-identity.js', () => ({
   inspectInstalledPersonalRuntime: vi.fn(),
 }));
@@ -97,6 +104,109 @@ describe('surfacePromotedKnowledgeForOperator', () => {
       rootDir: empty,
     });
     expect(lines).toEqual([]);
+  });
+});
+
+describe('printPromotedKnowledgeForTask', () => {
+  it('emits promoted hints on the completed-task vocabulary for an active public mission', async () => {
+    vi.mocked(loadState).mockReturnValue({
+      tier: 'public',
+      status: 'active',
+    } as ReturnType<typeof loadState>);
+    vi.mocked(findRelevantPromotedKnowledge).mockResolvedValueOnce([
+      {
+        path: 'knowledge/public/common/wisdom/generated/mem-task-hint.md',
+        title: 'Task-level hint',
+        excerpt: 'Relevant to the completing task.',
+        tags: [],
+        score: 0.9,
+      },
+    ]);
+    const emit = vi.fn();
+    await printPromotedKnowledgeForTask('MSN-TEST-TASK-HINT', 'execution-implement', emit);
+    expect(emit).toHaveBeenCalledWith(expect.stringContaining('mem-task-hint'));
+    expect(vi.mocked(findRelevantPromotedKnowledge).mock.calls[0]?.[0]?.topic).toContain(
+      'execution-implement'
+    );
+  });
+
+  it('emits nothing for a finished or unknown mission', async () => {
+    vi.mocked(loadState).mockReturnValue({
+      tier: 'public',
+      status: 'archived',
+    } as ReturnType<typeof loadState>);
+    const emit = vi.fn();
+    await printPromotedKnowledgeForTask('MSN-TEST-DONE', 'execution-implement', emit);
+    expect(emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('printVolatileWorkingMemory', () => {
+  it('emits the NOW face sections and MEMORY bullets for a mission with real content', () => {
+    const missionDir = pathResolver.sharedTmp(`volatile-face-${randomUUID()}`);
+    roots.push(missionDir);
+    io.safeWriteFile(
+      path.join(missionDir, 'NOW.md'),
+      [
+        '# NOW',
+        '',
+        '> Updated: 2026-11-29T00:00:00Z',
+        '',
+        '## Current Focus',
+        '',
+        'Finish the ctx-management REQ-4 wiring',
+        '',
+        '## Next Action',
+        '',
+        'Run the verify phase',
+        '',
+        '## Context',
+        '',
+        'Two face files carry continuity state',
+        '',
+      ].join('\n')
+    );
+    io.safeWriteFile(
+      path.join(missionDir, 'MEMORY.md'),
+      [
+        '# Working Memory',
+        '',
+        '## Decisions',
+        '',
+        '- Chose deterministic handoff over LLM summary',
+        '- Session counters stay in runtime/session-length',
+        '',
+      ].join('\n')
+    );
+    vi.mocked(findMissionPath).mockReturnValueOnce(missionDir);
+    const emit = vi.fn();
+    printVolatileWorkingMemory('msn-fixture-volatile', emit);
+    const out = emit.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(out).toContain('NOW / Current Focus: Finish the ctx-management REQ-4 wiring');
+    expect(out).toContain('NOW / Next Action: Run the verify phase');
+    expect(out).toContain('MEMORY: Chose deterministic handoff over LLM summary');
+    expect(out).toContain('MSN-FIXTURE-VOLATILE');
+  });
+
+  it('stays silent for template-only faces and for an unresolvable mission', () => {
+    const missionDir = pathResolver.sharedTmp(`volatile-empty-${randomUUID()}`);
+    roots.push(missionDir);
+    io.safeWriteFile(
+      path.join(missionDir, 'NOW.md'),
+      '# NOW\n\n## Current Focus\n\n## Next Action\n\n## Context\n\n'
+    );
+    io.safeWriteFile(
+      path.join(missionDir, 'MEMORY.md'),
+      '# Working Memory\n\n## Action Items\n\n## Decisions\n\n'
+    );
+    vi.mocked(findMissionPath).mockReturnValueOnce(missionDir);
+    const emit = vi.fn();
+    printVolatileWorkingMemory('MSN-FIXTURE-EMPTY', emit);
+    expect(emit).not.toHaveBeenCalled();
+
+    vi.mocked(findMissionPath).mockReturnValueOnce(null);
+    printVolatileWorkingMemory('MSN-FIXTURE-MISSING', emit);
+    expect(emit).not.toHaveBeenCalled();
   });
 });
 

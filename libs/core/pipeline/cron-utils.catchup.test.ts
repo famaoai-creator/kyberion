@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { hasMissedCronOccurrence, sameZonedMinute, matchesCron } from './cron-utils.js';
 
 /**
@@ -75,5 +75,32 @@ describe('sameZonedMinute', () => {
     expect(
       sameZonedMinute(new Date('2026-08-10T03:00:59Z'), new Date('2026-08-10T03:01:00Z'))
     ).toBe(false);
+  });
+});
+
+describe('zoned cron evaluation cost', () => {
+  it('reuses one formatter per timezone across a week-long missed-occurrence scan', () => {
+    const OriginalFormat = Intl.DateTimeFormat;
+    const constructed = vi.fn();
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (
+      ...args: ConstructorParameters<typeof Intl.DateTimeFormat>
+    ) {
+      constructed();
+      return new OriginalFormat(...args);
+    } as unknown as typeof Intl.DateTimeFormat);
+    try {
+      // Weekly Sunday 23:59 in a zone this suite does not otherwise use, so no
+      // cached formatter exists yet; the scan walks back ~a week minute by minute.
+      const missed = hasMissedCronOccurrence(
+        '59 23 * * 0',
+        new Date('2026-11-01T00:00:00Z'),
+        new Date('2026-11-14T12:00:00Z'),
+        'Pacific/Chatham'
+      );
+      expect(missed).toBe(true);
+      expect(constructed).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

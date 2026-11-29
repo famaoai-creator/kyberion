@@ -4,7 +4,7 @@ category: Orchestration
 tags: [actuator, playground, collaboration, adf, pipeline-promote, procedure, trust]
 importance: 8
 author: Kyberion
-last_updated: 2026-11-25
+last_updated: 2026-11-29
 role_affinity: [ecosystem_architect, mission_controller, operator, researcher]
 phase_affinity: [alignment, execution, review]
 ---
@@ -324,6 +324,12 @@ declared channels so context-patch returns become rare. `actionInput` stays.
   verbatim.
 - super-nerve `system:shell` execs `zsh -lc` directly, bypassing the
   typed-op/approval machinery it otherwise enforces.
+- `working-memory-actuator` ops do not validate their `params` — fields
+  passed outside `params` are silently dropped, missing `scope` defaults to
+  `global`, and e.g. `set-now` still writes a NOW.md (empty sections, wrong
+  volatile dir) and returns success. Always nest fields under `params` and
+  pass `scope` + `scope_ref` explicitly; verify the written path in the
+  result before assuming the op landed (found 2026-11-29, unfixed).
 
 ## 7. Failure map (where this flow used to stall)
 

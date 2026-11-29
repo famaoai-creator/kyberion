@@ -207,6 +207,10 @@ describe('openRunManifestSession', () => {
     expect(session.admitting).toBe(false);
     expect(session.message).toContain('0/3 external steps pre-approved');
     expect(session.message).toContain('principal unattended (no terminal present) is NOT approved');
+    // The diagnostic names why: an approval exists but binds to a different
+    // runner — and what an agent can do about it.
+    expect(session.message).toContain('bound to a different runner');
+    expect(session.message).toContain('| next:');
   });
 
   it('runs a terminal member who is not the approving owner unattended', () => {

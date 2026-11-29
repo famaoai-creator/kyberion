@@ -220,6 +220,13 @@ export interface SafeWriteOptions {
   encoding?: BufferEncoding;
   mode?: number;
   flag?: string;
+  /**
+   * Default `true`: fsync the file and its directory so the write survives a
+   * crash. Pass `false` only for re-derivable, best-effort data (metrics,
+   * counters) where losing the latest write on power loss is acceptable; the
+   * replacement stays atomic (temp file + rename) either way.
+   */
+  durable?: boolean;
   __sudo?: string;
 }
 
@@ -756,14 +763,14 @@ export function safeWriteFile(
       fd = fs.openSync(tempPath, 'wx', options.mode ?? 0o666);
       assertTempInCheckedDir(checked, tempPath, fd);
       fs.writeFileSync(fd, data, { encoding: options.encoding });
-      fs.fsyncSync(fd);
+      if (options.durable !== false) fs.fsyncSync(fd);
       fs.closeSync(fd);
       fd = null;
       if (options.createOnly) {
         fs.linkSync(tempPath, target);
         fs.unlinkSync(tempPath);
       } else fs.renameSync(tempPath, target);
-      fsyncParentDir(path.dirname(target));
+      if (options.durable !== false) fsyncParentDir(path.dirname(target));
     } catch (atomicErr) {
       if (fd !== null)
         try {
