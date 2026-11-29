@@ -336,6 +336,34 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
     'open-artifact': async (ctx) => {
       const { firstArg, restArgs } = ctx;
 
+      if (firstArg === '--id') {
+        const [id, ...flags] = restArgs;
+        if (
+          !id ||
+          id.startsWith('-') ||
+          flags.some((flag) => flag !== '--reveal') ||
+          flags.length > 1
+        ) {
+          throw new Error('Usage: pnpm kyberion open-artifact --id ARTIFACT_ID [--reveal]');
+        }
+        const { resolveScopedArtifactLocator } = await import('../lib/scoped-artifact-locator.js');
+        const { assertSafeRepositoryPath, safeLstat, validateFileSize } =
+          await import('@agent/core/secure-io');
+        const { file } = resolveScopedArtifactLocator(id);
+        const target = assertSafeRepositoryPath(file, {
+          allowMissingLeaf: false,
+          allowSymlinkLeaf: false,
+        });
+        if (!safeLstat(target).isFile())
+          throw new Error('Artifact result requires a regular local file');
+        const reveal = hasCliFlag(flags, '--reveal');
+        // The default viewer reads the file. Check content-read authorization
+        // without loading a potentially large artifact into the CLI.
+        if (!reveal) validateFileSize(target, Infinity);
+        await openArtifact(target, reveal);
+        return;
+      }
+
       if (!firstArg) {
         throw new Error(
           'Missing artifact path. Try `pnpm kyberion open-artifact active/shared/tmp/media/proposal-delivery-run-demo.pptx`.'
