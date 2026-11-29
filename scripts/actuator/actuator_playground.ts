@@ -139,16 +139,57 @@ function question(query: string): Promise<string> {
   });
 }
 
-function parseCliArgs(args: string[]) {
-  const parsed: Record<string, string> = {};
+interface ParsedCliArgs {
+  flags: Record<string, string>;
+  positionals: string[];
+  /** Keys set twice with different values — a silently-overridden intent. */
+  duplicates: { key: string; values: [string, string] }[];
+  /** Keys bound to '' — an empty value carries no intent for any flag here. */
+  emptyValues: string[];
+}
+
+/**
+ * GNU-shaped parsing: `--key value` and `--key=value` both bind; a bare `--`
+ * ends flag parsing; everything else is a positional we refuse to drop
+ * silently. `-h` is the only short flag (handled by the help branch).
+ */
+function parseCliArgs(args: string[]): ParsedCliArgs {
+  const flags: Record<string, string> = {};
+  const positionals: string[] = [];
+  const duplicates: { key: string; values: [string, string] }[] = [];
+  const emptyValues: string[] = [];
+  const bind = (key: string, value: string) => {
+    if (flags[key] !== undefined && flags[key] !== value)
+      duplicates.push({ key, values: [flags[key]!, value] });
+    flags[key] = value;
+    if (value === '') emptyValues.push(key);
+  };
   for (let i = 0; i < args.length; i++) {
-    if (args[i].startsWith('--')) {
-      const key = args[i].substring(2);
-      const value = args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : 'true';
-      parsed[key] = value;
+    const token = args[i]!;
+    if (token === '--') {
+      positionals.push(...args.slice(i + 1).filter((t) => t !== '-h'));
+      break;
+    }
+    if (token === '-h') continue;
+    if (!token.startsWith('--')) {
+      positionals.push(token);
+      continue;
+    }
+    const body = token.substring(2);
+    const eq = body.indexOf('=');
+    if (eq !== -1) {
+      bind(body.substring(0, eq), body.substring(eq + 1));
+      continue;
+    }
+    const next = args[i + 1];
+    if (next !== undefined && !next.startsWith('--')) {
+      bind(body, next);
+      i++;
+    } else {
+      bind(body, 'true');
     }
   }
-  return parsed;
+  return { flags, positionals, duplicates, emptyValues };
 }
 
 function tryCoerceValue(val: string): any {
@@ -1238,7 +1279,33 @@ export async function runPlayground(
   args: string[],
   options: PlaygroundRunOptions = {}
 ): Promise<Record<string, unknown> | undefined> {
-  const cliParams = parseCliArgs(args);
+  const { flags: cliParams, positionals, duplicates, emptyValues } = parseCliArgs(args);
+  // Arg-shape errors report before flag-vocabulary errors: a stray token, an
+  // empty value, or an overridden flag is a dropped intent either way.
+  if (emptyValues.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${emptyValues.map((k) => `--${k}`).join(', ')} given an empty value — pass a non-empty value or omit the flag.`
+    );
+  }
+  if (duplicates.length > 0) {
+    rl.close();
+    const rendered = duplicates
+      .map(
+        (d) =>
+          `--${d.key} given more than once with different values ('${d.values[0]}', '${d.values[1]}')`
+      )
+      .join('; ');
+    throw new ScriptExitError(1, `${rendered} — keep one.`);
+  }
+  if (positionals.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `unexpected argument(s): ${positionals.join(', ')} — flags take --key <value> form (see --help).`
+    );
+  }
   // parseCliArgs accepts any `--key`; an unknown one rides through silently
   // (a typo'd safety flag once degraded a check intent into a live run).
   const unknownFlags = unknownPlaygroundFlags(cliParams);

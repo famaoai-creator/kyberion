@@ -72,11 +72,15 @@ The traps, all now handled:
   `--emit-adf` combined with `--check`/`--dry-run` (emit writes regardless —
   the do-not-execute signal cannot ride through). The emit-only flags
   (`--name`, `--out`, `--allow-unattended`; `--request-trust` already
-  demanded `--emit-adf`) under an execution run fail the same way. An unrecognized flag is rejected outright
-  with a did-you-mean hint (a typo'd `--check` once degraded a do-not-execute
-  intent into a live run); `--delegated-trust` is recognized but belongs to
-  `pnpm pipeline` and says so. Bare `--search` errors naming `--list` as its
-  companion.
+  demanded `--emit-adf`) under an execution run fail the same way. An
+  unrecognized flag is rejected outright with a did-you-mean hint (a typo'd
+  `--check` once degraded a do-not-execute intent into a live run);
+  `--delegated-trust` is recognized but belongs to `pnpm pipeline` and says
+  so. Argument shape is checked too: stray positional args error
+  (`flags take --key <value> form`), empty values name the flag, and a flag
+  given twice with different values errors rather than last-winning
+  silently; GNU `--flag=value` is accepted. Bare `--search` errors naming
+  `--list` as its companion.
 - **Non-TTY stdin never hangs** — piped input where the interactive wizard
   would run (bare invocation, or `--actuator` without `--op`) errors instead
   of stalling on a menu no one can answer: pass `--actuator`/`--op`

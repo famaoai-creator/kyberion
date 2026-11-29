@@ -386,6 +386,72 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     ).rejects.toThrow('Interactive mode needs a terminal — pass --op explicitly');
   });
 
+  it('rejects stray positional args instead of silently dropping them', async () => {
+    const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    await expect(
+      runPlayground(
+        [
+          '--actuator',
+          'file-actuator',
+          '--op',
+          'read',
+          '--params',
+          '{"path":"package.json"}',
+          'stray-typo',
+        ],
+        { json: true, executeActuator }
+      )
+    ).rejects.toThrow('unexpected argument(s): stray-typo');
+    expect(executeActuator).not.toHaveBeenCalled();
+    // A token after a bare `--` separator is positional too.
+    await expect(runPlayground(['--list', '--', 'extra'], { json: true })).rejects.toThrow(
+      'unexpected argument(s): extra'
+    );
+  });
+
+  it('rejects empty-string flag values naming the flag, not a phantom "true"', async () => {
+    // Before: `--actuator ''` bound 'true' and errored "Unknown --actuator
+    // 'true'" — the error misreported the rejected input.
+    await expect(runPlayground(['--actuator', '', '--op', 'read'], { json: true })).rejects.toThrow(
+      '--actuator given an empty value'
+    );
+    // `--flag=` form hits the same guard.
+    await expect(runPlayground(['--list', '--search='], { json: true })).rejects.toThrow(
+      '--search given an empty value'
+    );
+  });
+
+  it('accepts GNU --flag=value syntax', async () => {
+    const result = await runPlayground(['--list', '--search=browser', '--json'], { json: true });
+    expect(result?.actuators).toEqual(
+      expect.arrayContaining([expect.objectContaining({ actuator_id: 'browser-actuator' })])
+    );
+  });
+
+  it('rejects a flag given twice with different values', async () => {
+    const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    await expect(
+      runPlayground(
+        [
+          '--actuator',
+          'file-actuator',
+          '--op',
+          'read',
+          '--op',
+          'stat',
+          '--params',
+          '{"path":"package.json"}',
+        ],
+        { json: true, executeActuator }
+      )
+    ).rejects.toThrow("--op given more than once with different values ('read', 'stat')");
+    expect(executeActuator).not.toHaveBeenCalled();
+    // Same-value repeats are idempotent, not conflicts.
+    await expect(
+      runPlayground(['--list', '--search', 'browser', '--search', 'browser'], { json: true })
+    ).resolves.toBeDefined();
+  });
+
   it('matches --search against description text, not only ids and op names', async () => {
     // 'diagnostics' appears in system-actuator's manifest description, not in
     // any op name — before this fix the search returned zero actuators.
