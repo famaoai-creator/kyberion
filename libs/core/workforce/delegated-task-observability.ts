@@ -46,7 +46,7 @@ import {
   normalizeDelegationTenant as normalizeTenant,
   safeDelegationLeafId as safeLeafId,
 } from './delegation-store-partition.js';
-import { appendJsonLine } from '../foundation/json.js';
+import { getFoundationIo } from '../foundation/io.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { spawnManagedProcess, type ManagedProcessHandle } from '../tool/managed-process.js';
 import {
@@ -310,8 +310,9 @@ function writeObservabilityLeaf(filePath: string, serialized: string): void {
 }
 
 function appendTrace(record: DelegatedTaskTrace): void {
+  const serialized = `${JSON.stringify(record)}\n`;
   const leaf = tracePathFor(normalizeTenant(record.tenant_slug));
-  withDelegationHostLeafIo(leaf, () => appendJsonLine(leaf, record));
+  withDelegationHostLeafIo(leaf, () => getFoundationIo().appendFile(leaf, serialized));
 }
 
 const DELEGATED_TASK_RECORD_SCHEMA_PATH = pathResolver.knowledge(
