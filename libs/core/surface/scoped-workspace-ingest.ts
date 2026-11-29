@@ -104,7 +104,12 @@ export async function ingestScopedWorkspaceDocument(
     source_sha256: sourceHash,
     ...(selected.operation_id ? { inheritedScope: 'organization' as const } : {}),
   };
-  if (input.dryRun) return { ...common, outcome: 'would_commit' as const };
+  if (input.dryRun)
+    return {
+      ...common,
+      outcome: 'would_commit' as const,
+      preview_text: content.scrubbed_text.slice(0, 512),
+    };
   const written = ports.write({
     scope: {
       ...(selected.tenant_slug ? { tenant: selected.tenant_slug } : {}),

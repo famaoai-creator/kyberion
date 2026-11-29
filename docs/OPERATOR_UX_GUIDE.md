@@ -129,6 +129,10 @@ Use when you want (as the CEO / sovereign):
 - 通常フローから外れた例外の確認
 - 組織・プロジェクトの管理(`/management`)、資料の取込(`/ingest`)、設定(`/settings`: メンバー・SSO・通知・責任チャーター)
 
+Mac で PDF を取り込むには、対象の組織またはプロジェクトを開き、Finder から
+「資料の取込」に PDF を1件ドロップします。プレビューで取り込み先と抽出した本文の
+冒頭を確認し、内容が合っていれば保存します。
+
 The concierge is the executive secretary (`http://127.0.0.1:3050`,
 `presence/displays/concierge`). It never shows execution machinery —
 only decisions and outcomes, in polite language (Japanese or English by locale).

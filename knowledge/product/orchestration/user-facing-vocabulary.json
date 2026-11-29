@@ -16789,9 +16789,14 @@
         "qps-ploc": "⟦Ƈőůŀḓ ñőŧ ṗřėṗȧřė ŧħė ïñŧȧķė ƒőřɱ: {error} ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
       "ingest.drop_hint": {
-        "en": "Drop a document here, or choose a file below.",
-        "ja": "ここに資料をドラッグ&ドロップするか、下のボタンでお選びください。",
-        "qps-ploc": "⟦Ḓřőṗ ȧ ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+        "en": "Drop one document here, or choose a file below.",
+        "ja": "資料を1件ここにドラッグ＆ドロップするか、下のボタンでファイルをお選びください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ħėřė, őř ƈħőőşė ȧ ƒïŀė ƀėŀőẇ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "ingest.single_file_required": {
+        "en": "Drop one document at a time.",
+        "ja": "資料は1件ずつドロップしてください。",
+        "qps-ploc": "⟦Ḓřőṗ őñė ḓőƈůɱėñŧ ȧŧ ȧ ŧïɱė. ŀőřėɱ ïṗş⟧"
       },
       "ingest.choose_file": {
         "en": "Choose a file",

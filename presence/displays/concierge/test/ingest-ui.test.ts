@@ -140,6 +140,39 @@ function mount(
 }
 
 describe('document preview confirmation', () => {
+  it('asks for one file after a multi-file drop and previews a subsequent single file', async () => {
+    const m = mount(async () =>
+      json({
+        ok: true,
+        summary: {
+          dry_run: true,
+          outcome: 'would_commit',
+          tenant: 'alpha',
+          file_name: 'report.txt',
+          preview_text: 'Extracted preview',
+        },
+        message: 'Server result',
+      })
+    );
+    await flush();
+    const report = new File(['synthetic fixture'], 'report.txt');
+    const other = new File(['another fixture'], 'other.txt');
+    const zone = m.q('.ingest-dropzone');
+    act(() => {
+      fireEvent(zone, 'drop', { dataTransfer: { files: [report, other] } });
+    });
+    expect(zone.textContent).toContain('Drop one document at a time.');
+    expect(m.posts).toHaveLength(0);
+
+    act(() => {
+      fireEvent(zone, 'drop', { dataTransfer: { files: [report] } });
+    });
+    expect(zone.textContent).not.toContain('Drop one document at a time.');
+    await m.click('Check the document');
+    expect(m.posts[0].has('dry_run')).toBe(true);
+    expect(m.container.textContent).toContain('Extracted preview');
+  });
+
   it('posts an explicit public project without injecting the active company', async () => {
     const original = window.location.href;
     window.location.href = 'http://localhost/ingest?project_id=public-demo&tier=public';

@@ -89,6 +89,18 @@ executor: `browser:goto` (a page), `system` `activate_application` / `open_path`
 `activate_tab_by_url` (a desktop app, file or tab), `ios` / `android` `launch_app` /
 `open_deep_link` (an app screen). Physical movement (robotics, GPS) does not exist.
 
+On macOS, use `computer_interaction` with `open_path` to open a file in its default
+app or a directory in Finder. Use `reveal_path` to select the file or directory
+in Finder. Both accept a local path, including names with spaces or Japanese
+characters, and use the macOS Launch Services command.
+
+Use `pnpm kyberion system interact ax_runtime_status` to check whether the
+accessibility runtime is available before requesting an app snapshot. A system
+command can return a structured failure receipt and a nonzero exit code together.
+For example, `TOOL_UNAVAILABLE` identifies a missing runtime and includes its
+recovery strategy. After opening or revealing a file, an independent observation
+of the target window is needed to confirm what the user sees.
+
 ## 4. Converse (会話する)
 
 | Need                                     | Use                                                                                                                                                                                                                                                                                                                                              |

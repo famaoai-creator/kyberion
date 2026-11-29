@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { safeExec, safeExecResult } from '../secure-io.js';
 import { activateApplication, toAppleScriptString } from './apple-event-bridge.js';
 import { terminalBridge } from '../shell/terminal-bridge.js';
@@ -464,24 +465,10 @@ const macFileManagerAdapter: FileManagerPlatformAdapter = {
     safeExec('osascript', ['-e', 'tell application "Finder" to empty the trash']);
   },
   revealPath(targetPath) {
-    const script = [
-      'set targetPath to POSIX file "' + toAppleScriptString(targetPath) + '"',
-      'tell application "Finder"',
-      'activate',
-      'reveal targetPath',
-      'end tell',
-    ].join('\n');
-    safeExec('osascript', ['-e', script]);
+    safeExec('/usr/bin/open', ['-R', path.resolve(targetPath)]);
   },
   openPath(targetPath) {
-    const script = [
-      'set targetPath to POSIX file "' + toAppleScriptString(targetPath) + '"',
-      'tell application "Finder"',
-      'activate',
-      'open targetPath',
-      'end tell',
-    ].join('\n');
-    safeExec('osascript', ['-e', script]);
+    safeExec('/usr/bin/open', [path.resolve(targetPath)]);
   },
 };
 
