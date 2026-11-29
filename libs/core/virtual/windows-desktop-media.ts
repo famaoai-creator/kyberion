@@ -10,7 +10,7 @@ export async function runWindowsDesktopScript(
     options.executable ?? 'powershell.exe',
     powerShellStdinArgs(),
     {
-      env: { ...windowsPowerShellEnv(), ...env },
+      env: { ...windowsPowerShellEnv(), ...env, SYSTEM_ROLE: undefined },
       input: '[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)\n' + script,
       timeoutMs: options.timeoutMs ?? 20_000,
       maxOutputMB: options.maxOutputMB ?? 1,
