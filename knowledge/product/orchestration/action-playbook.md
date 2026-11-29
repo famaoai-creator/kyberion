@@ -118,6 +118,8 @@ Use `pnpm kyberion capture --window --app com.apple.finder --list-windows`
 to discover a title. This reads the requested app's Accessibility window list
 without creating an image. An app can report a window even when it is
 currently off-screen and unavailable for capture.
+Run `pnpm kyberion permissions status` to check Accessibility for window
+discovery and Screen Recording for image capture under the current host app.
 
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory
