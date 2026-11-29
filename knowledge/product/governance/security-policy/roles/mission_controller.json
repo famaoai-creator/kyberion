@@ -11,7 +11,10 @@
     "knowledge/confidential/",
     "knowledge/evolution/",
     "knowledge/product/evolution/",
-    "registry.json"
+    "registry.json",
+    "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/",
+    "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/",
+    "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/"
   ],
   "allow_write": [
     "active/missions/",
@@ -29,6 +32,9 @@
     "knowledge/evolution/",
     "knowledge/product/evolution/",
     "vault/private/wisdom/",
-    "registry.json"
+    "registry.json",
+    "active/shared/runtime/model-performance/confidential/${KYBERION_TENANT}/outcomes/",
+    "active/shared/runtime/model-performance/personal/${KYBERION_TENANT}/missions/${MISSION_ID}/outcomes/",
+    "active/shared/runtime/model-performance/personal/shared/missions/${MISSION_ID}/outcomes/"
   ]
 }

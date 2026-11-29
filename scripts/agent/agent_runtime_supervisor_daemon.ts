@@ -1123,7 +1123,8 @@ async function dispatchRequest(
         daemonAgentInflightMap.set(agentId, currentAgentInflight + 1);
 
         try {
-          const text = await askAgentRuntime(
+          const result: { text?: string; served_model?: string } = {};
+          result.text = await askAgentRuntime(
             agentId,
             String(payload.prompt || ''),
             String(payload.requestedBy || 'supervisor_daemon'),
@@ -1132,11 +1133,13 @@ async function dispatchRequest(
               correlationId:
                 typeof payload.correlationId === 'string' ? payload.correlationId : undefined,
               missionId: typeof payload.missionId === 'string' ? payload.missionId : undefined,
-              scope:
-                payload.scope && typeof payload.scope === 'object'
-                  ? (payload.scope as Record<string, unknown>)
-                  : undefined,
+              scope: isRecord(payload.scope) ? payload.scope : undefined,
               taskModelHint: readTaskModelHint(payload.taskModelHint),
+              taskId: typeof payload.taskId === 'string' ? payload.taskId : undefined,
+              teamRole: typeof payload.teamRole === 'string' ? payload.teamRole : undefined,
+              onServedModel: (model) => {
+                result.served_model = model;
+              },
               // SO-05: optional field — tolerant decoding. Older clients that
               // omit model_tier simply get undefined here (no protocol break).
               modelTier:
@@ -1147,11 +1150,7 @@ async function dispatchRequest(
                   : undefined,
             }
           );
-          return {
-            id: request.id,
-            ok: true,
-            result: { text },
-          };
+          return { id: request.id, ok: true, result };
         } finally {
           daemonGlobalInflight = Math.max(0, daemonGlobalInflight - 1);
           daemonAgentInflightMap.set(

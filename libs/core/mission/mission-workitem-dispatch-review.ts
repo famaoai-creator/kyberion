@@ -1,4 +1,8 @@
-import { delegateSubagentTask, getWorkItemTaskId } from './mission-subagent-task.js';
+import {
+  delegateSubagentTask,
+  explicitWorkItemModel,
+  getWorkItemTaskId,
+} from './mission-subagent-task.js';
 export {
   delegateSubagentTask,
   getWorkItemTaskId,
@@ -15,6 +19,7 @@ import { loadMissionStaffingAssignments } from './mission-team-binding.js';
 
 import * as nodePath from 'node:path';
 import type { A2AMessage } from '../mesh/a2a-bridge.js';
+import { readServedModel } from '../workforce/delegation-execution-tracker.js';
 import { extractFencedBlock } from '../foundation/text.js';
 import { getA2ARoute } from '../mesh/a2a-route-port.js';
 import type { AgentExecutionPort } from '../agent/agent-execution-port.js';
@@ -58,12 +63,15 @@ import {
   saveMissionContextPack,
 } from './mission-context-pack.js';
 import {
-  raiseTaskModelHintToTier,
-  resolveTaskModelHint,
+  normalizeTaskModelRisk,
   type TaskModelHint,
 } from '../reasoning/reasoning-model-routing.js';
-import { routeTaskWithJudgment } from '../task/task-routing-judgment.js';
-import { ensureJudgmentBackendsRegistered } from '../reasoning/judgment-provider-bootstrap.js';
+import { getTaskModelHintAssisted } from './mission-workitem-model-routing.js';
+export {
+  getTaskModelHint,
+  getTaskModelHintAssisted,
+  getTeamRole,
+} from './mission-workitem-model-routing.js';
 import { type TaskResultBlock } from '../surface/channel-surface-types.js';
 import { type OperatorInteractionPacket } from '../contracts/operator-interaction-packet.js';
 import {
@@ -196,6 +204,8 @@ export interface MissionWorkItemDispatchRecord {
   executor_agent_id?: string;
   provider?: string;
   model_id?: string;
+  model_id_source?: 'provider_reported';
+  model_evaluation_excluded?: 'clarification' | 'review_unavailable' | 'budget';
   native_subagent?: Record<string, unknown>;
   review_attempt_id?: string;
   review_runtime_id?: string;
@@ -673,80 +683,8 @@ export function getMissionLabel(item: WorkItem): string | undefined {
   return typeof missionId === 'string' && missionId.trim() ? missionId.trim() : undefined;
 }
 
-export function getTeamRole(item: WorkItem): string | undefined {
-  const metadata = item.metadata as Record<string, unknown> | undefined;
-  const teamRole = metadata?.team_role;
-  if (typeof teamRole === 'string' && teamRole.trim()) return teamRole.trim();
-  return undefined;
-}
-
 export function getTaskDescription(item: WorkItem): string {
   return item.title || item.description || item.source_ref || item.item_id;
-}
-
-export function getTaskModelHint(
-  item: WorkItem,
-  phaseKind: 'implement' | 'review' = 'implement',
-  options: { minimumTier?: import('../reasoning/reasoning-level-policy.js').TaskModelTier } = {}
-): TaskModelHint {
-  const metadata = (item.metadata || {}) as Record<string, unknown>;
-  const risk = typeof metadata.risk === 'string' ? metadata.risk : undefined;
-  const estimatedScope =
-    typeof metadata.estimated_scope === 'string' ? metadata.estimated_scope : undefined;
-  const modelId = typeof metadata.model_id === 'string' ? metadata.model_id : undefined;
-  const hint = resolveTaskModelHint({
-    phase_kind: phaseKind,
-    ...(risk ? { risk } : {}),
-    ...(estimatedScope ? { estimated_scope: estimatedScope } : {}),
-    ...(modelId ? { model_id: modelId } : {}),
-  });
-  return options.minimumTier ? raiseTaskModelHintToTier(hint, options.minimumTier) : hint;
-}
-
-/**
- * `getTaskModelHint()` plus a judgment that may narrow the tier.
- *
- * The deterministic hint is the baseline and is never exceeded. A judgment
- * can only move it down, and dispatch's own escalation covers the case where
- * that was wrong — which is why this is the one judgment call site allowed to
- * act without a calibration fit. See `task-routing-judgment.ts`.
- *
- * Registers the judgment providers on first use
- * (`ensureJudgmentBackendsRegistered`): the built-in floor always, and the
- * opt-in providers listed in `KYBERION_JUDGMENT_PROVIDERS`. The floor cannot
- * answer the tier question, so this stays inert until an operator opts a
- * provider in; `KYBERION_TASK_ROUTING_JUDGMENT=off` turns it off even then.
- */
-export async function getTaskModelHintAssisted(
-  item: WorkItem,
-  phaseKind: 'implement' | 'review' = 'implement',
-  scope: { tier?: import('../types.js').TierLevel; tenantSlug?: string } = {}
-): Promise<{ hint: TaskModelHint; baseline: TaskModelHint; downgraded: boolean }> {
-  const metadata = (item.metadata || {}) as Record<string, unknown>;
-  const minimumTier =
-    metadata.routing_minimum_tier === 'small' ||
-    metadata.routing_minimum_tier === 'standard' ||
-    metadata.routing_minimum_tier === 'large'
-      ? (metadata.routing_minimum_tier as import('../reasoning/reasoning-level-policy.js').TaskModelTier)
-      : undefined;
-  const baseline = getTaskModelHint(item, phaseKind, { minimumTier });
-  if (getRegisteredEnvText('KYBERION_TASK_ROUTING_JUDGMENT') === 'off') {
-    return { hint: baseline, baseline, downgraded: false };
-  }
-  ensureJudgmentBackendsRegistered();
-  const result = await routeTaskWithJudgment({
-    task: [item.title, item.description].filter(Boolean).join('\n'),
-    baseline,
-    phaseKind,
-    ...(scope.tier ? { tier: scope.tier } : {}),
-    ...(scope.tenantSlug ? { tenantSlug: scope.tenantSlug } : {}),
-    ...(minimumTier ? { floorTier: minimumTier, requireCalibrated: true } : {}),
-  });
-  return {
-    hint: result.hint,
-    baseline,
-    downgraded: result.source === 'judgment',
-  };
 }
 
 export function isFastTierTaskModelHint(taskModelHint?: TaskModelHint): boolean {
@@ -766,7 +704,10 @@ export function buildFastTierPromptAddendum(taskModelHint?: TaskModelHint): stri
 
 export function isIndependentReviewRequired(item: WorkItem): boolean {
   const metadata = (item.metadata || {}) as Record<string, unknown>;
-  return metadata.risk === 'approval_required' || metadata.risk === 'high_stakes';
+  const risk = normalizeTaskModelRisk(
+    typeof metadata.risk === 'string' ? metadata.risk : undefined
+  );
+  return risk === 'approval_required' || risk === 'high_stakes';
 }
 
 export type WorkItemReviewIndependence = 'self_review' | 'legacy_actor_claim' | 'unverified';
@@ -1017,7 +958,11 @@ export async function runIndependentReviewerReview(input: {
   }
   assertWorkItemReviewScope(input.implementationScope, contextPack.security_scope);
   const contextPackPath = saveMissionContextPack(input.missionPath, contextPack);
-  const reviewerTaskModelHint = getTaskModelHint(input.item, 'review');
+  const { hint: reviewerTaskModelHint } = await getTaskModelHintAssisted(input.item, 'review', {
+    tier: input.missionState.tier,
+    missionId: input.missionId,
+    tenantSlug: input.missionState.tenant_slug || input.missionState.tenant_id,
+  });
   const reviewerPrompt = [
     `Cognitive route: reviewer validation for ${input.item.item_id}`,
     '',
@@ -1130,6 +1075,7 @@ export async function runIndependentReviewerReview(input: {
       implementation_actor_id: implementer,
       implementation_runtime_id: input.implementationRuntime,
       reviewer_agent_id: reviewerResponse.executorAgentId,
+      ...(reviewerResponse.modelId ? { reviewer_model_id: reviewerResponse.modelId } : {}),
       attempt_id: reviewerResponse.attemptId,
       runtime_id: reviewerResponse.runtimeId,
       output_ref: reviewerResponse.outputRef,
@@ -1228,6 +1174,9 @@ export async function routeToAgentOrSubagent(input: {
 
   const notes: string[] = [];
   const surfacePurpose = input.surfacePurpose || 'implementation';
+  const explicitModel = explicitWorkItemModel(input.item, surfacePurpose);
+  const operatorModel =
+    roleAssignment?.requested_selection?.mode === 'preferred' ? input.providerModelId : undefined;
   // Role-driven capability bound: the narrower of the team role's KD-05
   // projection and the dispatch purpose ceiling. A reviewer-staffed task
   // stays read-only even when its purpose is 'implementation'.
@@ -1274,7 +1223,7 @@ export async function routeToAgentOrSubagent(input: {
     ...(input.taskModelHint?.execution_tier
       ? { model_tier: input.taskModelHint.execution_tier }
       : {}),
-    ...(input.taskModelHint?.model_id ? { model: input.taskModelHint.model_id } : {}),
+    model: explicitModel ?? operatorModel ?? input.taskModelHint.model_id,
   };
   if (Object.keys(routingOptions).length > 0) {
     notes.push(
@@ -1289,6 +1238,9 @@ export async function routeToAgentOrSubagent(input: {
   if (!useRuntime) {
     const execution = await delegateSubagentTask({
       item: input.item,
+      teamRole: input.teamRole,
+      taskModelHint: input.taskModelHint,
+      operatorModel,
       assigneePeerId: input.reviewOriginActorId || input.assigneePeerId,
       prompt,
       routingOptions,
@@ -1317,6 +1269,9 @@ export async function routeToAgentOrSubagent(input: {
     notes.push('missing assignee_peer_id; falling back to subagent');
     const execution = await delegateSubagentTask({
       item: input.item,
+      teamRole: input.teamRole,
+      taskModelHint: input.taskModelHint,
+      operatorModel,
       assigneePeerId: input.assigneePeerId,
       prompt,
       routingOptions,
@@ -1413,11 +1368,13 @@ export async function routeToAgentOrSubagent(input: {
             typeof response.payload?.runtime_id === 'string'
               ? response.payload.runtime_id
               : undefined;
+          const servedModel = readServedModel(response.payload?.served_model);
           return {
             execution_kind: 'agent_delegation',
             task_id: request.task_id,
             agent_id: request.agent_id || input.assigneePeerId || `task-agent-${request.task_id}`,
             ...(runtimeId ? { runtime_id: runtimeId } : {}),
+            ...(servedModel ? { model_id: servedModel } : {}),
             status: 'succeeded',
             started_at: startedAt,
             completed_at: nowIso(),
@@ -1467,6 +1424,7 @@ export async function routeToAgentOrSubagent(input: {
       outputRef: receipt.output_ref,
       executorAgentId: receipt.agent_id,
       provider: receipt.provider,
+      modelId: receipt.model_id,
       notes,
     };
   }
@@ -1523,10 +1481,12 @@ export async function routeToAgentOrSubagent(input: {
         },
       },
     });
+    const servedModel = readServedModel(response.payload?.served_model);
     return {
       executionMode: 'agent',
       executionSurfaceUsed: 'agent_runtime',
       responseText: String(response.payload?.text || ''),
+      ...(servedModel ? { modelId: servedModel } : {}),
       notes,
     };
   } catch (error: any) {
@@ -1540,6 +1500,9 @@ export async function routeToAgentOrSubagent(input: {
     notes.push(`agent dispatch failed: ${error?.message || error}; falling back to subagent`);
     const execution = await delegateSubagentTask({
       item: input.item,
+      teamRole: input.teamRole,
+      taskModelHint: input.taskModelHint,
+      operatorModel,
       assigneePeerId: input.reviewOriginActorId || input.assigneePeerId,
       prompt,
       routingOptions,

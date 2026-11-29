@@ -26,6 +26,11 @@ import {
 import { assertReasoningEgressAllowed } from '../reasoning/reasoning-egress-scope.js';
 import { buildKyberionMcpServerConfig } from '../provider/claude-mcp-server-config.js';
 import {
+  delegationMetadataFromCliReport,
+  parseClaudeCliUsage,
+} from '../provider/cli-usage-metering.js';
+import { reportDelegationResultMetadata } from '../workforce/delegation-execution-tracker.js';
+import {
   CodexAppServerAdapter,
   CodexExecutionEnhancer,
   extractUsageSummary,
@@ -1456,6 +1461,8 @@ export class ClaudeAdapter implements AgentAdapter {
         const parsed = parseProviderJsonObject(output);
         if (!parsed) throw new Error('Claude returned a non-object JSON response');
         this.usageSummary = extractUsageSummary(parsed);
+        const measured = delegationMetadataFromCliReport(parseClaudeCliUsage(output));
+        if (result.status === 0 && measured) reportDelegationResultMetadata(measured);
         return {
           text: firstStringValue(parsed.result, parsed.content, parsed.message) || output,
           ...(typeof parsed.thought === 'string' ? { thought: parsed.thought } : {}),

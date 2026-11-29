@@ -439,6 +439,80 @@ describe('agent-runtime-supervisor', () => {
     }
   });
 
+  it('makes a scoped physical ask visible to model-routing statistics using provider evidence', async () => {
+    const { askAgentRuntime } = await import('./agent-runtime-supervisor.js');
+    const { agentLifecycle } = await import('./agent-lifecycle.js');
+    const { reportDelegationResultMetadata } =
+      await import('../workforce/delegation-execution-tracker.js');
+    const { buildTaskRoutingSamples } = await import('../daemon/report-ops.js');
+    const events = await import('./agent-runtime-events.js');
+    const scope = {
+      scope_kind: 'mission' as const,
+      tier: 'public' as const,
+      mission_id: 'MSN-ROUTING-FIXTURE',
+    };
+    const record: import('./agent-registry.js').AgentRecord = {
+      agentId: 'routing-worker',
+      provider: 'fixture',
+      modelId: 'configured',
+      status: 'ready',
+      capabilities: [],
+      trustScore: 1,
+      sessionId: null,
+      threadId: 'fixture',
+      spawnedAt: 1,
+      lastActivity: 1,
+      missionId: scope.mission_id,
+      scope,
+    };
+    const spy = vi.spyOn(events, 'appendSupervisorEvent').mockImplementation(() => {});
+    const handle = vi.spyOn(agentLifecycle, 'getHandle').mockReturnValue({
+      agentId: record.agentId,
+      ask: async () => {
+        reportDelegationResultMetadata({
+          served_model: 'fixture:actual',
+          usage: { input_tokens: 0, output_tokens: 0 },
+        });
+        return '';
+      },
+      shutdown: vi.fn(),
+      getRecord: () => record,
+    });
+    try {
+      await askAgentRuntime(record.agentId, '', 'fixture', {
+        missionId: scope.mission_id,
+        scope,
+        taskId: 'work-1',
+        teamRole: 'reviewer',
+        correlationId: 'correlation-1',
+        taskModelHint: {
+          model_id: 'fixture:planned',
+          tier: 'large',
+          effort: 'high',
+          route_reason: 'mission-local details',
+        },
+      });
+      const emitted = spy.mock.calls.map(([event]) => event);
+      expect(emitted[0].routing_attempt_id).toEqual(expect.any(String));
+      expect(emitted[1].routing_attempt_id).toBe(emitted[0].routing_attempt_id);
+      expect(emitted[1].task_model_hint).not.toHaveProperty('route_reason');
+      expect(buildTaskRoutingSamples([], emitted)).toEqual([
+        expect.objectContaining({
+          mission_id: scope.mission_id,
+          task_id: 'work-1',
+          team_role: 'reviewer',
+          planned_model_id: 'fixture:planned',
+          actual_model_id: 'fixture:actual',
+          configured_model_id: 'configured',
+          total_tokens: 0,
+        }),
+      ]);
+    } finally {
+      spy.mockRestore();
+      handle.mockRestore();
+    }
+  });
+
   it('retains the stopped runtime generation and mission after shutdown removes the record', async () => {
     const { stopAgentRuntime } = await import('./agent-runtime-supervisor.js');
     const { agentLifecycle } = await import('./agent-lifecycle.js');

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { executeWithServedModel } from '../workforce/delegation-execution-tracker.js';
 import {
   AgyAdapter,
   ClaudeAdapter,
@@ -188,7 +189,13 @@ describe('AgyAdapter', () => {
     }));
     vi.mocked(spawn).mockImplementationOnce(() => {
       queueMicrotask(() => {
-        child.stdout.end(JSON.stringify({ result: 'ok' }));
+        child.stdout.end(
+          JSON.stringify({
+            type: 'result',
+            result: 'ok',
+            modelUsage: { 'provider-served-model': { inputTokens: 2, outputTokens: 3 } },
+          })
+        );
         child.emit('close', 0, null);
       });
       return child as any;
@@ -201,8 +208,11 @@ describe('AgyAdapter', () => {
       allowedTools: ['Read', 'Bash'],
     });
 
-    const response = await adapter.ask('Do the thing');
+    const response = await executeWithServedModel(
+      async () => (await adapter.ask('Do the thing')).text
+    );
     expect(response.text).toBe('ok');
+    expect(response.served_model).toBe('provider-served-model');
 
     expect(spawn).toHaveBeenCalledWith(
       'claude',

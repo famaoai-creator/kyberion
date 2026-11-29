@@ -159,6 +159,8 @@ describe('run_judgment_calibration', () => {
         baseline_tier: 'standard',
         chosen_tier: 'small',
         chosen_by: 'judgment',
+        actual_model_id: 'reported-test-model',
+        actual_tier: 'small',
         succeeded: true,
         recorded_at: '2026-11-28T00:00:00.000Z',
       })

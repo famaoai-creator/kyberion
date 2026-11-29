@@ -15,6 +15,7 @@ import {
   DelegationExecutionStartedError,
   delegationExecutionStartedFromError,
   markErrorExecutionStarted,
+  reportDelegationResultMetadata,
   runWithDelegationExecutionTracker,
 } from '../workforce/delegation-result.js';
 import type { ReasoningFailureClass } from './reasoning-failure-taxonomy.js';
@@ -111,7 +112,14 @@ export function runGuarded<O extends DelegationGuardOptions>(
     const guard: DelegationAttemptGuard = (invoke) => (backend, candidate) =>
       runWithDelegationExecutionTracker(async (tracker) => {
         try {
-          return await invoke(backend, candidate);
+          const output = await invoke(backend, candidate);
+          // A failed candidate may already have reported its own measurements.
+          // Publish only the successful attempt's model and usage to the caller.
+          reportDelegationResultMetadata({
+            served_model: tracker.metadata.served_model,
+            usage: tracker.metadata.usage ?? null,
+          });
+          return output;
         } catch (error) {
           if (error instanceof DelegationExecutionStartedError) throw (started = error);
           const explicit = delegationExecutionStartedFromError(error);

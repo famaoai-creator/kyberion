@@ -6,6 +6,8 @@ import {
 } from './reasoning-level-policy.js';
 import {
   loadModelRegistry,
+  sameRegisteredModel,
+  resolveRegisteredModelId,
   resetReasoningModelRoutingCache,
   resolveReasoningModelRoute,
   resolveTaskModelHint,
@@ -13,6 +15,18 @@ import {
 } from './reasoning-model-routing.js';
 
 describe('reasoning-model-routing', () => {
+  it('recognizes only the documented provider prefix in an OpenCode wire id', () => {
+    const registry = 'opencode:glm-5.3-flash-free';
+    const wire = 'opencode/glm-5.3-flash-free';
+    expect(resolveRegisteredModelId(wire)).toBe(registry);
+    expect(sameRegisteredModel(wire, registry)).toBe(true);
+    expect(resolveRegisteredModelId('wrongvendor/glm-5.3-flash-free')).toBeUndefined();
+    expect(resolveRegisteredModelId('openai/gpt-5.6-luna')).toBeUndefined();
+    expect(resolveRegisteredModelId('opencode/does-not-exist')).toBeUndefined();
+    expect(
+      resolveRegisteredModelId('opencode/foreign', [{ model_id: 'local:opencode:foreign' }])
+    ).toBeUndefined();
+  });
   beforeEach(() => {
     resetReasoningLevelPolicyCache();
     resetReasoningModelRoutingCache();

@@ -3,6 +3,9 @@ const mocks = vi.hoisted(() => ({ resolve: vi.fn(), discover: vi.fn() }));
 vi.mock('../agent/agent-performance-index.js', () => ({ performanceScoreAdjustment: () => 0 }));
 vi.mock('../reasoning/model-performance-index.js', () => ({
   modelPerformanceScoreAdjustment: () => 0,
+  modelRolePerformanceAdjustment: () => 0,
+  loadScopedModelPerformanceIndex: () => ({}),
+  resolveObservedModelId: () => undefined,
 }));
 vi.mock('../reasoning/model-role-fitness.js', () => ({ modelRoleFitnessScoreAdjustment: () => 0 }));
 vi.mock('../agent/agent-identity.js', () => ({ deriveAgentNhiId: (id: string) => 'nhi:' + id }));
@@ -19,7 +22,10 @@ vi.mock('../agent/agent-manifest.js', () => ({
 vi.mock('./team-role-selection.js', () => ({
   resolveTeamRoleSelectionHints: () => ({ preferred_agents: ['a'], preferred_models: [] }),
 }));
-vi.mock('../reasoning/reasoning-model-routing.js', () => ({ resolveModelProvider: () => 'p' }));
+vi.mock('../reasoning/reasoning-model-routing.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../reasoning/reasoning-model-routing.js')>()),
+  resolveModelProvider: () => 'p',
+}));
 vi.mock('../provider/provider-config.js', () => ({
   loadProviderConfig: () => ({ default_priority: ['p'], default_models: { p: 'm' } }),
 }));

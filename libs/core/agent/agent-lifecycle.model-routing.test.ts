@@ -135,6 +135,20 @@ describe('agent-lifecycle model routing', () => {
     expect(resolveAgentLifecycleModelId(options, { KYBERION_TASK_MODEL_ROUTING: 'enforce' })).toBe(
       'exact'
     );
+    const equivalent = {
+      runtimeMetadata: {
+        requested_selection: { mode: 'fixed', model_id: 'gpt-5.6-luna' },
+        task_model_hint: {
+          tier: 'small',
+          effort: 'low',
+          model_id: 'openai:gpt-5.6-luna',
+          route_reason: 'governed',
+        },
+      },
+    };
+    expect(
+      resolveAgentLifecycleModelId(equivalent, { KYBERION_TASK_MODEL_ROUTING: 'enforce' })
+    ).toBe('gpt-5.6-luna');
   });
 
   it('uses the trust engine score instead of a fixed bootstrap value', () => {
@@ -253,6 +267,145 @@ describe('agent-lifecycle NI-01 identity wiring', () => {
         releaseBoot();
         await first.catch(() => undefined);
         await agentLifecycle.shutdown(agentId);
+      }
+    }
+  );
+
+  it('applies enforced hints consistently to new, concurrent and resident runtimes', async () => {
+    vi.stubEnv('KYBERION_TASK_MODEL_ROUTING', 'enforce');
+    const agentId = 'resident-model-hint';
+    vi.spyOn(providerDiscovery, 'discoverProviders').mockReturnValue([
+      {
+        provider: 'codex',
+        installed: true,
+        healthy: true,
+        version: 'test',
+        protocol: 'exec',
+        models: ['gpt-5.6-luna', 'openai:gpt-6-sol'],
+        capabilities: [],
+      },
+    ]);
+    let releaseBoot!: () => void;
+    const bootGate = new Promise<void>((resolve) => {
+      releaseBoot = resolve;
+    });
+    const boot = vi.fn(() => bootGate);
+    const create = vi.spyOn(execAdapterBridge, 'createAgentExecAdapter').mockResolvedValue({
+      boot,
+      ask: async () => ({ text: 'ok', stopReason: 'completed' }),
+      shutdown: async () => {},
+    });
+    const options = (model_id: string): SpawnOptions => ({
+      agentId,
+      provider: 'codex',
+      runtimeMetadata: {
+        task_model_hint: { tier: 'standard', effort: 'medium', route_reason: 'test', model_id },
+      },
+    });
+    const original = options('gpt-5.6-luna');
+    const alias = options('openai:gpt-5.6-luna');
+    const changed = options('openai:gpt-6-sol');
+    const unavailable = options('unavailable');
+    try {
+      await expect(agentLifecycle.spawn(unavailable)).rejects.toThrow(
+        'AGENT_SELECTION_MODEL_UNAVAILABLE'
+      );
+      await expect(
+        agentLifecycle.spawn({
+          ...original,
+          provider: 'claude',
+          runtimeMetadata: { ...original.runtimeMetadata, provider_strategy: 'strict' },
+        })
+      ).rejects.toThrow('AGENT_SELECTION_PROVIDER_UNAVAILABLE');
+      expect(create).not.toHaveBeenCalled();
+      const first = agentLifecycle.spawn(original);
+      await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce());
+      const matchingBoot = agentLifecycle.spawn(alias);
+      const conflictingBoot = expect(agentLifecycle.spawn(changed)).rejects.toThrow(
+        'AGENT_SELECTION_RUNTIME_CONFLICT'
+      );
+      releaseBoot();
+      const handle = await first;
+      await conflictingBoot;
+      expect(await matchingBoot).toBe(handle);
+      expect(await agentLifecycle.spawn(alias)).toBe(handle);
+      await expect(agentLifecycle.spawn(unavailable)).rejects.toThrow(
+        'AGENT_SELECTION_MODEL_UNAVAILABLE'
+      );
+      expect(handle.getRecord()?.modelId).toBe('gpt-5.6-luna');
+      expect(create).toHaveBeenCalledOnce();
+      agentRegistry.updateStatus(agentId, 'busy');
+      await expect(agentLifecycle.spawn(changed)).rejects.toThrow(
+        'AGENT_SELECTION_RUNTIME_CONFLICT'
+      );
+      agentRegistry.updateStatus(agentId, 'ready');
+      const replacement = await agentLifecycle.spawn(changed);
+      expect(replacement).not.toBe(handle);
+      expect(replacement.getRecord()?.modelId).toBe('openai:gpt-6-sol');
+      expect(create).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseBoot();
+      await agentLifecycle.shutdown(agentId);
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['auto', 'preferred', 'adaptive'] as const)(
+    'enforces the exact model across eligible %s fallback providers',
+    async (mode) => {
+      vi.stubEnv('KYBERION_TASK_MODEL_ROUTING', 'enforce');
+      const agentId = 'enforced-fallback-' + mode;
+      const advertised = {
+        installed: true,
+        healthy: true,
+        version: 'test',
+        protocol: 'exec' as const,
+      };
+      vi.spyOn(providerDiscovery, 'discoverProviders').mockReturnValue([
+        { ...advertised, provider: 'claude', models: ['different'], capabilities: ['code'] },
+        { ...advertised, provider: 'codex', models: ['gpt-5.6-luna'], capabilities: ['code'] },
+      ]);
+      const create = vi.spyOn(execAdapterBridge, 'createAgentExecAdapter').mockResolvedValue({
+        boot: async () => {},
+        ask: async () => ({ text: 'ok', stopReason: 'completed' }),
+        shutdown: async () => {},
+      });
+      const options: SpawnOptions = {
+        agentId,
+        provider: 'claude',
+        runtimeMetadata: {
+          ...(mode === 'adaptive'
+            ? { provider_strategy: mode }
+            : { requested_selection: { mode } }),
+          required_capabilities: ['code'],
+          task_model_hint: {
+            model_id: 'openai:gpt-5.6-luna',
+            tier: 'small',
+            effort: 'low',
+            route_reason: 'test',
+          },
+        },
+      };
+      try {
+        for (const constraint of [
+          { fallback_providers: ['another'] },
+          { required_capabilities: ['unavailable'] },
+          { requested_selection: { mode: 'fixed', provider: 'claude' } },
+        ]) {
+          await expect(
+            agentLifecycle.spawn({
+              ...options,
+              runtimeMetadata: { ...options.runtimeMetadata, ...constraint },
+            })
+          ).rejects.toThrow(/AGENT_SELECTION_(MODEL_)?UNAVAILABLE/);
+        }
+        expect(create).not.toHaveBeenCalled();
+        const handle = await agentLifecycle.spawn(options);
+        expect(handle.getRecord()).toMatchObject({ provider: 'codex', modelId: 'gpt-5.6-luna' });
+        expect(await agentLifecycle.spawn(options)).toBe(handle);
+      } finally {
+        await agentLifecycle.shutdown(agentId);
+        vi.unstubAllEnvs();
       }
     }
   );

@@ -6,6 +6,10 @@ import {
   type ReasoningBackend,
 } from './reasoning-backend.js';
 import { withReasoningPayloadScope } from './reasoning-egress-scope.js';
+import {
+  executeWithServedModel,
+  reportDelegationResultMetadata,
+} from '../workforce/delegation-execution-tracker.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeRmSync } from '../secure-io.js';
 import { clearProviderHealth } from '../provider/provider-health-registry.js';
@@ -88,6 +92,21 @@ describe('R5 delegation failover guard', () => {
       async () => LONG
     );
     await expect(run(() => target.delegateTask('task'))).resolves.toBe(LONG);
+  });
+
+  it('does not credit a failed candidate for an unreported fallback response', async () => {
+    const target = chain(
+      async () => {
+        reportDelegationResultMetadata({
+          served_model: 'failed-model',
+          usage: { total_tokens: 23 },
+        });
+        throw new Error('provider unavailable');
+      },
+      async () => LONG
+    );
+    const result = await run(() => executeWithServedModel(() => target.delegateTask('task')));
+    expect(result).toEqual({ text: LONG });
   });
 
   it('with a key, fails over only on a structural pre-start proof', async () => {

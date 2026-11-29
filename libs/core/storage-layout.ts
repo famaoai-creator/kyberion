@@ -197,8 +197,9 @@ const FLOOR_TIER_SEGMENT = new RegExp(
  * by substring, so a path resolved against a different cwd still classifies).
  */
 export function storageFloorTierInPath(filePath: string): StorageDataTier | undefined {
-  return filePath.replace(/\\/gu, '/').match(FLOOR_TIER_SEGMENT)?.[1] as
-    StorageDataTier | undefined;
+  // A checkout can itself reside on a floor. Only its contents describe the
+  // current repository's data tier. Paths outside it still use the embedded floor.
+  return toPosixRelative(filePath).match(FLOOR_TIER_SEGMENT)?.[1] as StorageDataTier | undefined;
 }
 
 /**
@@ -451,7 +452,7 @@ export function partitionedRuntimeStateKnowledgePath(filePath: string): string |
 
 /** Tier detection stays root-independent, matching storageFloorTierInPath. */
 export function partitionedRuntimeStateTierInPath(filePath: string): StorageDataTier | undefined {
-  const normalized = filePath.replace(/\\/gu, '/');
+  const normalized = toPosixRelative(filePath);
   for (const root of Object.values(PARTITIONED_RUNTIME_STATE_ROOTS)) {
     const escaped = root.replace(/[.*+?^$()|[\]\\]/gu, '\\$&');
     const match = normalized.match(
@@ -494,9 +495,13 @@ export function partitionedRuntimeTierInPath(filePath: string): StorageDataTier 
 
 /** Protected state partitions mirrored in security-policy.json, never shared exemptions. */
 export function protectedRuntimeStatePrefixes(): string[] {
-  return Object.values(PARTITIONED_RUNTIME_STATE_ROOTS).flatMap((root) =>
-    (['personal', 'confidential'] as const).map((tier) => root + '/' + tier + '/')
-  );
+  return [
+    ...Object.values(PARTITIONED_RUNTIME_STATE_ROOTS).flatMap((root) =>
+      (['personal', 'confidential'] as const).map((tier) => root + '/' + tier + '/')
+    ),
+    // An explicit rating can carry a comment. Public-tier ratings still belong to their tenant.
+    PARTITIONED_RUNTIME_STATE_ROOTS.model_performance + '/public/',
+  ];
 }
 
 /**

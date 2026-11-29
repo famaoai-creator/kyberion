@@ -41,6 +41,10 @@ import {
   type DelegationSpawnEnv,
 } from './provider-spawn-env.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
+import {
+  readServedModel,
+  reportDelegationResultMetadata,
+} from '../workforce/delegation-execution-tracker.js';
 import { isRecord } from '../foundation/text.js';
 import type { ProviderPermissionProfileName } from './provider-permission-profiles.js';
 import * as pathResolver from '../path-resolver.js';
@@ -85,7 +89,7 @@ interface StreamMessage {
   result?: string;
   agents?: string[];
   tools?: string[];
-  message?: { content?: unknown };
+  message?: { content?: unknown; model?: string };
 }
 
 interface ContentBlock {
@@ -178,6 +182,8 @@ export function normalizeClaudeStreamMessage(value: unknown): StreamMessage | un
     } else {
       message = {};
     }
+    const model = readServedModel(value.message.model);
+    if (model) message.model = model;
   }
   return {
     ...(typeof value.type === 'string' ? { type: value.type } : {}),
@@ -197,6 +203,8 @@ export function normalizeClaudeStreamMessage(value: unknown): StreamMessage | un
 }
 
 interface ObservedDelegation {
+  /** null when multiple models contributed to this child turn. */
+  servedModel?: string | null;
   toolUseId: string;
   subagentType: string;
   /** The tool_use asked for background execution (or did not opt out of it). */
@@ -208,6 +216,7 @@ interface ObservedDelegation {
 }
 
 interface TurnState {
+  servedModel?: string | null;
   reportProgress: (event: DelegationProgress) => void;
   resolve: (response: AgentResponse) => void;
   reject: (error: Error) => void;
@@ -453,7 +462,7 @@ export class ClaudeCliSessionAdapter {
     if (this.turn) throw this.unavailable('claude CLI session already has an active turn.');
     if (options.signal?.aborted) throw this.unavailable('claude CLI turn aborted before dispatch.');
 
-    return new Promise<AgentResponse>((resolve, reject) => {
+    const response = await new Promise<AgentResponse>((resolve, reject) => {
       const timer =
         currentDelegationExecutionMode() === 'continuous'
           ? undefined
@@ -512,6 +521,10 @@ export class ClaudeCliSessionAdapter {
         this.settleTurn(this.unavailable('claude CLI session stdin is closed.'));
       }
     });
+    // stdout belongs to the pooled process. Publish under this ask's async context.
+    const model = readServedModel(response.metadata?.served_model);
+    if (model) reportDelegationResultMetadata({ served_model: model });
+    return response;
   }
 
   private send(payload: Record<string, unknown>): boolean {
@@ -590,17 +603,35 @@ export class ClaudeCliSessionAdapter {
       );
       return;
     }
+    const model = turn.delegation ? turn.delegation.servedModel : turn.servedModel;
+    const native = this.buildNativeMetadata(turn);
     this.settleTurn(null, {
       // Prefer the delegation's own tool_result body: it is the sub-agent's
       // report, without the parent's framing or the CLI's internal agentId /
       // usage trailer.
       text: turn.delegation?.report ?? String(message.result ?? ''),
       stopReason: 'completed',
-      ...(this.buildNativeMetadata(turn) ?? {}),
+      ...(native || model
+        ? {
+            metadata: { ...native?.metadata, ...(model ? { served_model: model } : {}) },
+          }
+        : {}),
     });
   }
 
   private observeContent(turn: TurnState, message: StreamMessage): void {
+    if (message.type === 'assistant' && message.message?.model) {
+      const target = !message.parent_tool_use_id
+        ? turn
+        : message.parent_tool_use_id === turn.delegation?.toolUseId
+          ? turn.delegation
+          : undefined;
+      if (target) {
+        const model = message.message.model;
+        target.servedModel =
+          target.servedModel === undefined || target.servedModel === model ? model : null;
+      }
+    }
     const content = message.message?.content;
     if (!Array.isArray(content)) return;
     for (const raw of content) {

@@ -30,6 +30,7 @@ import { evaluatePhaseEntryGate } from './mission-process-planning.js';
 import { pendingHumanHoldBeforePhase } from './mission-gate-hold-proof.js';
 import { unchangedAiDlcContractFailure } from './mission-aidlc-gate-projection.js';
 import { recordTask } from './mission-maintenance.js';
+import { recordModelRoleOutcomes } from '../reasoning/model-performance-index.js';
 
 export type MissionWorkItemDispatchMode = 'auto' | 'agent' | 'subagent';
 export type MissionWorkItemDispatchFinalStatus = 'review' | 'done' | 'blocked';
@@ -252,9 +253,8 @@ async function dispatchMissionWorkItemsRound(
       : resolveAssigneePeerId({ missionId, item, teamRole });
     const routing = await getTaskModelHintAssisted(item, 'implement', {
       tier: state.tier,
-      ...(state.tenant_slug || item.context?.tenant_slug
-        ? { tenantSlug: state.tenant_slug || item.context?.tenant_slug }
-        : {}),
+      missionId,
+      tenantSlug: state.tenant_slug || state.tenant_id,
     });
     const taskModelHint = routing.hint;
     /**
@@ -275,6 +275,12 @@ async function dispatchMissionWorkItemsRound(
           phase_kind: 'implement',
           baseline_tier: routing.baseline.tier,
           chosen_tier: taskModelHint.tier,
+          ...(record.model_evaluation_excluded
+            ? { model_evaluation_excluded: record.model_evaluation_excluded }
+            : {}),
+          ...(record.model_id_source === 'provider_reported'
+            ? { actual_model_id: record.model_id }
+            : {}),
           chosen_by: routing.downgraded ? 'judgment' : 'baseline',
           succeeded: input.succeeded,
           outcome:
@@ -759,6 +765,11 @@ async function dispatchMissionWorkItemsRound(
     record.executor_agent_id = response.executorAgentId;
     record.provider = response.provider;
     record.model_id = response.modelId;
+    if (response.modelId) record.model_id_source = 'provider_reported';
+    if (taskResultNeeds.length) record.model_evaluation_excluded = 'clarification';
+    else if (record.reviewer_status === 'blocked')
+      record.model_evaluation_excluded = 'review_unavailable';
+    else if (driftWatchdog.decision.budget_exceeded) record.model_evaluation_excluded = 'budget';
     record.native_subagent = response.nativeSubagent;
 
     const artifact = buildDispatchResponseArtifact({
@@ -993,6 +1004,40 @@ async function dispatchMissionWorkItemsRound(
     });
     record.status = 'updated';
     record.work_item_status_after = reflection.ticketState;
+    // Capture each reflected result before the next round replaces the dispatch manifest.
+    // The retrospective replays the same mission/task/role/model key.
+    if (
+      !record.model_evaluation_excluded &&
+      record.model_id_source === 'provider_reported' &&
+      record.model_id &&
+      teamRole
+    ) {
+      try {
+        recordModelRoleOutcomes(
+          [
+            {
+              mission_id: missionId,
+              task_id: item.item_id,
+              team_role: teamRole,
+              model_id: record.model_id,
+              model_id_source: 'provider_reported',
+              provider: record.provider,
+              final_status: reflection.ticketState,
+              recorded_at: nowIso(),
+            },
+          ],
+          {
+            tier: state.tier,
+            tenant_slug: state.tenant_slug || state.tenant_id,
+            mission_id: missionId,
+          }
+        );
+      } catch (error) {
+        logger.warn(
+          `[workitem-dispatch] Model outcome recording failed — ${error instanceof Error ? error.message : String(error)} | next: replay the mission retrospective | evidence: workitem-dispatch-manifest.json`
+        );
+      }
+    }
     recordRouting({
       attempted: true,
       succeeded: routingSucceeded,
