@@ -413,6 +413,10 @@ reach.
   splitting those projects would create a reference cycle. Actuator and satellite
   package build commands delegate this same runtime target rather than emitting
   a second tree. Cross-owner imports use package exports, never relative source.
+  Root script tests remain in Vitest and the no-emit `tsconfig.typecheck.json`
+  project used by `pnpm typecheck`. The runtime project excludes these tests;
+  `pnpm build:repo` also removes their obsolete JS, declarations and maps
+  from the owned `dist/scripts/` tree before an incremental build.
 - **Build, clean and freshness checks share ownership.** Keep
   scripts/build-output-layout.ts, project references and package entrypoints
   aligned. Clean removes only declared output directories and legacy incremental

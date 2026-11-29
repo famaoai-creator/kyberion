@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "coverage",
+    "test-results",
+    "presence/displays/chronos-mirror-v2/",
+    "presence/displays/terminal-hud/",
+    "presence/displays/mission-deck/",
+    "presence/displays/operator-surface/",
+    "presence/displays/concierge/",
+    "libs/actuators/**/*.test.ts",
+    "scripts/clean.ts",
+    "scripts/clean_entrypoint.ts",
+    "scripts/build_repository.ts"
+  ]
+}

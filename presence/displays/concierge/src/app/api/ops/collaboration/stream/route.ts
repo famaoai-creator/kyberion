@@ -11,7 +11,7 @@ import {
   withViewerExecutionContext,
 } from '../../../../../lib/ops/ops-viewer';
 import { readChronosOptionalStringParam } from '../../../../../lib/ops/request-input';
-import { readEvents } from './helpers';
+import { createEventPoller, readEvents } from './helpers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -76,17 +76,31 @@ export async function GET(req: NextRequest) {
   let closed = false;
   let timer: BridgePollLoopHandle | undefined;
   let ping: ReturnType<typeof setInterval> | undefined;
-  let scanCursor = requestedCursor;
+  let abort: () => void;
+  let batcher: CollaborationEventBatcher | undefined;
 
   const close = () => {
     if (closed) return;
     closed = true;
     if (timer) timer.stop();
+    timer = undefined;
     if (ping) clearInterval(ping);
+    batcher?.flush();
+    req.signal.removeEventListener('abort', abort);
   };
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      abort = () => {
+        if (closed) return;
+        close();
+        controller.close();
+      };
+      if (req.signal.aborted) {
+        abort();
+        return;
+      }
+      req.signal.addEventListener('abort', abort, { once: true });
       const write = (text: string) => {
         if (closed) return;
         try {
@@ -95,18 +109,19 @@ export async function GET(req: NextRequest) {
           close();
         }
       };
-      const batcher = new CollaborationEventBatcher((events) => {
+      const eventBatcher = new CollaborationEventBatcher((events) => {
         if (closed || events.length === 0) return;
         cursor = events[events.length - 1].id;
         write(sse(events.length === 1 ? events[0].type : 'batch', { events }, cursor));
       });
+      batcher = eventBatcher;
+      const pollEvents = createEventPoller(requestedCursor, (afterId, files) =>
+        readEvents(afterId, missionId, tenantSlugs, scopeFilter, tierAccess, files)
+      );
       const poll = () => {
         if (closed) return;
-        const result = withViewerExecutionContext(resolvedViewer.context, () =>
-          readEvents(scanCursor, missionId, tenantSlugs, scopeFilter, tierAccess)
-        );
-        if (result.lastSeenId) scanCursor = result.lastSeenId;
-        for (const event of result.events) batcher.push(event);
+        const events = withViewerExecutionContext(resolvedViewer.context, pollEvents);
+        for (const event of events) eventBatcher.push(event);
       };
       write('retry: 1500\n\n');
       poll();
@@ -122,8 +137,6 @@ export async function GET(req: NextRequest) {
       close();
     },
   });
-  req.signal.addEventListener('abort', close);
-
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',

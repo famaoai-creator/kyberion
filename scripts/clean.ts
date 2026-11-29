@@ -4,9 +4,13 @@
 // Keep ALL imports source-side here — never mix source and dist registries.
 import * as path from 'node:path';
 import { withExecutionContext } from '../libs/core/authority.js';
-import { safeRmSync } from '../libs/core/secure-io.js';
+import { safeExistsSync, safeLstat, safeReaddir, safeRmSync } from '../libs/core/secure-io.js';
 import { pathResolver } from '../libs/core/path-resolver.js';
-import { OWNED_BUILD_DIRECTORIES, OWNED_BUILD_METADATA } from './build-output-layout.js';
+import {
+  isScriptTestEmit,
+  OWNED_BUILD_DIRECTORIES,
+  OWNED_BUILD_METADATA,
+} from './build-output-layout.js';
 import { findSensitivePathMatch } from '../libs/core/sensitive-path-policy.js';
 import { getRegisteredEnvText, setRegisteredEnv } from '../libs/core/foundation/env.js';
 
@@ -28,14 +32,12 @@ function isProjectGeneratedFile(filePath: string): boolean {
   return findSensitivePathMatch(candidate) === null;
 }
 
-function main(rootDir: string): void {
+function withBuildOutputCleanup(cleanup: () => void): void {
   withExecutionContext('mission_controller', () => {
     const previousSudo = getRegisteredEnvText('KYBERION_SUDO');
     setRegisteredEnv('KYBERION_SUDO', 'true');
     try {
-      for (const output of [...OWNED_BUILD_DIRECTORIES, ...OWNED_BUILD_METADATA]) {
-        removeIfExists(path.resolve(rootDir, output));
-      }
+      cleanup();
     } finally {
       setRegisteredEnv('KYBERION_SUDO', previousSudo);
     }
@@ -44,5 +46,36 @@ function main(rootDir: string): void {
 
 /** Clean must remain runnable before any workspace package has been built. */
 export function runClean(rootDir = pathResolver.rootDir()): void {
-  main(rootDir);
+  withBuildOutputCleanup(() => {
+    for (const output of [...OWNED_BUILD_DIRECTORIES, ...OWNED_BUILD_METADATA]) {
+      removeIfExists(path.resolve(rootDir, output));
+    }
+  });
+}
+
+/** Drop only the four historical compiler emits for each script test. */
+export function pruneScriptTestEmits(rootDir = pathResolver.rootDir()): void {
+  const dist = path.join(rootDir, 'dist');
+  const scripts = path.join(dist, 'scripts');
+  if (
+    !isProjectGeneratedFile(scripts) ||
+    !safeExistsSync(dist) ||
+    !safeLstat(dist).isDirectory() ||
+    !safeExistsSync(scripts) ||
+    !safeLstat(scripts).isDirectory()
+  )
+    return;
+
+  withBuildOutputCleanup(() => {
+    const pending = [scripts];
+    while (pending.length > 0) {
+      const directory = pending.pop()!;
+      for (const name of safeReaddir(directory)) {
+        const file = path.join(directory, name);
+        const stat = safeLstat(file);
+        if (stat.isDirectory()) pending.push(file);
+        else if (stat.isFile() && isScriptTestEmit(name)) safeRmSync(file, { force: true });
+      }
+    }
+  });
 }

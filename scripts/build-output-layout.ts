@@ -35,6 +35,16 @@ export const ROOT_SOURCE_EXCLUSIONS = {
   scripts: ['clean.ts', 'clean_entrypoint.ts', 'build_repository.ts'],
 } as const;
 
+export const SCRIPT_TEST_SOURCE_GLOB = 'scripts/**/*.test.ts';
+
+export function isScriptTestSource(file: string): boolean {
+  return file.endsWith('.test.ts');
+}
+
+export function isScriptTestEmit(file: string): boolean {
+  return /\.test\.(?:js|d\.ts)(?:\.map)?$/u.test(file);
+}
+
 // These are exact historical compiler-owned locations, not a recursive dist search.
 export const LEGACY_BUILD_OUTPUTS = [
   'satellites/discord-bridge/dist',

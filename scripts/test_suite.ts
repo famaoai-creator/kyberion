@@ -47,8 +47,8 @@ export type TestSuite = keyof typeof TEST_SUITES;
  * `--skip-gate-tests`: leave out the test files a pr-scope ci gate already runs
  * through vitest (registration-tests). CI runs every pr gate on every event —
  * pr-validation.yml `--scope pr` on pull_request/merge_group, ci.yml
- * `--scope full` on push/schedule — so the integration suite need not repeat
- * them. Local runs without the flag still execute all of tests/.
+ * `--scope full` on push/schedule — so the integration and scripts shards
+ * need not repeat them. Local runs without the flag still include those files.
  */
 export const SKIP_GATE_TESTS_FLAG = '--skip-gate-tests';
 
