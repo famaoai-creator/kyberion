@@ -32,6 +32,20 @@ export function classifyReasoningFailure(error: unknown): ReasoningFailureClassi
   if (credentialCodes.length) {
     return { class: 'capability', retryable: false, allowFailover: true, demoteProvider: false };
   }
+  // A declared permission-tier refusal is a capability gap on THIS candidate —
+  // the failover chain may still serve the call elsewhere under the same tier.
+  // Never demote: the provider is healthy; it honestly cannot project the tier
+  // (e.g. codex refuses 'planner' because it has no no-exec mode). Checked
+  // before the policy/auth patterns below so the refusal's own wording
+  // ('denied', 'forbidden' inside the reason text) cannot misclassify it.
+  if (
+    /\[(ADVISORY_BACKEND_DENIED|PROVIDER_PROFILE_REFUSED|TOOL_READ_ONLY_UNSUPPORTED)\]/.test(
+      message
+    ) ||
+    /permission profile "[a-z-]+" refused/i.test(message)
+  ) {
+    return { class: 'capability', retryable: false, allowFailover: true, demoteProvider: false };
+  }
   if (message.includes('[SUBAGENT_UNAVAILABLE]')) {
     return { class: 'capability', retryable: false, allowFailover: true, demoteProvider: false };
   }

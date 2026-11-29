@@ -136,7 +136,10 @@ import {
   type ReasoningLiveCapabilities,
 } from './reasoning-live-capabilities.js';
 export * from './reasoning-live-capabilities.js';
-import { assertAdvisoryBackendPermission } from '../provider/provider-permission-profiles.js';
+import {
+  assertAdvisoryBackendPermission,
+  assertAdvisoryBackendPermissionForBackend,
+} from '../provider/provider-permission-profiles.js';
 
 /**
  * Exact model ids belong to the provider that resolved the primary route.
@@ -417,6 +420,15 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       return true;
     });
     return matches[0] || peers[0] || null;
+  }
+
+  /**
+   * Every candidate's governed adapter identifier in try order, so advisory
+   * callers can evaluate the permission contract per candidate instead of
+   * trusting the chain head's name alone.
+   */
+  advisoryCandidateNames(): string[] {
+    return this.candidates.map((candidate) => candidate.backend.name).filter(Boolean);
   }
 
   /** Expose the primary provider's native subagent surface to the dispatcher. */
@@ -1122,6 +1134,26 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
     return { tools: Boolean(backend.generateWithTools), candidates: [backend.name] };
   }
 
+  /**
+   * Union of every routed sub-backend's governed identifiers. Advisory tier
+   * checks must over-admit rather than skip a profile some routed chain could
+   * serve — the per-candidate adapter check inside delegation remains
+   * authoritative.
+   */
+  advisoryCandidateNames(): string[] {
+    const names = new Set<string>();
+    for (const backend of [
+      this.defaultBackend,
+      ...this.roleBackends.values(),
+      ...this.profileBackends.values(),
+    ]) {
+      for (const name of backend.advisoryCandidateNames?.() ?? [backend.name]) {
+        if (name) names.add(name);
+      }
+    }
+    return [...names];
+  }
+
   getRuntimeInstructions(options?: ReasoningCallOptions): string[] {
     return this.pick(options).getRuntimeInstructions?.(options) || [];
   }
@@ -1181,14 +1213,17 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
   }
   delegateTask(instruction: string, context?: string, options?: ReasoningCallOptions) {
     const backend = this.pick(options);
-    assertAdvisoryBackendPermission(backend.name, options);
+    // Failover-aware: evaluate every candidate the picked backend could serve,
+    // not just the chain head's name — a planner-refused head must not mask a
+    // planner-capable secondary.
+    assertAdvisoryBackendPermissionForBackend(backend, options);
     return dg.withDelegationIdempotency(instruction, context, options, () =>
       backend.delegateTask(instruction, context, options)
     );
   }
   delegateTaskHandle(instruction: string, context?: string, options?: ReasoningCallOptions) {
     const backend = this.pick(options);
-    assertAdvisoryBackendPermission(backend.name, options);
+    assertAdvisoryBackendPermissionForBackend(backend, options);
     return backend.delegateTaskHandle
       ? backend.delegateTaskHandle(instruction, context, options)
       : createDelegationHandle({

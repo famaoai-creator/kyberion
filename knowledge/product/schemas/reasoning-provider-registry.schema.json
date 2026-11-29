@@ -446,6 +446,50 @@
                         }
                       }
                     ]
+                  },
+                  "analyst": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "args": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "notes": {
+                        "type": "string"
+                      },
+                      "refused": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "requires_full_sandbox_enforcement": {
+                        "type": "boolean"
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": ["args"],
+                        "not": {
+                          "required": ["refused"]
+                        }
+                      },
+                      {
+                        "required": ["refused"],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": ["args"]
+                            },
+                            {
+                              "required": ["notes"]
+                            }
+                          ]
+                        }
+                      }
+                    ]
                   }
                 }
               }

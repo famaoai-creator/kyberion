@@ -129,7 +129,7 @@ export interface ReasoningProviderCliCapabilityProbe {
   sandbox_flags?: { args: readonly string[]; expected_flags: readonly string[] };
 }
 
-export type ReasoningProviderPermissionTier = 'implementer' | 'explorer' | 'planner';
+export type ReasoningProviderPermissionTier = 'implementer' | 'explorer' | 'planner' | 'analyst';
 
 /** XP-02 tier projection: an explicit grant (`args`) or an explicit refusal. */
 export type ReasoningProviderPermissionProjection =
@@ -549,7 +549,12 @@ function parseCli(value: unknown): ReasoningProviderCli | string {
     if (!isRecord(raw)) return 'cli.permission_profiles must be an object';
     permissionProfiles = {};
     for (const [tier, entry] of Object.entries(raw)) {
-      if (tier !== 'implementer' && tier !== 'explorer' && tier !== 'planner') {
+      if (
+        tier !== 'implementer' &&
+        tier !== 'explorer' &&
+        tier !== 'planner' &&
+        tier !== 'analyst'
+      ) {
         return `cli.permission_profiles.${tier} is not a KD-05 tier`;
       }
       if (!isRecord(entry)) return `cli.permission_profiles.${tier} must be an object`;
