@@ -21,10 +21,13 @@ const command = args[0];
  * mtime probe can't prove freshness (content differs without mtime drift is
  * the gate's job) but it catches the common "edited then forgot pnpm build"
  * case in ~10ms. Warn only — a touched-but-identical file is harmless.
+ * The marker is dist/package.json: write_core_dist_scope.mjs rewrites it on
+ * every build, whereas index.js keeps an old mtime under incremental tsc
+ * when nothing changed (a touched source would warn forever otherwise).
  */
 function warnIfCoreDistStale() {
   const coreSrc = resolve(ROOT, 'libs/core');
-  const distMarker = resolve(coreSrc, 'dist/index.js');
+  const distMarker = resolve(coreSrc, 'dist/package.json');
   if (!existsSync(distMarker)) return;
   let newest = 0;
   const stack = [coreSrc];
