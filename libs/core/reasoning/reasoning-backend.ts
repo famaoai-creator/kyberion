@@ -505,6 +505,7 @@ export class FailoverReasoningBackend implements ReasoningBackend {
     }
     const skippedProviders = new Set(listDemotedProviders());
     const errors: string[] = [];
+    let stoppedAtLabel: string | undefined;
 
     for (const candidate of this.candidates.slice(0, this.failoverPolicy.max_attempts)) {
       const provider = normalizeProviderName(candidate.provider);
@@ -523,7 +524,10 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       );
       if (attempt.ok === false) {
         errors.push(`${label}: ${attempt.message}`);
-        if (attempt.stop) break;
+        if (attempt.stop) {
+          stoppedAtLabel = label;
+          break;
+        }
         continue;
       }
       if (this.candidates[0])
@@ -535,8 +539,20 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       return attempt.result;
     }
 
+    // Operators read the TAIL of the joined error (log tails, `dot status`)
+    // where the last candidate's message sits — often just a config gap like
+    // a missing permission cell, while the root cause is the first failure.
+    // Echo the first failure at the end so tail-truncated views keep it.
+    const suffix: string[] = [];
+    if (errors.length > 1) {
+      const first = errors[0];
+      suffix.push(`first: ${first.length > 200 ? `${first.slice(0, 197)}…` : first}`);
+    }
+    if (stoppedAtLabel) {
+      suffix.push(`stopped at ${stoppedAtLabel}; further candidates not attempted`);
+    }
     throw new Error(
-      `[reasoning-backend:failover] ${operation} failed across ${errors.length} candidate(s): ${errors.join(' | ')}`
+      `[reasoning-backend:failover] ${operation} failed across ${errors.length} candidate(s): ${errors.join(' | ')}${suffix.length ? ` [${suffix.join('; ')}]` : ''}`
     );
   }
 
