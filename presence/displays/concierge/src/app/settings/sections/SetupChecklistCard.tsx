@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, SettingsGroup, Skeleton, StatusPill } from '@agent/shared-ui';
+import { Badge, Button, SettingsGroup, Skeleton, StatusPill } from '@agent/shared-ui';
 import type { SetupChecklistStepId } from '@agent/core/surface/setup-checklist-model';
 import { frontDeskText, type ConciergeLocale, type FrontDeskMessageKey } from '../../../lib/i18n';
 import type { SetupChecklistState } from '../../../lib/setup-checklist-client';
@@ -11,6 +11,7 @@ import {
   orderSectionsForFirstRun,
   type SettingsReadinessItem,
 } from '../../../lib/settings-view';
+import { OnboardingRouteGuide } from './OnboardingRouteGuide';
 
 const STEP_TEXT: Record<SetupChecklistStepId, [FrontDeskMessageKey, FrontDeskMessageKey]> = {
   identity: ['ia_settings_step_identity', 'ia_settings_step_identity_why'],
@@ -32,6 +33,7 @@ export function SetupChecklistCard({
   locale,
   state,
   diagnostics,
+  companyHref = '/setup/company',
   onNavigate,
   children,
 }: {
@@ -39,6 +41,7 @@ export function SetupChecklistCard({
   state: SetupChecklistState;
   /** The other `/api/setup` readiness items (avatar, voice, …). */
   diagnostics: readonly SettingsReadinessItem[];
+  companyHref?: string;
   onNavigate: (hash: string) => void;
   /** "Nice to have" readiness, rendered below the steps. */
   children?: React.ReactNode;
@@ -46,6 +49,11 @@ export function SetupChecklistCard({
   const text = (key: FrontDeskMessageKey, params?: Record<string, string | number>) =>
     frontDeskText(key, locale, params);
   const checklist = state.phase === 'ready' ? state.checklist : null;
+  const remainingMinutes = checklist
+    ? checklist.steps
+        .filter((step) => step.status !== 'done')
+        .reduce((sum, step) => sum + step.estimate_minutes, 0)
+    : 0;
   const readiness: SettingsReadinessItem[] = [
     ...(checklist?.steps ?? []).map((step) => ({
       id: step.id,
@@ -62,6 +70,7 @@ export function SetupChecklistCard({
         title={text('ia_settings_checklist_title')}
         description={text('ia_settings_checklist_lead')}
       >
+        <OnboardingRouteGuide locale={locale} companyHref={companyHref} onNavigate={onNavigate} />
         {state.phase === 'loading' ? (
           <div className="settings-row-block">
             <Skeleton shape="text" lines={3} label={text('ia_settings_checklist_loading')} />
@@ -75,14 +84,22 @@ export function SetupChecklistCard({
         ) : checklist ? (
           <>
             <div className="settings-row-block settings-checklist__progress">
-              <p className="kb-text kb-text--body">
-                {checklist.complete
-                  ? text('ia_settings_checklist_complete')
-                  : text('ia_settings_checklist_progress', {
-                      done: checklist.done,
-                      total: checklist.total,
-                    })}
-              </p>
+              <div className="settings-inline-actions settings-row-actions--start">
+                <p className="kb-text kb-text--body">
+                  {checklist.complete
+                    ? text('ia_settings_checklist_complete')
+                    : text('ia_settings_checklist_progress', {
+                        done: checklist.done,
+                        total: checklist.total,
+                      })}
+                </p>
+                {!checklist.complete && remainingMinutes > 0 ? (
+                  <Badge
+                    label={text('ia_settings_checklist_remaining', { minutes: remainingMinutes })}
+                    tone="info"
+                  />
+                ) : null}
+              </div>
               <div
                 className="settings-checklist__bar"
                 role="progressbar"

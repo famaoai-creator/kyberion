@@ -519,3 +519,159 @@
 .kb-settings .settings-sso code {
   overflow-wrap: anywhere;
 }
+
+/* Onboarding hub: route guide, readiness metrics, tier egress matrix, HOTL tiers, and setup steppers. */
+.settings-route-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-1);
+}
+
+.settings-route-header h3 {
+  margin: 0;
+}
+
+.settings-route-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--kb-ui-space-3);
+  margin-top: var(--kb-ui-space-2);
+}
+
+.settings-route-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-2);
+  padding: var(--kb-ui-space-4);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface-sunken);
+  min-width: 0;
+}
+
+.settings-route-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-ui-space-2);
+}
+
+.settings-route-card h4 {
+  margin: 0;
+}
+
+.settings-readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: var(--kb-ui-space-3);
+  margin-top: var(--kb-ui-space-2);
+}
+
+.settings-metric-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-1);
+  padding: var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface-sunken);
+  min-width: 0;
+}
+
+.settings-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--kb-ui-space-3);
+  margin-top: var(--kb-ui-space-2);
+}
+
+.settings-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-2);
+  padding: var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface-sunken);
+  min-width: 0;
+}
+
+.settings-tier-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-ui-space-2);
+}
+
+.settings-autonomy-tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: var(--kb-ui-space-3);
+}
+
+.settings-autonomy-tier {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-1);
+  padding: var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface-sunken);
+  min-width: 0;
+}
+
+.settings-autonomy-tier__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-ui-space-2);
+}
+
+.company-stepper,
+.first-run-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: var(--kb-ui-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.company-stepper__item,
+.first-run-steps__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-1);
+  padding: var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface);
+  min-width: 0;
+}
+
+.company-stepper__item[data-state='current'],
+.first-run-steps__item[data-state='current'] {
+  background: var(--kb-ui-surface-sunken);
+  border-color: var(--kb-ui-accent, var(--kb-ui-text));
+}
+
+.company-stepper__num {
+  font-size: var(--kb-ui-font-size-xs);
+  color: var(--kb-ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.company-stepper__label {
+  font-size: var(--kb-ui-font-size-sm);
+}
+
+.first-run-token {
+  display: block;
+  padding: var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-sm);
+  background: var(--kb-ui-surface-sunken);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
