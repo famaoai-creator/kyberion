@@ -120,6 +120,17 @@ pnpm playground -- --actuator agent-actuator --op snapshot --describe --json
 `--search` over actuator/operation names **and descriptions** — intent words
 that appear in an actuator's manifest description (e.g. `diagnostics` →
 system-actuator) reach it. `--describe` requires actuator and op.
+
+**`--search` also routes across surfaces.** When `--search` is present the
+result carries `commands` (matching `pnpm kyberion` verbs, resolved from the
+cli-commands registry with English descriptions) and `pipelines` (existing
+`pipelines/` definitions — run via `pnpm pipeline --input pipelines/<file>` —
+plus parameterized `pipeline-templates/` with a README hint) alongside
+`actuators`. "I want to X" therefore gets one answer naming every surface
+that can do X; keys are always present when `--search` is used and empty
+arrays mean that surface had no match. Command descriptions are resolved in
+English, so English terms match the command registry most reliably.
+
 Both are read-only, noninteractive and never invoke a handler or build actuators.
 The list shows operation names and kinds; description shows catalog schemas,
 examples and forwarding/deprecation metadata when present.

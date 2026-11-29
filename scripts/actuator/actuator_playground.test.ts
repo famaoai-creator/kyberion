@@ -328,6 +328,39 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     ).rejects.toThrow('--search filters --list output — add --list');
   });
 
+  it('--list --search routes across surfaces: ops + kyberion commands + pipelines', async () => {
+    const result = (await runPlayground(['--list', '--search', 'approvals'], {
+      json: true,
+    })) as {
+      actuators: unknown[];
+      commands: { command: string; run: string; description?: string }[];
+      pipelines: { pipeline: string; run: string; source: string }[];
+    };
+    // A kyberion command match carries its run command — the caller can tell
+    // "use a command" apart from "use an actuator op" without a second query.
+    expect(result.commands.some((entry) => entry.run.startsWith('pnpm kyberion'))).toBe(true);
+    // Pipeline matches name their source and how to run them; templates carry
+    // a README hint rather than a dead `pnpm pipeline --input` path.
+    const template = result.pipelines.find((entry) => entry.source === 'templates');
+    if (template) expect(template.run).toContain('pipeline-templates/README.md');
+    const direct = result.pipelines.find((entry) => entry.source === 'pipelines');
+    if (direct) expect(direct.run).toContain('pnpm pipeline --input pipelines/');
+  });
+
+  it('--list --search returns empty sections, not missing keys, on no cross-surface match', async () => {
+    const result = (await runPlayground(['--list', '--search', 'zzz-no-such-term-zzz'], {
+      json: true,
+    })) as { commands: unknown[]; pipelines: unknown[] };
+    expect(result.commands).toEqual([]);
+    expect(result.pipelines).toEqual([]);
+  });
+
+  it('plain --list omits the cross-surface sections entirely', async () => {
+    const result = (await runPlayground(['--list'], { json: true })) as Record<string, unknown>;
+    expect(result.commands).toBeUndefined();
+    expect(result.pipelines).toBeUndefined();
+  });
+
   it('rejects unknown flags before dispatch, suggesting near misses', async () => {
     const executeActuator = vi.fn(() => '{"status":"succeeded"}');
     // A typo'd safety flag must never silently downgrade to a live run.
