@@ -13,6 +13,7 @@
  */
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
+import { isMacOS } from '@agent/core/platform-facts';
 import { safeReadFile, safeStat } from '@agent/core/secure-io';
 import { ScriptExitError } from '../lib/harness.js';
 import {
@@ -26,6 +27,8 @@ export const CAPTURE_USAGE = `Usage: pnpm kyberion capture [--screen | --window 
 Captures a still image through the governed capture bridges (screen captures are redacted).
   --screen       Capture the current screen (default)
   --window       Capture the focused window (system:screenshot focused_window mode)
+  --app <name>   Target a macOS app by name or bundle ID with --window
+  --title <name> Match a window's exact title within --app
   --camera       Capture a still photo from the camera (system:capture_photo)
   --out <file>   Where to write (png / jpg / jpeg / webp) inside the governed store
                  (runtime/computer/screenshots/ or /photos/) or active/shared/tmp/
@@ -43,6 +46,7 @@ export interface CaptureArgs {
   help: boolean;
   out?: string;
   mode: 'screen' | 'window' | 'camera';
+  windowTarget?: { application: string; window_title?: string };
 }
 
 export interface CaptureResult {
@@ -61,7 +65,8 @@ export interface CaptureDeps {
 
 export function buildScreenshotPipelineInput(
   target: string,
-  captureMode: 'screen' | 'focused_window'
+  captureMode: 'screen' | 'focused_window',
+  windowTarget?: CaptureArgs['windowTarget']
 ): Record<string, unknown> {
   return {
     action: 'pipeline',
@@ -69,7 +74,12 @@ export function buildScreenshotPipelineInput(
       {
         type: 'capture',
         op: 'screenshot',
-        params: { capture_mode: captureMode, path: target, export_as: 'screenshot_path' },
+        params: {
+          capture_mode: captureMode,
+          path: target,
+          export_as: 'screenshot_path',
+          ...windowTarget,
+        },
       },
     ],
   };
@@ -97,6 +107,8 @@ export const defaultCaptureDeps: CaptureDeps = {
 
 function parseCaptureArgs(argv: string[]): CaptureArgs {
   const args: CaptureArgs = { json: false, help: false, mode: 'screen' };
+  let application: string | undefined;
+  let windowTitle: string | undefined;
   const common: { json: boolean; help: boolean; out?: string } = {
     json: false,
     help: false,
@@ -109,7 +121,14 @@ function parseCaptureArgs(argv: string[]): CaptureArgs {
       index += commonRes.consumed;
       continue;
     }
-    if (value === '--screen') args.mode = 'screen';
+    if (value === '--app' || value === '--title') {
+      const target = argv[index + 1]?.trim();
+      if (!target || target.startsWith('--'))
+        throw new ScriptExitError(1, `${value} needs a value`);
+      if (value === '--app') application = target;
+      else windowTitle = target;
+      index += 1;
+    } else if (value === '--screen') args.mode = 'screen';
     else if (value === '--window') args.mode = 'window';
     else if (value === '--camera') args.mode = 'camera';
     else if (value.startsWith('--')) throw new ScriptExitError(1, `Unknown option: ${value}`);
@@ -118,6 +137,13 @@ function parseCaptureArgs(argv: string[]): CaptureArgs {
   args.json = common.json;
   args.help = common.help;
   args.out = common.out;
+  if (application || windowTitle) {
+    if (args.mode !== 'window' || !application) {
+      throw new ScriptExitError(1, 'A named target requires --window --app <name>');
+    }
+    if (!isMacOS()) throw new ScriptExitError(1, 'Named window capture requires macOS');
+    args.windowTarget = { application, ...(windowTitle ? { window_title: windowTitle } : {}) };
+  }
   return args;
 }
 
@@ -161,7 +187,11 @@ export async function runCaptureCommand(
   const input =
     args.mode === 'camera'
       ? buildPhotoPipelineInput(target)
-      : buildScreenshotPipelineInput(target, args.mode === 'window' ? 'focused_window' : 'screen');
+      : buildScreenshotPipelineInput(
+          target,
+          args.mode === 'window' ? 'focused_window' : 'screen',
+          args.windowTarget
+        );
   const opName = args.mode === 'camera' ? 'capture_photo' : 'screenshot';
   let raw: Record<string, unknown>;
   try {

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { isMacOS } from '@agent/core/platform-facts';
 import * as path from 'node:path';
 import { pathResolver, safeWriteFile, safeStat } from '@agent/core';
 import {
@@ -8,6 +9,11 @@ import {
   renderCaptureResult,
   runCaptureCommand,
 } from './cli-capture.js';
+
+vi.mock('@agent/core/platform-facts', async (original) => ({
+  ...(await original<typeof import('@agent/core/platform-facts')>()),
+  isMacOS: vi.fn(() => true),
+}));
 
 function pngHeader(width: number, height: number): Buffer {
   const buffer = Buffer.alloc(33);
@@ -115,6 +121,52 @@ describe('pnpm kyberion capture', () => {
     const output: string[] = [];
     await runCaptureCommand(['--help'], (t) => output.push(t));
     expect(output[0]).toBe(CAPTURE_USAGE);
+  });
+
+  it('passes a named window as an exact app and title selector', async () => {
+    const out = 'active/shared/tmp/capture-named-window-test.png';
+    const capture = vi.fn(async () => {
+      const target = pathResolver.rootResolve(out);
+      safeWriteFile(target, pngHeader(640, 480));
+      return { status: 'succeeded', context: { screenshot_path: target } };
+    });
+    await runCaptureCommand(
+      ['--window', '--app', 'com.apple.finder', '--title', 'Project Files', '--out', out],
+      () => {},
+      { capture }
+    );
+    expect(capture).toHaveBeenCalledExactlyOnceWith({
+      action: 'pipeline',
+      steps: [
+        {
+          type: 'capture',
+          op: 'screenshot',
+          params: {
+            capture_mode: 'focused_window',
+            application: 'com.apple.finder',
+            window_title: 'Project Files',
+            path: pathResolver.rootResolve(out),
+            export_as: 'screenshot_path',
+          },
+        },
+      ],
+    });
+  });
+
+  it('refuses incomplete targets or an unsupported platform before capture', async () => {
+    const capture = vi.fn();
+    for (const args of [
+      ['--app', 'Finder'],
+      ['--window', '--title', 'Project Files'],
+      ['--window', '--app', ' '],
+    ]) {
+      await expect(runCaptureCommand(args, () => {}, { capture })).rejects.toThrow();
+    }
+    vi.mocked(isMacOS).mockReturnValueOnce(false);
+    await expect(
+      runCaptureCommand(['--window', '--app', 'Finder'], () => {}, { capture })
+    ).rejects.toThrow('requires macOS');
+    expect(capture).not.toHaveBeenCalled();
   });
 
   it('surfaces actuator failures and unreadable outputs as governed errors', async () => {

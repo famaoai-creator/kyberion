@@ -97,6 +97,10 @@ permission is unavailable, the operation fails before capturing the display.
 Exact matching checks titles reported by macOS. Prefix and contains matching
 also require titles for every candidate window of the application.
 
+From the CLI, use `pnpm kyberion capture --window --app com.apple.finder
+--title "Reports" --out active/shared/tmp/reports.png`. Omit `--title`
+when the app has one capturable window.
+
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory
 in Finder. Both accept a local path, including names with spaces or Japanese
