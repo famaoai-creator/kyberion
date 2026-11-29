@@ -449,6 +449,24 @@
       "sources": ["role-policy"]
     },
     {
+      "id": "model-performance",
+      "path": "active/shared/runtime/model-performance/<tier>/<tenant>",
+      "custody": {
+        "kind": "tenant",
+        "ref": "<tenant>",
+        "note": "Verified task outcomes and operator ratings. Personal evidence stays in the owning mission or personal owner partition."
+      },
+      "tiers": ["personal", "confidential", "public"],
+      "status": "active",
+      "sources": ["runtime-state-roots"],
+      "registration": {
+        "family": "state",
+        "key": "model_performance",
+        "order": 18,
+        "retention_path": "active/shared/runtime/model-performance"
+      }
+    },
+    {
       "id": "operator-notification-receipts",
       "path": "active/shared/runtime/operator-notification-receipts/<tier>/<tenant>",
       "custody": { "kind": "tenant", "ref": "<tenant>", "shared_segment": "system" },

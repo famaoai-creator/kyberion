@@ -156,6 +156,7 @@
     "active/shared/runtime/scheduler",
     "active/shared/runtime/seam-selection",
     "active/shared/runtime/seam-selection-defaults",
+    "active/shared/runtime/model-performance",
     "active/shared/runtime/hints",
     "active/shared/runtime/provider-attestations",
     "active/shared/runtime/delegations",

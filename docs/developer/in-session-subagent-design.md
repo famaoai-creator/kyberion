@@ -75,10 +75,13 @@ In-Session での委譲を成立させるため、Kyberion の標準ランタイ
 | standard implement / medium scope    | `standard` | `medium`    | ふつうの実装と軽い調整に使う       |
 | plan / review / high stakes          | `large`    | `high`      | 設計判断・検証・レビューを厚く取る |
 
-- `KYBERION_TASK_MODEL_ROUTING=advisory` が既定で、ヒントは trace と学習用サマリに残すが挙動は変えない。
-- `KYBERION_TASK_MODEL_ROUTING=enforce` は opt-in で、`task_model_hint` がある場合だけ manifest 既定を上書きする。
+- Agent Runtime の既定は `KYBERION_TASK_MODEL_ROUTING=advisory`。自動配員で選ばれたモデルを実行し、タスクのヒントと実行実績を記録する。
+- Agent Runtime で `KYBERION_TASK_MODEL_ROUTING=enforce` を指定すると、タスクのヒントを実行に適用する。固定指定との競合は実行前に報告する。
+- CLI サブエージェントでは、役割・プロバイダー・スコープの制約を満たす自動候補をバックエンド選択に渡す。オペレーターの固定・優先モデル指定が優先される。
 - `effort` は Anthropic backend では thinking budget に反映し、他 backend では無視してよい。
-- 週次レビューでは `knowledge/product/pipeline-templates/weekly-review.json` の `summarize_task_model_routing` ステップで `active/shared/tmp/task-model-routing-summary.json` を更新し、モデル選択の rework 率と token 消費を確認する。
+- 週次レビューでは `knowledge/product/pipeline-templates/weekly-review.json` の `summarize_task_model_routing` ステップが実行スコープ内の統計をメモリ上で集計し、ログに観測レコード数と役割・モデル階層別のグループ数を記録する。
+- `pnpm kyberion reasoning stats --mission-id <ID> --json` で、試行ごとの予定モデル、プロバイダーが報告した実行モデル、時間・トークンの観測件数、およびそのミッションで参照できる役割別の成績を確認できる。時間やトークンの欠測は平均の分母から除く。試行 ID が記録されていれば `routing_attempt_id` で照合できる。実行と対応づけられない過去の発行記録は `issued_only` に数え、実行数と再実行平均の分母から除く。テナント未選択の集計は共有データに限る。個人階層の実行記録を確認するときは対象ミッションを選ぶ。
+- 自動配員と次のタスクのモデル候補には、同じスコープと役割で得られた実績を使う。既定は評価 5 件、切替に必要なスコア差は 0.10。明示的な低リスクの初回実装では、新しい承認済みモデルも試せる。実績の出所、試行の条件、設定項目は [チーム編成の評価仕様](../../knowledge/product/architecture/mission-team-composition-model.md#evaluation-feedback) を参照。
 
 ## 6. ビジネス的価値（生成AI導入コンサルティングにおける強み）
 

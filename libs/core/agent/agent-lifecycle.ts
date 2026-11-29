@@ -26,7 +26,7 @@ import {
 } from './agent-provider-resolution.js';
 import { isObsoleteAgentRuntimeProvider } from '../provider/provider-config.js';
 import { loadProviderConfig } from '../provider/provider-config.js';
-import type { TaskModelHint } from '../reasoning/reasoning-model-routing.js';
+import { sameRegisteredModel, type TaskModelHint } from '../reasoning/reasoning-model-routing.js';
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { isRecord } from '../foundation/text.js';
@@ -287,10 +287,10 @@ function readRequestedSelection(runtimeMetadata?: Record<string, unknown>) {
   return value === undefined ? undefined : parseAgentRequestedSelection(value);
 }
 
-export function resolveAgentLifecycleModelId(
+function resolveLifecycleModel(
   options: Pick<SpawnOptions, 'modelId' | 'runtimeMetadata'>,
   env: NodeJS.ProcessEnv = process.env
-): string | undefined {
+): { modelId: string | undefined; enforced: boolean } {
   const taskRoutingMode = (
     getRegisteredEnvText('KYBERION_TASK_MODEL_ROUTING', { env }) || 'advisory'
   ).toLowerCase();
@@ -298,7 +298,7 @@ export function resolveAgentLifecycleModelId(
   const selection = readRequestedSelection(options.runtimeMetadata);
   const fixedModelId = selection?.mode === 'fixed' ? selection.model_id : undefined;
   if (taskRoutingMode === 'enforce' && taskModelHint?.model_id) {
-    if (fixedModelId && taskModelHint.model_id !== fixedModelId) {
+    if (fixedModelId && !sameRegisteredModel(taskModelHint.model_id, fixedModelId)) {
       throw new Error(
         '[AGENT_SELECTION_ROUTING_CONFLICT] Enforced task model ' +
           taskModelHint.model_id +
@@ -306,9 +306,16 @@ export function resolveAgentLifecycleModelId(
           fixedModelId
       );
     }
-    return taskModelHint.model_id;
+    return { modelId: fixedModelId ?? taskModelHint.model_id, enforced: true };
   }
-  return fixedModelId || options.modelId;
+  return { modelId: fixedModelId || options.modelId, enforced: false };
+}
+
+export function resolveAgentLifecycleModelId(
+  options: Pick<SpawnOptions, 'modelId' | 'runtimeMetadata'>,
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  return resolveLifecycleModel(options, env).modelId;
 }
 
 function lifecycleRequiredCapabilities(options: SpawnOptions): string[] | undefined {
@@ -339,35 +346,38 @@ function matchesLifecycleSelection(
   );
 }
 
-function resolveExplicitLifecycleTarget(
-  options: SpawnOptions
-): ResolvedAgentProviderTarget | undefined {
+export function resolveAgentLifecycleTarget(options: SpawnOptions) {
+  const model = resolveLifecycleModel(options);
   const selection = readRequestedSelection(options.runtimeMetadata);
-  if (!selection) return undefined;
-  const modelId = resolveAgentLifecycleModelId(options);
-  const target = resolveAgentProviderTarget({
+  if (!selection && (!model.enforced || options.runtimeMetadata?.skip_provider_resolution))
+    return { ...model, target: undefined };
+  const fixed = selection?.mode === 'fixed' ? selection : undefined;
+  const strictProvider = !selection && options.runtimeMetadata?.provider_strategy === 'strict';
+  const constraints = {
     preferredProvider: options.provider,
-    preferredModelId: modelId,
-    selectionMode: selection.mode,
-    fixedProvider: selection.mode === 'fixed' ? selection.provider : undefined,
-    fixedModelId: selection.mode === 'fixed' ? selection.model_id : undefined,
+    preferredModelId: model.modelId,
+    selectionMode: model.enforced ? ('fixed' as const) : selection?.mode,
+    fixedProvider: fixed?.provider ?? (strictProvider ? options.provider : undefined),
+    fixedModelId: model.enforced ? model.modelId : fixed?.model_id,
     fallbackProviders: Array.isArray(options.runtimeMetadata?.fallback_providers)
       ? (options.runtimeMetadata.fallback_providers as string[])
       : undefined,
     requiredCapabilities: lifecycleRequiredCapabilities(options),
-  });
-  const taskModelHint = readTaskModelHint(options.runtimeMetadata);
-  if (
-    selection.mode === 'fixed' &&
-    getRegisteredEnvText('KYBERION_TASK_MODEL_ROUTING')?.toLowerCase() === 'enforce' &&
-    taskModelHint?.model_id &&
-    target.modelId !== taskModelHint.model_id
-  ) {
-    throw new Error(
-      '[AGENT_SELECTION_ROUTING_CONFLICT] Enforced task model is incompatible with the fixed provider/model selection'
-    );
+  };
+  try {
+    return { ...model, target: resolveAgentProviderTarget(constraints) };
+  } catch (error) {
+    if (
+      model.enforced &&
+      fixed?.provider &&
+      !fixed.model_id &&
+      error instanceof Error &&
+      error.message.startsWith('[AGENT_SELECTION_MODEL_UNAVAILABLE]')
+    ) {
+      throw new Error('[AGENT_SELECTION_ROUTING_CONFLICT] ' + error.message, { cause: error });
+    }
+    throw error;
   }
-  return target;
 }
 
 const loadProviderLifecycle = () => loadProviderConfig().lifecycle;
@@ -538,9 +548,10 @@ class AgentLifecycleManagerImpl {
     }
     // Validate before reusing a handle: a cached runtime cannot bypass a new fixed constraint,
     // provider health check, hard capability requirement, or enforced task-model conflict.
-    const explicitTarget = resolveExplicitLifecycleTarget(options);
+    const model = resolveAgentLifecycleTarget(options);
+    const explicitTarget = model.target;
     const requestedProvider = explicitTarget?.provider || options.provider;
-    const requestedModelId = explicitTarget?.modelId || options.modelId;
+    const requestedModelId = explicitTarget?.modelId || model.modelId;
     if (this.stoppingRuntimes.has(agentId)) {
       throw new Error(
         `[${options.manifestAgentId ? 'AGENT_SURFACE_RUNTIME_STOPPING' : 'AGENT_RUNTIME_STOPPING'}] Runtime shutdown is pending or uncertain`
@@ -630,7 +641,7 @@ class AgentLifecycleManagerImpl {
       const existingSelection = readRequestedSelection(existingRecord.metadata);
       if (
         (!requestedProvider || existingRecord.provider === requestedProvider) &&
-        (!requestedModelId || existingRecord.modelId === requestedModelId) &&
+        (!requestedModelId || sameRegisteredModel(existingRecord.modelId, requestedModelId)) &&
         existingRuntimeBackend === requestedRuntimeBackend
       ) {
         const retained = this.spawnOptions.get(agentId);
@@ -662,7 +673,7 @@ class AgentLifecycleManagerImpl {
         };
         return existingHandle;
       }
-      if (selection || existingSelection) {
+      if (selection || existingSelection || (model.enforced && existingRecord.status !== 'ready')) {
         throw new Error(
           '[AGENT_SELECTION_RUNTIME_CONFLICT] A live runtime has a different provider/model or launch backend; stop it explicitly before changing the target'
         );
@@ -670,7 +681,7 @@ class AgentLifecycleManagerImpl {
       logger.info(
         `[AGENT_LIFECYCLE] Recreating ${agentId}: held runtime ` +
           `${existingRecord?.provider}/${existingRecord?.modelId}/${existingRuntimeBackend} != ` +
-          `${options.provider}/${options.modelId || '-'}/${requestedRuntimeBackend}`
+          `${requestedProvider}/${requestedModelId || '-'}/${requestedRuntimeBackend}`
       );
       await this.shutdown(agentId);
     }
@@ -685,10 +696,10 @@ class AgentLifecycleManagerImpl {
         throw new Error('[AGENT_RUNTIME_BINDING_CONFLICT] Concurrent runtime generation changed');
       const record = handle.getRecord();
       if (
-        explicitTarget &&
-        (record?.provider !== explicitTarget.provider ||
-          record?.modelId !== explicitTarget.modelId ||
-          !matchesLifecycleSelection(options, record?.metadata))
+        (explicitTarget || model.enforced) &&
+        (record?.provider !== requestedProvider ||
+          !sameRegisteredModel(record?.modelId, requestedModelId) ||
+          (selection && !matchesLifecycleSelection(options, record?.metadata)))
       ) {
         throw new Error(
           '[AGENT_SELECTION_RUNTIME_CONFLICT] Concurrent spawn resolved to a different provider/model'
@@ -699,7 +710,7 @@ class AgentLifecycleManagerImpl {
 
     this.spawnBindings.set(agentId, binding);
     const pendingSpawn = Promise.resolve().then(() =>
-      this.spawnInternal(agentId, options, explicitTarget)
+      this.spawnInternal(agentId, options, model.modelId, explicitTarget)
     );
     this.pendingSpawns.set(agentId, pendingSpawn);
     try {
@@ -715,6 +726,7 @@ class AgentLifecycleManagerImpl {
   private async spawnInternal(
     agentId: string,
     options: SpawnOptions,
+    resolvedModelId: string | undefined,
     explicitTarget?: ResolvedAgentProviderTarget
   ): Promise<AgentHandle> {
     const manifestAgentId = resolveRuntimeManifestAgentId(agentId, options);
@@ -734,10 +746,6 @@ class AgentLifecycleManagerImpl {
       };
     }
     const runtimeMetadata = options.runtimeMetadata || {};
-    const resolvedModelId = resolveAgentLifecycleModelId(
-      { modelId: options.modelId, runtimeMetadata },
-      process.env
-    );
     const shouldResolveProvider = !runtimeMetadata.skip_provider_resolution;
     const resolvedTarget =
       explicitTarget ||

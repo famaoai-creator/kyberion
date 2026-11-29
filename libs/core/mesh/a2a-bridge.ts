@@ -18,7 +18,7 @@ import {
   validateChainAttenuation,
   type DelegationChain,
 } from '../mission/delegation-chain.js';
-import { resolveAgentLifecycleModelId, type AgentHandle } from '../agent/agent-lifecycle.js';
+import { resolveAgentLifecycleTarget, type AgentHandle } from '../agent/agent-lifecycle.js';
 import {
   parseAgentRuntimeLaunchMode,
   resolveAgentRuntimeLaunchMode,
@@ -64,7 +64,7 @@ import {
   toSupervisorEnsurePayload,
 } from '../agent/agent-runtime-supervisor-client.js';
 import { normalizeAgentContextMode, type AgentContextMode } from '../contracts/context-boundary.js';
-import { type TaskModelHint } from '../reasoning/reasoning-model-routing.js';
+import { sameRegisteredModel, type TaskModelHint } from '../reasoning/reasoning-model-routing.js';
 import { isRecord } from '../foundation/primitives.js';
 import {
   readMissionTeamSelectionDispatch,
@@ -188,6 +188,8 @@ export interface A2AMessage {
  */
 export interface A2AMessagePayload {
   text?: string;
+  /** Model reported by the provider for this response. */
+  served_model?: string;
   runtime_id?: string;
   intent?: string;
   objective?: string;
@@ -508,6 +510,16 @@ class A2ABridgeImpl {
         ? payloadContext.mission_id.toUpperCase()
         : undefined;
 
+    // Keep per-turn attribution on the ask. A resident role can serve multiple tasks.
+    const routingTaskId =
+      securityScope?.task_id ?? payloadContext?.task_id ?? payloadContext?.work_item_id;
+    const routingContext = {
+      ...(typeof routingTaskId === 'string' ? { taskId: routingTaskId } : {}),
+      ...(typeof payloadContext?.team_role === 'string'
+        ? { teamRole: payloadContext.team_role }
+        : {}),
+    };
+
     if (storageConversationId) {
       const history = readConversationHistory(storageConversationId);
       if (contextMode !== 'fresh' && history && history.length > 0) {
@@ -591,6 +603,10 @@ class A2ABridgeImpl {
 
     // Ask the agent
     let responseText: string;
+    let servedModel: string | undefined;
+    const onServedModel = (model: string): void => {
+      servedModel = model;
+    };
     try {
       try {
         const result = await askAgentRuntimeViaDaemon({
@@ -598,11 +614,13 @@ class A2ABridgeImpl {
           prompt: runtimePrompt,
           requestedBy: 'a2a_bridge',
           correlationId,
+          ...routingContext,
           ...(dispatchTimeoutMs ? { timeoutMs: dispatchTimeoutMs } : {}),
           ...(taskModelHint ? { taskModelHint } : {}),
           ...(missionId ? { missionId } : {}),
         });
         responseText = result.text;
+        servedModel = result.served_model;
       } catch (err: unknown) {
         const errorDetail =
           isRecord(err) && isRecord(err.errorDetail) ? err.errorDetail : undefined;
@@ -638,11 +656,13 @@ class A2ABridgeImpl {
             prompt: retriedPrompt,
             requestedBy: 'a2a_bridge',
             correlationId,
+            ...routingContext,
             ...(dispatchTimeoutMs ? { timeoutMs: dispatchTimeoutMs } : {}),
             ...(taskModelHint ? { taskModelHint } : {}),
             ...(missionId ? { missionId } : {}),
           });
           responseText = result.text;
+          servedModel = result.served_model;
         } else {
           throw err;
         }
@@ -677,6 +697,8 @@ class A2ABridgeImpl {
           agentSem.run(() =>
             askAgentRuntime(agentId, runtimePrompt, 'a2a_bridge', {
               correlationId,
+              onServedModel,
+              ...routingContext,
               ...(taskModelHint ? { taskModelHint } : {}),
               ...(missionId ? { missionId } : {}),
             })
@@ -701,10 +723,13 @@ class A2ABridgeImpl {
             mission_id: missionId || 'NONE',
           });
 
+          servedModel = undefined;
           responseText = await globalSemaphore.run(() =>
             agentSem.run(() =>
               askAgentRuntime(agentId, retriedPrompt, 'a2a_bridge', {
                 correlationId,
+                onServedModel,
+                ...routingContext,
                 ...(taskModelHint ? { taskModelHint } : {}),
                 ...(missionId ? { missionId } : {}),
               })
@@ -731,6 +756,7 @@ class A2ABridgeImpl {
       },
       payload: {
         text: responseText,
+        ...(servedModel ? { served_model: servedModel } : {}),
         ...(rehydrated ? { metadata: { rehydrated: true } } : {}),
       },
     };
@@ -810,7 +836,7 @@ class A2ABridgeImpl {
       if (
         canonicalAssignment.agent_id !== agentId ||
         (transportProvider && transportProvider !== canonicalAssignment.provider) ||
-        (transportModelId && transportModelId !== canonicalAssignment.modelId)
+        (transportModelId && !sameRegisteredModel(transportModelId, canonicalAssignment.modelId))
       ) {
         throw new Error(
           '[AGENT_SELECTION_STALE] A2A target does not match the canonical mission role assignment'
@@ -870,7 +896,9 @@ class A2ABridgeImpl {
       ? this.extractRequiredCapabilities(payload)
       : undefined;
     // Explicit contracts are checked even when a cached runtime could otherwise be reused.
-    const explicitManifest = requestedSelection ? getAgentManifest(agentId) : undefined;
+    const taskModelHint = this.extractTaskModelHint(payload);
+    const explicitManifest =
+      requestedSelection || taskModelHint ? getAgentManifest(agentId) : undefined;
     if (requestedSelection && !explicitManifest) {
       throw new Error(
         '[AGENT_SELECTION_IDENTITY_UNAVAILABLE] Selected agent has no manifest: ' + agentId
@@ -879,41 +907,22 @@ class A2ABridgeImpl {
     const explicitHint = explicitManifest
       ? resolveAgentSelectionHints(explicitManifest, provider)
       : undefined;
-    const taskModelHint = this.extractTaskModelHint(payload);
-    const routedModelId = requestedSelection
-      ? resolveAgentLifecycleModelId({
-          modelId: requestedModelId || requestedSelection.model_id || explicitHint?.modelId,
-          runtimeMetadata: {
-            requested_selection: requestedSelection,
-            task_model_hint: taskModelHint,
-          },
-        })
-      : requestedModelId;
-    const explicitTarget =
-      requestedSelection && explicitHint
-        ? resolveAgentProviderTarget({
-            preferredProvider:
-              requestedProvider || requestedSelection.provider || explicitHint.provider,
-            preferredModelId: routedModelId,
-            selectionMode: requestedSelection.mode,
-            fixedProvider:
-              requestedSelection.mode === 'fixed' ? requestedSelection.provider : undefined,
-            fixedModelId:
-              requestedSelection.mode === 'fixed' ? requestedSelection.model_id : undefined,
-            fallbackProviders: explicitManifest?.selection_hints?.fallback_providers,
-            requiredCapabilities,
-          })
-        : undefined;
-    if (
-      requestedSelection?.mode === 'fixed' &&
-      getRegisteredEnvText('KYBERION_TASK_MODEL_ROUTING')?.toLowerCase() === 'enforce' &&
-      taskModelHint?.model_id &&
-      explicitTarget?.modelId !== taskModelHint.model_id
-    ) {
-      throw new Error(
-        '[AGENT_SELECTION_ROUTING_CONFLICT] Enforced task model is incompatible with the fixed provider/model selection'
-      );
-    }
+    const hasExplicitRuntimeTarget = Boolean(requestedProvider && requestedModelId);
+    const routing = resolveAgentLifecycleTarget({
+      provider: requestedProvider || requestedSelection?.provider || explicitHint?.provider || '',
+      modelId: requestedModelId || requestedSelection?.model_id || explicitHint?.modelId,
+      capabilities: explicitManifest?.capabilities,
+      runtimeMetadata: {
+        requested_selection: requestedSelection,
+        task_model_hint: taskModelHint,
+        required_capabilities: requiredCapabilities,
+        provider_strategy: hasExplicitRuntimeTarget
+          ? 'strict'
+          : explicitManifest?.selection_hints?.provider_strategy,
+        fallback_providers: explicitManifest?.selection_hints?.fallback_providers,
+      },
+    });
+    const explicitTarget = routing.target;
     const expectedProvider = explicitTarget?.provider || requestedProvider;
     const expectedModelId = explicitTarget?.modelId || requestedModelId;
     const requestedBackend = resolveAgentRuntimeLaunchMode({
@@ -936,7 +945,7 @@ class A2ABridgeImpl {
           JSON.stringify(requiredCapabilities || []));
     const runtimeMatches =
       (!expectedProvider || existingRecord?.provider === expectedProvider) &&
-      (!expectedModelId || existingRecord?.modelId === expectedModelId) &&
+      (!expectedModelId || sameRegisteredModel(existingRecord?.modelId, expectedModelId)) &&
       existingBackend === requestedBackend;
     const localRuntimeContext = this.runtimeContexts.get(agentId);
     const untrackedSelectedRuntime = Boolean(
@@ -1008,7 +1017,11 @@ class A2ABridgeImpl {
           this.handles.set(agentId, existing);
           return existing;
         }
-        if (requestedSelection || existingSelection) {
+        if (
+          requestedSelection ||
+          existingSelection ||
+          (routing.enforced && record.status !== 'ready')
+        ) {
           if (providerDemoted || !runtimeMatches) {
             throw new Error(
               '[AGENT_SELECTION_RUNTIME_CONFLICT] A live runtime has a different or unavailable target; stop it explicitly before changing selection'
@@ -1038,14 +1051,11 @@ class A2ABridgeImpl {
       }
     }
 
-    if (
-      existing &&
-      this.runtimeContexts.get(agentId) !== runtimeContextKey &&
-      !canAdoptPrewarmedRuntime
-    ) {
+    if (existing && localRuntimeContext !== runtimeContextKey && !canAdoptPrewarmedRuntime) {
       if (
-        (requestedSelection || existingSelection) &&
-        (!runtimeContextKey.startsWith('workitem:') || existingRecord?.status === 'busy')
+        ((requestedSelection || existingSelection) &&
+          (!runtimeContextKey.startsWith('workitem:') || existingRecord?.status === 'busy')) ||
+        (routing.enforced && ['busy', 'booting'].includes(existingRecord?.status || ''))
       ) {
         throw new Error(
           '[AGENT_SELECTION_RUNTIME_CONFLICT] A live selected runtime has a different execution context; stop it explicitly before changing context'
@@ -1063,7 +1073,7 @@ class A2ABridgeImpl {
     }
 
     // Security: Only spawn agents with a known manifest
-    const manifest = getAgentManifest(agentId);
+    const manifest = explicitManifest || getAgentManifest(agentId);
     if (!manifest) {
       recordGovernanceAction(agentId, 'a2a_spawn_denied', 'no_manifest', true);
       throw new Error(
@@ -1071,8 +1081,7 @@ class A2ABridgeImpl {
       );
     }
 
-    const manifestHint = resolveAgentSelectionHints(manifest, provider);
-    const hasExplicitRuntimeTarget = Boolean(requestedProvider && requestedModelId);
+    const manifestHint = explicitHint || resolveAgentSelectionHints(manifest, provider);
     const hinted = requestedProvider
       ? {
           provider: requestedProvider,
@@ -1100,7 +1109,7 @@ class A2ABridgeImpl {
     // requested provider; the resolver may still fail over the provider when
     // health policy requires it.
     const resolvedModelId =
-      !requestedSelection &&
+      !explicitTarget &&
       requestedProvider &&
       requestedModelId &&
       resolvedProvider === requestedProvider
@@ -1154,6 +1163,12 @@ class A2ABridgeImpl {
         // silently replace an explicitly assigned provider/model.
         ...(hasExplicitRuntimeTarget && !requestedSelection
           ? { provider_strategy: 'strict', skip_provider_resolution: true }
+          : {}),
+        ...(routing.enforced && !requestedSelection && !hasExplicitRuntimeTarget
+          ? {
+              provider_strategy: manifest.selection_hints?.provider_strategy,
+              fallback_providers: manifest.selection_hints?.fallback_providers,
+            }
           : {}),
         ...(requestedSelection
           ? {

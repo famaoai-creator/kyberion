@@ -1,0 +1,6 @@
+{
+  "path": "active/shared/runtime/model-performance",
+  "artifact_class": "state",
+  "action": "review_required",
+  "note": "Verified per-role model outcomes and explicit ratings, partitioned by tier and tenant. Tenant partitions follow the tenant backup and offboarding lifecycle."
+}

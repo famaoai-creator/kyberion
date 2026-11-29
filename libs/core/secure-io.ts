@@ -440,6 +440,8 @@ export interface SafeRangeReader {
   readonly size: number;
   readonly dev: number;
   readonly ino: number;
+  /** Content-version metadata of the descriptor at open, including nanosecond change time. */
+  readonly version?: string;
   /** Up to `length` bytes at `position` from the pinned inode (fewer at end of file). */
   read(position: number, length: number): Buffer;
   /** Release the descriptor. Idempotent. */
@@ -463,18 +465,20 @@ export function openSafeRangeReader(filePath: string): SafeRangeReader {
     throw new Error(`[SECURITY] Refusing to read symbolic link: ${filePath}`);
   }
   let fd: number | undefined = openInPlace(resolved, filePath, 'r', 'read', undefined, true);
-  let stat: fs.Stats;
+  let stat: fs.BigIntStats;
   try {
-    stat = fs.fstatSync(fd);
+    stat = fs.fstatSync(fd, { bigint: true });
     if (!stat.isFile()) throw new Error(`Not a regular file: ${resolved}`);
   } catch (err) {
     fs.closeSync(fd);
     throw err;
   }
   return {
-    size: stat.size,
-    dev: stat.dev,
-    ino: stat.ino,
+    size: Number(stat.size),
+    dev: Number(stat.dev),
+    ino: Number(stat.ino),
+    version:
+      stat.ino === 0n ? '' : [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':'),
     read(position: number, length: number): Buffer {
       if (fd === undefined) throw new Error(`Range reader already closed: ${filePath}`);
       if (!Number.isInteger(position) || position < 0) {

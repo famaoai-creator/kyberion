@@ -11,7 +11,7 @@ import {
 } from '@agent/core/mission/mission-team-brief-composer';
 import { loadOrganizationProfile } from '@agent/core/organization/organization-profile';
 import { initializeMissionTeamBindings } from '@agent/core/mission/mission-team-binding';
-import { resolveMissionDir, tryResolveOwnerScope } from '@agent/core/owner-scope';
+import { resolveMissionDir, SHARED_TENANT, tryResolveOwnerScope } from '@agent/core/owner-scope';
 import { loadStateAtPath } from '@agent/core/mission/mission-state';
 import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation';
 import { assertSafeRepositoryPath, safeLstat } from '@agent/core/secure-io';
@@ -113,11 +113,15 @@ export async function main(args: string[] = []): Promise<unknown> {
 
   const missionId = String(argv['mission-id']).toUpperCase();
   // The mission's own location (all tiers/tenants, independent of KYBERION_TENANT).
-  const missionPath = tryResolveOwnerScope({ kind: 'mission', id: missionId })?.dir ?? null;
+  const owner = tryResolveOwnerScope({ kind: 'mission', id: missionId });
+  const missionPath = owner?.dir;
+  const requestedTenant = argv['tenant-slug']?.trim();
+  if (owner && requestedTenant && requestedTenant !== owner.tenant) {
+    throw new Error('[MISSION_TEAM_SCOPE] requested tenant contradicts the existing mission');
+  }
 
   let tier = String(argv.tier || 'public') as 'personal' | 'confidential' | 'public';
   let orgRole = orgRoleArgument(argv['org-role'], argv.persona);
-  let missionTenantSlug: string | undefined;
 
   if (missionPath) {
     const missionStatePath = assertSafeRepositoryPath(path.join(missionPath, 'mission-state.json'));
@@ -130,7 +134,6 @@ export async function main(args: string[] = []): Promise<unknown> {
     }
     tier = state.tier;
     orgRole = orgRole || state.org_role;
-    missionTenantSlug = state.tenant_slug;
   }
 
   const artifactPaths = String(argv.artifacts || '')
@@ -147,8 +150,11 @@ export async function main(args: string[] = []): Promise<unknown> {
   if (argv.model && !argv.provider) {
     throw new Error('[TEAM_PROVIDER_REQUIRED] --model requires --provider.');
   }
-  const tenantSlug =
-    missionTenantSlug || (argv['tenant-slug'] ? String(argv['tenant-slug']) : undefined);
+  const tenantSlug = owner
+    ? owner.tenant === SHARED_TENANT
+      ? undefined
+      : owner.tenant
+    : requestedTenant;
 
   const { plan, brief } = withOrganizationContext(organizationId, () => {
     const organizationProfile = loadOrganizationProfile();

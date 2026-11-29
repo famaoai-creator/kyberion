@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { PARTITIONED_RUNTIME_STATE_ROOTS as FOUNDATION_STATE_ROOTS } from '../foundation/runtime-state-roots.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as paths from '../path-resolver.js';
 import { rootDir } from '../path-resolver.js';
 import { currentResourceAccessScope } from '../foundation/resource-access-scope.js';
 import { safeReadFile } from '../secure-io.js';
@@ -31,6 +32,28 @@ import {
 } from '../storage-layout.js';
 
 describe('storage-layout floors', () => {
+  it('classifies a nested checkout by the partition inside its own root', () => {
+    const root = path.join(rootDir(), 'active/shared/tmp/public/shared/nested-repo');
+    const locator = vi.spyOn(paths, 'rootDir').mockReturnValue(root);
+    try {
+      expect(
+        storageFloorTierInPath(path.join(root, 'active/shared/tmp/system/log'))
+      ).toBeUndefined();
+      expect(
+        storageFloorTierInPath(path.join(root, 'active/shared/cache/personal/shared/file'))
+      ).toBe('personal');
+      expect(
+        partitionedRuntimeStateTierInPath(
+          path.join(
+            root,
+            'active/shared/runtime/model-performance/confidential/acme/outcomes.jsonl'
+          )
+        )
+      ).toBe('confidential');
+    } finally {
+      locator.mockRestore();
+    }
+  });
   it('round-trips every purpose and custody combination without aliasing distinct placements', () => {
     const floors = {
       scratch: 'active/shared/tmp',
@@ -283,6 +306,9 @@ describe('durable partitioned runtime state', () => {
       'active/shared/runtime/hints/confidential/',
       'active/shared/runtime/operator-notification-receipts/personal/',
       'active/shared/runtime/operator-notification-receipts/confidential/',
+      'active/shared/runtime/model-performance/personal/',
+      'active/shared/runtime/model-performance/confidential/',
+      'active/shared/runtime/model-performance/public/',
     ]);
     expect(
       partitionedRuntimeStateTierInPath(

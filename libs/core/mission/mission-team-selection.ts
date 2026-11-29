@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { sameRegisteredModel } from '../reasoning/reasoning-model-routing.js';
 import * as path from 'node:path';
 import { peekProviderDiscovery, type ProviderInfo } from '../provider/provider-discovery.js';
 import { agentRegistry } from '../agent/agent-registry.js';
@@ -96,7 +97,10 @@ function selectionError(code: string, reason: string): never {
 
 /** Canonical aliases used by both surface authorization and the locked save assertion. */
 export function resolveMissionTeamSelectionScope(
-  state: Pick<MissionState, 'tier' | 'tenant_slug' | 'organization_id' | 'relationships'> & {
+  state: Pick<
+    MissionState,
+    'tier' | 'tenant_slug' | 'tenant_id' | 'organization_id' | 'relationships'
+  > & {
     project_id?: string;
   }
 ): MissionTeamSelectionScope {
@@ -115,7 +119,7 @@ export function resolveMissionTeamSelectionScope(
   };
   return {
     tier: state.tier,
-    tenant_slug: state.tenant_slug?.trim() || undefined,
+    tenant_slug: dimension(state.tenant_slug, state.tenant_id, 'tenant'),
     organization_id: dimension(
       state.organization_id,
       state.relationships?.organization?.organization_id,
@@ -152,7 +156,7 @@ function readSelectionState(id: string, expected?: MissionTeamSelectionScope) {
   const plan = loadMissionTeamPlanAtPath(path.join(missionDir, 'team-composition.json'), missionId);
   if (
     plan.tier !== state.tier ||
-    (plan.tenant_slug || 'default') !== (state.tenant_slug || 'default')
+    (plan.tenant_slug || 'default') !== (actual.tenant_slug || 'default')
   ) {
     return selectionError('INVALID', 'Mission team scope does not match canonical mission state.');
   }
@@ -204,6 +208,8 @@ function selectRole(
     agents: loadAgentProfileIndex(),
     organizationId: plan.organization_profile?.organization_id,
     tier: plan.tier,
+    missionId: plan.mission_id,
+    tenantSlug: plan.tenant_slug === 'default' ? null : (plan.tenant_slug ?? null),
     routingHint: assignment.model_hint,
     separation: {
       ...separation,
@@ -587,7 +593,7 @@ export function readMissionTeamSelectionDispatch(input: {
     selection.mode === 'fixed' &&
     ((selection.agent_id && selection.agent_id !== assignment.agent_id) ||
       (selection.provider && selection.provider !== assignment.provider) ||
-      (selection.model_id && selection.model_id !== assignment.modelId))
+      (selection.model_id && !sameRegisteredModel(selection.model_id, assignment.modelId)))
   ) {
     return selectionError('INVALID', 'Effective assignment violates configured fixed dimensions.');
   }
@@ -664,7 +670,7 @@ export function reserveMissionTeamSelectionDispatch(input: {
     if (
       assignment.agent_id !== input.agentId ||
       (input.provider && assignment.provider !== input.provider) ||
-      (input.modelId && assignment.modelId !== input.modelId)
+      (input.modelId && !sameRegisteredModel(assignment.modelId, input.modelId))
     ) {
       return selectionError(
         'STALE',
