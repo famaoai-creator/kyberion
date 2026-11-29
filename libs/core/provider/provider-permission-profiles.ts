@@ -97,6 +97,13 @@ export function advisoryCandidateIdentifiers(backend: {
   return backend.name ? [backend.name] : [];
 }
 
+/** Deduped union of {@link advisoryCandidateIdentifiers} across routed backends. */
+export function unionAdvisoryCandidateIdentifiers(
+  backends: readonly { name?: string; advisoryCandidateNames?: () => string[] }[]
+): string[] {
+  return [...new Set(backends.flatMap((backend) => advisoryCandidateIdentifiers(backend)))];
+}
+
 /**
  * Whether at least one candidate identifier can honestly project `profile`.
  * Evaluated per profile so the strictest advisory tier any candidate serves

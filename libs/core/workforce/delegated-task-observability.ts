@@ -20,7 +20,6 @@ import { sanitizeGapSamples } from '../analysis/gap-phase.js';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
-  safeAppendFileSync,
   safeExistsSync,
   safeLstat,
   safeMkdir,
@@ -47,6 +46,7 @@ import {
   normalizeDelegationTenant as normalizeTenant,
   safeDelegationLeafId as safeLeafId,
 } from './delegation-store-partition.js';
+import { appendJsonLine } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { spawnManagedProcess, type ManagedProcessHandle } from '../tool/managed-process.js';
 import {
@@ -248,7 +248,7 @@ export function systemDelegationTracePaths(): string[] {
  * the same sandbox/tenant narrowing as the delegation trace. Not for general use.
  */
 export function writeDelegationHostLeaf(filePath: string, serialized: string): void {
-  writeObservabilityLeaf(filePath, serialized, false);
+  writeObservabilityLeaf(filePath, serialized);
 }
 
 /**
@@ -305,16 +305,13 @@ export function withDelegationHostLeafIo<T>(filePath: string, io: () => T): T {
 }
 
 /** Host-owned bookkeeping only: callers must serialize before entering this leaf. */
-function writeObservabilityLeaf(filePath: string, serialized: string, append: boolean): void {
-  withDelegationHostLeafIo(filePath, () => {
-    if (append) safeAppendFileSync(filePath, serialized);
-    else safeWriteFile(filePath, serialized, { mkdir: false });
-  });
+function writeObservabilityLeaf(filePath: string, serialized: string): void {
+  withDelegationHostLeafIo(filePath, () => safeWriteFile(filePath, serialized, { mkdir: false }));
 }
 
 function appendTrace(record: DelegatedTaskTrace): void {
-  const serialized = `${JSON.stringify(record)}\n`;
-  writeObservabilityLeaf(tracePathFor(normalizeTenant(record.tenant_slug)), serialized, true);
+  const leaf = tracePathFor(normalizeTenant(record.tenant_slug));
+  withDelegationHostLeafIo(leaf, () => appendJsonLine(leaf, record));
 }
 
 const DELEGATED_TASK_RECORD_SCHEMA_PATH = pathResolver.knowledge(
@@ -707,7 +704,7 @@ function persistRecordStrict(trace: DelegatedTaskTrace): void {
   const filePath = recordPathIn(normalizeTenant(record.tenant_slug), trace_id);
   const canonical = delegatedTaskRecordCatalog(filePath).validate(record, filePath);
   const serialized = `${JSON.stringify(canonical, null, 2)}\n`;
-  writeObservabilityLeaf(filePath, serialized, false);
+  writeObservabilityLeaf(filePath, serialized);
   removeLegacyRecordCopy(trace_id);
 }
 

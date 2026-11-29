@@ -51,7 +51,11 @@ import {
   assertReasoningEgressAllowed,
   assertReasoningEgressAllowedAtEndpoint,
 } from './reasoning-egress-scope.js';
-import { classifyReasoningFailure, reasoningFailureMessage } from './reasoning-failure-taxonomy.js';
+import {
+  buildFailoverExhaustedError,
+  classifyReasoningFailure,
+  reasoningFailureMessage,
+} from './reasoning-failure-taxonomy.js';
 import { appendReasoningFailoverEvent, markReasoningFailover } from './reasoning-failover.js';
 import {
   candidateLabel,
@@ -139,6 +143,7 @@ export * from './reasoning-live-capabilities.js';
 import {
   assertAdvisoryBackendPermission,
   assertAdvisoryBackendPermissionForBackend,
+  unionAdvisoryCandidateIdentifiers,
 } from '../provider/provider-permission-profiles.js';
 
 /**
@@ -428,7 +433,7 @@ export class FailoverReasoningBackend implements ReasoningBackend {
    * trusting the chain head's name alone.
    */
   advisoryCandidateNames(): string[] {
-    return this.candidates.map((candidate) => candidate.backend.name).filter(Boolean);
+    return unionAdvisoryCandidateIdentifiers(this.candidates.map((c) => c.backend));
   }
 
   /** Expose the primary provider's native subagent surface to the dispatcher. */
@@ -539,21 +544,7 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       return attempt.result;
     }
 
-    // Operators read the TAIL of the joined error (log tails, `dot status`)
-    // where the last candidate's message sits — often just a config gap like
-    // a missing permission cell, while the root cause is the first failure.
-    // Echo the first failure at the end so tail-truncated views keep it.
-    const suffix: string[] = [];
-    if (errors.length > 1) {
-      const first = errors[0];
-      suffix.push(`first: ${first.length > 200 ? `${first.slice(0, 197)}…` : first}`);
-    }
-    if (stoppedAtLabel) {
-      suffix.push(`stopped at ${stoppedAtLabel}; further candidates not attempted`);
-    }
-    throw new Error(
-      `[reasoning-backend:failover] ${operation} failed across ${errors.length} candidate(s): ${errors.join(' | ')}${suffix.length ? ` [${suffix.join('; ')}]` : ''}`
-    );
+    throw buildFailoverExhaustedError(operation, errors, stoppedAtLabel);
   }
 
   /**
@@ -1157,17 +1148,11 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
    * authoritative.
    */
   advisoryCandidateNames(): string[] {
-    const names = new Set<string>();
-    for (const backend of [
+    return unionAdvisoryCandidateIdentifiers([
       this.defaultBackend,
       ...this.roleBackends.values(),
       ...this.profileBackends.values(),
-    ]) {
-      for (const name of backend.advisoryCandidateNames?.() ?? [backend.name]) {
-        if (name) names.add(name);
-      }
-    }
-    return [...names];
+    ]);
   }
 
   getRuntimeInstructions(options?: ReasoningCallOptions): string[] {

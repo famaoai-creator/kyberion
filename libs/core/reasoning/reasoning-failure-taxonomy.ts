@@ -145,3 +145,26 @@ export function classifyReasoningFailure(error: unknown): ReasoningFailureClassi
 export function reasoningFailureMessage(error: unknown): string {
   return messageOf(error);
 }
+
+/**
+ * Build the failover-exhausted error. Operators read the TAIL of the joined
+ * error (log tails, `dot status`) where the last candidate's message sits —
+ * often just a config gap like a missing permission cell, while the root
+ * cause is the first failure. Echo the first failure at the end so
+ * tail-truncated views keep it.
+ */
+export function buildFailoverExhaustedError(
+  operation: string,
+  errors: readonly string[],
+  stoppedAtLabel?: string
+): Error {
+  const suffix = [
+    ...(errors.length > 1
+      ? [`first: ${errors[0].length > 200 ? `${errors[0].slice(0, 197)}…` : errors[0]}`]
+      : []),
+    ...(stoppedAtLabel ? [`stopped at ${stoppedAtLabel}; further candidates not attempted`] : []),
+  ];
+  return new Error(
+    `[reasoning-backend:failover] ${operation} failed across ${errors.length} candidate(s): ${errors.join(' | ')}${suffix.length ? ` [${suffix.join('; ')}]` : ''}`
+  );
+}
