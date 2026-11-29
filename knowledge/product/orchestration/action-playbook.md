@@ -89,6 +89,14 @@ executor: `browser:goto` (a page), `system` `activate_application` / `open_path`
 `activate_tab_by_url` (a desktop app, file or tab), `ios` / `android` `launch_app` /
 `open_deep_link` (an app screen). Physical movement (robotics, GPS) does not exist.
 
+On macOS, a `system:screenshot` with an application or window title captures
+only one matching on-screen window. An application can be specified by its
+name or bundle identifier. Add the window title when the app has multiple
+windows. If the target is unavailable, ambiguous, or screen recording
+permission is unavailable, the operation fails before capturing the display.
+Exact matching checks titles reported by macOS. Prefix and contains matching
+also require titles for every candidate window of the application.
+
 ## 4. Converse (会話する)
 
 | Need                                     | Use                                                                                                                                                                                                                                                                                                                                              |

@@ -147,10 +147,32 @@ export function runMacOSNativeBinary(
   return parsed as Record<string, unknown>;
 }
 function run(
-  command: 'probe' | 'mouse' | 'windows' | 'focused' | 'screen',
+  command: 'probe' | 'mouse' | 'windows' | 'capture-window-id' | 'focused' | 'screen',
   payload: unknown = {}
 ): Record<string, unknown> {
   return runMacOSNativeBinary(ensureBinary(), [command, JSON.stringify(payload)], 5000);
+}
+export function resolveMacOSCaptureWindowId(
+  application: string,
+  title: string | undefined,
+  matchPolicy: 'strict' | 'prefix' | 'contains'
+): number {
+  const result = run('capture-window-id', { application, title, matchPolicy });
+  if (
+    result.error === 'screen_recording_unavailable' ||
+    result.error === 'window_target_unavailable' ||
+    result.error === 'window_target_ambiguous'
+  )
+    throw new Error(result.error);
+  if (
+    typeof result.windowId !== 'number' ||
+    !Number.isInteger(result.windowId) ||
+    result.windowId < 1 ||
+    result.windowId > 0xffffffff
+  ) {
+    throw new Error('window_target_unavailable');
+  }
+  return result.windowId;
 }
 export function probeMacOSNativeAutomation(): MacOSNativeAutomationAvailability {
   if (!isMacOS())

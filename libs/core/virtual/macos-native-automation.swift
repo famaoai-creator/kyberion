@@ -74,6 +74,51 @@ case "windows":
     titles.append(contentsOf: windows.map { text($0,kAXTitleAttribute) })
   }
   emit(["windows": titles])
+case "capture-window-id":
+  guard #available(macOS 10.15, *), CGPreflightScreenCaptureAccess() else {
+    emit(["error": "screen_recording_unavailable"])
+    exit(0)
+  }
+  guard let application = p["application"] as? String, !application.isEmpty,
+        let policy = p["matchPolicy"] as? String, ["strict", "prefix", "contains"].contains(policy) else { fail() }
+  let title = p["title"] as? String
+  let owners = Set(NSWorkspace.shared.runningApplications.filter {
+    $0.localizedName == application || $0.bundleIdentifier == application
+  }.map { Int($0.processIdentifier) })
+  guard owners.count == 1 else {
+    emit(["error": owners.isEmpty ? "window_target_unavailable" : "window_target_ambiguous"])
+    exit(0)
+  }
+  guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    emit(["error": "window_target_unavailable"])
+    exit(0)
+  }
+  let candidates = windows.filter { window in
+    guard let owner = window[kCGWindowOwnerPID as String] as? Int else { return false }
+    return owners.contains(owner) && window[kCGWindowLayer as String] as? Int == 0
+  }
+  guard candidates.allSatisfy({ window in
+    window[kCGWindowNumber as String] is Int &&
+    (title == nil || policy == "strict" || window[kCGWindowName as String] is String)
+  }) else {
+    emit(["error": "window_target_unavailable"])
+    exit(0)
+  }
+  let matches = candidates.compactMap { window -> Int? in
+    guard let id = window[kCGWindowNumber as String] as? Int else { return nil }
+    guard let title else { return id }
+    guard let name = window[kCGWindowName as String] as? String else { return nil }
+    switch policy {
+      case "prefix": return name.hasPrefix(title) ? id : nil
+      case "contains": return name.contains(title) ? id : nil
+      default: return name == title ? id : nil
+    }
+  }
+  guard matches.count == 1, let id = matches.first else {
+    emit(["error": matches.isEmpty ? "window_target_unavailable" : "window_target_ambiguous"])
+    exit(0)
+  }
+  emit(["windowId": id])
 case "focused":
   guard AXIsProcessTrusted() else { fail() }
   guard let app = NSWorkspace.shared.frontmostApplication else {
