@@ -342,6 +342,85 @@ describe('provider-capability-registry', () => {
     });
   });
 
+  it('async probing runs independent probes concurrently and matches the sync verdicts', async () => {
+    resetMocks();
+    const { probeProviderCapabilities, probeProviderCapabilitiesAsync } =
+      await import('./provider-capability-registry.js');
+    const exec = fakeExec({
+      'claude --version': true,
+      'claude auth status': true,
+      'gh copilot -- --help': true,
+      'gh auth status': false,
+      'gemini --version': true,
+    });
+    const providerIds = ['claude', 'copilot', 'gemini', 'codex'];
+    const now = () => new Date('2026-11-29T00:00:00.000Z');
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const asyncCalls: string[] = [];
+    const asyncExec = async (command: string, args: string[]) => {
+      asyncCalls.push(`${command} ${args.join(' ')}`);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      // Yield once: every probe starts before any settles when they run concurrently.
+      await Promise.resolve();
+      inFlight -= 1;
+      return exec(command, args);
+    };
+    const syncFallback = vi.fn(exec);
+
+    const asyncResults = await probeProviderCapabilitiesAsync({
+      providerIds,
+      exec: syncFallback,
+      asyncExec,
+      now,
+    });
+
+    expect(asyncResults).toEqual(probeProviderCapabilities({ providerIds, exec, now }));
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(asyncCalls).toContain('claude --version');
+    // Every probe the verdict needed was prefetched, so nothing ran serially.
+    expect(syncFallback).not.toHaveBeenCalled();
+  });
+
+  it('async probing records a rejected probe as a failure instead of retrying it', async () => {
+    resetMocks();
+    const { probeProviderCapabilitiesAsync } = await import('./provider-capability-registry.js');
+    const syncFallback = vi.fn(fakeExec({ 'claude --version': true }));
+
+    const results = await probeProviderCapabilitiesAsync({
+      providerIds: ['claude'],
+      exec: syncFallback,
+      asyncExec: async () => {
+        throw new Error('spawn denied');
+      },
+    });
+
+    expect(results[0]).toMatchObject({ binary_found: false, probe_error: 'spawn denied' });
+    expect(syncFallback).not.toHaveBeenCalledWith('claude', ['--version'], expect.anything());
+  });
+
+  it('async probing runs auth and sandbox probes only for binaries the version probe found', async () => {
+    resetMocks();
+    const { probeProviderCapabilitiesAsync } = await import('./provider-capability-registry.js');
+    const exec = fakeExec({ 'gemini --version': true, 'gemini --help': true });
+    const asyncCalls: string[] = [];
+
+    await probeProviderCapabilitiesAsync({
+      providerIds: ['gemini', 'copilot'],
+      exec,
+      asyncExec: async (command, args) => {
+        asyncCalls.push(`${command} ${args.join(' ')}`);
+        return exec(command, args);
+      },
+    });
+
+    expect(asyncCalls).toContain('gemini --help');
+    // copilot's version probe failed, so its auth probe must never run.
+    expect(asyncCalls).not.toContain('gh auth status');
+  });
+
   it('keeps missing sandbox flags explicitly unsupported', async () => {
     resetMocks();
     const { probeProviderCapabilities } = await import('./provider-capability-registry.js');

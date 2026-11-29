@@ -156,10 +156,43 @@ function fileMtime(filePath: string): number | null {
   }
 }
 
+/**
+ * Content hashes keyed on the file's stat identity. One baseline inspection
+ * hashes every compiler input three times — the input fingerprint before the
+ * scan, the staleness scan itself, and the fingerprint after it. A file whose
+ * inode, size, mtime and ctime are all unchanged has the same content, so it
+ * is hashed once; any edit (including one made during the scan, which the
+ * before/after bracket exists to catch) changes its stat and is re-read.
+ */
+const contentHashMemo = new Map<
+  string,
+  { ino: number; size: number; mtimeMs: number; ctimeMs: number; hash: string }
+>();
+
 function hashFile(filePath: string): string | null {
   try {
-    return createHash('sha256').update(readTextFile(filePath), 'utf8').digest('hex');
+    const stat = safeStat(filePath);
+    const memo = contentHashMemo.get(filePath);
+    if (
+      memo &&
+      memo.ino === stat.ino &&
+      memo.size === stat.size &&
+      memo.mtimeMs === stat.mtimeMs &&
+      memo.ctimeMs === stat.ctimeMs
+    ) {
+      return memo.hash;
+    }
+    const hash = createHash('sha256').update(readTextFile(filePath), 'utf8').digest('hex');
+    contentHashMemo.set(filePath, {
+      ino: stat.ino,
+      size: stat.size,
+      mtimeMs: stat.mtimeMs,
+      ctimeMs: stat.ctimeMs,
+      hash,
+    });
+    return hash;
   } catch {
+    contentHashMemo.delete(filePath);
     return null;
   }
 }

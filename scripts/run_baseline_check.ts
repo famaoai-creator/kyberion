@@ -42,7 +42,7 @@ import { validateEnv } from '@agent/core/env-validator';
 import { secretGuard } from '@agent/core/secret/secret-guard';
 import {
   peekProviderCapabilityRegistry,
-  loadProviderCapabilityRegistry,
+  loadProviderCapabilityRegistryAsync,
   DEFAULT_PROVIDER_CAPABILITY_TTL_MS,
   type ProviderCapability,
 } from '@agent/core/provider/provider-capability-registry';
@@ -941,14 +941,19 @@ export function resolveProviderCapabilitiesSnapshot(deps: {
   }
 }
 
-function getProviderCapabilitiesSnapshot(): ProviderCapabilitiesSnapshot {
+async function getProviderCapabilitiesSnapshot(): Promise<ProviderCapabilitiesSnapshot> {
+  const probingEnabled = getRegisteredEnvText(PROVIDER_CAPABILITY_PROBE_ENV) !== '0';
+  // Probe concurrently up front on a cache miss; the shared resolver then
+  // summarizes that one result. `cached` still reports the pre-probe state.
+  const cached = probingEnabled ? peekProviderCapabilityRegistry() : null;
+  const loaded =
+    probingEnabled && cached === null
+      ? await loadProviderCapabilityRegistryAsync({ maxAgeMs: DEFAULT_PROVIDER_CAPABILITY_TTL_MS })
+      : cached;
   return resolveProviderCapabilitiesSnapshot({
-    probingEnabled: getRegisteredEnvText(PROVIDER_CAPABILITY_PROBE_ENV) !== '0',
-    peek: () => peekProviderCapabilityRegistry(),
-    load: () =>
-      loadProviderCapabilityRegistry({
-        maxAgeMs: DEFAULT_PROVIDER_CAPABILITY_TTL_MS,
-      }),
+    probingEnabled,
+    peek: () => cached,
+    load: () => loaded ?? [],
   });
 }
 
@@ -992,7 +997,7 @@ export async function runBaselineCheck() {
     probing_enabled: getRegisteredEnvText(PROVIDER_CAPABILITY_PROBE_ENV) !== '0',
   };
   try {
-    providerCapabilities = getProviderCapabilitiesSnapshot();
+    providerCapabilities = await getProviderCapabilitiesSnapshot();
   } catch (err: any) {
     logger.warn(
       `[BASELINE] provider capability probe failed (non-fatal): ${err?.message ?? String(err)}`

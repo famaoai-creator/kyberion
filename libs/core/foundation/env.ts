@@ -5,6 +5,8 @@ export interface FoundationEnvEntry {
 }
 
 let cachedEntries: FoundationEnvEntry[] | null = null;
+/** Name index over `cachedEntries`: every guarded file read looks settings up by name. */
+let cachedEntriesByName: Map<string, FoundationEnvEntry> | null = null;
 let registryReader: (() => { entries?: FoundationEnvEntry[] } | null) | undefined;
 let loadingRegistry = false;
 
@@ -22,6 +24,22 @@ export function registerEnvironmentRegistryReader(
 ): void {
   registryReader = reader;
   cachedEntries = null;
+  cachedEntriesByName = null;
+}
+
+function entryByName(name: string): FoundationEnvEntry | undefined {
+  const all = entries();
+  // The bootstrap view (`[]` while the registry is loading) is never indexed,
+  // so the index always mirrors the cached registry.
+  if (all !== cachedEntries) return undefined;
+  if (!cachedEntriesByName) {
+    cachedEntriesByName = new Map();
+    // First declaration wins, matching the former `Array.prototype.find`.
+    for (const entry of all) {
+      if (!cachedEntriesByName.has(entry.name)) cachedEntriesByName.set(entry.name, entry);
+    }
+  }
+  return cachedEntriesByName.get(name);
 }
 
 function entries(): FoundationEnvEntry[] {
@@ -34,6 +52,7 @@ function entries(): FoundationEnvEntry[] {
   try {
     const parsed = registryReader?.() ?? null;
     cachedEntries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    cachedEntriesByName = null;
   } finally {
     loadingRegistry = false;
   }
@@ -51,7 +70,7 @@ export function getRegisteredEnv<T = string>(
 ): string | number | boolean | T | undefined {
   const raw = (options.env ?? process.env)[name];
   if (raw === undefined || (raw === '' && !options.preserveEmpty)) return options.defaultValue;
-  const entry = entries().find((candidate) => candidate.name === name);
+  const entry = entryByName(name);
   if (!entry || entry.type === 'string' || entry.type === 'path') return raw;
   if (entry.type === 'boolean') {
     if (/^(1|true|yes|on)$/i.test(raw)) return true;

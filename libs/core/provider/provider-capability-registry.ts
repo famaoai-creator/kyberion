@@ -25,6 +25,7 @@ import { logger } from '../core.js';
 import {
   assertSafeRepositoryPath,
   safeExecResult,
+  safeExecResultAsync,
   safeExistsSync,
   safeMkdir,
   safeWriteFile,
@@ -81,6 +82,13 @@ export type ProbeExecFn = (
   args: string[],
   opts?: { timeoutMs?: number }
 ) => ProbeExecResult;
+
+/** Asynchronous counterpart of `ProbeExecFn`, used to run independent probes concurrently. */
+export type AsyncProbeExecFn = (
+  command: string,
+  args: string[],
+  opts?: { timeoutMs?: number }
+) => Promise<ProbeExecResult>;
 
 interface ProviderProbeSpec {
   /** Cheap existence/version probe. A non-zero exit or thrown error ⇒ binary_found=false. */
@@ -200,6 +208,22 @@ function defaultProbeExec(
 ): ProbeExecResult {
   const result = safeExecResult(command, args, {
     timeoutMs: opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
+  });
+  return {
+    ok: result.status === 0,
+    stdout: result.stdout || '',
+    stderr: result.stderr || result.error?.message || '',
+  };
+}
+
+async function defaultAsyncProbeExec(
+  command: string,
+  args: string[],
+  opts?: { timeoutMs?: number }
+): Promise<ProbeExecResult> {
+  const result = await safeExecResultAsync(command, args, {
+    timeoutMs: opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
+    forceKillOnAbort: true,
   });
   return {
     ok: result.status === 0,
@@ -512,6 +536,163 @@ export function loadProviderCapabilityRegistry(
   const value = probeProviderCapabilities({
     providerIds: opts.providerIds,
     exec: opts.exec,
+    timeoutMs: opts.timeoutMs,
+    env: opts.env,
+    now,
+  });
+  writeRegistryCache(value, ttlMs, now);
+  return value;
+}
+
+function probeKey(command: string, args: readonly string[]): string {
+  return JSON.stringify([command, ...args]);
+}
+
+type PlannedProbe = { command: string; args: string[] };
+
+/** Upper bound on probe processes in flight, so a loaded host does not time slow CLIs out. */
+const MAX_CONCURRENT_PROBES = 6;
+
+/**
+ * The probes `probeSingleProvider` issues on its common path, in its order:
+ * the version probe first, then — only for a binary whose version probe
+ * succeeded — the auth and sandbox-flag help probes. Placeholder fallback
+ * candidates are not planned; they depend on the primary result and fall
+ * through to the synchronous exec exactly as before.
+ */
+function plannedVersionProbes(
+  specs: ReadonlyMap<string, ResolvedProviderProbeSpec>,
+  providerIds: readonly string[],
+  env: NodeJS.ProcessEnv
+): Array<{ spec: ResolvedProviderProbeSpec; binary: string; version: PlannedProbe }> {
+  const planned: Array<{ spec: ResolvedProviderProbeSpec; binary: string; version: PlannedProbe }> =
+    [];
+  for (const providerId of providerIds) {
+    const spec = specs.get(providerId);
+    if (!spec) continue;
+    const binary = resolveProbeBinary(spec, env).command;
+    planned.push({ spec, binary, version: { command: binary, args: spec.binaryArgs } });
+  }
+  return planned;
+}
+
+function plannedFollowUpProbes(spec: ResolvedProviderProbeSpec, binary: string): PlannedProbe[] {
+  const followUps: PlannedProbe[] = [];
+  if (spec.authCommand && spec.authArgs) followUps.push({ command: binary, args: spec.authArgs });
+  if (spec.sandboxProbe) {
+    const command =
+      spec.sandboxProbe.command === spec.binaryCommand ? binary : spec.sandboxProbe.command;
+    followUps.push({ command, args: spec.sandboxProbe.args });
+  }
+  return followUps;
+}
+
+/** Run each distinct probe once, at most `MAX_CONCURRENT_PROBES` at a time. */
+async function prefetchProbes(
+  probes: readonly PlannedProbe[],
+  asyncExec: AsyncProbeExecFn,
+  timeoutMs: number,
+  into: Map<string, ProbeExecResult>
+): Promise<void> {
+  const pending = [
+    ...new Map(probes.map((probe) => [probeKey(probe.command, probe.args), probe])).entries(),
+  ].filter(([key]) => !into.has(key));
+  let next = 0;
+  const worker = async () => {
+    while (next < pending.length) {
+      const [key, { command, args }] = pending[next++]!;
+      let result: ProbeExecResult;
+      try {
+        result = await asyncExec(command, args, { timeoutMs });
+      } catch (err) {
+        result = {
+          ok: false,
+          stdout: '',
+          stderr: err instanceof Error ? err.message : String(err),
+        };
+      }
+      into.set(key, result);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_CONCURRENT_PROBES, pending.length) }, worker)
+  );
+}
+
+export interface ProbeProviderCapabilitiesAsyncOptions extends ProbeProviderCapabilitiesOptions {
+  /**
+   * Concurrent exec seam. Defaults to secure-io's async exec — unless a
+   * synchronous `exec` was injected, in which case that fake answers every
+   * probe so hermetic tests never reach a real binary.
+   */
+  asyncExec?: AsyncProbeExecFn;
+}
+
+/**
+ * Same result as `probeProviderCapabilities`, but the independent probe
+ * commands run concurrently first. Each provider CLI takes about a second to
+ * answer `--version`, so probing ~10 providers one after another dominated
+ * baseline-check. The verdict logic is unchanged: the synchronous probe runs
+ * over the prefetched results, and a command it issues that was not
+ * prefetched (a placeholder fallback) still goes through the synchronous exec.
+ * A prefetched probe that failed is reported as that failure, never retried.
+ */
+export async function probeProviderCapabilitiesAsync(
+  opts: ProbeProviderCapabilitiesAsyncOptions = {}
+): Promise<ProviderCapability[]> {
+  const syncExec = opts.exec ?? defaultProbeExec;
+  const injectedExec = opts.exec;
+  const asyncExec: AsyncProbeExecFn =
+    opts.asyncExec ??
+    (injectedExec ? async (c, a, o) => injectedExec(c, a, o) : defaultAsyncProbeExec);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const env = opts.env ?? process.env;
+  let planned: ReturnType<typeof plannedVersionProbes> = [];
+  try {
+    const specs = listProviderProbeSpecs();
+    planned = plannedVersionProbes(specs, opts.providerIds ?? [...specs.keys()], env);
+  } catch {
+    // The synchronous probe below reports an unreadable descriptor registry itself.
+  }
+  const prefetched = new Map<string, ProbeExecResult>();
+  // Stage 1: version probes. Stage 2: auth / sandbox probes, only for binaries
+  // the version probe found — the same commands, in the same dependency order,
+  // that the synchronous probe would run.
+  await prefetchProbes(
+    planned.map(({ version }) => version),
+    asyncExec,
+    timeoutMs,
+    prefetched
+  );
+  await prefetchProbes(
+    planned
+      .filter(({ version }) => prefetched.get(probeKey(version.command, version.args))?.ok)
+      .flatMap(({ spec, binary }) => plannedFollowUpProbes(spec, binary)),
+    asyncExec,
+    timeoutMs,
+    prefetched
+  );
+  return probeProviderCapabilities({
+    ...opts,
+    exec: (command, args, execOpts) =>
+      prefetched.get(probeKey(command, args)) ?? syncExec(command, args, execOpts),
+  });
+}
+
+/** `loadProviderCapabilityRegistry` that probes concurrently on a cache miss. */
+export async function loadProviderCapabilityRegistryAsync(
+  opts: LoadProviderCapabilityRegistryOptions & { asyncExec?: AsyncProbeExecFn } = {}
+): Promise<ProviderCapability[]> {
+  const ttlMs = opts.maxAgeMs ?? DEFAULT_PROVIDER_CAPABILITY_TTL_MS;
+  const now = opts.now ?? (() => new Date());
+  if (!opts.forceRefresh) {
+    const cached = peekProviderCapabilityRegistry({ now });
+    if (cached) return cached;
+  }
+  const value = await probeProviderCapabilitiesAsync({
+    providerIds: opts.providerIds,
+    exec: opts.exec,
+    asyncExec: opts.asyncExec,
     timeoutMs: opts.timeoutMs,
     env: opts.env,
     now,
