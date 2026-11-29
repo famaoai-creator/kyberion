@@ -251,18 +251,26 @@ export function writeDelegationHostLeaf(filePath: string, serialized: string): v
   writeObservabilityLeaf(filePath, serialized, false);
 }
 
-/** Host-owned bookkeeping only: callers must serialize before entering this leaf. */
-function writeObservabilityLeaf(filePath: string, serialized: string, append: boolean): void {
+/**
+ * Run one synchronous host-side IO operation against a single leaf under the
+ * same narrowing as delegation bookkeeping: under a `read-only` sandbox the
+ * write window is narrowed to exactly the leaf's directory (plus its missing
+ * ancestors) and the resource scope to `writeExact`/`mkdirExact` of that leaf,
+ * for untenanted (system) delegations as well as tenant ones. Provider
+ * adapters may use this for scaffold files the delegation needs (e.g. a
+ * structured-output schema file) — callers must serialize before entering
+ * this leaf; it is not for model output or general writes.
+ */
+export function withDelegationHostLeafIo<T>(filePath: string, io: () => T): T {
   const directory = path.dirname(filePath);
   const mkdirPaths: string[] = [];
   for (let current = directory; !safeExistsSync(current); current = path.dirname(current)) {
     mkdirPaths.push(current);
   }
-  const write = () =>
+  const run = () =>
     asDelegationStore(filePath, () => {
       if (mkdirPaths.length) safeMkdir(directory, { recursive: true });
-      if (append) safeAppendFileSync(filePath, serialized);
-      else safeWriteFile(filePath, serialized, { mkdir: false });
+      return io();
     });
   const policy = getActiveSandboxPolicy();
   const scope = currentResourceAccessScope();
@@ -270,19 +278,19 @@ function writeObservabilityLeaf(filePath: string, serialized: string, append: bo
     tenantStoreLedgerPartitionOf(filePath)?.tenant ||
     scope?.tenantSlug ||
     resolvePolicyIdentityContext().tenantSlug;
-  if (policy?.mode !== 'read-only') return write();
+  if (policy?.mode !== 'read-only') return run();
   // A read-only delegation still owns its host bookkeeping: narrow the sandbox
   // to exactly this leaf instead of writing under the read-only policy, for
   // untenanted (system) delegations as well as tenant ones.
-  const writeNarrowed = () =>
+  const narrowed = () =>
     withSandboxPolicy(
       { ...policy, mode: 'workspace-write', writableRoots: [directory, ...mkdirPaths] },
-      write
+      run
     );
-  if (!tenantSlug) return writeNarrowed();
+  if (!tenantSlug) return narrowed();
   const relative = (target: string) =>
     path.relative(pathResolver.rootDir(), target).split(path.sep).join('/');
-  runInResourceAccessScope(
+  return runInResourceAccessScope(
     {
       tenantSlug,
       ...(scope?.organizationId ? { organizationId: scope.organizationId } : {}),
@@ -292,8 +300,16 @@ function writeObservabilityLeaf(filePath: string, serialized: string, append: bo
       mkdirExact: mkdirPaths.map(relative),
       allowProductKnowledgeRead: true,
     },
-    writeNarrowed
+    narrowed
   );
+}
+
+/** Host-owned bookkeeping only: callers must serialize before entering this leaf. */
+function writeObservabilityLeaf(filePath: string, serialized: string, append: boolean): void {
+  withDelegationHostLeafIo(filePath, () => {
+    if (append) safeAppendFileSync(filePath, serialized);
+    else safeWriteFile(filePath, serialized, { mkdir: false });
+  });
 }
 
 function appendTrace(record: DelegatedTaskTrace): void {
