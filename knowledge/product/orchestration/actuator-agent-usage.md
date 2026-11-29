@@ -65,13 +65,22 @@ The traps, all now handled:
   `--sessions` lists a corrupt session file as `UNREADABLE` rather than
   hiding it, and `--show` on one reports the file as unreadable instead of
   misreading it as empty (`--record <name> --reset` repairs it).
-- **No flag is silently inert** — an inspection verb (`--sessions`, `--show`,
-  `--emit-adf`, `--list`, `--describe`) combined with a session-write or
-  execution flag (`--record`, `--reset`, `--drop-last`, `--actuator`, `--op`,
-  `--params`) fails fast naming the inert flag, as does `--emit-adf` combined
-  with `--check`/`--dry-run` (emit writes regardless — the do-not-execute
-  signal cannot ride through). Bare `--search` errors naming `--list` as its
+- **No flag is silently inert or swallowed** — an inspection verb
+  (`--sessions`, `--show`, `--emit-adf`, `--list`, `--describe`) combined with
+  a session-write or execution flag (`--record`, `--reset`, `--drop-last`,
+  `--actuator`, `--op`, `--params`) fails fast naming the inert flag, as does
+  `--emit-adf` combined with `--check`/`--dry-run` (emit writes regardless —
+  the do-not-execute signal cannot ride through). The emit-only flags
+  (`--name`, `--out`, `--allow-unattended`; `--request-trust` already
+  demanded `--emit-adf`) under an execution run fail the same way. An unrecognized flag is rejected outright
+  with a did-you-mean hint (a typo'd `--check` once degraded a do-not-execute
+  intent into a live run); `--delegated-trust` is recognized but belongs to
+  `pnpm pipeline` and says so. Bare `--search` errors naming `--list` as its
   companion.
+- **Non-TTY stdin never hangs** — piped input where the interactive wizard
+  would run (bare invocation, or `--actuator` without `--op`) errors instead
+  of stalling on a menu no one can answer: pass `--actuator`/`--op`
+  explicitly or use `--list`.
 - **`terminal-actuator` PTY sessions are per-invocation** — `spawn` returns
   `persistent: false` / `session_scope: 'process'`: the session lives in the
   child process that ran the op and dies with it, so a separate `poll`/`write`

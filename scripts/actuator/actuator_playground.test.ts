@@ -327,6 +327,65 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     ).rejects.toThrow('--search filters --list output — add --list');
   });
 
+  it('rejects unknown flags before dispatch, suggesting near misses', async () => {
+    const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    // A typo'd safety flag must never silently downgrade to a live run.
+    await expect(
+      runPlayground(
+        [
+          '--actuator',
+          'file-actuator',
+          '--op',
+          'read',
+          '--params',
+          '{"path":"package.json"}',
+          '--chek',
+        ],
+        { json: true, executeActuator }
+      )
+    ).rejects.toThrow('unknown flag(s): --chek (did you mean --check?)');
+    expect(executeActuator).not.toHaveBeenCalled();
+    // Unknown flags are caught even under early-return verbs.
+    await expect(
+      runPlayground(['--emit-adf', 's1', '--deletgate'], { json: true })
+    ).rejects.toThrow('unknown flag(s): --deletgate');
+  });
+
+  it('routes --delegated-trust (a pnpm pipeline flag) instead of calling it unknown', async () => {
+    // Documented for the pipeline step — agents plausibly try it here; the
+    // error names the right surface rather than dead-ending on "unknown".
+    await expect(
+      runPlayground(['--emit-adf', 's1', '--delegated-trust'], { json: true })
+    ).rejects.toThrow('--delegated-trust belongs to `pnpm pipeline`');
+  });
+
+  it.each([
+    [
+      ['--actuator', 'file-actuator', '--op', 'read', '--params', '{"path":"p"}', '--name', 'x'],
+      '--name applies to --emit-adf only',
+    ],
+    [
+      ['--record', 'sess', '--actuator', 'file-actuator', '--op', 'read', '--out', 'f.json'],
+      '--out applies to --emit-adf only',
+    ],
+    [
+      ['--actuator', 'file-actuator', '--op', 'read', '--allow-unattended'],
+      '--allow-unattended applies to --emit-adf only',
+    ],
+  ])('rejects emit-adf-only flags outside emit %j', async (argv, message) => {
+    await expect(runPlayground(argv as string[], { json: true })).rejects.toThrow(message);
+  });
+
+  it('refuses the interactive wizard on non-TTY stdin', async () => {
+    await expect(runPlayground([], { stdinIsTTY: false })).rejects.toThrow(
+      'Interactive mode needs a terminal'
+    );
+    // --actuator without --op hits the op wizard — same guard, named fix.
+    await expect(
+      runPlayground(['--actuator', 'file-actuator'], { stdinIsTTY: false })
+    ).rejects.toThrow('Interactive mode needs a terminal — pass --op explicitly');
+  });
+
   it('matches --search against description text, not only ids and op names', async () => {
     // 'diagnostics' appears in system-actuator's manifest description, not in
     // any op name — before this fix the search returned zero actuators.

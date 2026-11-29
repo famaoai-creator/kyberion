@@ -42,6 +42,7 @@ import {
   type ActuatorOpDiscoveryOperation,
 } from '@agent/core/actuator/actuator-op-discovery';
 import { withExecutionContext, withExecutionContextAsync } from '@agent/core/authority';
+import { suggestClosestStrings } from '@agent/core/pipeline/op-suggestions';
 import { resolveScopeContext } from '@agent/core/scope-context';
 import {
   STORAGE_DATA_TIERS,
@@ -58,6 +59,7 @@ import {
   ScriptExitError,
   stripSharedScriptFlags,
 } from '../lib/harness.js';
+import { editDistance } from '../lib/cli/cli-help.js';
 import {
   parseSafeJsonInput,
   parseSafeJsonObjectInput,
@@ -925,6 +927,8 @@ interface PlaygroundRunOptions {
   json?: boolean;
   quiet?: boolean;
   print?: Print;
+  /** Test seam: stdin TTY state for the interactive-wizard guard. */
+  stdinIsTTY?: boolean;
   /** Test seam: skip dist lookup. */
   resolveExecutable?: (actuatorId: string) => string | null;
   /** Test seam: intercept the compiled actuator process. */
@@ -1070,6 +1074,51 @@ export function extractPlaygroundPrimaryError(allText: string): string {
 }
 
 /**
+ * Every `--key` the playground actually reads. parseCliArgs accepts anything
+ * — an unrecognized flag would ride through silently (a typo'd --check once
+ * degraded a do-not-execute intent into a live run).
+ */
+const KNOWN_PLAYGROUND_FLAGS: ReadonlySet<string> = new Set([
+  'actuator',
+  'op',
+  'params',
+  'record',
+  'reset',
+  'drop-last',
+  'emit-adf',
+  'sessions',
+  'show',
+  'list',
+  'describe',
+  'search',
+  'name',
+  'out',
+  'request-trust',
+  'allow-unattended',
+  'help',
+  // Recognized but belongs to `pnpm pipeline` — kept known so misuse gets a
+  // routed error instead of a generic "unknown flag" dead-end.
+  'delegated-trust',
+  // Shared harness flags — stripped before cliParams on the CLI path, but
+  // direct callers pass raw argv where they still appear; they are known
+  // vocabulary either way (behavior authority is `options`, not cliParams).
+  'check',
+  'dry-run',
+  'json',
+  'quiet',
+]);
+
+/** `--keys` in cliParams the playground never reads — silent intent swallow. */
+export function unknownPlaygroundFlags(cliParams: Record<string, string>): string[] {
+  return Object.keys(cliParams).filter((key) => !KNOWN_PLAYGROUND_FLAGS.has(key));
+}
+
+function closestPlaygroundFlag(flag: string): string | undefined {
+  const [best] = suggestClosestStrings(flag, [...KNOWN_PLAYGROUND_FLAGS], 1);
+  return best !== undefined && editDistance(flag, best) <= 2 ? best : undefined;
+}
+
+/**
  * Flags the invoked verb never reads — accepting them quietly swallows intent
  * (worst case, `--emit-adf X --check` still wrote the file while the caller
  * believed nothing would run). Rejected at fail-fast with the malformed-flag
@@ -1170,8 +1219,10 @@ export function inertPlaygroundFlags(
     (flag) => cliParams[flag.slice(2)] !== undefined
   );
   if (verb === '--emit-adf') {
-    if (options.check === true) inert.push('--check');
-    if (options.dryRun === true) inert.push('--dry-run');
+    // Check either authority: options (CLI path strips shared flags there) or
+    // raw argv (direct callers reach parseCliArgs unstripped).
+    if (options.check === true || cliParams.check !== undefined) inert.push('--check');
+    if (options.dryRun === true || cliParams['dry-run'] !== undefined) inert.push('--dry-run');
   }
   return inert;
 }
@@ -1188,6 +1239,28 @@ export async function runPlayground(
   options: PlaygroundRunOptions = {}
 ): Promise<Record<string, unknown> | undefined> {
   const cliParams = parseCliArgs(args);
+  // parseCliArgs accepts any `--key`; an unknown one rides through silently
+  // (a typo'd safety flag once degraded a check intent into a live run).
+  const unknownFlags = unknownPlaygroundFlags(cliParams);
+  if (unknownFlags.length > 0) {
+    rl.close();
+    const rendered = unknownFlags
+      .map((flag) => {
+        const near = closestPlaygroundFlag(flag);
+        return `--${flag}${near ? ` (did you mean --${near}?)` : ''}`;
+      })
+      .join(', ');
+    throw new ScriptExitError(1, `unknown flag(s): ${rendered} — see --help for the flag list.`);
+  }
+  if (cliParams['delegated-trust'] !== undefined) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      '--delegated-trust belongs to `pnpm pipeline`, not the playground — ' +
+        'delegation is evaluated automatically when the emitted ADF runs ' +
+        '(pass --delegated-trust on the `pnpm pipeline --input` step instead).'
+    );
+  }
   const emitAdfOnly = cliParams['emit-adf'] !== undefined;
   const discoveryOnly = cliParams.list !== undefined || cliParams.describe !== undefined;
   const machineOutput =
@@ -1374,6 +1447,18 @@ export async function runPlayground(
     throw new ScriptExitError(
       1,
       `--search filters --list output — add --list (e.g. pnpm playground -- --list --search '${cliParams.search}').`
+    );
+  }
+  // --name/--out/--allow-unattended belong to --emit-adf; everywhere else they
+  // are silently inert (inspection verbs already reported their own share).
+  const emitOnlyFlags = ['--name', '--out', '--allow-unattended'].filter(
+    (flag) => cliParams[flag.slice(2)] !== undefined
+  );
+  if (emitOnlyFlags.length > 0) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${emitOnlyFlags.join(', ')} ${emitOnlyFlags.length === 1 ? 'applies' : 'apply'} to --emit-adf only — remove ${emitOnlyFlags.length === 1 ? 'it' : 'them'} or add --emit-adf <session>.`
     );
   }
 
@@ -1616,6 +1701,16 @@ export async function runPlayground(
         'Machine mode requires --actuator and --op; omit them only for interactive mode.'
       );
     }
+    // Interactive prompting needs a terminal — a piped invocation would dump
+    // the menu and stall on stdin it cannot read. Name the non-interactive
+    // flags instead.
+    if ((options.stdinIsTTY ?? process.stdin.isTTY) !== true) {
+      rl.close();
+      throw new ScriptExitError(
+        1,
+        'Interactive mode needs a terminal — use --list to discover actuators or pass --actuator <id> --op <op>.'
+      );
+    }
     log(chalk.white('Available Actuators:'));
     actuators.forEach((act, idx) => {
       log(
@@ -1667,6 +1762,13 @@ export async function runPlayground(
       );
     }
 
+    if ((options.stdinIsTTY ?? process.stdin.isTTY) !== true) {
+      rl.close();
+      throw new ScriptExitError(
+        1,
+        `Interactive mode needs a terminal — pass --op explicitly. Available ops: ${ops.map((o) => o.op).join(', ')}.`
+      );
+    }
     if (targetOp) {
       log(
         chalk.yellow(
