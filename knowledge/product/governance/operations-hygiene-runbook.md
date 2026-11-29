@@ -2,7 +2,7 @@
 title: 'Operations Hygiene Runbook: keeping fixed operational gaps fixed'
 tags:
   [governance, operations, ci, retention, daemons, tests, recurrence-prevention, secure-io, symlink]
-last_updated: 2026-11-24
+last_updated: 2026-11-29
 ---
 
 # Operations Hygiene Runbook
@@ -1796,6 +1796,28 @@ stopped, and a long turn hits the route ceiling instead of the probe's own limit
 ---
 
 ## §8 Mission evidence: generated files and recorded deliverables
+
+**Task model attribution.** Carry provider-reported model identity from the
+individual call through retry, IPC, the WorkItem receipt and the mission
+retrospective. Keep the requested and configured IDs separately for diagnosis.
+Check `pnpm kyberion reasoning stats --mission-id <id> --json` for measured
+coverage before interpreting role quality. Exercise a missing identity, a
+different served model, out-of-order attempts, a repeated retrospective and a
+second tenant when changing these paths. Verify a subsequent automatic dispatch
+actually selects the eligible winner, and that a fixed choice still wins.
+
+Model-performance storage protects its registered tier directories as well as
+the records inside them. When changing this guard, run
+`delegated-task-storage-boundary.test.ts` alongside `hearing-storage-boundary.test.ts`.
+The first checks host discovery of delegated records and notifications and refuses
+cross-tenant reads. The second checks the model-performance store's own permissions.
+
+When a mission report is empty despite a recorded task issue, check its
+`coordination/events/task-events.jsonl`. This stream holds the full issue;
+the shared copy omits the routing payload. Read supervisor rotations through
+the governed streaming reader so an old large partition cannot interrupt the
+report. Verify that identical correlation IDs in different sessions remain
+separate and that exporting a report preserves its input journals.
 
 **Execution-ledger receipts.** Append the ledger bytes and their provisioned/verified
 whole-file receipt under the same fenced writer lease. An initial empty-file receipt

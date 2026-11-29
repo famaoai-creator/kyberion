@@ -1,4 +1,8 @@
 import * as net from 'node:net';
+import {
+  readServedModel,
+  reportDelegationResultMetadata,
+} from '../workforce/delegation-execution-tracker.js';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import { isRecord } from '../foundation/text.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -208,9 +212,18 @@ function parseSupervisorSnapshot(value: unknown): AgentRuntimeSupervisorSnapshot
   return snapshot;
 }
 
-function parseSupervisorAskResult(value: unknown): { text: string } {
+interface SupervisorAskResult {
+  text: string;
+  served_model?: string;
+}
+
+function parseSupervisorAskResult(value: unknown): SupervisorAskResult {
   const record = recordResult(value, 'supervisor ask result');
-  return { text: requiredResultString(record, 'text', 'supervisor ask result') };
+  const model = readServedModel(record.served_model);
+  return {
+    text: requiredResultString(record, 'text', 'supervisor ask result'),
+    ...(model ? { served_model: model } : {}),
+  };
 }
 
 function parseSupervisorBooleanResult(
@@ -362,6 +375,8 @@ export interface AgentRuntimeSupervisorSnapshot {
 }
 
 export interface AgentRuntimeSupervisorAskPayload {
+  taskId?: string;
+  teamRole?: string;
   agentId: string;
   prompt: string;
   requestedBy: string;
@@ -623,9 +638,9 @@ export async function ensureAgentRuntimeViaDaemon(
 
 export async function askAgentRuntimeViaDaemon(
   payload: AgentRuntimeSupervisorAskPayload
-): Promise<{ text: string }> {
+): Promise<SupervisorAskResult> {
   await ensureAgentRuntimeSupervisorDaemon();
-  return sendSupervisorRequest<AgentRuntimeSupervisorAskPayload, { text: string }>(
+  return sendSupervisorRequest<AgentRuntimeSupervisorAskPayload, SupervisorAskResult>(
     makeRequest('ask', payload),
     resolveAskTransportTimeout(payload.timeoutMs),
     parseSupervisorAskResult
@@ -738,6 +753,8 @@ export function createSupervisorBackedAgentHandle(
         ...(snapshot?.scope ? { scope: snapshot.scope } : {}),
         model_tier: options.model_tier,
       });
+      if (result.served_model)
+        reportDelegationResultMetadata({ served_model: result.served_model });
       return result.text;
     },
     shutdown: async () => {

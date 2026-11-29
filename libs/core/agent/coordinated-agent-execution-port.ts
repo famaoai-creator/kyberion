@@ -332,6 +332,7 @@ function closeWorkItem(
   const executionStatus = receipt?.status || status;
   const resultMetadata = {
     status: executionStatus,
+    ...(receipt?.model_id ? { served_model: receipt.model_id } : {}),
     ...(receipt?.output_ref ? { output_ref: receipt.output_ref } : {}),
     ...(receipt?.error ? { error: receipt.error } : {}),
   };
@@ -349,7 +350,6 @@ function closeWorkItem(
         ...(attemptId ? { attempt_id: attemptId } : {}),
         ...(receipt?.runtime_id ? { runtime_id: receipt.runtime_id } : {}),
         ...(receipt?.output_ref ? { output_ref: receipt.output_ref } : {}),
-        ...(receipt?.model_id ? { model_id: receipt.model_id } : {}),
         ...(receipt?.native_subagent ? { native_subagent: receipt.native_subagent } : {}),
         ...(receipt?.provider ? { provider: receipt.provider } : {}),
         ...(securityScope ? { security_scope: securityScope } : {}),
@@ -371,7 +371,6 @@ function closeWorkItem(
       ...(attemptId ? { attempt_id: attemptId } : {}),
       ...(receipt?.runtime_id ? { runtime_id: receipt.runtime_id } : {}),
       ...(receipt?.output_ref ? { output_ref: receipt.output_ref } : {}),
-      ...(receipt?.model_id ? { model_id: receipt.model_id } : {}),
       ...(receipt?.native_subagent ? { native_subagent: receipt.native_subagent } : {}),
       ...(receipt?.provider ? { provider: receipt.provider } : {}),
       ...(securityScope ? { security_scope: securityScope } : {}),

@@ -130,6 +130,48 @@ export function resolveModelProvider(modelId: string): string {
   return model.provider;
 }
 
+/** Operator pins and discovery may use the registry or the provider's advertised spelling. */
+export function sameRegisteredModel(left?: string | null, right?: string | null): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const a = normalizedRegistrySpelling(left);
+  const b = normalizedRegistrySpelling(right);
+  if (a !== b && !a.endsWith(':' + b) && !b.endsWith(':' + a)) return false;
+  const id = resolveRegisteredModelId(left);
+  return Boolean(id && id === resolveRegisteredModelId(right));
+}
+
+// The OpenCode CLI accepts vendor/model. Other providers keep their existing
+// wire ids; a slash is often part of an actual model name or a local path.
+function normalizedRegistrySpelling(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^opencode\//u, 'opencode:');
+}
+
+export function nativeModelIdForVendor(model: string, vendor: string): string {
+  const name = model.slice(model.indexOf(':') + 1);
+  return vendor === 'opencode' ? `opencode/${name}` : name;
+}
+
+/** Resolve a registry id or an unambiguous provider-wire spelling. */
+export function resolveRegisteredModelId(
+  reportedModelId: string,
+  models: readonly { model_id: string }[] = loadModelRegistry().models
+): string | undefined {
+  const id = normalizedRegistrySpelling(reportedModelId);
+  if (!id) return undefined;
+  const exact = models.filter((entry) => entry.model_id.toLowerCase() === id);
+  if (exact.length) return exact.length === 1 ? exact[0].model_id : undefined;
+  if (id !== reportedModelId.trim().toLowerCase()) return undefined;
+  const matches = models.filter(({ model_id }) => {
+    const separator = model_id.indexOf(':');
+    return separator >= 0 && model_id.slice(separator + 1).toLowerCase() === id;
+  });
+  return matches.length === 1 ? matches[0].model_id : undefined;
+}
+
 function findPrimaryIntentCompilerModel(registry: ModelRegistryFile): ModelRegistryEntry {
   const approvedPrimary = registry.models.find(
     (model) => model.status === 'approved' && model.role_fit.intent_compiler === 'primary'
@@ -248,7 +290,7 @@ function normalizeScopeKey(estimatedScope?: string): 'S' | 'M' | 'L' | undefined
   return undefined;
 }
 
-function normalizeRiskKey(
+export function normalizeTaskModelRisk(
   risk?: string
 ): 'low' | 'medium' | 'high' | 'approval_required' | 'high_stakes' | undefined {
   const normalized = String(risk || '')
@@ -264,7 +306,7 @@ function normalizeRiskKey(
 }
 
 function normalizeRiskTier(risk?: string): TaskModelTier | undefined {
-  const normalized = normalizeRiskKey(risk);
+  const normalized = normalizeTaskModelRisk(risk);
   if (!normalized) return undefined;
   if (normalized === 'low') return 'small';
   if (normalized === 'medium') return 'standard';
@@ -332,7 +374,7 @@ function resolveTaskModelRoutingChoice(
 ): { choice: TaskModelRoutingChoice; route_reason: string } {
   const phaseRouting = routing.phases[input.phase_kind] as TaskModelPhaseRouting | undefined;
   const scopeKey = normalizeScopeKey(input.estimated_scope);
-  const riskKey = normalizeRiskKey(input.risk);
+  const riskKey = normalizeTaskModelRisk(input.risk);
   const reasons = [`phase_kind=${input.phase_kind}`];
   let choice: TaskModelRoutingChoice = phaseRouting?.default || routing.default;
 
@@ -456,6 +498,32 @@ export function raiseTaskModelHintToTier(
     effort: tierToEffort(minimumTier),
     model_id: model.model_id,
     route_reason: `${hint.route_reason}; escalated after retry to ${minimumTier}/${tierToEffort(minimumTier)}`,
+  };
+}
+
+/** A downgrade must select a real eligible model at the requested size on the same provider. */
+export function narrowTaskModelHint(
+  hint: TaskModelHint,
+  tier: TaskModelTier,
+  registry = loadModelRegistry()
+): TaskModelHint | undefined {
+  const original = registry.models.find((entry) => entry.model_id === hint.model_id);
+  if (!original || TASK_MODEL_TIER_ORDER[tier] >= TASK_MODEL_TIER_ORDER[hint.tier]) return;
+  const eligible = registry.models.filter(
+    (entry) =>
+      entry.provider === original.provider &&
+      entry.tier === tier &&
+      entry.status === 'approved' &&
+      entry.role_fit.coding !== 'not_recommended'
+  );
+  if (!eligible.length) return;
+  const model = eligible[0]!;
+  return {
+    tier,
+    effort: tierToEffort(tier),
+    execution_tier: tierToExecutionTier(tier),
+    model_id: model.model_id,
+    route_reason: `${hint.route_reason}; narrowed to ${tier}/${model.model_id} by judgment`,
   };
 }
 

@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import {
   MODEL_PERFORMANCE_MIN_SAMPLES,
   getModelRolePerformance,
+  type ModelRolePerformance,
 } from './model-performance-index.js';
 
 /**
@@ -402,8 +403,11 @@ export const MODEL_ROLE_FITNESS_MAX_ADJUSTMENT = 6;
  * observation speaks, it wins: a probe measures whether a model can hold the
  * contract, not whether it does good work.
  */
-export function modelRoleFitnessScoreAdjustment(modelId: string, teamRole: string): number {
-  const observed = getModelRolePerformance(modelId, teamRole);
+export function modelRoleFitnessScoreAdjustment(
+  modelId: string,
+  teamRole: string,
+  observed: ModelRolePerformance | null = getModelRolePerformance(modelId, teamRole)
+): number {
   const evidenceSamples = observed ? observed.samples + observed.feedback_samples : 0;
   if (evidenceSamples >= MODEL_PERFORMANCE_MIN_SAMPLES) return 0;
 

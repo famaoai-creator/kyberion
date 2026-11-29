@@ -67,6 +67,32 @@ export function runWithDelegationExecutionTracker<T>(
   return executionTrackers.run(stack, () => fn(tracker));
 }
 
+/** Capture the successful turn's provider-reported identity at its call boundary. */
+export function executeWithServedModel(
+  execute: () => Promise<string>,
+  onStart?: () => void
+): Promise<{ text: string; served_model?: string; usage?: DelegationResultExtras['usage'] }> {
+  return runWithDelegationExecutionTracker(async (tracker) => {
+    const text = await execute();
+    const model = readServedModel(tracker.metadata.served_model);
+    return {
+      text,
+      ...(model ? { served_model: model } : {}),
+      ...(tracker.metadata.usage ? { usage: tracker.metadata.usage } : {}),
+    };
+  }, onStart);
+}
+
+/** A bounded model identifier suitable for an execution receipt or a shared statistic. */
+export function readServedModel(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const id = value.trim();
+  return /^[a-zA-Z0-9][a-zA-Z0-9.:_/@+-]{0,159}$/.test(id) &&
+    !['auto', 'default', 'unknown', 'unreported'].includes(id.toLowerCase())
+    ? id
+    : undefined;
+}
+
 /**
  * Backends call this once side effects become possible (child process
  * spawned, first tool call issued). Outside a tracked delegation it is a no-op.
@@ -93,7 +119,7 @@ export function reportDelegationResultMetadata(metadata: DelegationResultExtras)
     tracker.metadata = {
       ...tracker.metadata,
       ...(metadata.usage !== undefined ? { usage: metadata.usage } : {}),
-      ...(metadata.served_model ? { served_model: metadata.served_model } : {}),
+      ...('served_model' in metadata ? { served_model: metadata.served_model } : {}),
       ...(metadata.artifacts?.length
         ? { artifacts: [...(tracker.metadata.artifacts ?? []), ...metadata.artifacts] }
         : {}),

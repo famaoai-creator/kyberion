@@ -200,6 +200,30 @@ describe('explicit agent provider selection', () => {
     ).toMatchObject({ provider: 'codex', modelId: 'exact', selectionMode: 'fixed' });
   });
 
+  it('resolves registered model pins to advertised spelling without losing capability checks', () => {
+    const codex = provider('codex', ['gpt-6-sol', 'gpt-5.6-luna'], true, {
+      'gpt-5.6-luna': ['code'],
+    });
+    const desired = {
+      preferredProvider: 'codex',
+      preferredModelId: 'openai:gpt-5.6-luna',
+      requiredCapabilities: ['code'],
+    };
+    for (const selectionMode of ['auto', 'preferred', 'fixed'] as const) {
+      const options = {
+        ...desired,
+        selectionMode,
+        ...(selectionMode === 'fixed' ? { fixedModelId: desired.preferredModelId } : {}),
+      };
+      expect(resolveAgentProviderTarget(options, [codex]).modelId).toBe('gpt-5.6-luna');
+      if (selectionMode === 'fixed')
+        expect(() =>
+          resolveAgentProviderTarget({ ...options, requiredCapabilities: ['vision'] }, [codex])
+        ).toThrow(/AGENT_SELECTION_UNAVAILABLE/);
+    }
+    expect(resolveAgentProviderTarget(desired, [codex]).modelId).toBe('gpt-5.6-luna');
+  });
+
   it('fails closed for an unavailable fixed provider instead of falling back', () => {
     expect(() =>
       resolveAgentProviderTarget(

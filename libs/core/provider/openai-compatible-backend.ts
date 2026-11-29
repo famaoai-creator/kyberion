@@ -75,6 +75,7 @@ import type { ReasoningToolName, SamplingParams } from '../reasoning/reasoning-r
 import type { ConstrainedSampling } from '../reasoning/backend-capability-profile.js';
 import {
   markDelegationExecutionStarted,
+  readServedModel,
   reportDelegationResultMetadata,
   runStartReportingDelegation,
 } from '../workforce/delegation-execution-tracker.js';
@@ -996,8 +997,10 @@ export class OpenAiCompatibleBackend implements ReasoningBackend {
     // R5: report the turn's measured usage after every completion, so a tool
     // loop that fails midway still carries what it consumed.
     const responses: ChatCompletionResponse[] = [];
+    const servedModels = new Set<string | undefined>();
     const reportUsage = (latest: ChatCompletionResponse): void => {
       responses.push(latest);
+      servedModels.add(readServedModel(latest.model));
       const usage = sumChatCompletionUsage(responses);
       reportDelegationResultMetadata({
         ...(usage
@@ -1009,7 +1012,7 @@ export class OpenAiCompatibleBackend implements ReasoningBackend {
               },
             }
           : {}),
-        ...(latest.model ? { served_model: latest.model } : {}),
+        served_model: servedModels.size === 1 ? readServedModel(latest.model) : undefined,
       });
     };
     reportUsage(response);

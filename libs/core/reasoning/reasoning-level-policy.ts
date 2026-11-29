@@ -41,6 +41,7 @@ export interface ReasoningLevelPolicy {
   rules: ReasoningLevelPolicyRule[];
   shadow_model_map?: Partial<Record<ReasoningLevel, string>>;
   task_model_routing?: {
+    feedback?: { minimum_gain: number; low_risk_trial_interval: number };
     default: {
       tier: TaskModelTier;
       effort: TaskModelEffort;

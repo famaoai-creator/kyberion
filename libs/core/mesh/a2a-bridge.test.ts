@@ -535,6 +535,56 @@ describe('a2a-bridge', () => {
       expect(mocks.ensureAgentRuntime).toHaveBeenCalledTimes(1);
     });
 
+    it.each([undefined, 'auto', 'preferred'] as const)(
+      'checks exact enforced models before A2A cache reuse with selection %s',
+      async (mode) => {
+        vi.stubEnv('KYBERION_TASK_MODEL_ROUTING', 'enforce');
+        const { a2aBridge } = await import('./a2a-bridge.js');
+        const record = {
+          status: 'ready',
+          provider: 'claude',
+          modelId: 'large',
+          metadata: { requested_selection: mode && { mode }, required_capabilities: ['code'] },
+        };
+        const handle = { ask: vi.fn(), getRecord: () => record };
+        mocks.getAgentManifest.mockReturnValue({
+          provider: 'claude',
+          modelId: 'small',
+          capabilities: ['code'],
+          systemPrompt: 'agent',
+        });
+        mocks.ensureAgentRuntime.mockResolvedValue(handle);
+        const ensure = (model_id: string) =>
+          a2aBridge.ensureAgent(
+            'planner-agent',
+            undefined,
+            {
+              context: {
+                requested_selection: mode && { mode },
+                required_capabilities: ['code'],
+                task_model_hint: {
+                  tier: 'standard',
+                  effort: 'medium',
+                  route_reason: 'test',
+                  model_id,
+                },
+              },
+            },
+            'workitem:same-lease'
+          );
+        await ensure('large');
+        mocks.get.mockReturnValue(record);
+        mocks.getAgentRuntimeHandle.mockReturnValue(handle);
+        expect(await ensure('large')).toBe(handle);
+        await expect(ensure('unavailable')).rejects.toThrow('AGENT_SELECTION_MODEL_UNAVAILABLE');
+        record.status = 'busy';
+        await expect(ensure('exact')).rejects.toThrow('AGENT_SELECTION_RUNTIME_CONFLICT');
+        expect(mocks.shutdownAgentRuntimeViaDaemon).not.toHaveBeenCalled();
+        expect(mocks.stopAgentRuntime).not.toHaveBeenCalled();
+        expect(mocks.ensureAgentRuntime).toHaveBeenCalledTimes(1);
+      }
+    );
+
     it('fails before dispatch when enforced task routing conflicts with a fixed model', async () => {
       vi.stubEnv('KYBERION_TASK_MODEL_ROUTING', 'enforce');
       const { a2aBridge } = await import('./a2a-bridge.js');
@@ -1226,7 +1276,10 @@ describe('a2a-bridge', () => {
       session_id: 'sess-1',
     });
     mocks.createSupervisorBackedAgentHandle.mockReturnValue(daemonHandle);
-    mocks.askAgentRuntimeViaDaemon.mockResolvedValue({ text: 'daemon-ok' });
+    mocks.askAgentRuntimeViaDaemon.mockResolvedValue({
+      text: 'daemon-ok',
+      served_model: 'served-by-daemon',
+    });
     mocks.get.mockImplementation((agentId: string) => {
       if (agentId === 'sender-x' || agentId === 'nerve-agent') return { status: 'ready' };
       return undefined;
@@ -1252,7 +1305,7 @@ describe('a2a-bridge', () => {
       correlationId: expect.any(String),
     });
     expect(mocks.ensureAgentRuntime).not.toHaveBeenCalled();
-    expect(result.payload).toEqual({ text: 'daemon-ok' });
+    expect(result.payload).toEqual({ text: 'daemon-ok', served_model: 'served-by-daemon' });
   });
 
   it.each(['uncertain', 'remote-output-failure'] as const)(

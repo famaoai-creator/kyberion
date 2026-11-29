@@ -1,5 +1,5 @@
 import type { ReasoningBackend, ReasoningCallOptions } from './reasoning-backend-contracts.js';
-import { loadModelRegistry } from './reasoning-model-routing.js';
+import { loadModelRegistry, nativeModelIdForVendor } from './reasoning-model-routing.js';
 import { currentScopeEnvelope } from '../scope-envelope.js';
 import {
   loadReasoningRouteUserConfig,
@@ -12,9 +12,8 @@ import {
 /** Registry prefixes are metadata; local model tags containing ':' remain intact. */
 export function reasoningSelectionWireModel(model?: string): string | undefined {
   if (!model) return undefined;
-  return loadModelRegistry().models.some((entry) => entry.model_id === model)
-    ? model.slice(model.indexOf(':') + 1)
-    : model;
+  const entry = loadModelRegistry().models.find((entry) => entry.model_id === model);
+  return entry ? nativeModelIdForVendor(entry.model_id, entry.provider) : model;
 }
 
 const bindings = new WeakMap<ReasoningBackend, ResolvedReasoningRoute>();
