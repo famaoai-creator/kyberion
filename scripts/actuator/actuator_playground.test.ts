@@ -296,6 +296,37 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     );
   });
 
+  it.each([
+    [['--emit-adf', 's1', '--check'], { check: true }, '--check has no effect with --emit-adf'],
+    [['--emit-adf', 's1', '--record', 'other'], {}, '--record has no effect with --emit-adf'],
+    [['--emit-adf', 's1', '--params', '{}'], {}, '--params has no effect with --emit-adf'],
+    [['--sessions', '--record', 'x'], {}, '--record has no effect with --sessions'],
+    [
+      ['--sessions', '--record', 'x', '--drop-last'],
+      {},
+      '--record, --drop-last have no effect with --sessions',
+    ],
+    [['--show', 's1', '--emit-adf', 's1'], {}, '--show has no effect with --emit-adf'],
+    [['--list', '--record', 'x'], {}, '--record has no effect with --list'],
+    [['--describe', '--search', 'x'], {}, '--search has no effect with --describe'],
+  ])('rejects silently-inert flag combos %j', async (argv, flags, message) => {
+    await expect(runPlayground(argv as string[], { json: true, ...flags })).rejects.toThrow(
+      message
+    );
+  });
+
+  it('points bare --search at --list instead of --actuator/--op', async () => {
+    await expect(runPlayground(['--search', 'diagnostics'], { json: true })).rejects.toThrow(
+      '--search filters --list output — add --list'
+    );
+    // Execution-mode --search is equally inert and gets the same correction.
+    await expect(
+      runPlayground(['--search', 'read', '--actuator', 'file-actuator', '--op', 'read'], {
+        json: true,
+      })
+    ).rejects.toThrow('--search filters --list output — add --list');
+  });
+
   it('matches --search against description text, not only ids and op names', async () => {
     // 'diagnostics' appears in system-actuator's manifest description, not in
     // any op name — before this fix the search returned zero actuators.

@@ -53,7 +53,7 @@ fails closed with `[HUMAN_REQUIRED]`. The working exits:
 | Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only** unless the request was opened with `--allow-unattended` (`pnpm playground -- --emit-adf <s> --request-trust --allow-unattended` opens one covering workers), or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip entirely |
 | Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                                                   |
 
-Three traps, all now handled:
+The traps, all now handled:
 
 - **Approval-gated steps record under `--record`** — a run stopped at the
   approval boundary (`[HUMAN_REQUIRED]` etc.) still appends the step marked
@@ -64,7 +64,14 @@ Three traps, all now handled:
   carries a `record_skipped` note instead of silently dropping the flag.
   `--sessions` lists a corrupt session file as `UNREADABLE` rather than
   hiding it, and `--show` on one reports the file as unreadable instead of
-  misreading it as empty.
+  misreading it as empty (`--record <name> --reset` repairs it).
+- **No flag is silently inert** — an inspection verb (`--sessions`, `--show`,
+  `--emit-adf`, `--list`, `--describe`) combined with a session-write or
+  execution flag (`--record`, `--reset`, `--drop-last`, `--actuator`, `--op`,
+  `--params`) fails fast naming the inert flag, as does `--emit-adf` combined
+  with `--check`/`--dry-run` (emit writes regardless — the do-not-execute
+  signal cannot ride through). Bare `--search` errors naming `--list` as its
+  companion.
 - **`terminal-actuator` PTY sessions are per-invocation** — `spawn` returns
   `persistent: false` / `session_scope: 'process'`: the session lives in the
   child process that ran the op and dies with it, so a separate `poll`/`write`

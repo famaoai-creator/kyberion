@@ -1069,6 +1069,120 @@ export function extractPlaygroundPrimaryError(allText: string): string {
   return firstNonEmpty?.trim() ?? '';
 }
 
+/**
+ * Flags the invoked verb never reads — accepting them quietly swallows intent
+ * (worst case, `--emit-adf X --check` still wrote the file while the caller
+ * believed nothing would run). Rejected at fail-fast with the malformed-flag
+ * rules. Companions that DO apply are absent: --emit-adf keeps
+ * --name/--out/--request-trust/--allow-unattended; --list keeps
+ * --actuator/--op/--search; --describe requires --actuator/--op.
+ */
+const INERT_FLAGS_UNDER_VERB: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  '--emit-adf': [
+    '--record',
+    '--reset',
+    '--drop-last',
+    '--actuator',
+    '--op',
+    '--params',
+    '--sessions',
+    '--show',
+    '--list',
+    '--describe',
+    '--search',
+  ],
+  '--sessions': [
+    '--record',
+    '--reset',
+    '--drop-last',
+    '--actuator',
+    '--op',
+    '--params',
+    '--emit-adf',
+    '--show',
+    '--list',
+    '--describe',
+    '--search',
+    '--name',
+    '--out',
+    '--request-trust',
+    '--allow-unattended',
+  ],
+  '--show': [
+    '--record',
+    '--reset',
+    '--drop-last',
+    '--actuator',
+    '--op',
+    '--params',
+    '--emit-adf',
+    '--sessions',
+    '--list',
+    '--describe',
+    '--search',
+    '--name',
+    '--out',
+    '--request-trust',
+    '--allow-unattended',
+  ],
+  '--list': [
+    '--record',
+    '--reset',
+    '--drop-last',
+    '--params',
+    '--emit-adf',
+    '--sessions',
+    '--show',
+    '--describe',
+    '--name',
+    '--out',
+    '--request-trust',
+    '--allow-unattended',
+  ],
+  '--describe': [
+    '--record',
+    '--reset',
+    '--drop-last',
+    '--params',
+    '--emit-adf',
+    '--sessions',
+    '--show',
+    '--list',
+    '--search',
+    '--name',
+    '--out',
+    '--request-trust',
+    '--allow-unattended',
+  ],
+});
+
+/**
+ * Flags present in the invocation that `verb` would silently ignore. Shared
+ * mode flags --json/--quiet are always safe; --check/--dry-run count as inert
+ * only under --emit-adf, the one early verb that performs a write.
+ */
+export function inertPlaygroundFlags(
+  verb: string,
+  cliParams: Record<string, string>,
+  options: { check?: boolean; dryRun?: boolean } = {}
+): string[] {
+  const inert = (INERT_FLAGS_UNDER_VERB[verb] ?? []).filter(
+    (flag) => cliParams[flag.slice(2)] !== undefined
+  );
+  if (verb === '--emit-adf') {
+    if (options.check === true) inert.push('--check');
+    if (options.dryRun === true) inert.push('--dry-run');
+  }
+  return inert;
+}
+
+function throwInertFlagCombo(verb: string, inert: readonly string[]): never {
+  throw new ScriptExitError(
+    1,
+    `${inert.join(', ')} ${inert.length === 1 ? 'has' : 'have'} no effect with ${verb} — remove ${inert.length === 1 ? 'it' : 'them'} or choose a single verb.`
+  );
+}
+
 export async function runPlayground(
   args: string[],
   options: PlaygroundRunOptions = {}
@@ -1110,6 +1224,11 @@ export async function runPlayground(
         '--allow-unattended requires --request-trust (it widens the opened approval request to unattended runs).'
       );
     }
+    // This verb writes the ADF unconditionally — a flag it would ignore
+    // (especially --check/--dry-run promising "no execution") must not ride
+    // through silently.
+    const emitInert = inertPlaygroundFlags('--emit-adf', cliParams, options);
+    if (emitInert.length > 0) throwInertFlagCombo('--emit-adf', emitInert);
     try {
       const scratch = resolvePlaygroundScratchLocation(options.scratchDir);
       return await withPlaygroundScratchRole(scratch, async () => {
@@ -1236,6 +1355,26 @@ export async function runPlayground(
   if (cliParams['request-trust'] !== undefined) {
     rl.close();
     throw new ScriptExitError(1, '--request-trust requires --emit-adf <name>.');
+  }
+
+  // Inspection verbs return before the execution path reads session-write or
+  // execution flags — a combined invocation would silently drop them (and for
+  // --reset, would even perform the write under a read verb).
+  for (const verb of ['--sessions', '--show', '--list', '--describe'] as const) {
+    if (cliParams[verb.slice(2)] !== undefined) {
+      const inert = inertPlaygroundFlags(verb, cliParams, options);
+      if (inert.length > 0) {
+        rl.close();
+        throwInertFlagCombo(verb, inert);
+      }
+    }
+  }
+  if (cliParams.search !== undefined && cliParams.list === undefined) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `--search filters --list output — add --list (e.g. pnpm playground -- --list --search '${cliParams.search}').`
+    );
   }
 
   // --sessions / --show inspect recorded sessions without touching actuators.
