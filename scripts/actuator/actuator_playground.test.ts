@@ -1091,6 +1091,35 @@ describe('actuator playground session recording → ADF emit', () => {
     safeRmSync(corruptPath, { force: true });
   });
 
+  it('notes when --record is silently dropped by a failed live run', async () => {
+    const executeActuator = vi.fn(() => {
+      const err = new Error('File not found: /x') as Error & {
+        stdout?: string;
+        stderr?: string;
+      };
+      err.stdout = '{"status":"failed","results":[{"op":"read","status":"failed"}]}';
+      err.stderr = '[file] Step failed (read): File not found: /x';
+      throw err;
+    });
+    const result = await runPlayground(
+      [
+        '--record',
+        'r9fail',
+        '--actuator',
+        'file-actuator',
+        '--op',
+        'read',
+        '--params',
+        '{"path":"missing.txt"}',
+      ],
+      { json: true, executeActuator, scratchDir }
+    );
+    expect(result?.ok).toBe(false);
+    // Before: the flag vanished with no trace — no session file, no note.
+    expect(result?.record_skipped).toBe("--record 'r9fail' ignored: failed runs are not recorded.");
+    expect(readPlaygroundSession('r9fail', scratchDir).steps).toHaveLength(0);
+  });
+
   it('notes when --record is ignored under --check or --dry-run', async () => {
     const executeActuator = vi.fn(() => '{"status":"succeeded"}');
     const checked = await runPlayground(

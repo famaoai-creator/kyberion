@@ -61,7 +61,9 @@ The traps, all now handled:
   `_gated_ops` in the draft. This closes the chicken-and-egg where an egress
   ADF could never be assembled inside an agent session. `--record` under
   `--check`/`--dry-run` records nothing (the op never runs) — the result
-  carries a `record_skipped` note instead of silently dropping the flag.
+  carries a `record_skipped` note instead of silently dropping the flag, and
+  a failed live run carries the same note (a proven-broken step is never
+  recorded into a draft).
   `--sessions` lists a corrupt session file as `UNREADABLE` rather than
   hiding it, and `--show` on one reports the file as unreadable instead of
   misreading it as empty (`--record <name> --reset` repairs it).

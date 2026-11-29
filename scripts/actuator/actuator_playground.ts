@@ -2217,6 +2217,17 @@ export async function runPlayground(
           )
         );
       }
+      // A failed live run records nothing — say so. Gated steps record
+      // because they carry intent; a proven-broken step would only pollute
+      // an --emit-adf draft, so the honest shape is the skip note (R4's
+      // contract extended past check/dry-run to live failures).
+      const failedRunSkipNote =
+        recordSkipNote === undefined &&
+        gatedRecorded === undefined &&
+        cliParams.record !== undefined &&
+        options.dryRun !== true
+          ? `--record '${cliParams.record}' ignored: failed runs are not recorded.`
+          : undefined;
       rl.close();
       return {
         ok: false,
@@ -2226,7 +2237,9 @@ export async function runPlayground(
         handler_invoked: true,
         error: primary,
         ...(gatedRecorded ? { recorded: gatedRecorded, gated: true } : {}),
-        ...(recordSkipNote ? { record_skipped: recordSkipNote } : {}),
+        ...((recordSkipNote ?? failedRunSkipNote)
+          ? { record_skipped: (recordSkipNote ?? failedRunSkipNote) as string }
+          : {}),
         ...(stdoutText ? { stdout: stdoutText } : {}),
         ...(stderrText ? { stderr: stderrText } : {}),
       };
