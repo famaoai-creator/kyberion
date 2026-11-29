@@ -10,6 +10,7 @@ import {
   VALUE_FLAGS,
   type MissionRelationships,
 } from '@agent/core/mission/mission-types';
+import { suggestClosestStrings } from '@agent/core/pipeline/op-suggestions';
 import {
   assertValidMissionIdList,
   normalizeMissionIdList,
@@ -70,8 +71,21 @@ export function extractMissionControllerPositionalArgs(argv: string[]): string[]
   const rawArgs = hasProcessPrefixes ? argv.slice(2) : argv;
   const positionalArgs: string[] = [];
 
+  // A bare `--` ends option parsing (POSIX convention): args after it are
+  // literal positionals even when they begin with '--'.
+  let literalMode = false;
+  let literalCount = 0;
   for (let index = 0; index < rawArgs.length; index += 1) {
     const arg = rawArgs[index];
+    if (literalMode) {
+      positionalArgs.push(arg);
+      literalCount += 1;
+      continue;
+    }
+    if (arg === '--') {
+      literalMode = true;
+      continue;
+    }
     if (BOOLEAN_FLAGS.has(arg)) {
       continue;
     }
@@ -80,6 +94,21 @@ export function extractMissionControllerPositionalArgs(argv: string[]): string[]
       continue;
     }
     positionalArgs.push(arg);
+  }
+
+  // A `--flag` the vocabulary does not know would otherwise be consumed as a
+  // positional — `--task` then reports "task '--task' not found", hiding the
+  // real defect (a mistyped invocation). Name it and suggest the closest flag.
+  // Positionals after `--` are literal and exempt from this check.
+  const unknownFlag = positionalArgs
+    .slice(0, positionalArgs.length - literalCount)
+    .find((arg) => arg.startsWith('--'));
+  if (unknownFlag) {
+    const flagVocabulary = [...BOOLEAN_FLAGS, ...VALUE_FLAGS];
+    const [closest] = suggestClosestStrings(unknownFlag, flagVocabulary, 1);
+    throw new Error(
+      `unknown flag '${unknownFlag}'${closest ? ` — did you mean '${closest}'` : ''}. Run 'pnpm mission --help' for the command list.`
+    );
   }
 
   return positionalArgs;

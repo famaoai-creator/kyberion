@@ -148,6 +148,8 @@ const REGISTERED_DECLARATIONS: Readonly<Record<string, string>> = {
     'not a vocabulary: WorkItem event types and categories, same ledger as work-coordination-evidence',
   'libs/core/workforce/worker-event-stream.ts':
     'not a vocabulary: one worker’s observability events; approval_request/response belong to the approval domain',
+  'libs/core/mission/mission-types.ts':
+    'not a vocabulary: mission CLI flag names (BOOLEAN_FLAGS/VALUE_FLAGS); --request-approval/--reject/--notify are command flags, not inter-agent message acts',
 };
 
 function normalize(relPath: string): string {

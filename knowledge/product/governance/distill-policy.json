@@ -55,7 +55,8 @@
       "distill": "heavy",
       "validate": "standard",
       "summarize": "light",
-      "classify": "light"
+      "classify": "light",
+      "workflow-reuse": "standard"
     },
     "default_profile": "standard"
   },

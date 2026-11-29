@@ -26,6 +26,7 @@ import {
   parsePlaygroundParams,
   readPlaygroundSession,
   recordPlaygroundStep,
+  type PlaygroundSessionFile,
   resetPlaygroundSession,
   playgroundTenantFromPath,
   resolveActuatorDomain,
@@ -782,16 +783,21 @@ describe('actuator playground session recording → ADF emit', () => {
     );
     const file = JSON.parse(
       String(safeReadFile(nodePath.join(scratchDir, 'sessions', 'at-rest-flow.json')))
-    );
-    expect(file.steps[0].params.api_key).toBe('{{api_key}}');
-    expect(file.steps[0].params.nested.token).toBe('{{token}}');
-    expect(file.steps[0].params.url).toBe('https://api.example.com');
+    ) as PlaygroundSessionFile;
+    const stepParams = file.steps[0]!.params as {
+      url: string;
+      api_key: string;
+      nested: { token: string };
+    };
+    expect(stepParams.api_key).toBe('{{api_key}}');
+    expect(stepParams.nested.token).toBe('{{token}}');
+    expect(stepParams.url).toBe('https://api.example.com');
     // Emit stays byte-identical: re-sanitizing the masked file yields the
     // same placeholders and redacted_keys as sanitizing cleartext.
     const { adf, redacted_keys } = buildSessionAdf(file);
     expect(redacted_keys).toEqual(['api_key', 'token']);
-    expect(adf.steps[0].params.api_key).toBe('{{api_key}}');
-    expect(adf.steps[0].params.nested.token).toBe('{{token}}');
+    expect(adf.steps[0]!.params.api_key).toBe('{{api_key}}');
+    expect((adf.steps[0]!.params.nested as { token: string }).token).toBe('{{token}}');
   });
 
   it('--show masks cleartext secrets left over from pre-masking sessions', async () => {
