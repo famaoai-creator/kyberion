@@ -179,6 +179,39 @@ describe('pnpm kyberion capture', () => {
     ).rejects.toThrow(/window_target_ambiguous.*--title/);
   });
 
+  it('lists the requested app titles without taking a screenshot', async () => {
+    const output: string[] = [];
+    const capture = vi.fn(async () => ({
+      status: 'succeeded',
+      context: { window_list: ['Reports', ''] },
+    }));
+    await runCaptureCommand(
+      ['--window', '--app', 'com.apple.finder', '--list-windows', '--json'],
+      (line) => output.push(line),
+      { capture }
+    );
+    expect(capture).toHaveBeenCalledExactlyOnceWith({
+      action: 'pipeline',
+      steps: [{ type: 'capture', op: 'window_list', params: { application: 'com.apple.finder' } }],
+    });
+    expect(JSON.parse(output.join('\n'))).toEqual({
+      application: 'com.apple.finder',
+      windows: ['Reports'],
+    });
+  });
+
+  it('rejects an output path when only listing windows', async () => {
+    const capture = vi.fn();
+    await expect(
+      runCaptureCommand(
+        ['--window', '--app', 'Finder', '--list-windows', '--out', 'out.png'],
+        () => {},
+        { capture }
+      )
+    ).rejects.toThrow('does not take --title or --out');
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('surfaces actuator failures and unreadable outputs as governed errors', async () => {
     await expect(
       runCaptureCommand(['--screen', '--out', 'active/shared/tmp/cap-fail.png'], () => {}, {

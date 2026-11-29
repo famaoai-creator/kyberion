@@ -30,6 +30,7 @@ Captures a still image through the governed capture bridges (screen captures are
   --window       Capture the focused window (system:screenshot focused_window mode)
   --app <name>   Target a macOS app by name or bundle ID with --window
   --title <name> Match a window's exact title within --app
+  --list-windows List titles for --window --app without capturing an image
   --camera       Capture a still photo from the camera (system:capture_photo)
   --out <file>   Where to write (png / jpg / jpeg / webp) inside the governed store
                  (runtime/computer/screenshots/ or /photos/) or active/shared/tmp/
@@ -47,6 +48,7 @@ export interface CaptureArgs {
   help: boolean;
   out?: string;
   mode: 'screen' | 'window' | 'camera';
+  listWindows?: boolean;
   windowTarget?: { application: string; window_title?: string };
 }
 
@@ -139,7 +141,8 @@ function parseCaptureArgs(argv: string[]): CaptureArgs {
       if (value === '--app') application = target;
       else windowTitle = target;
       index += 1;
-    } else if (value === '--screen') args.mode = 'screen';
+    } else if (value === '--list-windows') args.listWindows = true;
+    else if (value === '--screen') args.mode = 'screen';
     else if (value === '--window') args.mode = 'window';
     else if (value === '--camera') args.mode = 'camera';
     else if (value.startsWith('--')) throw new ScriptExitError(1, `Unknown option: ${value}`);
@@ -148,7 +151,10 @@ function parseCaptureArgs(argv: string[]): CaptureArgs {
   args.json = common.json;
   args.help = common.help;
   args.out = common.out;
-  if (application || windowTitle) {
+  if (args.listWindows && (windowTitle || args.out)) {
+    throw new ScriptExitError(1, '--list-windows does not take --title or --out');
+  }
+  if (application || windowTitle || args.listWindows) {
     if (args.mode !== 'window' || !application) {
       throw new ScriptExitError(1, 'A named target requires --window --app <name>');
     }
@@ -184,6 +190,37 @@ export function renderCaptureResult(result: CaptureResult, asJson: boolean): str
   return lines.join('\n');
 }
 
+async function listCaptureWindows(
+  application: string,
+  json: boolean,
+  print: (text: string) => void,
+  deps: CaptureDeps
+): Promise<void> {
+  const result = await deps.capture({
+    action: 'pipeline',
+    steps: [{ type: 'capture', op: 'window_list', params: { application } }],
+  });
+  const windows = isRecord(result.context) ? result.context.window_list : undefined;
+  if (
+    result.status !== 'succeeded' ||
+    !Array.isArray(windows) ||
+    !windows.every((title) => typeof title === 'string')
+  ) {
+    throw new ScriptExitError(
+      1,
+      '[capture] Cannot list app windows. Check the app name and macOS Accessibility access.'
+    );
+  }
+  const titles = windows.filter((title) => title.trim());
+  print(
+    json
+      ? JSON.stringify({ application, windows: titles }, null, 2)
+      : titles.length
+        ? titles.join('\n')
+        : 'No window titles reported for the requested app.'
+  );
+}
+
 export async function runCaptureCommand(
   argv: string[],
   print: (text: string) => void,
@@ -192,6 +229,10 @@ export async function runCaptureCommand(
   const args = parseCaptureArgs(argv);
   if (args.help) {
     print(CAPTURE_USAGE);
+    return undefined;
+  }
+  if (args.listWindows && args.windowTarget) {
+    await listCaptureWindows(args.windowTarget.application, args.json, print, deps);
     return undefined;
   }
   const target = resolveCaptureOut(args.out, args.mode);

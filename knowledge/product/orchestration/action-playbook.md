@@ -100,6 +100,10 @@ also require titles for every candidate window of the application.
 From the CLI, use `pnpm kyberion capture --window --app com.apple.finder
 --title "Reports" --out active/shared/tmp/reports.png`. Omit `--title`
 when the app has one capturable window.
+Use `pnpm kyberion capture --window --app com.apple.finder --list-windows`
+to discover a title. This reads the requested app's Accessibility window list
+without creating an image. An app can report a window even when it is
+currently off-screen and unavailable for capture.
 
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory
