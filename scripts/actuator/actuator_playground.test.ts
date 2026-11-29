@@ -452,6 +452,34 @@ describe('actuator playground discovery merge and pipeline wrap', () => {
     ).resolves.toBeDefined();
   });
 
+  it('refuses session writes under --check/--dry-run instead of writing anyway', async () => {
+    // Verified live before the fix: `--record s --reset --check` wiped the
+    // session while claiming "--check runs are not recorded".
+    for (const opts of [{ check: true }, { dryRun: true }] as const) {
+      const safety = opts.check === true ? '--check' : '--dry-run';
+      await expect(
+        runPlayground(
+          ['--record', 's1', '--reset', '--actuator', 'file-actuator', '--op', 'read'],
+          { json: true, ...opts }
+        )
+      ).rejects.toThrow(`--reset write to session 's1' — they cannot run under ${safety}`);
+      // Standalone --drop-last writes immediately — same guard.
+      await expect(
+        runPlayground(['--record', 's1', '--drop-last'], { json: true, ...opts })
+      ).rejects.toThrow(`--drop-last write to session 's1' — they cannot run under ${safety}`);
+    }
+  });
+
+  it('rejects --check + --dry-run instead of silently picking one', async () => {
+    await expect(
+      runPlayground(['--actuator', 'file-actuator', '--op', 'read', '--params', '{"path":"p"}'], {
+        json: true,
+        check: true,
+        dryRun: true,
+      })
+    ).rejects.toThrow('--check and --dry-run select different preview modes — keep one.');
+  });
+
   it('matches --search against description text, not only ids and op names', async () => {
     // 'diagnostics' appears in system-actuator's manifest description, not in
     // any op name — before this fix the search returned zero actuators.
@@ -1041,6 +1069,8 @@ describe('actuator playground session recording → ADF emit', () => {
     const corruptPath = nodePath.join(scratchDir, 'sessions', 'broken-reset.json');
     safeWriteFile(corruptPath, '{nope');
     const executeActuator = vi.fn(() => '{"status":"succeeded"}');
+    // --reset is a session write and refuses to hide under --check — a real
+    // (mocked) run is the honest way to exercise the repair path.
     await runPlayground(
       [
         '--record',
@@ -1053,9 +1083,11 @@ describe('actuator playground session recording → ADF emit', () => {
         '--params',
         '{"path":"package.json"}',
       ],
-      { json: true, check: true, executeActuator, scratchDir }
+      { json: true, executeActuator, scratchDir }
     );
-    expect(readPlaygroundSession('broken-reset', scratchDir).steps).toHaveLength(0);
+    // The reset cleared the corrupt file; the live run then recorded its step.
+    expect(readPlaygroundSession('broken-reset', scratchDir).steps).toHaveLength(1);
+    expect(executeActuator).toHaveBeenCalled();
     safeRmSync(corruptPath, { force: true });
   });
 

@@ -1496,6 +1496,29 @@ export async function runPlayground(
     rl.close();
     throw new ScriptExitError(1, '--request-trust requires --emit-adf <name>.');
   }
+  // Session writes must not run under a do-not-execute flag — --reset once
+  // wiped a session under --check while the result claimed nothing recorded.
+  const sessionWriteFlags = (['--reset', '--drop-last'] as const).filter(
+    (flag) => cliParams[flag.slice(2)] !== undefined
+  );
+  const checkRequested = options.check === true || cliParams.check !== undefined;
+  const dryRunRequested = options.dryRun === true || cliParams['dry-run'] !== undefined;
+  if (sessionWriteFlags.length > 0 && (checkRequested || dryRunRequested)) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      `${sessionWriteFlags.join(', ')} write to session '${cliParams.record}' — they cannot run under ${checkRequested ? '--check' : '--dry-run'}. Drop the safety flag or the write flag.`
+    );
+  }
+  // --check and --dry-run are different preview contracts (no execution vs
+  // capture-op execution) — passing both cannot satisfy either silently.
+  if (checkRequested && dryRunRequested) {
+    rl.close();
+    throw new ScriptExitError(
+      1,
+      '--check and --dry-run select different preview modes — keep one.'
+    );
+  }
 
   // Inspection verbs return before the execution path reads session-write or
   // execution flags — a combined invocation would silently drop them (and for

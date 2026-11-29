@@ -79,8 +79,11 @@ The traps, all now handled:
   so. Argument shape is checked too: stray positional args error
   (`flags take --key <value> form`), empty values name the flag, and a flag
   given twice with different values errors rather than last-winning
-  silently; GNU `--flag=value` is accepted. Bare `--search` errors naming
-  `--list` as its companion.
+  silently; GNU `--flag=value` is accepted. Session writes are held to the
+  same contract: `--reset`/`--drop-last` refuse to run under
+  `--check`/`--dry-run` (a do-not-execute flag cannot ride through a write),
+  and `--check` with `--dry-run` errors as contradictory preview modes. Bare
+  `--search` errors naming `--list` as its companion.
 - **Non-TTY stdin never hangs** — piped input where the interactive wizard
   would run (bare invocation, or `--actuator` without `--op`) errors instead
   of stalling on a menu no one can answer: pass `--actuator`/`--op`
