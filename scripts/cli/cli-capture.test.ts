@@ -169,6 +169,16 @@ describe('pnpm kyberion capture', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
+  it('explains how to refine a window selection when the app is ambiguous', async () => {
+    await expect(
+      runCaptureCommand(['--window', '--app', 'Finder'], () => {}, {
+        async capture() {
+          return { status: 'failed', results: [{ error: 'window_target_ambiguous' }] };
+        },
+      })
+    ).rejects.toThrow(/window_target_ambiguous.*--title/);
+  });
+
   it('surfaces actuator failures and unreadable outputs as governed errors', async () => {
     await expect(
       runCaptureCommand(['--screen', '--out', 'active/shared/tmp/cap-fail.png'], () => {}, {

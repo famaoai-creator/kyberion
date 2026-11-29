@@ -14,6 +14,7 @@
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import { isMacOS } from '@agent/core/platform-facts';
+import { isRecord } from '@agent/core/foundation/primitives';
 import { safeReadFile, safeStat } from '@agent/core/secure-io';
 import { ScriptExitError } from '../lib/harness.js';
 import {
@@ -62,6 +63,16 @@ export interface CaptureResult {
 export interface CaptureDeps {
   capture(input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
+
+const WINDOW_CAPTURE_RECOVERY: Record<string, string> = {
+  window_target_unavailable:
+    'Check the app name and exact title, and make sure the window is on screen.',
+  window_target_ambiguous: 'Add --title with the exact title of one on-screen window.',
+  screen_recording_unavailable:
+    'Run pnpm kyberion permissions to check macOS Screen Recording access.',
+  window_image_unavailable:
+    'macOS could not capture the matched window. Check that it is visible and that Screen Recording access is granted.',
+};
 
 export function buildScreenshotPipelineInput(
   target: string,
@@ -197,6 +208,15 @@ export async function runCaptureCommand(
   try {
     raw = await deps.capture(input);
     if (raw.status === 'failed' || raw.status === 'blocked') {
+      const step = Array.isArray(raw.results) ? raw.results.find(isRecord) : undefined;
+      const code = step?.error;
+      if (
+        args.windowTarget &&
+        typeof code === 'string' &&
+        Object.hasOwn(WINDOW_CAPTURE_RECOVERY, code)
+      ) {
+        throw new Error(`${code}. ${WINDOW_CAPTURE_RECOVERY[code]}`);
+      }
       throw new Error(JSON.stringify(raw.results ?? raw.error ?? raw.status));
     }
   } catch (error) {
