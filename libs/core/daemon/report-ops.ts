@@ -12,6 +12,7 @@ import {
   assertSafeRepositoryPath,
   safeExistsSync,
   safeLstat,
+  safeRealpath,
   safeWriteFile,
 } from '../secure-io.js';
 import { auditChain } from '../governance/audit-chain.js';
@@ -26,7 +27,7 @@ import {
 } from '../knowledge/memory-promotion-queue.js';
 import { summarizeHeuristics, type HeuristicReport } from '../knowledge/heuristic-feedback.js';
 import { currentScope, type ScopeContext } from '../scope-context.js';
-import { readJsonLines } from '../foundation/json.js';
+import { streamJsonLines } from '../storage/jsonl-read.js';
 import { nowIso } from '../foundation/time.js';
 import {
   buildTaskRoutingSamples,
@@ -41,13 +42,17 @@ export {
   type TaskRoutingSummaryRow,
 };
 import {
-  readSupervisorEvents,
+  listSupervisorEventFiles,
   SUPERVISOR_EVENTS_FILE_PATTERN,
   SUPERVISOR_EVENTS_LEGACY_FILE,
 } from '../agent/agent-runtime-events.js';
-import { activeModelPerformanceScope } from '../reasoning/model-performance-scope.js';
-import { resolveOwnerScope, SHARED_TENANT } from '../governance/owner-scope.js';
+import {
+  activeModelPerformanceScope,
+  resolveModelReportMissionOwner,
+} from '../reasoning/model-performance-scope.js';
+import { SHARED_TENANT } from '../governance/owner-scope.js';
 import { classifyStorageFloorPath } from '../storage-layout.js';
+import { tierOfPath, tenantOfPath } from '../governance/path-tenant-attribution.js';
 import { KNOWLEDGE_TIER_RANK } from '../foundation/knowledge-tier.js';
 import {
   loadScopedModelPerformanceIndex,
@@ -447,30 +452,25 @@ export function runKnowledgeValidationSweep(
 
 // ─── task model routing summary (MO-05) ─────────────────────
 
-export function writeTaskRoutingSummary(input: {
-  samples: TaskRoutingSample[];
-  rows: TaskRoutingSummaryRow[];
-  outputPath: string;
-  quality?: TaskRoutingQuality;
-}): void {
+export function writeTaskRoutingSummary(
+  input: Omit<TaskModelRoutingSummaryResult, 'scope' | 'output_path'> & {
+    outputPath: string;
+    scope?: ScopeContext;
+  }
+): void {
+  const { samples, rows, scope, quality, quality_unavailable_reason } = input;
   const outputPath = assertSafeRepositoryPath(input.outputPath, { allowMissingLeaf: true });
   safeWriteFile(
     outputPath,
-    JSON.stringify(
-      {
-        samples: input.samples,
-        rows: input.rows,
-        ...(input.quality ? { quality: input.quality } : {}),
-      },
-      null,
-      2
-    ),
+    JSON.stringify({ samples, rows, scope, quality, quality_unavailable_reason }, null, 2),
     { mkdir: true, encoding: 'utf8' }
   );
 }
 
 interface TaskRoutingQuality {
+  history_scope: 'partition' | 'mission' | 'task';
   mission_id: string;
+  task_id?: string;
   tier: ScopeContext['tier'];
   tenant_slug?: string;
   minimum_samples: number;
@@ -481,19 +481,51 @@ interface TaskRoutingQuality {
 }
 
 export interface TaskModelRoutingSummaryResult {
+  scope: ScopeContext;
   quality?: TaskRoutingQuality;
+  quality_unavailable_reason?: 'session_lineage_unavailable';
   samples: TaskRoutingSample[];
   rows: TaskRoutingSummaryRow[];
   output_path?: string;
 }
 
-function readJsonlEvents(filePath: string): unknown[] {
+function* readJsonlEvents(
+  filePath: string,
+  explicit: boolean,
+  diagnosticScope?: ScopeContext
+): Generator<unknown> {
   const safePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
-  if (!safeExistsSync(safePath)) return [];
+  if (!safeExistsSync(safePath)) {
+    if (explicit) throw new Error('[REPORT_OPS_RESOURCE] requested event stream was not found');
+    return;
+  }
   if (!safeLstat(safePath).isFile()) {
     throw new Error(`[REPORT_OPS_RESOURCE] event stream must be a regular file: ${safePath}`);
   }
-  return readJsonLines<unknown>(safePath, { onMalformed: 'skip' });
+  if (diagnosticScope) {
+    const source = safeRealpath(safePath);
+    const partition = classifyStorageFloorPath(source)?.partition;
+    if (
+      partition?.kind === 'system' ||
+      (!partition && pathResolver.isPathInside(pathResolver.active(), source))
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] select the source mission or use a diagnostic storage floor for the active scope'
+      );
+    }
+    const tier = partition?.kind === 'tier' ? partition.tier : tierOfPath(source);
+    const tenant = partition?.kind === 'tier' ? partition.tenant : tenantOfPath(source);
+    if (
+      tier === 'personal' ||
+      KNOWLEDGE_TIER_RANK[tier] > KNOWLEDGE_TIER_RANK[diagnosticScope.tier] ||
+      (tenant && tenant !== diagnosticScope.tenant_slug)
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] diagnostic event source is outside the active scope'
+      );
+    }
+  }
+  yield* streamJsonLines(safePath, { onMalformed: 'skip' });
 }
 
 /** Op-shaped entry: collect samples from the observability JSONL streams. */
@@ -515,13 +547,10 @@ export function runTaskModelRoutingSummary(
     throw new Error('[MODEL_PERFORMANCE_SCOPE] requested mission differs from the active mission');
   }
   const owner = missionId
-    ? resolveOwnerScope(
-        { kind: 'mission', id: missionId },
-        {
-          ...(activeScope.tenant_slug ? { tenant: activeScope.tenant_slug } : {}),
-          ...(activeScope.mission_id ? { tier: activeScope.tier } : {}),
-        }
-      )
+    ? resolveModelReportMissionOwner(missionId, {
+        tenant: activeScope.tenant_slug || SHARED_TENANT,
+        ...(activeScope.mission_id ? { tier: activeScope.tier } : {}),
+      })
     : undefined;
   if (
     owner &&
@@ -543,14 +572,16 @@ export function runTaskModelRoutingSummary(
     : activeScope;
   const streamDirectory = pathResolver.shared('observability/mission-control');
   const sharedTaskStream = path.join(streamDirectory, 'task-events.jsonl');
+  const missionTaskStream = owner && path.join(owner.dir, 'coordination/events/task-events.jsonl');
+  const managedSupervisor = (file: string) =>
+    path.dirname(file) === streamDirectory &&
+    (path.basename(file) === SUPERVISOR_EVENTS_LEGACY_FILE ||
+      SUPERVISOR_EVENTS_FILE_PATTERN.test(path.basename(file)));
   // A mission view combines official history with real quality evidence. A
   // diagnostic file can declare arbitrary lineage and cannot establish it.
   if (owner && input.task_events_path) {
     const file = assertSafeRepositoryPath(input.task_events_path, { allowMissingLeaf: true });
-    if (
-      file !== sharedTaskStream &&
-      file !== path.join(owner.dir, 'coordination/events/task-events.jsonl')
-    ) {
+    if (file !== sharedTaskStream && file !== missionTaskStream) {
       throw new Error(
         '[MODEL_PERFORMANCE_SCOPE] use the selected mission or shared task event stream'
       );
@@ -558,56 +589,37 @@ export function runTaskModelRoutingSummary(
   }
   if (owner && input.supervisor_events_path) {
     const file = assertSafeRepositoryPath(input.supervisor_events_path, { allowMissingLeaf: true });
-    const name = path.basename(file);
-    if (
-      path.dirname(file) !== streamDirectory ||
-      (name !== SUPERVISOR_EVENTS_LEGACY_FILE && !SUPERVISOR_EVENTS_FILE_PATTERN.test(name))
-    ) {
+    if (!managedSupervisor(file)) {
       throw new Error(
         '[MODEL_PERFORMANCE_SCOPE] use a managed supervisor event stream for a mission report'
       );
     }
   }
-  let quality: TaskRoutingQuality | undefined;
-  if (owner && input.mission_id) {
-    const partition = {
-      tier: scope.tier,
-      tenant_slug: scope.tenant_slug,
-      mission_id: owner.owner.id,
-    };
-    const index = loadScopedModelPerformanceIndex(partition);
-    quality = {
-      ...partition,
-      minimum_samples: MODEL_PERFORMANCE_MIN_SAMPLES,
-      by_model_role: Object.fromEntries(
-        Object.entries(index).map(([key, bucket]) => [
-          key,
-          {
-            ...bucket,
-            quality_score: modelRoleQualityScore(bucket),
-            enough_evidence:
-              bucket.samples + bucket.feedback_samples >= MODEL_PERFORMANCE_MIN_SAMPLES,
-          },
-        ])
-      ),
-    };
-  }
-  const taskEventsPath = input.task_events_path || sharedTaskStream;
-  // AC-10: the supervisor stream rotates daily now (`agent-runtime-events.ts`),
-  // so the default path reads every partition (legacy + dated) via the
-  // shared helper. `input.supervisor_events_path` is a test/diagnostic
-  // override pointing at one arbitrary file and is read directly, unchanged.
-  const supervisorEvents: unknown[] = input.supervisor_events_path
-    ? readJsonlEvents(input.supervisor_events_path)
-    : readSupervisorEvents();
-
-  const samples = buildTaskRoutingSamples(readJsonlEvents(taskEventsPath), supervisorEvents, scope);
-  const rows = summarizeTaskRouting(samples);
+  const taskEventsPath = assertSafeRepositoryPath(
+    input.task_events_path ||
+      (missionTaskStream && safeExistsSync(missionTaskStream)
+        ? missionTaskStream
+        : sharedTaskStream),
+    { allowMissingLeaf: true }
+  );
+  const supervisorPaths = input.supervisor_events_path
+    ? [assertSafeRepositoryPath(input.supervisor_events_path, { allowMissingLeaf: true })]
+    : listSupervisorEventFiles().map((file) => file.path);
   let outputPath: string | undefined;
   if (input.output_path) {
     outputPath = assertSafeRepositoryPath(pathResolver.resolve(input.output_path), {
       allowMissingLeaf: true,
     });
+    if (
+      owner?.archived &&
+      (pathResolver.isPathInside(owner.dir, outputPath) ||
+        owner.tier !== 'public' ||
+        owner.tenant !== SHARED_TENANT)
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] archived mission evidence is read-only; use --json without --output for this report'
+      );
+    }
     if (owner && (owner.tier !== 'public' || owner.tenant !== SHARED_TENANT)) {
       if (!pathResolver.isPathInside(owner.dir, outputPath)) {
         throw new Error('[MODEL_PERFORMANCE_SCOPE] choose an output path in the selected mission');
@@ -625,12 +637,96 @@ export function runTaskModelRoutingSummary(
         );
       }
     }
-    writeTaskRoutingSummary({ samples, rows, quality, outputPath });
+    if (
+      outputPath === taskEventsPath ||
+      outputPath === sharedTaskStream ||
+      outputPath === missionTaskStream ||
+      supervisorPaths.includes(outputPath)
+    ) {
+      throw new Error('[REPORT_OPS_RESOURCE] output path must differ from the event streams');
+    }
   }
-  return {
+  let quality: TaskRoutingQuality | undefined;
+  if (owner && input.mission_id && !activeScope.session_id) {
+    const partition = {
+      tier: scope.tier,
+      tenant_slug: scope.tenant_slug,
+      mission_id: owner.owner.id,
+    };
+    const restrictToMission =
+      activeScope.mission_id ||
+      activeScope.organization_id ||
+      activeScope.project_id ||
+      activeScope.task_id ||
+      scope.tier === 'personal';
+    const filter = restrictToMission
+      ? {
+          mission_id: owner.owner.id,
+          ...(activeScope.task_id ? { task_id: activeScope.task_id } : {}),
+        }
+      : undefined;
+    const index = loadScopedModelPerformanceIndex(partition, filter);
+    quality = {
+      ...partition,
+      history_scope: activeScope.task_id ? 'task' : filter ? 'mission' : 'partition',
+      ...(activeScope.task_id ? { task_id: activeScope.task_id } : {}),
+      minimum_samples: MODEL_PERFORMANCE_MIN_SAMPLES,
+      by_model_role: Object.fromEntries(
+        Object.entries(index).map(([key, bucket]) => [
+          key,
+          {
+            ...bucket,
+            quality_score: modelRoleQualityScore(bucket),
+            enough_evidence:
+              bucket.samples + bucket.feedback_samples >= MODEL_PERFORMANCE_MIN_SAMPLES,
+          },
+        ])
+      ),
+    };
+  }
+  function* supervisorEvents() {
+    for (const file of supervisorPaths) {
+      const diagnostic = input.supervisor_events_path && !owner && !managedSupervisor(file);
+      yield* readJsonlEvents(
+        file,
+        Boolean(input.supervisor_events_path),
+        diagnostic ? scope : undefined
+      );
+    }
+  }
+  const samples = buildTaskRoutingSamples(
+    readJsonlEvents(
+      taskEventsPath,
+      Boolean(input.task_events_path),
+      input.task_events_path && !owner && taskEventsPath !== sharedTaskStream ? scope : undefined
+    ),
+    supervisorEvents(),
+    scope
+  );
+  const rows = summarizeTaskRouting(samples);
+  // Exports explain which events were selected without publishing caller credentials.
+  const { tier, tenant_slug, organization_id, project_id, mission_id, task_id, session_id } = scope;
+  const reportScope = {
+    tier,
+    tenant_slug,
+    organization_id,
+    project_id,
+    mission_id,
+    task_id,
+    session_id,
+  };
+  const report: TaskModelRoutingSummaryResult = {
+    scope: reportScope,
     samples,
     rows,
     ...(quality ? { quality } : {}),
-    ...(outputPath ? { output_path: outputPath } : {}),
+    ...(activeScope.session_id
+      ? { quality_unavailable_reason: 'session_lineage_unavailable' }
+      : {}),
   };
+  if (outputPath) {
+    writeTaskRoutingSummary({ ...report, outputPath });
+    return { ...report, output_path: outputPath };
+  }
+  return report;
 }

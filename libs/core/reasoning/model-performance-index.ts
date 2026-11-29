@@ -1,4 +1,4 @@
-import { appendJsonLine, parseSafeJsonObjectValue, readJsonLines } from '../foundation/json.js';
+import { appendJsonLine, parseSafeJsonObjectValue } from '../foundation/json.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -7,7 +7,10 @@ import type { KnowledgeTier } from '../foundation/knowledge-tier.js';
 import { boundTenant } from '../governance/owner-scope.js';
 import { isBoundTenantInvalid } from '../foundation/project-scope-env.js';
 import { PARTITIONED_RUNTIME_STATE_ROOTS, storagePartitionSegments } from '../storage-layout.js';
-import { loadModelRegistry } from './reasoning-model-routing.js';
+import {
+  loadModelRegistry,
+  resolveRegisteredModelId as resolveObservedModelId,
+} from './reasoning-model-routing.js';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -17,6 +20,14 @@ import {
   safeWriteFile,
 } from '../secure-io.js';
 import { nowIso } from '../foundation/time.js';
+import { compileSchema } from '../foundation/ajv.js';
+import { getFoundationIo, type FoundationRangeReader } from '../foundation/io.js';
+import { currentResourceAccessScope } from '../foundation/resource-access-scope.js';
+import {
+  fileEndsWithNewline,
+  readJsonLinesBackward,
+  streamJsonLines,
+} from '../storage/jsonl-read.js';
 
 /**
  * Model×role performance feedback used by future team staffing.
@@ -100,7 +111,10 @@ function modelRoleFeedbackCatalog(filePath: string): GovernedCatalog<ModelRoleFe
   });
 }
 
-export { activeModelPerformanceScope } from './model-performance-scope.js';
+export {
+  activeModelPerformanceScope,
+  resolveModelReportMissionOwner,
+} from './model-performance-scope.js';
 
 export const MODEL_PERFORMANCE_MIN_SAMPLES = 5;
 const MAX_MODEL_ID_LENGTH = 160;
@@ -124,21 +138,22 @@ export interface ModelPerformanceScope {
   nhi_id?: string;
 }
 
-/** Only an unambiguous registry identity can influence governed model selection. */
-export function resolveObservedModelId(
-  reportedModelId: string,
-  models: readonly { model_id: string }[] = loadModelRegistry().models
-): string | undefined {
-  const id = reportedModelId.trim().toLowerCase();
-  if (!id) return undefined;
-  const exact = models.filter((entry) => entry.model_id.toLowerCase() === id);
-  if (exact.length) return exact.length === 1 ? exact[0].model_id : undefined;
-  const matches = models.filter(({ model_id }) => {
-    const separator = model_id.indexOf(':');
-    return separator >= 0 && model_id.slice(separator + 1).toLowerCase() === id;
-  });
-  return matches.length === 1 ? matches[0].model_id : undefined;
+export interface ModelPerformanceLineage {
+  mission_id: string;
+  task_id?: string;
 }
+
+function matchesLineage(
+  row: { mission_id?: string; task_id?: string },
+  filter: ModelPerformanceLineage
+): boolean {
+  return (
+    row.mission_id?.toUpperCase() === filter.mission_id.toUpperCase() &&
+    (filter.task_id === undefined || row.task_id === filter.task_id)
+  );
+}
+
+export { resolveObservedModelId };
 
 function evidencePath(legacyPath: string, scope?: ModelPerformanceScope): string {
   if (!scope) {
@@ -313,24 +328,48 @@ export function parseModelPerformanceIndex(value: unknown): ModelPerformanceInde
   return { by_model_role: parsed };
 }
 
-function readJsonl<T>(filePath: string, catalog: GovernedCatalog<T>): T[] {
-  if (!safeExistsSync(filePath)) return [];
-  if (!safeLstat(filePath).isFile()) {
+function readJsonl<T>(
+  filePath: string,
+  catalog: GovernedCatalog<T>,
+  reader?: FoundationRangeReader | null,
+  newestFirst = false
+): Iterable<T> {
+  if (reader === null || (!reader && !safeExistsSync(filePath))) return [];
+  if (!reader && !safeLstat(filePath).isFile()) {
     throw new Error(`[MODEL_PERFORMANCE] record log must be a regular file: ${filePath}`);
   }
-  return readJsonLines<T>(filePath, {
+  // A scoped cache miss scans the very descriptors whose versions were checked.
+  const source = reader
+    ? {
+        size: () => reader.size,
+        readRange: (_file: string, position: number, length: number) =>
+          reader.read(position, length),
+      }
+    : undefined;
+  const scan = newestFirst ? readJsonLinesBackward<T> : streamJsonLines<T>;
+  return scan(filePath, {
+    source,
     onMalformed: 'skip',
     map: (value, lineNumber) => catalog.validate(value, `${filePath}:${lineNumber}`),
   });
 }
 
-function appendJsonl<T>(filePath: string, records: T[], catalog: GovernedCatalog<T>): void {
+function appendJsonl<T>(
+  filePath: string,
+  records: T[],
+  catalog: GovernedCatalog<T>,
+  scoped: boolean
+): void {
   if (records.length === 0) return;
   safeMkdir(path.dirname(filePath), { recursive: true });
   if (safeExistsSync(filePath) && !safeLstat(filePath).isFile()) {
     throw new Error(`[MODEL_PERFORMANCE] record log must be a regular file: ${filePath}`);
   }
-  for (const record of records) appendJsonLine(filePath, catalog.validate(record, filePath));
+  let leadingNewline = scoped && !fileEndsWithNewline(filePath);
+  for (const record of records) {
+    appendJsonLine(filePath, catalog.validate(record, filePath), { leadingNewline });
+    leadingNewline = false;
+  }
 }
 
 export function recordModelRoleOutcomes(
@@ -367,12 +406,14 @@ function appendModelRoleOutcomes(
   const outcomesPath = modelRoleOutcomesPath(scope);
   const catalog = modelRoleOutcomeCatalog(outcomesPath);
   const validated = valid.map((outcome) => catalog.validate(outcome, outcomesPath));
-  const existing = readJsonl<ModelRoleOutcome>(outcomesPath, catalog);
-  const latestByOutcome = new Map(
-    existing
-      .filter((row) => !scope || row.model_id_source === 'provider_reported')
-      .map((outcome) => [outcomeKey(outcome), outcome])
-  );
+  const pending = new Set(validated.map(outcomeKey));
+  const latestByOutcome = new Map<string, ModelRoleOutcome>();
+  for (const previous of readJsonl(outcomesPath, catalog, undefined, true)) {
+    if (scope && previous.model_id_source !== 'provider_reported') continue;
+    const key = outcomeKey(previous);
+    if (pending.delete(key)) latestByOutcome.set(key, previous);
+    if (pending.size === 0) break;
+  }
   const append = validated.filter((outcome) => {
     const key = outcomeKey(outcome);
     const previous = latestByOutcome.get(key);
@@ -386,7 +427,7 @@ function appendModelRoleOutcomes(
       previous.provider !== outcome.provider
     );
   });
-  appendJsonl(outcomesPath, append, catalog);
+  appendJsonl(outcomesPath, append, catalog, Boolean(scope));
   if (scope) return;
   if (append.length > 0) {
     rebuildModelPerformanceIndex();
@@ -407,38 +448,45 @@ function appendModelRoleOutcomes(
   }
 }
 
-export function recordModelRoleFeedback(
-  input: {
-    modelId: string;
-    teamRole: string;
-    rating: number;
-    missionId?: string;
-    taskId?: string;
-    comment?: string;
-    source?: 'user' | 'operator';
-  },
+interface ModelRoleFeedbackInput {
+  modelId: string;
+  teamRole: string;
+  rating: number;
+  missionId?: string;
+  taskId?: string;
+  comment?: string;
+  source?: 'user' | 'operator';
+}
+
+export class ModelRoleFeedbackValidationError extends Error {}
+
+/** Validate and canonicalize a proposed rating without opening the journal for writing. */
+export function prepareModelRoleFeedback(
+  input: ModelRoleFeedbackInput,
   scope?: ModelPerformanceScope
 ): ModelRoleFeedback {
   const modelId = input.modelId.trim();
   const teamRole = input.teamRole.trim();
-  if (!modelId) throw new Error('modelId is required');
-  if (modelId.length > MAX_MODEL_ID_LENGTH) throw new Error('modelId is too long');
-  if (!teamRole) throw new Error('teamRole is required');
-  if (teamRole.length > MAX_TEAM_ROLE_LENGTH) throw new Error('teamRole is too long');
+  if (!modelId) throw new ModelRoleFeedbackValidationError('modelId is required');
+  if (modelId.length > MAX_MODEL_ID_LENGTH)
+    throw new ModelRoleFeedbackValidationError('modelId is too long');
+  if (!teamRole) throw new ModelRoleFeedbackValidationError('teamRole is required');
+  if (teamRole.length > MAX_TEAM_ROLE_LENGTH)
+    throw new ModelRoleFeedbackValidationError('teamRole is too long');
   if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
-    throw new Error('rating must be an integer from 1 to 5');
+    throw new ModelRoleFeedbackValidationError('rating must be an integer from 1 to 5');
   }
   if (input.missionId && input.missionId.trim().length > MAX_REFERENCE_LENGTH) {
-    throw new Error('missionId is too long');
+    throw new ModelRoleFeedbackValidationError('missionId is too long');
   }
   if (input.taskId && input.taskId.trim().length > MAX_REFERENCE_LENGTH) {
-    throw new Error('taskId is too long');
+    throw new ModelRoleFeedbackValidationError('taskId is too long');
   }
   if (input.comment && input.comment.trim().length > MAX_COMMENT_LENGTH) {
-    throw new Error('comment is too long');
+    throw new ModelRoleFeedbackValidationError('comment is too long');
   }
   if (input.source !== undefined && input.source !== 'user' && input.source !== 'operator') {
-    throw new Error('source must be user or operator');
+    throw new ModelRoleFeedbackValidationError('source must be user or operator');
   }
   if (
     scope?.mission_id &&
@@ -459,8 +507,17 @@ export function recordModelRoleFeedback(
     recorded_at: nowIso(),
   };
   const feedbackPath = modelRoleFeedbackPath(scope);
+  return modelRoleFeedbackCatalog(feedbackPath).validate(feedback, feedbackPath);
+}
+
+export function recordModelRoleFeedback(
+  input: ModelRoleFeedbackInput,
+  scope?: ModelPerformanceScope
+): ModelRoleFeedback {
+  const feedback = prepareModelRoleFeedback(input, scope);
+  const feedbackPath = modelRoleFeedbackPath(scope);
   const append = () =>
-    appendJsonl(feedbackPath, [feedback], modelRoleFeedbackCatalog(feedbackPath));
+    appendJsonl(feedbackPath, [feedback], modelRoleFeedbackCatalog(feedbackPath), Boolean(scope));
   if (scope) {
     withEvidenceLock(scope, append);
   } else {
@@ -471,16 +528,20 @@ export function recordModelRoleFeedback(
 }
 
 function aggregateModelPerformance(
-  scope?: ModelPerformanceScope
+  scope?: ModelPerformanceScope,
+  journals?: { outcomes: FoundationRangeReader | null; feedback: FoundationRangeReader | null },
+  filter?: ModelPerformanceLineage
 ): Record<string, ModelRolePerformance> {
   const byKey: Record<string, ModelRolePerformance> = {};
   const latestOutcomes = new Map<string, ModelRoleOutcome>();
   const outcomesPath = modelRoleOutcomesPath(scope);
   for (const outcome of readJsonl<ModelRoleOutcome>(
     outcomesPath,
-    modelRoleOutcomeCatalog(outcomesPath)
+    modelRoleOutcomeCatalog(outcomesPath),
+    journals?.outcomes
   )) {
     if (!outcome.model_id || !outcome.team_role) continue;
+    if (filter && !matchesLineage(outcome, filter)) continue;
     if (
       scope &&
       (outcome.model_id_source !== 'provider_reported' ||
@@ -511,11 +572,13 @@ function aggregateModelPerformance(
   const seenFeedback = new Set<string>();
   for (const feedback of readJsonl<ModelRoleFeedback>(
     feedbackPath,
-    modelRoleFeedbackCatalog(feedbackPath)
+    modelRoleFeedbackCatalog(feedbackPath),
+    journals?.feedback
   )) {
     if (
       !feedback.model_id ||
       !feedback.team_role ||
+      (filter && !matchesLineage(feedback, filter)) ||
       (scope && seenFeedback.has(feedback.feedback_id))
     )
       continue;
@@ -560,16 +623,91 @@ export function rebuildModelPerformanceIndex(): Record<string, ModelRolePerforma
 let cachedIndex: { loadedAt: number; byKey: Record<string, ModelRolePerformance> } | null = null;
 const INDEX_CACHE_TTL_MS = 30_000;
 
-// Read both journals under the current caller's content permissions on every decision.
-// A projection from another request must never bypass a narrowed read ceiling.
+// Cache one partition's numeric projection only. Histories with an unusually high
+// number of distinct roles/models are served normally without retaining them.
+const MAX_CACHED_MODEL_ROLE_PAIRS = 1024;
+let lastScopedProjection:
+  | {
+      key: string;
+      outcomeValidator?: ReturnType<typeof compileSchema>;
+      feedbackValidator?: ReturnType<typeof compileSchema>;
+      byKey: Record<string, ModelRolePerformance>;
+    }
+  | undefined;
+
+/** Reopen both journals with the current caller's content permissions even on a cache hit.
+ * Exact resource ceilings are evaluated on each scan, without sharing a previous projection. */
 export function loadScopedModelPerformanceIndex(
-  scope: ModelPerformanceScope
+  scope: ModelPerformanceScope,
+  filter?: ModelPerformanceLineage
 ): Record<string, ModelRolePerformance> {
-  return aggregateModelPerformance(scope);
+  if (!scope) throw new Error('[MODEL_PERFORMANCE_SCOPE] a scope is required');
+  if (filter) {
+    if (
+      !filter.mission_id?.trim() ||
+      (scope.mission_id && scope.mission_id.toUpperCase() !== filter.mission_id.toUpperCase()) ||
+      (filter.task_id !== undefined && !filter.task_id.trim())
+    ) {
+      throw new Error(
+        '[MODEL_PERFORMANCE_SCOPE] expected a matching mission and valid task filter'
+      );
+    }
+    return aggregateModelPerformance(scope, undefined, filter);
+  }
+  const io = getFoundationIo();
+  const open = io.openRangeReader;
+  if (!open || currentResourceAccessScope()) return aggregateModelPerformance(scope);
+  const outcomesPath = modelRoleOutcomesPath(scope);
+  const feedbackPath = modelRoleFeedbackPath(scope);
+  const openJournal = (file: string) => {
+    if (!safeExistsSync(file)) return null;
+    try {
+      return open.call(io, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+  const outcomes = openJournal(outcomesPath);
+  let feedback: FoundationRangeReader | null = null;
+  try {
+    feedback = openJournal(feedbackPath);
+    const key =
+      (!outcomes || outcomes.version) && (!feedback || feedback.version)
+        ? JSON.stringify([outcomesPath, outcomes?.version, feedback?.version])
+        : undefined;
+    // A schema repair or tightening must invalidate a snapshot of unchanged journals.
+    const outcomeValidator = outcomes?.size ? compileSchema(OUTCOME_SCHEMA_PATH) : undefined;
+    const feedbackValidator = feedback?.size ? compileSchema(FEEDBACK_SCHEMA_PATH) : undefined;
+    if (
+      key &&
+      lastScopedProjection?.key === key &&
+      lastScopedProjection.outcomeValidator === outcomeValidator &&
+      lastScopedProjection.feedbackValidator === feedbackValidator
+    ) {
+      return structuredClone(lastScopedProjection.byKey);
+    }
+    const byKey = aggregateModelPerformance(scope, { outcomes, feedback });
+    const pairs = Object.keys(byKey);
+    lastScopedProjection =
+      key &&
+      pairs.length <= MAX_CACHED_MODEL_ROLE_PAIRS &&
+      pairs.every((pair) => pair.length <= MAX_MODEL_ID_LENGTH + MAX_TEAM_ROLE_LENGTH + 1)
+        ? { key, outcomeValidator, feedbackValidator, byKey: structuredClone(byKey) }
+        : undefined;
+    return byKey;
+  } finally {
+    try {
+      feedback?.close();
+    } finally {
+      outcomes?.close();
+    }
+  }
 }
 
 export function resetModelPerformanceIndexCache(): void {
   cachedIndex = null;
+  lastScopedProjection = undefined;
 }
 
 /** Load every validated model x role performance bucket for read-only consumers. */

@@ -3445,6 +3445,7 @@
       "audience": "operator",
       "description": "cli_cmd_script_model_feedback",
       "group": "operate",
+      "effect": "state_change",
       "native_help": true
     },
     {

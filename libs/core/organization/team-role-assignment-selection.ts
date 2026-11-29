@@ -19,6 +19,7 @@ import { resolveSelectionHints } from '../agent/agent-manifest.js';
 import { resolveTeamRoleSelectionHints } from './team-role-selection.js';
 import {
   resolveModelProvider,
+  sameRegisteredModel,
   resolveTaskModelHint,
 } from '../reasoning/reasoning-model-routing.js';
 import { loadProviderConfig } from '../provider/provider-config.js';
@@ -539,7 +540,8 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
         requestedSelection?.mode === 'preferred' &&
         (!requestedSelection.agent_id || requestedSelection.agent_id === agentId) &&
         (!requestedSelection.provider || requestedSelection.provider === resolvedTarget.provider) &&
-        (!requestedSelection.model_id || requestedSelection.model_id === resolvedTarget.modelId);
+        (!requestedSelection.model_id ||
+          sameRegisteredModel(requestedSelection.model_id, resolvedTarget.modelId));
       const score =
         (requestedMatch ? 1000000 : 0) +
         capabilityHits * 10 -
@@ -650,7 +652,7 @@ export function selectAgentForTeamRole(input: SelectAgentForTeamRoleInput): Miss
         (!requestedSelection.provider ||
           requestedSelection.provider === winner.resolvedTarget.provider) &&
         (!requestedSelection.model_id ||
-          requestedSelection.model_id === winner.resolvedTarget.modelId));
+          sameRegisteredModel(requestedSelection.model_id, winner.resolvedTarget.modelId)));
     return {
       ...(requestedSelection
         ? {

@@ -22,7 +22,10 @@ vi.mock('../agent/agent-manifest.js', () => ({
 vi.mock('./team-role-selection.js', () => ({
   resolveTeamRoleSelectionHints: () => ({ preferred_agents: ['a'], preferred_models: [] }),
 }));
-vi.mock('../reasoning/reasoning-model-routing.js', () => ({ resolveModelProvider: () => 'p' }));
+vi.mock('../reasoning/reasoning-model-routing.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../reasoning/reasoning-model-routing.js')>()),
+  resolveModelProvider: () => 'p',
+}));
 vi.mock('../provider/provider-config.js', () => ({
   loadProviderConfig: () => ({ default_priority: ['p'], default_models: { p: 'm' } }),
 }));

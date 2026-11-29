@@ -5,10 +5,23 @@ import path from 'node:path';
 const mockFiles = vi.hoisted(() => new Map<string, string>());
 const mockLstatIsFile = vi.hoisted(() => vi.fn(() => true));
 const mockIndexWrites = vi.hoisted(() => ({ count: 0 }));
+const journalOpens = vi.fn();
+const journalReads = vi.fn();
+const journalCloses = vi.fn();
+const deniedFiles = new Set<string>();
+const versions = new Map<string, number>();
 
-vi.mock('./reasoning-model-routing.js', () => ({
-  loadModelRegistry: () => ({ models: [{ model_id: 'openai:test-model' }] }),
-}));
+vi.mock('./reasoning-model-routing.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./reasoning-model-routing.js')>();
+  const fixture = [{ model_id: 'openai:test-model' }];
+  return {
+    ...actual,
+    loadModelRegistry: () => ({ models: fixture }),
+    resolveRegisteredModelId: (id: string, models: readonly { model_id: string }[] = fixture) =>
+      actual.resolveRegisteredModelId(id, models),
+  };
+});
+
 vi.mock('../foundation/lock-utils.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../foundation/lock-utils.js')>()),
   withLockSync: <T>(_key: string, run: () => T) => run(),
@@ -39,6 +52,11 @@ describe('model performance index', () => {
 
   beforeEach(async () => {
     mockFiles.clear();
+    deniedFiles.clear();
+    versions.clear();
+    journalOpens.mockClear();
+    journalReads.mockClear();
+    journalCloses.mockClear();
     mockIndexWrites.count = 0;
     mockLstatIsFile.mockReturnValue(true);
     vi.resetModules();
@@ -50,6 +68,8 @@ describe('model performance index', () => {
           filePath.includes('model-role-outcome.schema.json') ||
           filePath.includes('model-role-feedback.schema.json')
         ) {
+          const override = mockFiles.get(filePath);
+          if (override) return JSON.parse(override) as T;
           return JSON.parse(
             fs.readFileSync(
               path.resolve('knowledge/product/schemas', path.basename(filePath)),
@@ -67,6 +87,29 @@ describe('model performance index', () => {
         mockFiles.set(filePath, `${mockFiles.get(filePath) || ''}${content}`),
       exists: (filePath: string) => mockFiles.has(filePath),
       readFile: (filePath: string) => mockFiles.get(filePath) || '',
+      readRange: (file, position, length) =>
+        Buffer.from(mockFiles.get(file) || '').subarray(position, position + length),
+      openRangeReader: (file) => {
+        journalOpens(file);
+        if (deniedFiles.has(file)) throw new Error('content read denied');
+        const raw = mockFiles.get(file);
+        if (raw === undefined) throw Object.assign(new Error('missing file'), { code: 'ENOENT' });
+        if (!mockLstatIsFile()) throw new Error('record log must be a regular file');
+        const contents = Buffer.from(raw);
+        return {
+          size: contents.byteLength,
+          dev: 1,
+          ino: 1,
+          version: String(versions.get(file) || 0) + ':' + contents.byteLength,
+          read(position, length) {
+            journalReads(file);
+            return contents.subarray(position, position + length);
+          },
+          close() {
+            journalCloses(file);
+          },
+        };
+      },
       stat: (filePath: string) => {
         const value = mockFiles.get(filePath);
         if (value === undefined) throw new Error(`missing mock file: ${filePath}`);
@@ -177,6 +220,147 @@ describe('model performance index', () => {
     expect(mod.getModelRolePerformance(modelId, 'worker', alpha)).toMatchObject({
       average_rating: 3,
       feedback_samples: 2,
+    });
+  });
+
+  it('filters both journals by persisted mission and task even after a partition cache hit', () => {
+    const scope = { tier: 'public', tenant_slug: 'alpha' } as const;
+    const base = {
+      model_id: 'test-model',
+      model_id_source: 'provider_reported' as const,
+      team_role: 'reviewer',
+      recorded_at: '2026-01-01T00:00:00Z',
+    };
+    mod.recordModelRoleOutcomes(
+      [
+        { ...base, mission_id: 'M1', task_id: 'T1', final_status: 'done' },
+        { ...base, mission_id: 'M1', task_id: 'T2', final_status: 'review' },
+        { ...base, mission_id: 'M2', task_id: 'T1', final_status: 'blocked' },
+      ],
+      scope
+    );
+    const rating = { modelId: 'test-model', teamRole: 'reviewer' };
+    mod.recordModelRoleFeedback({ ...rating, rating: 5, missionId: 'M1', taskId: 'T1' }, scope);
+    mod.recordModelRoleFeedback({ ...rating, rating: 3, missionId: 'm1' }, scope);
+    mod.recordModelRoleFeedback({ ...rating, rating: 1, missionId: 'M2', taskId: 'T1' }, scope);
+    mod.recordModelRoleFeedback({ ...rating, rating: 2 }, scope);
+    const key = 'openai:test-model|reviewer';
+    expect(mod.loadScopedModelPerformanceIndex(scope)[key]).toMatchObject({
+      samples: 3,
+      feedback_samples: 4,
+    });
+    const mission = { mission_id: 'M1' };
+    expect(mod.loadScopedModelPerformanceIndex(scope, mission)[key]).toMatchObject({
+      samples: 2,
+      success: 1,
+      review: 1,
+      feedback_samples: 2,
+      average_rating: 4,
+    });
+    expect(
+      mod.loadScopedModelPerformanceIndex(scope, { ...mission, task_id: 'T1' })[key]
+    ).toMatchObject({
+      samples: 1,
+      success: 1,
+      feedback_samples: 1,
+      average_rating: 5,
+    });
+    expect(mod.loadScopedModelPerformanceIndex(scope, { ...mission, task_id: 'unknown' })).toEqual(
+      {}
+    );
+    expect(() =>
+      mod.loadScopedModelPerformanceIndex({ ...scope, mission_id: 'M2' }, mission)
+    ).toThrow('matching mission');
+    expect(() => mod.loadScopedModelPerformanceIndex(scope, { ...mission, task_id: '' })).toThrow(
+      'valid task'
+    );
+    expect(mod.loadScopedModelPerformanceIndex(scope)[key]).toMatchObject({
+      samples: 3,
+      feedback_samples: 4,
+    });
+  });
+
+  it('reauthorizes both files and isolates cached values, then detects replacement, removal and scope changes', () => {
+    const scope = { tier: 'public', tenant_slug: 'alpha' } as const;
+    const role = 'openai:test-model|worker';
+    const row = mod.recordModelRoleFeedback(
+      { modelId: 'test-model', teamRole: 'worker', rating: 5 },
+      scope
+    );
+    const file = mod.modelRoleFeedbackPath(scope);
+    const other = mod.modelRoleOutcomesPath(scope);
+    mockFiles.set(other, '');
+    const first = mod.loadScopedModelPerformanceIndex(scope);
+    first[role].average_rating = 0;
+    journalReads.mockClear();
+    journalOpens.mockClear();
+    expect(mod.loadScopedModelPerformanceIndex(scope)[role].average_rating).toBe(5);
+    expect(journalReads).not.toHaveBeenCalled();
+    expect(journalOpens.mock.calls.map(([path]) => path)).toEqual([other, file]);
+    deniedFiles.add(file);
+    journalCloses.mockClear();
+    expect(() => mod.loadScopedModelPerformanceIndex(scope)).toThrow('content read denied');
+    expect(journalCloses).toHaveBeenCalledWith(other);
+    deniedFiles.clear();
+    mockFiles.set(file, JSON.stringify({ ...row, rating: 2 }) + '\n');
+    versions.set(file, 2);
+    expect(mod.loadScopedModelPerformanceIndex(scope)[role].average_rating).toBe(2);
+    expect(mod.loadScopedModelPerformanceIndex({ tier: 'public', tenant_slug: 'beta' })).toEqual(
+      {}
+    );
+    journalReads.mockClear();
+    expect(mod.loadScopedModelPerformanceIndex(scope)[role].average_rating).toBe(2);
+    expect(journalReads).toHaveBeenCalledWith(file);
+    mockFiles.delete(file);
+    expect(mod.loadScopedModelPerformanceIndex(scope)).toEqual({});
+  });
+
+  it('invalidates an unchanged journal when the governing row schema changes', async () => {
+    const scope = { tier: 'public' } as const;
+    mod.recordModelRoleFeedback({ teamRole: 'worker', modelId: 'test-model', rating: 5 }, scope);
+    expect(
+      mod.loadScopedModelPerformanceIndex(scope)['openai:test-model|worker']?.feedback_samples
+    ).toBe(1);
+    const { pathResolver } = await import('../path-resolver.js');
+    const schemaPath = pathResolver.knowledge('product/schemas/model-role-feedback.schema.json');
+    const schema = JSON.parse(
+      fs.readFileSync(
+        path.resolve('knowledge/product/schemas/model-role-feedback.schema.json'),
+        'utf8'
+      )
+    );
+    schema.properties.rating.maximum = 4;
+    mockFiles.set(schemaPath, JSON.stringify(schema));
+    expect(mod.loadScopedModelPerformanceIndex(scope)).toEqual({});
+    expect(() => mod.loadScopedModelPerformanceIndex(undefined as unknown as typeof scope)).toThrow(
+      'scope is required'
+    );
+  });
+
+  it('separates a torn JSONL tail from a valid rating and a valid outcome on recovery', () => {
+    const scope = { tier: 'public' } as const;
+    mockFiles.set(mod.modelRoleFeedbackPath(scope), '{"feedback_id":');
+    mockFiles.set(mod.modelRoleOutcomesPath(scope), '{"model_id":');
+    mod.recordModelRoleFeedback({ teamRole: 'worker', modelId: 'test-model', rating: 3 }, scope);
+    mod.recordModelRoleOutcomes(
+      [
+        {
+          mission_id: 'MSN-RECOVER',
+          task_id: 'T-1',
+          team_role: 'worker',
+          model_id: 'test-model',
+          model_id_source: 'provider_reported',
+          final_status: 'done',
+          recorded_at: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+      scope
+    );
+    expect(mod.loadScopedModelPerformanceIndex(scope)['openai:test-model|worker']).toMatchObject({
+      samples: 1,
+      success: 1,
+      feedback_samples: 1,
+      average_rating: 3,
     });
   });
 

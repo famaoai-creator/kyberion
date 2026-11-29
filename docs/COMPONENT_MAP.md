@@ -30,8 +30,10 @@ a candidate using scoped operator feedback or calibrated Judgment.
 
 Task dispatch and team composition use `libs/core/reasoning/task-model-feedback.ts`
 to select eligible models from role outcomes in `model-performance-index.ts`.
-The attempt and coverage report lives in `libs/core/daemon/task-model-routing-report.ts`
-and is available through `pnpm kyberion reasoning stats`.
+The attempt and coverage report lives in `libs/core/daemon/task-model-routing-report.ts`.
+`report-ops.ts` resolves the active scope and streams the relevant task and supervisor
+journals for `pnpm kyberion reasoning stats`. The routing resolver and resident agent
+compare registered model IDs with the model names advertised by the provider.
 `libs/core/knowledge/execution-feedback.ts` stores the private feedback,
 and `libs/core/intent/conversation-signals.ts` counts public CLI
 guidance follow-ups by topic. Ordinary work evaluations enter through the

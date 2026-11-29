@@ -91,9 +91,17 @@ vi.mock('../core.js', () => ({
   logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
 }));
 
-vi.mock('../reasoning/reasoning-model-routing.js', () => ({
-  loadModelRegistry: () => ({ models: [{ model_id: 'openai:gpt-5.6-luna' }] }),
-}));
+vi.mock('../reasoning/reasoning-model-routing.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../reasoning/reasoning-model-routing.js')>();
+  const fixture = [{ model_id: 'openai:gpt-5.6-luna' }];
+  return {
+    ...actual,
+    loadModelRegistry: () => ({ models: fixture }),
+    resolveRegisteredModelId: (id: string, models: readonly { model_id: string }[] = fixture) =>
+      actual.resolveRegisteredModelId(id, models),
+  };
+});
+
 vi.mock('../foundation/lock-utils.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../foundation/lock-utils.js')>()),
   withLockSync: <T>(_key: string, run: () => T) => run(),

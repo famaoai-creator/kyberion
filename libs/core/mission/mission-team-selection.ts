@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { sameRegisteredModel } from '../reasoning/reasoning-model-routing.js';
 import * as path from 'node:path';
 import { peekProviderDiscovery, type ProviderInfo } from '../provider/provider-discovery.js';
 import { agentRegistry } from '../agent/agent-registry.js';
@@ -592,7 +593,7 @@ export function readMissionTeamSelectionDispatch(input: {
     selection.mode === 'fixed' &&
     ((selection.agent_id && selection.agent_id !== assignment.agent_id) ||
       (selection.provider && selection.provider !== assignment.provider) ||
-      (selection.model_id && selection.model_id !== assignment.modelId))
+      (selection.model_id && !sameRegisteredModel(selection.model_id, assignment.modelId)))
   ) {
     return selectionError('INVALID', 'Effective assignment violates configured fixed dimensions.');
   }
@@ -669,7 +670,7 @@ export function reserveMissionTeamSelectionDispatch(input: {
     if (
       assignment.agent_id !== input.agentId ||
       (input.provider && assignment.provider !== input.provider) ||
-      (input.modelId && assignment.modelId !== input.modelId)
+      (input.modelId && !sameRegisteredModel(assignment.modelId, input.modelId))
     ) {
       return selectionError(
         'STALE',

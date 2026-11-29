@@ -35,6 +35,8 @@ export interface FoundationRangeReader {
   readonly size: number;
   readonly dev: number;
   readonly ino: number;
+  /** Provided by secure-io for readers that memoize a projection of this exact descriptor. */
+  readonly version?: string;
   read(position: number, length: number): Buffer;
   close(): void;
 }

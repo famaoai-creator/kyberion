@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ReasoningSelectionError } from '../reasoning/reasoning-route-resolver.js';
+import { classifyDispatchAttemptOutcome } from '../task/task-routing-judgment.js';
+import { explicitWorkItemModel } from './mission-subagent-task.js';
+import { reasoningSelectionWireModel } from '../reasoning/reasoning-fixed-binding.js';
 import { runInExecutionScope } from '../foundation/execution-scope.js';
 import {
   credentialBindingReadiness,
@@ -93,6 +97,20 @@ function input() {
 }
 
 describe('post-claim CLI task backend construction', () => {
+  it('marks a selection failure before construction separately from a failure in the provider call', async () => {
+    const fault = new ReasoningSelectionError('unavailable', 'unavailable candidate');
+    probes.build.mockImplementationOnce(() => {
+      throw fault;
+    });
+    await expect(delegateSubagentTask(input())).rejects.toThrow('WORKITEM_MODEL_SELECTION_FAILED');
+    probes.build.mockClear();
+    probes.build.mockReturnValueOnce({ name: 'test-task-provider' });
+    probes.dispatch.mockRejectedValueOnce(fault);
+    await expect(delegateSubagentTask(input())).rejects.toThrow(
+      /^\[REASONING_SELECTION_UNAVAILABLE\]/
+    );
+    expect(classifyDispatchAttemptOutcome([fault.message])).toBe('attempted');
+  });
   it('constructs and discovers native capability only inside trusted credential dispatch', async () => {
     probes.build.mockImplementation(() => {
       expect(probes.insideClaim).toBe(true);
@@ -207,6 +225,11 @@ describe('post-claim CLI task backend construction', () => {
 
   it('rejects an unregistered implementation pin before a valid router suggestion can replace it', async () => {
     const task = input();
+    task.item.metadata = { model_id: 'opencode/glm-5.3-flash-free' };
+    expect(explicitWorkItemModel(task.item)).toBe('opencode/glm-5.3-flash-free');
+    expect(reasoningSelectionWireModel('opencode:glm-5.3-flash-free')).toBe(
+      'opencode/glm-5.3-flash-free'
+    );
     const delegateTask = vi.fn().mockResolvedValue('ok');
     task.item.metadata = { model_id: 'not-in-the-model-registry' };
     await expect(

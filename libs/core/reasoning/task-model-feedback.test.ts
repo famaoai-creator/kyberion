@@ -235,6 +235,19 @@ describe('adaptive task model selection', () => {
         }).model_id !== base.model_id
     )!;
     expect((await dispatch({ ...item, item_id: id })).hint.model_id).not.toBe(base.model_id);
+    const interrupted = await dispatch({
+      ...item,
+      item_id: id,
+      attempts: [
+        {
+          attempt_id: 'prior',
+          run_id: 'prior-run',
+          status: 'failed',
+          started_at: '2026-11-29T00:00:00Z',
+        },
+      ],
+    });
+    expect(interrupted.hint.model_id).toBe(base.model_id);
     for (const metadata of [
       { last_dispatch_attempt_id: 'attempt' },
       { last_dispatch_at: '2026-11-29T00:00:00Z' },

@@ -186,6 +186,23 @@ Presence Studio is the companion workbench (相棒).
 
 For hands-free dictation on macOS, use `system:voice_input_toggle` as the fallback when browser-based capture is unavailable or the focused app expects the OS dictation shortcut. That keeps the shortcut in the OS-control layer instead of mixing it into `voice-actuator`.
 
+### Inspect task model routing and rate a result
+
+`pnpm kyberion reasoning stats` shows routed work visible in the active scope. Select a mission to see its attempts alongside the model-and-role history available to the router. Add `--json` to match an individual `routing_attempt_id` to its planned, configured and provider-reported model IDs.
+
+```sh
+pnpm kyberion reasoning stats --mission-id <mission-id>
+pnpm kyberion model feedback --mission-id <mission-id> --model-id <reported-model-id> --team-role <role> --rating 4 --dry-run
+```
+
+Preview the rating to check the destination, then remove `--dry-run` to record it. Ratings run from 1 (lowest) to 5 (highest). The default source is `user`. When role quality has enough observations for comparison, the router still checks model eligibility and the score improvement required by its policy.
+
+The report counts each observed execution attempt, including retries. An issue-only record has no matched execution. A model is identified when its provider reports the model it served. Each mean shows its own sample count, and estimated token usage is counted separately. If the report is empty, check the displayed scope and the mission ID. The execution and quality sections can fill independently.
+
+The role-quality heading names the history used for the comparison. A tenant-wide operator can see history for the selected tier and tenant. An organization, project or mission binding limits the report to the selected mission, and a task binding restricts it to the task. A session-bound report shows attempts only because outcome and rating journals do not record session IDs.
+
+Select an active or archived mission with `--mission-id` to use its managed event streams. For a private archived mission, use `--json` to read the report on stdout. For file-based diagnostics, supply `--task-events` or `--supervisor-events` from a storage floor matching the active tier and tenant.
+
 ### Background Bridges
 
 Use `pnpm env:bootstrap --manifest kyberion-toolchain` first when you want to confirm the local toolchain needed to build and run Kyberion from source. Then use `pnpm surfaces setup` when you want to confirm which credentials, CLI fallbacks, or host permissions are missing. After that, use `pnpm surfaces reconcile` when you want Kyberion to bring managed bridges and surfaces up to the manifest-defined state.

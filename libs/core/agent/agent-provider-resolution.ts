@@ -1,4 +1,5 @@
 import { discoverProviders, type ProviderInfo } from '../provider/provider-discovery.js';
+import { sameRegisteredModel } from '../reasoning/reasoning-model-routing.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import type { ExternalHarnessRegistry, HarnessDescriptor } from './external-harness-registry.js';
 import { isObsoleteAgentRuntimeProvider, loadProviderConfig } from '../provider/provider-config.js';
@@ -118,7 +119,8 @@ function scoreModelCandidate(
   const caps = modelCapabilities(providerInfo, modelId);
   const matched = capabilityScore(caps, requiredCapabilities);
   const coverageBonus = capabilityCoverage(caps, requiredCapabilities) ? 100 : 0;
-  const preferredBonus = preferredModelId && preferredModelId === modelId ? 10 : 0;
+  const preferredBonus =
+    preferredModelId && sameRegisteredModel(preferredModelId, modelId) ? 10 : 0;
   return coverageBonus + matched + preferredBonus;
 }
 
@@ -128,11 +130,15 @@ function pickBestModel(
   preferredModelId?: string
 ): string {
   const models = providerInfo?.models || [];
-  if (preferredModelId && (models.length === 0 || models.includes(preferredModelId))) {
+  const advertised = models.find((id) => sameRegisteredModel(id, preferredModelId));
+  if (preferredModelId && (models.length === 0 || advertised)) {
     if (
-      capabilityCoverage(modelCapabilities(providerInfo, preferredModelId), requiredCapabilities)
+      capabilityCoverage(
+        modelCapabilities(providerInfo, advertised ?? preferredModelId),
+        requiredCapabilities
+      )
     ) {
-      return preferredModelId;
+      return advertised ?? preferredModelId;
     }
   }
   if (models.length === 0) return preferredModelId || defaultModelFor(providerInfo?.provider || '');
@@ -215,7 +221,7 @@ function resolveExplicitProviderTarget(
   );
   const knownTargets = providers.flatMap((provider) =>
     provider.models
-      .filter((modelId) => !fixedModelId || modelId === fixedModelId)
+      .filter((modelId) => !fixedModelId || sameRegisteredModel(modelId, fixedModelId))
       .map((modelId) => ({ provider, modelId }))
   );
   if (fixedModelId && knownTargets.length === 0) {
@@ -246,7 +252,8 @@ function resolveExplicitProviderTarget(
     const rightPreferred = right.provider.provider === preferredProvider;
     const byProvider = Number(rightPreferred) - Number(leftPreferred);
     const byModel =
-      Number(right.modelId === preferredModelId) - Number(left.modelId === preferredModelId);
+      Number(sameRegisteredModel(right.modelId, preferredModelId)) -
+      Number(sameRegisteredModel(left.modelId, preferredModelId));
     return (
       byProvider ||
       byModel ||

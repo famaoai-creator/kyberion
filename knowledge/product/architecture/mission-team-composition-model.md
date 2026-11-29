@@ -6,7 +6,7 @@ authority: reference
 phase: [alignment, execution]
 tags: [mission, team-composition, authority-role, team-role, agents]
 owner: ecosystem_architect
-last_updated: 2026-11-23
+last_updated: 2026-11-29
 ---
 
 # Mission Team Composition Model
@@ -137,8 +137,9 @@ The two journals reside under `active/shared/runtime/model-performance/`, partit
 by tier and tenant. Personal history additionally belongs to an owner or mission.
 
 For automatic staffing and task hints the policy model is the starting point.
-After five outcomes and ratings for a model and role, the selector compares their
-quality scores. Completion scores 1, review scores 0.5, and blocked work scores 0.
+After five observations in total for a model and role, the selector can compare
+quality scores. Each recorded outcome or rating contributes one observation.
+Completion scores 1, review scores 0.5, and blocked work scores 0.
 When both sources exist, the outcome rate accounts for 70% and the normalized
 mean rating for 30%. A candidate must improve the score by the margin configured
 in `reasoning-level-policy.json` (0.10 by default). The selector considers approved
@@ -152,11 +153,22 @@ observations. The default sampling interval is eight. Each trial consumes the
 normal execution of one task. Set `low_risk_trial_interval` to 0 to disable trials,
 or remove the optional `feedback` policy to return to static task model choices.
 Explicit model choices, governance constraints and retry floors take precedence.
+The provider registry resolves equivalent qualified and wire model names. When a
+model is fixed or enforced, starting or reusing an agent requires a compatible
+model. A busy agent serving a different model cannot take the request.
 
 Use `pnpm kyberion reasoning stats --mission-id <id> --json` to inspect attempt
 coverage and the quality history visible in that mission's scope. A model missing
 from the provider response has unknown identity. Historical hints and comparison
 winners cannot establish which model completed an individual task.
+
+The report reads the mission's local issue journal when available and scans the
+supervisor history by partition. Its `scope` describes the selected events. The
+quality section declares its history scope. A tenant-wide operator can see the
+partition history. An organization-, project- or mission-bound operator sees
+outcomes and ratings for the selected mission. A task binding narrows those
+rows to the task. A session-bound report omits quality because the journals
+record task and mission IDs only.
 
 Relationship with project and mission layers:
 

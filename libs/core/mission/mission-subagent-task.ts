@@ -9,7 +9,10 @@ import { executeWithServedModel } from '../workforce/delegation-execution-tracke
 import { normalizeDelegationUsage } from '../workforce/delegation-result.js';
 import { loadModelRegistry, type TaskModelHint } from '../reasoning/reasoning-model-routing.js';
 import { resolveObservedModelId } from '../reasoning/model-performance-index.js';
-import { resolveReasoningRouteCandidates } from '../reasoning/reasoning-route-resolver.js';
+import {
+  ReasoningSelectionError,
+  resolveReasoningRouteCandidates,
+} from '../reasoning/reasoning-route-resolver.js';
 import type { AgentExecutionReceipt } from '../agent/agent-execution-port.js';
 import type { AgentContextMode } from '../contracts/context-boundary.js';
 import type { ReasoningBackend } from '../reasoning/reasoning-backend.js';
@@ -129,6 +132,7 @@ export async function delegateSubagentTask(input: {
       ? 'injected-native-subagent'
       : 'injected-task-adapter';
     let backend: ReasoningBackend | undefined;
+    let selecting = true;
     try {
       // The coordinated port has now claimed the WorkItem and bound its task
       // credentials. Never capture the host singleton before this boundary.
@@ -147,14 +151,25 @@ export async function delegateSubagentTask(input: {
         ? { ...callOptions, model: explicitModel }
         : input.routingOptions;
       let injectedOptions = requestedOptions;
-      if (advisory && (input.adapters.nativeSubagentTask || input.adapters.delegateTask)) {
+      if (
+        (advisory || explicitModel) &&
+        (input.adapters.nativeSubagentTask || input.adapters.delegateTask)
+      ) {
         const [effective] = resolveReasoningRouteCandidates({
           role: reasoningRole,
-          advisoryModel: model,
+          ...(explicitModel
+            ? { requestedModel: explicitModel }
+            : { advisoryModel: model as string }),
+          ...(typeof input.routingOptions.mode === 'string'
+            ? { requestedMode: input.routingOptions.mode }
+            : {}),
+          ...(typeof input.routingOptions.route_profile === 'string'
+            ? { requestedProfile: input.routingOptions.route_profile }
+            : {}),
           scope: currentScopeEnvelope()?.identity ?? telemetryScope,
         });
         injectedOptions = effective?.model
-          ? { ...callOptions, model: effective.model }
+          ? { ...callOptions, model: explicitModel ?? effective.model }
           : callOptions;
       }
       if (!input.adapters.nativeSubagentTask && !input.adapters.delegateTask) {
@@ -181,6 +196,7 @@ export async function delegateSubagentTask(input: {
           assertProviderCanProjectProfile(backend.name, capabilityProfile);
         }
       }
+      selecting = false;
       const nativeDispatcher = new HarnessSubagentDispatcher();
       const nativeAdopter = backend?.getNativeSubagentAdopter?.() ?? null;
       let nativeSubagent: Record<string, unknown> | undefined;
@@ -279,7 +295,12 @@ export async function delegateSubagentTask(input: {
         status: 'failed',
         started_at: startedAt,
         completed_at: nowIso(),
-        error: error instanceof Error ? error.message : String(error),
+        error:
+          selecting && error instanceof ReasoningSelectionError
+            ? `[WORKITEM_MODEL_SELECTION_FAILED] ${error.message}`
+            : error instanceof Error
+              ? error.message
+              : String(error),
       };
     } finally {
       // The private chain belongs to this claimed task, so teardown must run

@@ -22,7 +22,7 @@ import {
 } from './reasoning-selection-readiness.js';
 import { currentScope, type ScopeContext } from '../scope-context.js';
 import { getReasoningPayloadScope } from './reasoning-egress-scope.js';
-import { loadModelRegistry } from './reasoning-model-routing.js';
+import { loadModelRegistry, resolveRegisteredModelId } from './reasoning-model-routing.js';
 import {
   getReasoningProviderDescriptor,
   reasoningProviderModelEnvKeys,
@@ -442,6 +442,14 @@ function resolveAndValidateModel(input: {
   })();
   const registered = loadModelRegistry().models.find((entry) => entry.model_id === registryModel);
   if (registered) {
+    if (
+      (modelProvider && modelProvider !== registered.provider) ||
+      (!modelProvider && input.adapter.model_policy === 'local-unregistered')
+    ) {
+      throw new Error(
+        `Model ${registryModel} is incompatible with runtime profile ${input.profile}`
+      );
+    }
     if (registered.status === 'blocked' || registered.status === 'deprecated') {
       throw new Error(
         `Model ${registryModel} is ${registered.status} and cannot be selected for ${input.profile}`
@@ -753,8 +761,10 @@ function resolveLegacyReasoningRoute(
       failover: policy.fallback,
     };
   }
-  throw new Error(
-    `No usable reasoning route for role ${role}. Rejected: ${rejectedCandidates.map((x) => `${x.profile} (${x.reason})`).join('; ')}`
+  throw new ReasoningSelectionError(
+    'unavailable',
+    `No usable reasoning route for role ${role}. Rejected: ${rejectedCandidates.map((x) => `${x.profile} (${x.reason})`).join('; ')}`,
+    rejectedCandidates
   );
 }
 
@@ -785,13 +795,17 @@ function selectionTargetProfile(
 }
 
 function sameSelectionModel(left: string, right: string, adapter: RuntimeAdapterConfig): boolean {
-  return (
-    resolveAndValidateModel({ model: left, adapter, profile: 'selection' }) ===
-    resolveAndValidateModel({ model: right, adapter, profile: 'selection' })
-  );
+  try {
+    return (
+      resolveAndValidateModel({ model: left, adapter, profile: 'selection' }) ===
+      resolveAndValidateModel({ model: right, adapter, profile: 'selection' })
+    );
+  } catch {
+    return false;
+  }
 }
 
-function applyTaskModelAdvice(
+function constrainTaskModelRoutes(
   input: ResolveReasoningRouteInput,
   advisoryModel: string,
   baseline: ResolvedReasoningRoute[]
@@ -815,7 +829,7 @@ function applyTaskModelAdvice(
   const pin =
     input.brokerPin === undefined ? readPinFile().pins['reasoning-backend'] : input.brokerPin;
   const envMode = envText(env, 'KYBERION_REASONING_BACKEND');
-  if (
+  const preservePolicyOrder = Boolean(
     input.requestedMode ||
     input.requestedProfile ||
     requestedBinding(first.role, env) ||
@@ -827,8 +841,9 @@ function applyTaskModelAdvice(
     role?.candidates ||
     (first.selection && first.selection.requested.mode !== 'auto') ||
     first.provenance.some(({ source }) => source === 'operator-selection' || source === 'user')
-  )
-    return routes;
+  );
+  const exact = Boolean(input.requestedModel);
+  if (!exact && preservePolicyOrder && !pin && !envMode) return routes;
   // Legacy routes do not carry a selection object. Retain host constraints
   // even when the model router would otherwise prefer a different provider.
   const withModel = (route: ResolvedReasoningRoute, model: string): ResolvedReasoningRoute => ({
@@ -838,6 +853,19 @@ function applyTaskModelAdvice(
       ? { selection: { ...route.selection, effective: { ...route.selection.effective, model } } }
       : {}),
   });
+  const bindModel = (route: ResolvedReasoningRoute, model: string) => {
+    const resolved = resolveAndValidateModel({
+      model,
+      adapter: policy.runtime_adapters[route.mode]!,
+      profile: route.profileRef,
+    });
+    if (exact && resolved !== route.model)
+      throw new ReasoningSelectionError(
+        'conflict',
+        'Requested model conflicts with the host model binding'
+      );
+    return resolved ? withModel(route, resolved) : route;
+  };
   if (pin || envMode) {
     const envRuntime = envMode ? backendPolicy.mode_aliases[envMode] || envMode : undefined;
     const matchesRuntime = (mode: string) => {
@@ -850,6 +878,12 @@ function applyTaskModelAdvice(
       );
     };
     let bound = routes.filter((route) => matchesRuntime(route.mode));
+    if (!bound.length && preservePolicyOrder) {
+      throw new ReasoningSelectionError(
+        'conflict',
+        'Explicit runtime or profile conflicts with the host runtime binding'
+      );
+    }
     if (!bound.length) {
       // A host can explicitly bind a registered profile outside the role's
       // default candidate list. Apply its usual capability/eligibility checks.
@@ -857,7 +891,7 @@ function applyTaskModelAdvice(
         matchesRuntime(value.mode)
       );
       if (profile)
-        bound = resolveReasoningRouteCandidates({
+        bound = resolveBaseRouteCandidates({
           ...input,
           requestedProfile: profile[0],
           requestedMode: profile[1].mode,
@@ -869,25 +903,29 @@ function applyTaskModelAdvice(
         'No eligible task route matches the host runtime binding'
       );
     return bound.map((route) => {
-      const model = pin?.modelId || modelFromRuntimeEnv(route.mode, env);
-      if (!model) return route;
-      const resolved = resolveAndValidateModel({
-        model,
-        adapter: policy.runtime_adapters[route.mode]!,
-        profile: route.profileRef,
-      });
-      return resolved ? withModel(route, resolved) : route;
+      const envModel = modelFromRuntimeEnv(route.mode, env);
+      if (
+        pin?.modelId &&
+        envModel &&
+        !sameSelectionModel(pin.modelId, envModel, policy.runtime_adapters[route.mode]!)
+      )
+        throw new ReasoningSelectionError(
+          'conflict',
+          'Broker and environment model bindings conflict'
+        );
+      const bound = envModel ? bindModel(route, envModel) : route;
+      return pin?.modelId ? bindModel(bound, pin.modelId) : bound;
     });
   }
   const hostModel = modelFromRuntimeEnv(first.mode, env);
   if (hostModel) {
-    const model = resolveAndValidateModel({
-      model: hostModel,
-      adapter: policy.runtime_adapters[first.mode]!,
-      profile: first.profileRef,
-    });
-    return [model ? withModel(first, model) : first, ...routes.slice(1)];
+    return [bindModel(first, hostModel), ...routes.slice(1)];
   }
+  if (exact)
+    return routes.map((route) => {
+      const envModel = modelFromRuntimeEnv(route.mode, env);
+      return envModel ? bindModel(route, envModel) : route;
+    });
   const candidate = loadModelRegistry().models.find((entry) => entry.model_id === advisoryModel);
   if (!candidate || candidate.status === 'blocked' || candidate.status === 'deprecated')
     return routes;
@@ -924,10 +962,48 @@ export function resolveReasoningRouteCandidates(
 ): ResolvedReasoningRoute[] {
   if (input.advisoryModel && !input.requestedModel) {
     const { advisoryModel, ...request } = input;
-    return applyTaskModelAdvice(request, advisoryModel, resolveReasoningRouteCandidates(request));
+    return constrainTaskModelRoutes(request, advisoryModel, resolveBaseRouteCandidates(request));
   }
+  const exact = input.requestedModel && resolveRegisteredModelId(input.requestedModel);
+  if (exact) {
+    const request = { ...input, requestedModel: exact };
+    let routes: ResolvedReasoningRoute[];
+    try {
+      routes = resolveBaseRouteCandidates(request);
+    } catch (error) {
+      // With a hard model, every default candidate may be incompatible before
+      // the host's explicit runtime outside the default list is considered.
+      const pin =
+        input.brokerPin === undefined ? readPinFile().pins['reasoning-backend'] : input.brokerPin;
+      if (
+        !(error instanceof ReasoningSelectionError) ||
+        error.reasonCode !== 'unavailable' ||
+        input.requestedMode ||
+        input.requestedProfile ||
+        (!pin && !envText(input.env ?? process.env, 'KYBERION_REASONING_BACKEND'))
+      )
+        throw error;
+      const unpinned = { ...request, requestedModel: undefined, advisoryModel: undefined };
+      const [host] = constrainTaskModelRoutes(
+        unpinned,
+        exact,
+        resolveBaseRouteCandidates(unpinned)
+      );
+      if (!host) throw error;
+      routes = resolveBaseRouteCandidates({
+        ...request,
+        requestedProfile: host.profileRef,
+        requestedMode: host.mode,
+      });
+    }
+    return constrainTaskModelRoutes(request, exact, routes);
+  }
+  return resolveBaseRouteCandidates(input);
+}
+
+function resolveBaseRouteCandidates(input: ResolveReasoningRouteInput): ResolvedReasoningRoute[] {
   if (reasoningRoleInheritsDefault(input))
-    return resolveReasoningRouteCandidates({ ...input, role: 'default' });
+    return resolveBaseRouteCandidates({ ...input, role: 'default' });
   const policy = resolveScopedReasoningRoutePolicy(
     input.policy ?? loadReasoningRoutePolicy(),
     input.scope ?? currentScope()
@@ -1073,7 +1149,7 @@ export function resolveReasoningRouteCandidates(
   if (honorTarget && targetProfile) {
     requests.push({
       profile: targetProfile,
-      model: selection.model || fixedPinModel,
+      model: selection.model || fixedPinModel || (fixed ? input.requestedModel : undefined),
       target: true,
     });
   }
@@ -1218,7 +1294,11 @@ export function resolveReasoningRouteCandidates(
 export function resolveReasoningRoute(
   input: ResolveReasoningRouteInput = {}
 ): ResolvedReasoningRoute {
-  if (input.advisoryModel) return resolveReasoningRouteCandidates(input)[0]!;
+  if (
+    input.advisoryModel ||
+    (input.requestedModel && resolveRegisteredModelId(input.requestedModel))
+  )
+    return resolveReasoningRouteCandidates(input)[0]!;
   if (reasoningRoleInheritsDefault(input))
     return resolveReasoningRoute({ ...input, role: 'default' });
   const user = input.userConfig ?? loadReasoningRouteUserConfig();

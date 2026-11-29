@@ -45,12 +45,14 @@ export interface TaskRoutingSummaryRow {
   avg_output_tokens: number | null;
   avg_total_tokens: number | null;
   avg_rework_count: number | null;
+  planned_models: string[];
   actual_models: string[];
   configured_models: string[];
 }
 
 interface Observation {
   partition: string;
+  session?: string;
   agent: string;
   mission?: string;
   task?: string;
@@ -129,6 +131,7 @@ function readObservation(value: unknown, scope?: ScopeContext): Observation | un
   const providerReported = value.model_identity_source === 'provider_reported';
   return {
     partition: JSON.stringify([tier, tenant, lineage.organization_id, lineage.project_id]),
+    session: text(lineage.session_id),
     agent,
     mission,
     task,
@@ -154,14 +157,15 @@ function readObservation(value: unknown, scope?: ScopeContext): Observation | un
   };
 }
 
-function collect(values: unknown[], scope?: ScopeContext): Observation[] {
-  return values
-    .map((value) => readObservation(value, scope))
-    .filter((row): row is Observation => row !== undefined);
+function* collect(values: Iterable<unknown>, scope?: ScopeContext): Generator<Observation> {
+  for (const value of values) {
+    const row = readObservation(value, scope);
+    if (row) yield row;
+  }
 }
 
 function joinKey(row: Observation, method: 'attempt' | 'correlation' | 'task'): string | undefined {
-  const domain = [row.partition, row.agent];
+  const domain = [row.partition, row.session, row.agent];
   switch (method) {
     case 'attempt':
       return row.attempt && JSON.stringify([...domain, row.mission, row.task, row.attempt]);
@@ -203,11 +207,14 @@ function mergePlan(plan: Observation, run: Observation): Observation {
 }
 
 export function buildTaskRoutingSamples(
-  taskEvents: unknown[],
-  supervisorEvents: unknown[],
+  taskEvents: Iterable<unknown>,
+  supervisorEvents: Iterable<unknown>,
   scope?: ScopeContext
 ): TaskRoutingSample[] {
-  const issues = collect(taskEvents, scope).filter((event) => event.status === 'issued');
+  const issues: Observation[] = [];
+  for (const event of collect(taskEvents, scope)) {
+    if (event.status === 'issued') issues.push(event);
+  }
   const runs: Observation[] = [];
   const attempts = new Map<string, Observation>();
   // Modern asks carry their own plan and a per-invocation identity on both
@@ -297,7 +304,7 @@ export function summarizeTaskRouting(samples: TaskRoutingSample[]): TaskRoutingS
         }
         return counts[field] ? Math.round(total / counts[field]) : null;
       };
-      const models = (key: 'actual_model_id' | 'configured_model_id') =>
+      const models = (key: 'planned_model_id' | 'actual_model_id' | 'configured_model_id') =>
         [...new Set(list.map((sample) => sample[key]).filter((id): id is string => !!id))].sort();
       const reworkCounts = list
         .map((sample) => sample.rework_count)
@@ -322,6 +329,7 @@ export function summarizeTaskRouting(samples: TaskRoutingSample[]): TaskRoutingS
               (100 * reworkCounts.reduce((sum, count) => sum + count, 0)) / reworkCounts.length
             ) / 100
           : null,
+        planned_models: models('planned_model_id'),
         actual_models: models('actual_model_id'),
         configured_models: models('configured_model_id'),
       };

@@ -137,6 +137,7 @@ export async function getTaskModelHintAssisted(
       phase: phaseKind,
       ...(phaseKind === 'implement' &&
       risk === 'low' &&
+      !item.attempts?.length &&
       !minimumTier &&
       !metadata.last_dispatch_at &&
       !metadata.last_dispatch_attempt_id

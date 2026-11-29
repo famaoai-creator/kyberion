@@ -59,6 +59,7 @@ describe('dispatch infrastructure failures', () => {
     '[PROVIDER_PROFILE_REFUSED] cannot project planner',
     '[ADVISORY_BACKEND_DENIED] unknown adapter',
     '[WORKITEM_MODEL_INVALID] Unavailable pinned model',
+    '[WORKITEM_MODEL_SELECTION_FAILED] Conflicting host binding',
     '[TASK_TOOL_LEASE_LOST] expired task lease',
     '[AGENT_APPROVAL_PENDING] approval request requires human decision',
     'A2A task contract validation failed: /context Unrecognized key lease_id',

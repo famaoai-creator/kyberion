@@ -69,6 +69,39 @@ const fixed: ReasoningRoleSelection = {
 };
 
 describe('reasoning role selections', () => {
+  it('routes registered hard requests exclusively to compatible allowed runtimes in registry or wire spelling', () => {
+    const model = 'openai:gpt-5.6-luna';
+    const opts = input();
+    opts.policy = { ...policy, roles: { reviewer: { candidates: ['local', 'claude', 'codex'] } } };
+    for (const requestedModel of [model, 'gpt-5.6-luna']) {
+      const routes = resolveReasoningRouteCandidates({ ...opts, requestedModel });
+      expect(routes.map(({ mode, model }) => [mode, model])).toEqual([['codex-cli', model]]);
+      expect(() =>
+        resolveReasoningRouteCandidates({
+          ...opts,
+          requestedModel,
+          brokerPin: { provider: 'codex', modelId: 'gpt-6-sol' },
+        })
+      ).toThrow(/SELECTION_CONFLICT/);
+      expect(() =>
+        resolveReasoningRouteCandidates({
+          ...opts,
+          requestedModel,
+          backendPolicy: { ...loadReasoningBackendPolicy(), allowed_modes: ['anthropic'] },
+        })
+      ).toThrow(/SELECTION_UNAVAILABLE/);
+    }
+    expect(resolveReasoningRouteCandidates({ ...opts, requestedModel: 'llama:8b' })[0]?.model).toBe(
+      'llama:8b'
+    );
+    const hostPin = resolveReasoningRouteCandidates({
+      ...input(),
+      policy: { ...policy, roles: { reviewer: { candidates: ['codex'] } } },
+      requestedModel: 'claude-opus-4-8',
+      brokerPin: { provider: 'anthropic', modelId: 'claude-opus-4-8' },
+    });
+    expect(hostPin.map(({ mode, model }) => [mode, model])).toEqual([['anthropic', fixed.model]]);
+  });
   it('applies task advice only to compatible automatic candidates and preserves each fallback model', () => {
     for (const context of [input(), input({ mode: 'auto' })]) {
       const routes = resolveReasoningRouteCandidates({
@@ -148,6 +181,36 @@ describe('reasoning role selections', () => {
     const route = resolveReasoningRoute(input({ mode: 'fixed', runtime_mode: 'anthropic' }));
     expect(route.model).toBe('anthropic:claude-opus-5-5');
     expect(route.selection?.reason).toContain('model follows normal model resolution');
+    const fixedRuntime = input({ mode: 'fixed', runtime_mode: 'anthropic' });
+    const dualRuntime = {
+      ...policy,
+      profiles: { ...policy.profiles, cli: { ...policy.profiles.claude!, mode: 'claude-cli' } },
+      runtime_adapters: {
+        ...policy.runtime_adapters,
+        'claude-cli': policy.runtime_adapters.anthropic!,
+      },
+    };
+    for (const [requestedMode, requestedProfile, brokerProvider] of [
+      ['anthropic', 'claude', 'claude'],
+      ['claude-cli', 'cli', 'anthropic'],
+    ]) {
+      expect(() =>
+        resolveReasoningRouteCandidates({
+          ...input(),
+          policy: dualRuntime,
+          requestedMode,
+          requestedProfile,
+          requestedModel: 'anthropic:claude-opus-4-8',
+          brokerPin: { provider: brokerProvider! },
+        })
+      ).toThrow(/SELECTION_CONFLICT/);
+    }
+    expect(
+      resolveReasoningRoute({ ...fixedRuntime, requestedModel: 'claude-opus-4-8' }).model
+    ).toBe('anthropic:claude-opus-4-8');
+    expect(() =>
+      resolveReasoningRoute({ ...fixedRuntime, requestedModel: 'openai:gpt-6-sol' })
+    ).toThrow(/SELECTION_UNAVAILABLE/);
   });
   it('puts an eligible preference ahead of policy order and exposes fallback', () => {
     const preferred = {
