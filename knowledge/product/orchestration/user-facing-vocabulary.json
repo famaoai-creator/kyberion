@@ -8736,9 +8736,9 @@
         "qps-ploc": "⟦  ȧřŧïƒȧƈŧ <ṗȧŧħ>      Ïñşṗėƈŧ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ (ŧėẋŧ ṗřėṽïėẇ ƒőř ŧėẋŧ ŧẏṗėş) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ⟧"
       },
       "cli_help_open_artifact": {
-        "en": "  open-artifact <path> Open a generated artifact with the OS default viewer",
-        "ja": "  open-artifact <path> 生成アーティファクトを OS 既定ビューアで開く",
-        "qps-ploc": "⟦  őṗėñ-ȧřŧïƒȧƈŧ <ṗȧŧħ> Őṗėñ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ ẇïŧħ ŧħė ŐŞ ḓėƒȧůŀŧ ṽïėẇėř ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+        "en": "  open-artifact <path> [--reveal] Open a generated artifact or show it in Finder on macOS",
+        "ja": "  open-artifact <path> [--reveal] 成果物を開く。macOS で --reveal を付けると Finder で表示",
+        "qps-ploc": "⟦  őṗėñ-ȧřŧïƒȧƈŧ <ṗȧŧħ> [--řėṽėȧŀ] Őṗėñ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ őř şħőẇ ïŧ ïñ Ƒïñḓėř őñ ɱȧƈŐŞ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       },
       "cli_help_intent": {
         "en": "  intent [--clarify] \"<utterance>\"   Resolve free text into an intent or clarification packet",
@@ -9126,9 +9126,9 @@
         "qps-ploc": "⟦Ïñşṗėƈŧ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ ŀőřėɱ ïṗş⟧"
       },
       "cli_cmd_operator_cli_open_artifact": {
-        "en": "Open a generated artifact in the OS viewer",
-        "ja": "生成アーティファクトを OS 既定ビューアで開く",
-        "qps-ploc": "⟦Őṗėñ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ ïñ ŧħė ŐŞ ṽïėẇėř ŀőřėɱ ïṗşůɱ ḓő⟧"
+        "en": "Open a generated artifact or use --reveal to show it in Finder on macOS",
+        "ja": "成果物を開く。macOS で --reveal を付けると Finder で表示",
+        "qps-ploc": "⟦Őṗėñ ȧ ɠėñėřȧŧėḓ ȧřŧïƒȧƈŧ őř ůşė --řėṽėȧŀ ŧő şħőẇ ïŧ ïñ Ƒïñḓėř őñ ɱȧƈŐŞ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
       },
       "cli_cmd_operator_cli_packet": {
         "en": "Render an operator packet or status report",

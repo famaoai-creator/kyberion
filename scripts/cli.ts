@@ -566,7 +566,13 @@ function resolveOpenArtifactCommand(targetPath: string): OpenArtifactCommand {
   return { kind: 'exec', command: 'xdg-open', args: [targetPath] };
 }
 
-function openArtifact(targetPath: string) {
+async function openArtifact(targetPath: string, reveal = false) {
+  if (reveal) {
+    const { revealLocalArtifact } = await import('./cli/cli-artifact-reveal.js');
+    revealLocalArtifact(rootDir, targetPath);
+    printText(`Reveal requested in Finder: ${targetPath}`);
+    return;
+  }
   const resolvedPath = path.resolve(rootDir, targetPath);
   if (!safeExistsSync(resolvedPath)) {
     throw new DiagnosticError({

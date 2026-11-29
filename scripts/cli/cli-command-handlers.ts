@@ -49,7 +49,7 @@ export interface CliCommandDeps {
   printWebAppProfile: (profileId: string) => void;
   printWebAppProfilesSummary: () => void;
   printArtifactInfo: (targetPath: string) => void;
-  openArtifact: (targetPath: string) => void;
+  openArtifact: (targetPath: string, reveal?: boolean) => Promise<void> | void;
   printInteractionPacketFile: (targetPath: string) => void;
   requestProjectTrust: (
     inputPath: string,
@@ -334,7 +334,7 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       return;
     },
     'open-artifact': async (ctx) => {
-      const { firstArg } = ctx;
+      const { firstArg, restArgs } = ctx;
 
       if (!firstArg) {
         throw new Error(
@@ -342,7 +342,7 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
         );
       }
 
-      openArtifact(firstArg);
+      await openArtifact(firstArg, hasCliFlag(restArgs, '--reveal'));
       return;
     },
     packet: async (ctx) => {
