@@ -1,11 +1,8 @@
 ---
-title: Playground R3 — unattended trust requests, description search, honest check errors, error dedup
-type: fix
-area: cli
+category: Fixed
 ---
 
-Round-3 LLM-agent usability fixes in `pnpm playground`, from a re-verification
-pass over the R1+R2 work on the production path:
+- **Playground R3 round summary** — Round-3 LLM-agent usability fixes in `pnpm playground`, from a re-verification pass over the R1+R2 work on the production path:
 
 - **`--emit-adf --request-trust` no longer walks agents into the runner-binding
   trap.** The request it opens stays attended-bound by default (least
