@@ -994,6 +994,19 @@ export async function runMissionControllerAction(
         // A task that stayed open says why (missing deliverable / pending dependencies).
         const evidence = recorded as
           { task_completion?: { completed?: boolean }; evidence_task_id?: string } | undefined;
+        // Mid-mission knowledge touch (MEMORY_LOOP_CLOSURE): kickoff surfaces
+        // promoted records for the goal topic once; when a task completes we
+        // re-query on the task's own vocabulary. Fail-open, bounded to
+        // completion events only.
+        if (evidence?.task_completion?.completed) {
+          try {
+            const { printPromotedKnowledgeForTask } =
+              await import('@agent/core/mission/mission-operator-knowledge-surface');
+            await printPromotedKnowledgeForTask(arg1!, arg2 || 'manual');
+          } catch {
+            // Never block evidence recording on hint retrieval.
+          }
+        }
         if (recorded && knowledge && knowledgeUsed) {
           const usage = evidence?.evidence_task_id
             ? knowledge.recordOperatorKnowledgeUsage(

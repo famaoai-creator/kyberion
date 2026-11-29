@@ -4,6 +4,11 @@
   "description": "Changed-path -> documented-surface map consumed by `pnpm check:docs-impact`. A rule names the doc paths a change of that shape is expected to reflect in; the check reports each doc as updated (also in the diff) or not_updated. Rules are advisory — a not_updated finding is closed by updating the doc or by recording why the surface does not apply.",
   "rules": [
     {
+      "change": "scripts/actuator/actuator_playground.ts",
+      "docs": ["knowledge/product/orchestration/actuator-agent-usage.md"],
+      "note": "Playground flags, session/gated recording, and agent-facing discovery guidance"
+    },
+    {
       "change": "scripts/eval/run_judgment_calibration.ts",
       "docs": ["knowledge/product/architecture/judgment-backend-seam.md"],
       "note": "Judgment calibration, read-only smoke suites, and fit publication rules"
@@ -50,6 +55,11 @@
       "change": "knowledge/product/governance/cli-commands.json",
       "docs": ["docs/CLI_REFERENCE.md"],
       "note": "command registry — regenerate the CLI reference"
+    },
+    {
+      "change": "scripts/refactor/mission-cli-args.ts",
+      "docs": ["knowledge/product/orchestration/mission-kickoff-playbook.md"],
+      "note": "mission CLI flag vocabulary and positional-arg contract — the playbook's pitfalls table documents invocation stumbles"
     },
     {
       "change": "knowledge/product/governance/mission-workflow-catalog.json",

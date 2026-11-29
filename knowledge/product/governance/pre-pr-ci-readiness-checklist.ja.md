@@ -222,9 +222,9 @@ CI の `lint-and-validate`（`--scope full`）でしか落ちなかった op-reg
 | `full`      | pr + full gate         | `ci.yml` の lint-and-validate（main への push / 週次 schedule） |
 | `release`   | 全 gate                | `release.yml`                                                   |
 
-`ci.yml` の `CHECK_SCOPE` の切り替えは `ci-gate-parity` gate が検査する。`ci.yml` の `integration` shard は
+`ci.yml` の `CHECK_SCOPE` の切り替えは `ci-gate-parity` gate が検査する。`ci.yml` の `integration` と `scripts` の shard は
 `--skip-gate-tests` で、pr gate（`registration-tests`）が vitest で実行する test file を除外する（重複実行の削減。
-ローカルの `pnpm test -- --suite integration` は従来どおり `tests/` 全体を実行する）。
+ローカルではフラグを省けば各 suite の全対象を実行する）。
 `paths` を持たない full gate（`chronos-dom-contrast` は UI build が必要、`audit-continuity` は runtime の監査ログ依存）は
 `--changed` では選ばれないので、必要なら `--scope full --only <id>` で実行する。
 `pr` scope の `registration-tests` gate は、`tests/` の登録・境界ラチェット（shared-tmp allowlist、mission lookup、

@@ -53,6 +53,34 @@ vi.mock('../provider/capability-broker.js', () => ({
   resolveProviderDecision: mockProviders.resolveProviderDecision,
 }));
 
+// installReasoningBackends also installs the speech/voice/embedding seams, which probe the
+// host (PATH lookups, `python -c import …`, the Apple speech helper) with
+// synchronous spawns on every call. On a loaded macOS runner one call took 38s
+// and timed the test out; none of these tests assert on the STT/Python bridges.
+vi.mock('../voice/speech-to-text-bridge.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../voice/speech-to-text-bridge.js')>();
+  return {
+    ...actual,
+    installAvailableSpeechToTextBridges: vi.fn(() => actual.getSpeechToTextBridge()),
+  };
+});
+
+vi.mock('../voice/python-voice-bridge.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../voice/python-voice-bridge.js')>()),
+  installPythonVoiceBridgeIfAvailable: vi.fn(() => false),
+}));
+
+// The embedding bootstrap probes the managed MLX Python runtime the same way.
+vi.mock('./embedding-bootstrap.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./embedding-bootstrap.js')>()),
+  installEmbeddingBackendIfAvailable: vi.fn(() => false),
+}));
+
+vi.mock('../provider/apple-intelligence-bridge.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../provider/apple-intelligence-bridge.js')>()),
+  installAppleSpeechToTextBridgeIfAvailable: vi.fn(async () => false),
+}));
+
 vi.mock('../provider/provider-capability-registry.js', () => ({
   peekProviderCapabilityRegistry: mockCapabilityRegistry.peekProviderCapabilityRegistry,
   loadProviderCapabilityRegistry: mockCapabilityRegistry.loadProviderCapabilityRegistry,

@@ -9,6 +9,7 @@ import {
   safeWriteFile,
 } from '../secure-io.js';
 import {
+  countQueuedMemoryPromotionCandidates,
   createMemoryPromotionCandidate,
   enqueueMemoryPromotionCandidate,
   listMemoryPromotionCandidates,
@@ -656,5 +657,35 @@ describe('distill experience fields', () => {
         distill_experience: partialExperience,
       })
     ).toThrow(/Invalid memory promotion candidate/);
+  });
+});
+
+describe('countQueuedMemoryPromotionCandidates', () => {
+  it('counts queued rows only, for finish-line backlog surfacing', () => {
+    const queued = createMemoryPromotionCandidate({
+      sourceType: 'task_session',
+      sourceRef: 'task_session:TSK-COUNT-QUEUED',
+      proposedMemoryKind: 'heuristic',
+      summary: 'Stays queued.',
+      evidenceRefs: ['artifact:ART-COUNT-QUEUED'],
+      sensitivityTier: 'public',
+      ratificationRequired: false,
+    });
+    enqueueMemoryPromotionCandidate(queued);
+    const approved = createMemoryPromotionCandidate({
+      sourceType: 'task_session',
+      sourceRef: 'task_session:TSK-COUNT-APPROVED',
+      proposedMemoryKind: 'heuristic',
+      summary: 'Gets approved and drops out of the queued count.',
+      evidenceRefs: ['artifact:ART-COUNT-APPROVED'],
+      sensitivityTier: 'public',
+      ratificationRequired: false,
+    });
+    enqueueMemoryPromotionCandidate(approved);
+    updateMemoryPromotionCandidateStatus({
+      candidateId: approved.candidate_id,
+      status: 'approved',
+    });
+    expect(countQueuedMemoryPromotionCandidates()).toBe(1);
   });
 });

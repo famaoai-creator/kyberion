@@ -9,11 +9,12 @@ import {
 } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import { findSourceShadows } from '../scripts/check/check_source_shadows.js';
-import { runClean } from '../scripts/clean.js';
+import { pruneScriptTestEmits, runClean } from '../scripts/clean.js';
 import {
   OWNED_BUILD_DIRECTORIES,
   OWNED_BUILD_METADATA,
   PACKAGE_BUILD_OUTPUTS,
+  SCRIPT_TEST_SOURCE_GLOB,
 } from '../scripts/build-output-layout.js';
 
 const root = pathResolver.sharedTmp('build-output-ownership-test');
@@ -124,6 +125,35 @@ describe('single-owner build contract', () => {
       expect(safeExistsSync(path.join(root, directory))).toBe(false);
     for (const file of OWNED_BUILD_METADATA)
       expect(safeExistsSync(path.join(root, file))).toBe(false);
+    for (const file of keep) expect(safeExistsSync(path.join(root, file))).toBe(true);
+  });
+
+  it('excludes script tests only from the emitting compiler project', () => {
+    const runtime = readJson('tsconfig.json');
+    const typecheck = readJson('tsconfig.typecheck.json');
+    expect(runtime.exclude).toContain(SCRIPT_TEST_SOURCE_GLOB);
+    expect(typecheck.extends).toBe('./tsconfig.json');
+    expect(typecheck.compilerOptions).toEqual({ noEmit: true, incremental: false });
+    expect(typecheck.exclude).toEqual(
+      runtime.exclude.filter((glob: string) => glob !== SCRIPT_TEST_SOURCE_GLOB)
+    );
+    expect(readJson('package.json').scripts.typecheck).toContain('-p tsconfig.typecheck.json');
+  });
+
+  it('prunes only historical script test output on incremental builds', () => {
+    const obsolete = ['.js', '.js.map', '.d.ts', '.d.ts.map'].map(
+      (suffix) => 'dist/scripts/tmp/example.test' + suffix
+    );
+    const keep = [
+      'dist/scripts/example.js',
+      'dist/scripts/example.test.json',
+      'dist/presence/example.test.js',
+      'scripts/example.test.ts',
+      'dist/.tsbuildinfo',
+    ];
+    for (const file of [...obsolete, ...keep]) write(file);
+    pruneScriptTestEmits(root);
+    for (const file of obsolete) expect(safeExistsSync(path.join(root, file))).toBe(false);
     for (const file of keep) expect(safeExistsSync(path.join(root, file))).toBe(true);
   });
 

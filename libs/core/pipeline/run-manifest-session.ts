@@ -400,7 +400,9 @@ export function openRunManifestSession(
   }
   const principalNote = modes.includes(principal.mode)
     ? `principal ${principal.mode}`
-    : `principal ${principal.mode} (${principal.reason}) is NOT approved (approved: ${modes.join(', ')}) — every external step will ask`;
+    : `principal ${principal.mode} (${principal.reason}) is NOT approved (approved: ${modes.join(
+        ', '
+      )}) — an approved manifest exists but is bound to a different runner; every external step will ask | next: run this pipeline at the operator terminal, or re-request the approval with unattended runs enabled (\`pnpm kyberion project-trust request <file> --allow-unattended\`)`;
   return {
     binding: {
       manifest,

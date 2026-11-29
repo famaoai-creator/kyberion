@@ -36,6 +36,32 @@ export type ZonedDateParts = {
   weekday: number;
 };
 
+/**
+ * Constructing an `Intl.DateTimeFormat` costs ~10x more than formatting with
+ * one. Missed-occurrence scans call `getZonedDateParts` once per minute across
+ * up to a week (10,080 calls per schedule), so the formatter is built once per
+ * timezone and reused. Formatters are immutable, so sharing them is safe.
+ */
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function zonedFormatter(timezone: string): Intl.DateTimeFormat {
+  let formatter = zonedFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      weekday: 'short',
+    });
+    zonedFormatters.set(timezone, formatter);
+  }
+  return formatter;
+}
+
 export function getZonedDateParts(date: Date, timezone?: string): ZonedDateParts {
   if (!timezone) {
     return {
@@ -48,17 +74,7 @@ export function getZonedDateParts(date: Date, timezone?: string): ZonedDateParts
     };
   }
 
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    weekday: 'short',
-  });
-  const parts = formatter.formatToParts(date);
+  const parts = zonedFormatter(timezone).formatToParts(date);
   const get = (type: string) => parts.find((part) => part.type === type)?.value || '';
   const weekdayMap: Record<string, number> = {
     Sun: 0,

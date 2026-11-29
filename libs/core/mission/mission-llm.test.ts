@@ -346,6 +346,42 @@ describe('shipped distill-policy claude profile', () => {
     expect(status.checkedProfiles.map((entry) => entry.name)).toEqual(['heavy']);
   });
 
+  it('skips the terminated standard profile without probing its binary', () => {
+    const probed: string[] = [];
+    const status = inspectLlmResolution('workflow-reuse', shippedPolicy, {
+      userTools: {},
+      organizationProfile: null,
+      isCommandAvailable: (command) => {
+        probed.push(command);
+        return { available: command === 'claude' };
+      },
+    });
+
+    // standard is terminated (gemini-cli retired): resolution records it as
+    // unavailable in the candidate order but never probes the gemini binary.
+    const standard = status.checkedProfiles.find((entry) => entry.name === 'standard');
+    expect(standard?.available).toBe(false);
+    expect(standard?.reason).toContain('terminated by policy');
+    expect(probed).not.toContain('gemini');
+    expect(status.selectedProfile).toBe('claude');
+  });
+
+  it('re-enables a terminated profile through profile_overrides (Enterprise path)', () => {
+    const status = inspectLlmResolution('workflow-reuse', shippedPolicy, {
+      userTools: {
+        profile_overrides: {
+          standard: { terminated: false },
+        },
+      },
+      organizationProfile: null,
+      // Only gemini alive — with the override, standard is selected again.
+      isCommandAvailable: (command) => ({ available: command === 'gemini' }),
+    });
+
+    expect(status.selectedProfile).toBe('standard');
+    expect(status.selectedCommand).toBe('gemini');
+  });
+
   it('parses the claude print-mode JSON result envelope', () => {
     const stdout = JSON.stringify({
       type: 'result',

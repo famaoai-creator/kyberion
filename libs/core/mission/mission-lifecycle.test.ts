@@ -2126,7 +2126,7 @@ describe('tryAutoCompleteTaskFromEvidence', () => {
 
     expect(result).toEqual({
       completed: false,
-      reason: 'task not found in NEXT_TASKS.json',
+      reason: `task 'does-not-exist' not found in NEXT_TASKS.json`,
       cascaded: [],
     });
   });

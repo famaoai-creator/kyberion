@@ -47,6 +47,13 @@ export interface LlmProfile {
    * the `{prompt}` placeholder in `args`.
    */
   prompt_via?: 'argv' | 'stdin';
+  /**
+   * Marks a profile whose upstream binary is retired for the default audience
+   * (e.g. gemini-cli sunset for individual Code Assist). Resolution skips it
+   * before probing — org/user `profile_overrides` may set `terminated: false`
+   * to re-enable where the binary still works (Enterprise configurations).
+   */
+  terminated?: boolean;
 }
 
 export interface LlmPolicyConfig {
@@ -356,6 +363,15 @@ export function inspectLlmResolution(
       ...(orgOverride || {}),
       ...(userOverride || {}),
     } as LlmProfile;
+    if (effectiveProfile.terminated) {
+      checkedProfiles.push({
+        name,
+        command: effectiveProfile.command,
+        available: false,
+        reason: 'terminated by policy (upstream sunset) — re-enable via profile_overrides',
+      });
+      continue;
+    }
     if (!isToolAvailable(effectiveProfile.command, userTools)) {
       checkedProfiles.push({
         name,
@@ -686,6 +702,8 @@ export async function runAdaptiveStructuredLlmProfile<T>(
   const { policy, systemPrompt, isCommandAvailable, egress } = options;
   const candidateNames = resolveCandidateProfileNames(purpose, policy);
   const profiles = policy?.profiles || {};
+  const userTools = loadUserLlmTools();
+  const organizationProfile = loadOrganizationProfile();
 
   logger.info(`🤖 Adaptive LLM loop: candidates=${candidateNames.length}`);
 
@@ -701,10 +719,26 @@ export async function runAdaptiveStructuredLlmProfile<T>(
       continue;
     }
 
-    if (!checkLlmProfileEgress(profile, name, purpose, egress).allowed) continue;
+    // Org/user overrides decide termination (the inspect path already merges
+    // them, and this loop is the one that actually spawns the binary). A
+    // terminated profile — e.g. gemini-cli retired for individual accounts —
+    // is skipped before probing; `terminated: false` re-enables it where the
+    // upstream binary still works.
+    const effectiveProfile = {
+      ...profile,
+      ...(organizationProfile?.llm?.profile_overrides?.[name] || {}),
+      ...(userTools.profile_overrides?.[name] || {}),
+    } as LlmProfile;
+    if (effectiveProfile.terminated) {
+      logger.info(`  [Skip] ${name}: terminated by policy (upstream sunset)`);
+      continue;
+    }
+
+    if (!checkLlmProfileEgress(effectiveProfile, name, purpose, egress).allowed) continue;
 
     const availability =
-      isCommandAvailable?.(profile.command) ?? probeLlmCommandAvailability(profile.command);
+      isCommandAvailable?.(effectiveProfile.command) ??
+      probeLlmCommandAvailability(effectiveProfile.command);
     if (!availability.available) {
       logger.info(`  [Skip] ${name}: ${availability.reason || 'unavailable'}`);
       continue;
@@ -712,7 +746,9 @@ export async function runAdaptiveStructuredLlmProfile<T>(
 
     logger.info(`  [Try] ${name}: executing`);
     try {
-      return await runStructuredLlmProfileUngated(profile, prompt, schema, { systemPrompt });
+      return await runStructuredLlmProfileUngated(effectiveProfile, prompt, schema, {
+        systemPrompt,
+      });
     } catch (err: unknown) {
       if (isQuotaError(err)) {
         logger.warn(`⚠️ Model "${name}" exhausted, trying next...`);

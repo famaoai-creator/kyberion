@@ -7,6 +7,16 @@
       "file": "libs/core/media/native-pdf-engine/parser.ts",
       "reason": "Classic xref / page / text / image distill still collocated; outline-annot-AcroForm slice already moved to structure.ts",
       "target": "Continue extracting image and text-operator helpers into dedicated modules until under 1500 non-empty lines"
+    },
+    {
+      "file": "scripts/actuator/actuator_playground.ts",
+      "reason": "CLI run/orchestration loop still collocated with payload builders and trust-request handling; sessions, cross-surface search, output classification, and flag validation moved to actuator-playground-*.ts modules",
+      "target": "Extract the dry-run evaluator and the runPlayground dispatch sections into dedicated modules until under 1500 non-empty lines"
+    },
+    {
+      "file": "libs/core/mission/mission-maintenance.ts",
+      "reason": "Checkpoint, resume, evidence, review, and purge/archive lifecycle sections remain collocated in one maintenance module",
+      "target": "Extract lifecycle sections (checkpoint/resume, evidence/review, purge/archive) into dedicated mission-maintenance-* modules until under 1500 non-empty lines"
     }
   ]
 }

@@ -279,6 +279,11 @@ leftovers. A test may not depend on:
   (`active/shared/runtime/provider-cache.json`) and do NOT call
   `refreshProviderDiscoveryCache()` afterwards (it force-reprobes the real
   environment and overwrites the fixture);
+- **host speech/voice/embedding tooling** — `installReasoningBackends` also
+  installs the STT, Python-voice, Apple-speech and MLX-embedding seams, each
+  probing PATH and Python modules with synchronous spawns; a test that calls
+  it repeatedly mocks those installers (see `reasoning-bootstrap.test.ts`) —
+  unmocked, one call took 38s on a loaded macOS runner;
 - **artifact history in `active/`** — seed via
   `appendArtifactOwnershipRecord` / the relevant store API;
 - **`/tmp` leftovers** — if a flow validates a file it claims to produce,
@@ -413,6 +418,10 @@ reach.
   splitting those projects would create a reference cycle. Actuator and satellite
   package build commands delegate this same runtime target rather than emitting
   a second tree. Cross-owner imports use package exports, never relative source.
+  Root script tests remain in Vitest and the no-emit `tsconfig.typecheck.json`
+  project used by `pnpm typecheck`. The runtime project excludes these tests;
+  `pnpm build:repo` also removes their obsolete JS, declarations and maps
+  from the owned `dist/scripts/` tree before an incremental build.
 - **Build, clean and freshness checks share ownership.** Keep
   scripts/build-output-layout.ts, project references and package entrypoints
   aligned. Clean removes only declared output directories and legacy incremental

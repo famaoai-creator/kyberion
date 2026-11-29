@@ -746,7 +746,7 @@ export function tryAutoCompleteTaskFromEvidence(
   }
   let result: AutoCompleteResult = {
     completed: false,
-    reason: 'task not found in NEXT_TASKS.json',
+    reason: `task '${taskId}' not found in NEXT_TASKS.json`,
     cascaded: [],
   };
   writeMissionNextTasks(missionDir, (nextTasks) => {
@@ -857,7 +857,12 @@ function autoCompleteOnBoard(
     ])
   );
   const task = nextTasks.find((entry) => String(entry.task_id || '') === taskId);
-  if (!task) return { completed: false, reason: 'task not found in NEXT_TASKS.json', cascaded: [] };
+  if (!task)
+    return {
+      completed: false,
+      reason: `task '${taskId}' not found in NEXT_TASKS.json`,
+      cascaded: [],
+    };
 
   const currentStatus = String(task.status || 'planned').toLowerCase();
   if (MISSION_TASK_COMPLETED_STATUSES.has(currentStatus)) {

@@ -13,10 +13,21 @@ import {
   type SubjectAxisEntry,
 } from '../foundation/authorization-registry.js';
 import {
+  activeAutonomyProfile,
+  getAutonomyTierPolicy,
+  isHardGateIntent,
   notifyVetoWindowMinutes,
   resolveIntentTier,
   type AutonomyTier,
 } from './autonomy-tier-profile.js';
+
+export {
+  activeAutonomyProfile,
+  getAutonomyTierPolicy,
+  isHardGateIntent,
+  notifyVetoWindowMinutes,
+  resolveIntentTier,
+};
 
 const logger = createLogger('approval-policy');
 

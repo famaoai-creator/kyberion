@@ -16,7 +16,7 @@ import { pathResolver } from '../libs/core/path-resolver.js';
 import { isWindows } from '../libs/core/platform.js';
 import { assertGovernedExec, buildSafeExecEnv, safeSpawn } from '../libs/core/secure-io.js';
 import { defineScript, isDirectScript } from '../libs/core/script-harness.js';
-import { runClean } from './clean.js';
+import { pruneScriptTestEmits, runClean } from './clean.js';
 
 const logger = createLogger('build-repository');
 
@@ -198,6 +198,7 @@ export interface BuildInputSnapshot {
 export interface BuildDependencies {
   run(stage: BuildStage): Promise<void>;
   clean(): void;
+  pruneScriptTestEmits(): void;
   readiness(): Promise<boolean>;
   record(attempt: RecoveryAttempt): void;
   lock<T>(build: () => Promise<T>): Promise<T>;
@@ -252,6 +253,7 @@ export async function buildRepository(
   const deps: BuildDependencies = {
     run: runBuildStage,
     clean: () => runClean(),
+    pruneScriptTestEmits,
     readiness: async () => {
       const [{ checkDistWorkspaceImports }, { findStaleDistTargets }] = await Promise.all([
         import('./check/check_dist_workspace_imports.js'),
@@ -285,6 +287,9 @@ export async function buildRepository(
     const before = await trySnapshotInputs(deps);
     try {
       if (mode === 'all') deps.clean();
+      // Clean builds have no old emits. Incremental tsc leaves outputs from
+      // removed inputs behind when the program shrinks.
+      if (mode === 'repo') deps.pruneScriptTestEmits();
       for (const stage of mode === 'packages'
         ? packages
         : mode === 'repo'
