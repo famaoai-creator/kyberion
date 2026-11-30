@@ -3,12 +3,7 @@ import { resolveIdentityContext, withExecutionContext } from '../authority.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { createApprovalRequest } from '../governance/approval-request-create.js';
-import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
-import {
-  assuranceMeets,
-  assuranceOfAuthMethod,
-  DEFAULT_HUMAN_ONLY_MIN_ASSURANCE,
-} from '../governance/approval-assurance.js';
+import { isAuthenticatedScopedLearningDecision } from './scoped-learning-approval-verifier.js';
 import { assertApprovalUsable } from '../governance/approval-separation-of-duties.js';
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
 import { withApprovalRecordLock } from '../governance/approval-apply-claim.js';
@@ -25,6 +20,12 @@ import {
   approvalRequesterActorId,
   type ApprovalRequesterInput,
 } from '../governance/approval-requester.js';
+import {
+  createMemoryPromotionCandidate,
+  enqueueMemoryPromotionCandidate,
+  loadMemoryPromotionCandidate,
+  type MemoryWriteCapability,
+} from './memory-promotion-queue.js';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
@@ -604,9 +605,49 @@ function ontologyRatificationBinding(revision: string, write = true) {
 /** Open a review for the exact immutable candidate and its eventual publication path. */
 export function requestOntologyRatification(
   revision: string,
-  requesterInput: ApprovalRequesterInput
+  requesterInput: ApprovalRequesterInput,
+  options: { capability?: MemoryWriteCapability } = {}
 ) {
   const binding = ontologyRatificationBinding(revision);
+  const candidateId = 'ontology-' + revision;
+  const { scope } = activeDraftScope();
+  const { dir } = scopedArtifactDir(scope, artifactClass, tier);
+  const sourceRef = path
+    .relative(pathResolver.rootDir(), path.join(dir, draftName(revision)))
+    .split(path.sep)
+    .join('/');
+  const existingCandidate = loadMemoryPromotionCandidate(candidateId, binding.approvalScope);
+  if (existingCandidate) {
+    if (
+      existingCandidate.origin?.record_kind !== 'ontology_revision' ||
+      existingCandidate.origin.record_id !== revision ||
+      existingCandidate.source_ref !== sourceRef
+    )
+      throw new Error('[ONTOLOGY_QUEUE] An existing queue entry binds another revision');
+  } else {
+    const candidate = createMemoryPromotionCandidate({
+      candidateId,
+      sourceType: 'artifact',
+      sourceRef,
+      proposedMemoryKind: 'archive_advisory',
+      kind: 'advisory',
+      summary: 'Review immutable ontology candidate revision ' + revision + '.',
+      evidenceRefs: [sourceRef],
+      sensitivityTier: tier,
+      scope: binding.approvalScope,
+    });
+    enqueueMemoryPromotionCandidate(
+      {
+        ...candidate,
+        origin: {
+          record_kind: 'ontology_revision',
+          record_id: revision,
+          title: 'Ontology candidate',
+        },
+      },
+      options
+    );
+  }
   const role = 'infrastructure_sentinel';
   const storageChannel = 'ontology-ratification';
   return withExecutionContext(role, () =>
@@ -681,21 +722,9 @@ function assertOntologyRatificationDecision(
     !Object.entries(binding.approvalScope).every(
       ([key, value]) => record.scope?.[key as keyof typeof binding.approvalScope] === value
     ) ||
-    record.decidedByType !== 'human' ||
-    record.authenticated !== true ||
-    record.decidedByIdentitySource === 'caller_supplied' ||
-    record.decidedInAgentSession ||
-    record.assuranceShortfall ||
-    !assuranceMeets(
-      assuranceOfAuthMethod(record.decidedAuthMethod),
-      DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
-    ) ||
-    !record.decidedBy?.startsWith('user:') ||
-    !record.decidedAt ||
-    !Number.isFinite(Date.parse(record.decidedAt)) ||
+    !isAuthenticatedScopedLearningDecision(record) ||
     (!published && isApprovalRequestExpired(record)) ||
-    isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
-    record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
+    isApprovalRequestExpired(record, Date.parse(record.decidedAt!))
   )
     throw new Error(
       '[ONTOLOGY_APPROVAL] A current authenticated human decision for this exact revision is required'
@@ -1010,21 +1039,9 @@ export function brokerOntologyAlignment(input: unknown, approvals: readonly stri
           record.accountability?.finalDecision !== 'human_only' ||
           record.accountability.payloadHash !== digest ||
           record.accountability.effectBinding !== channel + ':' + tenant + ':' + digest ||
-          record.decidedByType !== 'human' ||
-          record.authenticated !== true ||
-          record.decidedByIdentitySource === 'caller_supplied' ||
-          record.decidedInAgentSession ||
-          record.assuranceShortfall ||
-          !assuranceMeets(
-            assuranceOfAuthMethod(record.decidedAuthMethod),
-            DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
-          ) ||
-          !record.decidedBy?.startsWith('user:') ||
-          !record.decidedAt ||
-          !Number.isFinite(Date.parse(record.decidedAt)) ||
+          !isAuthenticatedScopedLearningDecision(record) ||
           isApprovalRequestExpired(record) ||
-          isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
-          record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
+          isApprovalRequestExpired(record, Date.parse(record.decidedAt!))
         )
           throw new Error('[ONTOLOGY_ALIGNMENT] Both tenants must approve the exact metadata');
         assertApprovalUsable(record, { consumer: channel });

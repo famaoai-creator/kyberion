@@ -107,6 +107,27 @@ export function assertScopedLearningReviewUnchanged(
 }
 
 /** Verifies real server-resolved human proof; caller-supplied labels never ratify knowledge. */
+export function isAuthenticatedScopedLearningDecision(record: ApprovalRequestRecord): boolean {
+  return (
+    record.status === 'approved' &&
+    record.decidedByType === 'human' &&
+    record.authenticated === true &&
+    record.decidedByIdentitySource !== 'caller_supplied' &&
+    !record.decidedInAgentSession &&
+    assuranceMeets(
+      assuranceOfAuthMethod(record.decidedAuthMethod),
+      DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
+    ) &&
+    !record.assuranceShortfall &&
+    Boolean(record.decidedAt && Number.isFinite(Date.parse(record.decidedAt))) &&
+    Boolean(record.decidedBy?.startsWith('user:')) &&
+    Boolean(
+      record.verifiedPresentedDigest &&
+      record.verifiedPresentedDigest === computeApprovalPresentedDigest(record)
+    )
+  );
+}
+
 export function verifyScopedLearningApprovalRef(
   candidate: MemoryCandidate,
   approvalRef: string
@@ -118,23 +139,7 @@ export function verifyScopedLearningApprovalRef(
   const record = withExecutionContext(ROLE, () => loadApprovalRequest(channel, id));
   if (!record) throw new Error('[LEARNING_APPROVAL_REQUIRED] Shared approval record is missing');
   assertScopedLearningApprovalBinding(record, candidate);
-  if (
-    record.status !== 'approved' ||
-    record.decidedByType !== 'human' ||
-    record.authenticated !== true ||
-    record.decidedByIdentitySource === 'caller_supplied' ||
-    record.decidedInAgentSession ||
-    !assuranceMeets(
-      assuranceOfAuthMethod(record.decidedAuthMethod),
-      DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
-    ) ||
-    record.assuranceShortfall ||
-    !record.decidedAt ||
-    !Number.isFinite(Date.parse(record.decidedAt)) ||
-    !record.decidedBy?.startsWith('user:') ||
-    !record.verifiedPresentedDigest ||
-    record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
-  )
+  if (!isAuthenticatedScopedLearningDecision(record))
     throw new Error(
       '[LEARNING_APPROVAL_REQUIRED] An authenticated human must approve the exact presented SOP'
     );

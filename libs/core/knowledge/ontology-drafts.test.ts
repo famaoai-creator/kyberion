@@ -29,6 +29,9 @@ beforeAll(async () => {
   for (const file of [
     'knowledge/product/governance/security-policy.json',
     'knowledge/product/schemas/member-profile.schema.json',
+    'knowledge/product/schemas/memory-candidate.schema.json',
+    'knowledge/product/governance/knowledge-promotion-policy.json',
+    'knowledge/product/schemas/knowledge-promotion-policy.schema.json',
     'knowledge/product/governance/reasoning-providers/codex-cli.json',
     'knowledge/product/schemas/reasoning-provider-registry.schema.json',
     'knowledge/product/governance/standard-intents.json',
@@ -359,6 +362,7 @@ describe('ontology draft artifacts', () => {
 
   it('requests one review for the exact draft revision and work destination', async () => {
     const { loadApprovalRequest } = await import('../governance/approval-store-reader.js');
+    const { loadMemoryPromotionCandidate } = await import('./memory-promotion-queue.js');
     const requester = { requestedBy: 'agent:fixture' };
     const revision = run(() => evaluation.saveOntologyDraft(candidate)).revision;
     expect(() => evaluation.requestOntologyRatification(revision, requester)).toThrow(
@@ -368,6 +372,19 @@ describe('ontology draft artifacts', () => {
     expect(first).toMatchObject({
       status: 'pending',
       ref: expect.stringMatching(/^ontology-ratification:/u),
+    });
+    expect(
+      run(() =>
+        loadMemoryPromotionCandidate('ontology-' + revision, {
+          tier: 'confidential',
+          tenant_slug: tenant,
+          mission_id: mission,
+        })
+      )
+    ).toMatchObject({
+      status: 'queued',
+      ratification_required: true,
+      origin: { record_kind: 'ontology_revision', record_id: revision },
     });
     const [channel, id] = first.ref.split(':');
     const stored = run(() => loadApprovalRequest(channel, id));
