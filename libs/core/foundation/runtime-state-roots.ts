@@ -39,6 +39,7 @@ export const PARTITIONED_RUNTIME_STATE_ROOTS = {
   hints: 'active/shared/runtime/hints',
   operator_notification_receipts: 'active/shared/runtime/operator-notification-receipts',
   model_performance: 'active/shared/runtime/model-performance',
+  provider_installs: 'active/shared/runtime/provider-installs',
 } as const;
 
 export const PARTITIONED_RUNTIME_LEDGER_ROOTS = {

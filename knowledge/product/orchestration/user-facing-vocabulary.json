@@ -10085,6 +10085,11 @@
         "ja": "スキルプラグインをインストール (出所確認あり)",
         "qps-ploc": "⟦Ïñşŧȧŀŀ ȧ şķïŀŀ ṗŀůɠïñ (ṗřőṽėñȧñƈė-ɠȧŧėḓ) ŀőřėɱ ïṗşůɱ ḓ⟧"
       },
+      "cli_cmd_script_provider_install": {
+        "en": "Declare a third-party provider's egress facts (approval-gated)",
+        "ja": "サードパーティプロバイダの送出ファクトを宣言 (承認必須)",
+        "qps-ploc": "⟦Ḓėƈŀȧřė ȧ ŧħïřḓ-ṗȧřŧẏ ṗřőṽïḓėř'ş ėɠřėşş ƒȧƈŧş (ȧṗṗřőṽȧŀ-ɠȧŧėḓ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
       "cli_cmd_script_background_review": {
         "en": "Run background review maintenance",
         "ja": "バックグラウンドレビューの保守を実行",

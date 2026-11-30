@@ -242,6 +242,16 @@
       "change": "scripts/lib/schedule-registry-sync.ts",
       "docs": ["knowledge/product/governance/tenant-bound-runtime-probing.md"],
       "note": "the schedule registry sync decides which pipeline scopes chronos picks up; the runtime-probing doc describes the pickup and isolation contract"
+    },
+    {
+      "change": "libs/core/provider/provider-managed-install*.ts",
+      "docs": ["knowledge/product/architecture/provider-managed-install.md"],
+      "note": "the managed-install store/governance implement the approval-bound provider declaration model the design doc describes"
+    },
+    {
+      "change": "scripts/provider_install.ts",
+      "docs": ["knowledge/product/architecture/provider-managed-install.md"],
+      "note": "the provider:install CLI is the operator surface of the managed-install flow the design doc describes"
     }
   ],
   "ignore": [

@@ -308,6 +308,8 @@ describe('durable partitioned runtime state', () => {
       'active/shared/runtime/operator-notification-receipts/confidential/',
       'active/shared/runtime/model-performance/personal/',
       'active/shared/runtime/model-performance/confidential/',
+      'active/shared/runtime/provider-installs/personal/',
+      'active/shared/runtime/provider-installs/confidential/',
       'active/shared/runtime/model-performance/public/',
     ]);
     expect(

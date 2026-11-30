@@ -5188,6 +5188,14 @@
       "types": "./dist/provider/provider-managed-env.d.ts",
       "default": "./dist/provider/provider-managed-env.js"
     },
+    "./provider/provider-managed-install": {
+      "types": "./dist/provider/provider-managed-install.d.ts",
+      "default": "./dist/provider/provider-managed-install.js"
+    },
+    "./provider/provider-managed-install-governance": {
+      "types": "./dist/provider/provider-managed-install-governance.d.ts",
+      "default": "./dist/provider/provider-managed-install-governance.js"
+    },
     "./provider/provider-permission-profiles": {
       "types": "./dist/provider/provider-permission-profiles.d.ts",
       "default": "./dist/provider/provider-permission-profiles.js"
