@@ -1689,6 +1689,9 @@
       "env_direct_read_budget": 1,
       "json_state_write_budget": 1
     },
+    "scripts/provider_install.ts": {
+      "bespoke_cli_parser_budget": 3
+    },
     "scripts/publish/publish_pull_request.ts": {
       "bespoke_cli_parser_budget": 3
     },
