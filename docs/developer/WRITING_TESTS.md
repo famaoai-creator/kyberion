@@ -12,7 +12,7 @@ pnpm vitest run                                    # everything (slow; see "Afte
 
 - Tests run in forked workers (`pool: 'forks'`, 4 at a time). Each worker has its own `process.env`, but every worker shares the same checkout on disk.
 - The default timeout is 10s locally and 30s on CI. If a test needs more locally, the test is doing too much real work: mock the slow edge rather than raising the timeout.
-- **Child processes run compiled code.** A test that spawns `node … @agent/core/...` loads `dist/`, not your edited source. Run `pnpm run build:packages` after changing `libs/core` before you trust such a test locally. CI builds `dist/` first.
+- **`@agent/core` resolves to `dist/`.** Any import by package name — the test file's own `import … from '@agent/core/…'` or a spawned `node …` child — loads `libs/core/dist`, not your edited source. Run `pnpm --dir libs/core build` (or `pnpm run build:packages`) after changing `libs/core` before you trust the result locally; a stale `dist/` fails tests with confusing module-not-found or outdated behavior. CI builds `dist/` first.
 
 ## Where a test may write
 

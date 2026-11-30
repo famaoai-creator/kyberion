@@ -413,12 +413,23 @@ raw log, and act on it in one round:
 log), fix every listed failure in one push, and re-run the printed commands locally first. Pending
 CI is not green.
 
+**Cancelled, not failed.** A job with conclusion `cancelled` and _empty_ `runner_name` and `steps` in
+`gh api repos/{owner}/{repo}/actions/jobs/<job-id>` was never assigned a runner — a hosted-runner
+capacity flake (often ~15 min in queue, typically on `macos-latest`), not a code or workflow defect.
+First rule out a concurrency cancellation: a newer `pull_request` run in the same concurrency group
+supersedes the old one and is expected. Otherwise re-run just that job with
+`gh run rerun --job <job-id>`; its dependents (e.g. `cross-os-result`) re-run automatically. A job
+cancelled _after_ steps ran is different — read the last step's log before retrying. The triage
+classifier already maps the `needs.<job>.result` echo (`build-and-smoke=abandoned`, `…=cancelled`)
+in summarize-job logs to `infra` with these commands.
+
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
 deduplicated by the hidden `ci-triage-signature` marker), or comments on the open issue that already
 has that signature. When the same workflow completes green on `main`, the run closes every open
-`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved;
-a recurrence opens a fresh issue under the same signature. An agent that picks up an issue still
+`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved.
+A later red run with a closed signature _reopens_ that issue instead of filing a duplicate, keeping
+one thread per signature. An agent that picks up an issue still
 fixes on a branch from `main` and opens a fix PR whose body says `Fixes #<issue>` — the merge
 closes it immediately rather than waiting for the next green run.
 

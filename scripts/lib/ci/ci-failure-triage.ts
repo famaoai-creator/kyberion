@@ -129,7 +129,7 @@ const FLAKE_TEXT =
 const FLAKE_TEST_NAME =
   /expir|\bttl\b|timeout|timer|debounce|throttle|retry|poll|interval|deadline|race/iu;
 
-const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string }> = [
+const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string; next?: string[] }> = [
   { pattern: /ERR_PNPM_[A-Z_]+/u, why: 'pnpm install failed' },
   { pattern: /npm ERR! (?:network|code E)/u, why: 'package registry error' },
   {
@@ -150,6 +150,18 @@ const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string }> = [
   {
     pattern: /runner has received a shutdown signal|lost communication with the server/iu,
     why: 'runner lost',
+  },
+  {
+    // `needs.<job>.result` echo in summarize jobs (cross-os-result): GitHub
+    // reports `abandoned` when a job was never assigned a runner (hosted-runner
+    // capacity flake — job API shows empty runner_name and no steps).
+    pattern: /^\s*[\w-]+=(?:abandoned|cancelled)\s*$/u,
+    why: 'a needed job was abandoned or cancelled — runner-capacity flake',
+    next: [
+      "gh api repos/{owner}/{repo}/actions/jobs/<job-id> --jq '{conclusion,runner_name}'   # empty runner_name = never assigned",
+      'gh run rerun --job <job-id>   # re-runs the job and its dependents (e.g. cross-os-result)',
+      'if steps ran before the cancel, read the last step log first — it may not be infra',
+    ],
   },
   { pattern: /has exceeded the maximum execution time/iu, why: 'job hit its timeout-minutes' },
   {
@@ -431,7 +443,7 @@ function extractTypeErrors(lines: readonly string[], job: string | undefined): C
 
 function extractInfra(lines: readonly string[], job: string | undefined): CiFailure[] {
   for (const line of lines) {
-    for (const { pattern, why } of INFRA_PATTERNS) {
+    for (const { pattern, why, next } of INFRA_PATTERNS) {
       if (!pattern.test(line)) continue;
       return [
         {
@@ -440,7 +452,7 @@ function extractInfra(lines: readonly string[], job: string | undefined): CiFail
           title: `infrastructure: ${why}`,
           job,
           evidence: [line.trim()],
-          next: [
+          next: next ?? [
             'gh run rerun <run-id> --failed   # re-run only the failed jobs',
             'if it repeats: check https://www.githubstatus.com and the step that failed before tests ran',
           ],
@@ -470,12 +482,14 @@ function extractUnknown(lines: readonly string[], job: string | undefined): CiFa
   }
   if (anchor === -1) return [];
   // Only the annotation marks a trustworthy "error precedes" position — the
-  // generic fallback's first match is where evidence starts. `echo` lines are
-  // echoed script text, not step output — they carry the words that tripped
-  // the old generic scan without being the failure.
+  // generic fallback's first match is where evidence starts. `echo`/`printf`
+  // lines are echoed script text, not step output — they carry the words
+  // that tripped the old generic scan without being the failure.
   const before = annotated
     ? evidenceLines(
-        lines.slice(Math.max(0, anchor - 12), anchor).filter((l) => !/^\s*echo\b/u.test(l)),
+        lines
+          .slice(Math.max(0, anchor - 12), anchor)
+          .filter((l) => !/^\s*(?:echo|printf)\b/u.test(l)),
         10
       )
     : [];

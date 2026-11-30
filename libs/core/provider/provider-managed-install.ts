@@ -180,6 +180,14 @@ export function readManagedProviderDeclaration(provider: string): ManagedProvide
   const declaration = file?.providers[providerId];
   if (!declaration) return {};
   const problems = validateManagedProviderDeclaration(declaration);
+  // The map key is what the gate applies the declaration under — a key
+  // disagreeing with the approved `provider` field would smuggle one
+  // approval's claim onto a different provider id.
+  if (declaration.provider !== providerId) {
+    problems.push(
+      `declaration is stored under '${providerId}' but names '${declaration.provider}'`
+    );
+  }
   if (problems.length > 0) {
     return {
       error: `managed declaration for '${providerId}' is invalid: ${problems.join('; ')}`,
@@ -206,7 +214,12 @@ export function listManagedProviderDeclarations(): {
   }
   const declarations: Record<string, ManagedProviderDeclaration> = {};
   for (const [id, declaration] of Object.entries(file?.providers ?? {})) {
-    if (validateManagedProviderDeclaration(declaration).length === 0) {
+    if (
+      declaration &&
+      typeof declaration === 'object' &&
+      declaration.provider === id &&
+      validateManagedProviderDeclaration(declaration).length === 0
+    ) {
       declarations[id] = declaration;
     }
   }
