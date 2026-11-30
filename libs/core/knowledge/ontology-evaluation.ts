@@ -1,0 +1,278 @@
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { isValidTenantSlug } from '../entity-scope.js';
+import {
+  evaluateContextFragment,
+  type ContextSecurityScope,
+} from '../governance/context-security-scope.js';
+import {
+  openDomainOntology,
+  type CompetencyAnswer,
+  type CompetencyQuery,
+  type ConceptRef,
+  type OntologySubject,
+  type OntologyFragment,
+} from './domain-ontology.js';
+
+const slug = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+const tenantKey = z
+  .string()
+  .min(3)
+  .max(200)
+  .regex(/^[a-z0-9][a-z0-9-]*:[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+const text = z.string().trim().min(1).max(512);
+const ref = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('product'), id: slug }),
+  z.strictObject({ kind: z.literal('tenant'), id: tenantKey }),
+]);
+const target = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('concept'), concept: ref }),
+  z.strictObject({ kind: z.literal('record'), concept: ref, recordRef: text }),
+]);
+const predicate = z.strictObject({ kind: z.literal('tenant'), id: tenantKey });
+const query = z.strictObject({ subject: target, predicate });
+const answer = z.strictObject({ object: target, sourceRef: text, revision: text });
+
+const bundle = z.strictObject({
+  version: z.literal(1),
+  tenant: slug,
+  concepts: z
+    .array(z.strictObject({ id: tenantKey, label: text, broader: ref.optional() }))
+    .max(500),
+  assertions: z
+    .array(
+      z.strictObject({
+        id: slug,
+        subject: target,
+        predicate,
+        object: target,
+        evidenceId: text,
+        evidenceRevision: text,
+        evidenceSourceRef: text,
+      })
+    )
+    .max(1000),
+  questions: z
+    .array(
+      z.strictObject({
+        id: slug,
+        question: text,
+        query,
+        expected: z.array(answer).max(100),
+      })
+    )
+    .max(100),
+  shapes: z
+    .array(
+      z.strictObject({
+        id: slug,
+        query,
+        range: ref,
+        min: z.number().int().min(0).max(1000),
+        max: z.number().int().min(0).max(1000),
+      })
+    )
+    .max(100),
+});
+
+export interface OntologyCandidateBundle {
+  version: 1;
+  tenant: string;
+  concepts: Array<{ id: string; label: string; broader?: ConceptRef }>;
+  assertions: Array<{
+    id: string;
+    subject: OntologySubject;
+    predicate: Extract<ConceptRef, { kind: 'tenant' }>;
+    object: OntologySubject;
+    evidenceId: string;
+    evidenceRevision: string;
+    evidenceSourceRef: string;
+  }>;
+  questions: Array<{
+    id: string;
+    question: string;
+    query: CompetencyQuery;
+    expected: CompetencyAnswer[];
+  }>;
+  shapes: Array<{
+    id: string;
+    query: CompetencyQuery;
+    range: ConceptRef;
+    min: number;
+    max: number;
+  }>;
+}
+export const ontologyCandidateJsonSchema = () => z.toJSONSchema(bundle);
+
+/** Simulate a submitted bundle inside its caller's already-authorized confidential mission. */
+export function evaluateOntologyCandidate(
+  scope: ContextSecurityScope,
+  input: unknown,
+  ownerFragments: readonly OntologyFragment[]
+) {
+  // Core builds without strictNullChecks, which weakens Zod's inferred required keys.
+  const draft = bundle.parse(input) as OntologyCandidateBundle;
+  if (
+    !isValidTenantSlug(draft.tenant) ||
+    draft.tenant !== scope.tenant_slug ||
+    !scope.read_tiers.includes('confidential')
+  )
+    throw new Error('[ONTOLOGY_SCOPE] Candidate requires an authorized confidential tenant scope');
+
+  const selectedScope = {
+    source_tier: 'confidential' as const,
+    tenant_slug: draft.tenant,
+    organization_id: scope.organization_id,
+    project_id: scope.project_id,
+    mission_id: scope.mission_id,
+    task_id: scope.task_id,
+    session_id: scope.session_id,
+  };
+  if (
+    evaluateContextFragment(scope, {
+      ...selectedScope,
+      fragment_id: 'candidate',
+      source_ref: 'candidate',
+      content: null,
+    })
+  )
+    throw new Error('[ONTOLOGY_SCOPE] Candidate scope is invalid');
+
+  const ids = new Set<string>();
+  const tenantPrefix = draft.tenant + ':';
+  const assertLocal = (reference: ConceptRef) => {
+    if (reference.kind !== 'product' && !reference.id.startsWith(tenantPrefix))
+      throw new Error('[ONTOLOGY_SCOPE] Tenant references must use the active tenant namespace');
+  };
+  for (const concept of draft.concepts) {
+    assertLocal({ kind: 'tenant', id: concept.id });
+    if (concept.broader) {
+      assertLocal(concept.broader);
+      if (concept.broader.kind !== 'product')
+        throw new Error('[ONTOLOGY_REFERENCE] Broader types must be product concepts');
+    }
+    if (ids.has(concept.id)) throw new Error('[ONTOLOGY_DUPLICATE] Duplicate candidate concept ID');
+    ids.add(concept.id);
+  }
+  for (const items of [draft.assertions, draft.questions, draft.shapes]) {
+    const itemIds = new Set(items.map(({ id }) => id));
+    if (itemIds.size !== items.length)
+      throw new Error('[ONTOLOGY_DUPLICATE] Duplicate candidate entry ID');
+  }
+  for (const assertion of draft.assertions) {
+    assertLocal(assertion.subject.concept);
+    assertLocal(assertion.predicate);
+    assertLocal(assertion.object.concept);
+  }
+  for (const entry of [...draft.questions, ...draft.shapes]) {
+    assertLocal(entry.query.subject.concept);
+    assertLocal(entry.query.predicate);
+  }
+  for (const question of draft.questions) {
+    for (const expected of question.expected) assertLocal(expected.object.concept);
+  }
+  for (const shape of draft.shapes) {
+    assertLocal(shape.range);
+    if (shape.min > shape.max) throw new Error('[ONTOLOGY_SHAPE] Minimum exceeds maximum');
+  }
+
+  const fragment = (id: string, content: OntologyFragment['content']): OntologyFragment => ({
+    ...selectedScope,
+    fragment_id: id,
+    source_ref: 'candidate:' + id,
+    content,
+  });
+  const graph = openDomainOntology(
+    scope,
+    [
+      ...ownerFragments.filter(
+        ({ content }) => content.kind !== 'assertion' || content.state === 'ratified'
+      ),
+      ...draft.concepts.map((concept) => fragment(concept.id, { ...concept, kind: 'concept' })),
+      ...draft.assertions.map(({ id, ...assertion }) =>
+        fragment('candidate:' + id, { ...assertion, kind: 'assertion', state: 'candidate' })
+      ),
+    ],
+    { includeCandidates: true }
+  );
+
+  for (const concept of draft.concepts) {
+    if (!graph.resolveConcept({ kind: 'tenant', id: concept.id }))
+      throw new Error(
+        '[ONTOLOGY_REFERENCE] Candidate concept is ambiguous or its upper type is unavailable'
+      );
+  }
+  const unresolvedAssertions = draft.assertions
+    .filter(({ id }) => !graph.hasAssertion('candidate:' + id))
+    .map(({ id }) => ({ id, why: 'Reference or evidence is unavailable' }));
+  const queryAvailable = (inputQuery: CompetencyQuery) =>
+    graph.canResolveSubject(inputQuery.subject) &&
+    Boolean(graph.resolveConcept(inputQuery.predicate));
+  const checked = draft.questions.map(({ id, query: inputQuery, expected }) => {
+    if (!queryAvailable(inputQuery))
+      return { id, passed: false, answerCount: 0, why: 'Reference is unavailable' };
+    const actual = graph.answer(inputQuery);
+    return { id, passed: sameAnswers(actual, expected), answerCount: actual.length };
+  });
+  const used = new Set(
+    draft.questions.flatMap(({ query: inputQuery, expected }) => [
+      inputQuery.subject.concept.id,
+      inputQuery.predicate.id,
+      ...expected.map(({ object }) => object.concept.id),
+    ])
+  );
+  const diagnostics = draft.shapes.flatMap((shape) => {
+    const matches = graph.answer(shape.query);
+    const count = new Set(
+      matches.map(({ object }) =>
+        JSON.stringify([
+          object.kind,
+          object.concept.kind,
+          object.concept.id,
+          object.kind === 'record' ? object.recordRef : null,
+        ])
+      )
+    ).size;
+    const why = [
+      ...(!queryAvailable(shape.query) || !graph.resolveConcept(shape.range)
+        ? ['reference is unavailable']
+        : []),
+      ...(count < shape.min ? ['required relation missing'] : []),
+      ...(count > shape.max ? ['maximum cardinality exceeded'] : []),
+      ...(matches.some(({ object }) => !isDeepStrictEqual(object.concept, shape.range))
+        ? ['object type mismatch']
+        : []),
+    ];
+    return why.map((reason) => ({
+      id: shape.id,
+      what: 'Relation shape failed',
+      why: reason,
+      next: 'Review the candidate assertions and their cited evidence',
+      evidence: { count, min: shape.min, max: shape.max },
+    }));
+  });
+  return {
+    status: 'preview' as const,
+    questions: checked,
+    unresolvedAssertions,
+    unusedConcepts: draft.concepts.map(({ id }) => id).filter((id) => !used.has(id)),
+    diagnostics,
+  };
+}
+
+function sameAnswers(
+  actual: readonly CompetencyAnswer[],
+  expected: readonly CompetencyAnswer[]
+): boolean {
+  const pending = [...actual];
+  for (const answer of expected) {
+    const index = pending.findIndex((candidate) => isDeepStrictEqual(candidate, answer));
+    if (index < 0) return false;
+    pending.splice(index, 1);
+  }
+  return pending.length === 0;
+}

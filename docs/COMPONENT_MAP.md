@@ -18,7 +18,7 @@ For a layer-oriented view of the concepts themselves, read:
 - `knowledge/product/architecture/project-mission-artifact-service-model.md`
 - `knowledge/product/architecture/project-operational-state-store.md`
 
-The [tenant domain ontology](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) is a read-only knowledge projection that resolves product concept IDs and tenant records under the existing context visibility rules.
+The [tenant domain ontology](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) is a read-only knowledge projection that resolves product concept IDs and tenant records under the existing context visibility rules. The candidate evaluator checks JSON bundles, competency questions and relationship constraints against owner-provided fragments.
 
 ## System at a glance
 

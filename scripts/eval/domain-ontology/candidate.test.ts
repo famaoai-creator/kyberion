@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import {
+  evaluateOntologyCandidate,
+  ontologyCandidateJsonSchema,
+  openDomainOntology,
+} from '@agent/core/knowledge';
+import { candidateBundle, evaluateProcurementCandidate } from './candidate.js';
+import { cases, hiddenFragments, pilotFragments, pilotScope } from './procurement.js';
+
+describe('ontology candidate preview', () => {
+  it('checks expected IDs and evidence, and keeps candidate facts out of the normal projection', () => {
+    const report = evaluateProcurementCandidate();
+    expect(report.status).toBe('preview');
+    expect(report.questions.every(({ passed }) => passed)).toBe(true);
+    expect(report.unusedConcepts).toEqual(['procurement-pilot:unused']);
+    expect(report.diagnostics).toEqual([]);
+    expect(report.unresolvedAssertions).toEqual([]);
+    const pending = cases.find(({ id }) => id === 'pending-order')!;
+    expect(openDomainOntology(pilotScope, pilotFragments).answer(pending.query)).toEqual([]);
+  });
+
+  it('rejects unknown bundle fields, ratification claims, and unauthorized namespaces', () => {
+    expect(ontologyCandidateJsonSchema()).toMatchObject({ additionalProperties: false });
+    expect(() => evaluateProcurementCandidate({ ...candidateBundle, tenant: 'neighbor' })).toThrow(
+      '[ONTOLOGY_SCOPE]'
+    );
+    expect(() =>
+      evaluateProcurementCandidate({
+        ...candidateBundle,
+        assertions: [{ ...candidateBundle.assertions[0], state: 'ratified' }],
+      })
+    ).toThrow();
+    expect(() =>
+      evaluateProcurementCandidate({
+        ...candidateBundle,
+        concepts: [{ id: 'neighbor:term', label: 'No' }],
+      })
+    ).toThrow('[ONTOLOGY_SCOPE]');
+    expect(() =>
+      evaluateOntologyCandidate(
+        { ...pilotScope, read_tiers: ['public'], write_tier: 'public' },
+        candidateBundle,
+        pilotFragments
+      )
+    ).toThrow('[ONTOLOGY_SCOPE]');
+  });
+
+  it('does not change preview results when inaccessible records are added', () => {
+    expect(
+      evaluateOntologyCandidate(pilotScope, candidateBundle, [
+        ...pilotFragments,
+        ...hiddenFragments,
+      ])
+    ).toEqual(evaluateProcurementCandidate());
+  });
+
+  it('distinguishes unresolved input from a valid empty answer', () => {
+    const draft = structuredClone(candidateBundle);
+    const cq = draft.questions[0];
+    cq.query.predicate = { kind: 'tenant', id: 'procurement-pilot:unknown' };
+    cq.expected = [];
+    const shape = draft.shapes[0];
+    shape.query = cq.query;
+    shape.min = 0;
+    draft.assertions[0].evidenceRevision = 'unknown';
+    const report = evaluateProcurementCandidate(draft);
+    expect(report.questions[0]).toMatchObject({ passed: false, why: 'Reference is unavailable' });
+    expect(report.diagnostics).toContainEqual(
+      expect.objectContaining({ why: 'reference is unavailable' })
+    );
+    expect(report.unresolvedAssertions).toEqual([
+      { id: 'pending-probe', why: 'Reference or evidence is unavailable' },
+    ]);
+  });
+
+  it('reports minimum, maximum and object type violations, and fails a stale citation', () => {
+    const draft = structuredClone(candidateBundle);
+    const shape = draft.shapes[0];
+    draft.shapes = [
+      { ...shape, id: 'missing', min: 2, max: 2 },
+      { ...shape, id: 'overflow', min: 0, max: 0 },
+      { ...shape, id: 'wrong-type', range: { kind: 'product', id: 'asset' } },
+    ];
+    draft.assertions[0].evidenceRevision = 'stale-version';
+    const report = evaluateProcurementCandidate(draft);
+    expect(report.questions).toContainEqual({
+      id: 'preview-candidate',
+      passed: false,
+      answerCount: 0,
+    });
+    expect(report.diagnostics.map(({ why }) => why)).toEqual([
+      'required relation missing',
+      'maximum cardinality exceeded',
+      'object type mismatch',
+    ]);
+  });
+});

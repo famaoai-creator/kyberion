@@ -51,3 +51,16 @@ The lookup uses the active scope and the existing approval reader. The answer in
 A Decision Ledger answer carries the product concept ID `decision-record`. An Approval Store answer carries `approval-request`. Both resolve through the same concept registry used for `asset` and tenant vocabulary references. `routing-decision` remains the execution-routing concept. `execution-trace` describes runtime observations, and `evidence` describes recorded support for a claim.
 
 A local audit sample on 2026-11-30 contained 207 explicitly public, unbound entries. Among them were 19 mission lifecycle events and zero approval-gate or approval-decision events. These events describe runtime activity. A decision or approval answer requires its source ledger or store, and a trace can support a CQ only after its scope and evidence binding are verified.
+
+### Candidate validation and competency questions
+
+`evaluateOntologyCandidate(scope, input, ownerFragments)` accepts a versioned JSON bundle of tenant vocabulary, candidate assertions, fixed competency questions and relationship shapes. The caller supplies the existing authorized mission scope and the scoped records and evidence provided by their owners. The bundle carries candidate data and cannot supply approval state, evidence records or its own authority.
+
+The preview checks exact answer IDs and evidence regardless of result order, reports declared vocabulary unused by the questions, and diagnoses missing relationships, maximum cardinality and object type. Shape counts use distinct target IDs. Unavailable references and stale citations are reported separately from valid empty answers. The ordinary read projection continues to exclude candidates. The shape evaluator covers the relation constraints needed by this pilot. Datatype constraints and persisted authoring remain future work.
+
+After building core, run the evaluation to see the candidate preview alongside the procurement and Decision results. Add `--candidate-schema` to print the JSON Schema generated from the same strict storage contract.
+
+```sh
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --candidate-schema
+```

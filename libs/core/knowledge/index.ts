@@ -17,6 +17,7 @@ export * from './knowledge-scope-health-history.js';
 export * from './knowledge-scope.js';
 export * from './knowledge-slices.js';
 export * from './knowledge-taxonomy.js';
+export * from './ontology-evaluation.js';
 export {
   loadKnowledgeUsageAggregateAtPath,
   writeKnowledgeUsageAggregateAtPath,

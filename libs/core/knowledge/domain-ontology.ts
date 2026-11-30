@@ -57,7 +57,8 @@ interface ProductConcept {
 /** Build a read-only projection from fragments supplied by trusted record owners. */
 export function openDomainOntology(
   scope: ContextSecurityScope,
-  fragments: readonly OntologyFragment[]
+  fragments: readonly OntologyFragment[],
+  options: { includeCandidates?: boolean } = {}
 ) {
   const { terms } = loadJson<{ terms: ProductConcept[] }>(
     pathResolver.knowledge('product/governance/concept-registry.json')
@@ -110,8 +111,12 @@ export function openDomainOntology(
     );
   }
 
-  const assertions = [...indexed.values()].flatMap(({ content }) => {
-    if (content.kind !== 'assertion' || content.state !== 'ratified') return [];
+  const assertions = [...indexed.values()].flatMap(({ fragment_id, content }) => {
+    if (
+      content.kind !== 'assertion' ||
+      (content.state !== 'ratified' && !options.includeCandidates)
+    )
+      return [];
     if (
       !canResolveSubject(content.subject) ||
       !resolveConcept(content.predicate) ||
@@ -126,11 +131,15 @@ export function openDomainOntology(
       evidence.content.revision !== content.evidenceRevision
     )
       return [];
-    return [{ assertion: content, sourceRef: evidence.source_ref }];
+    return [{ fragmentId: fragment_id, assertion: content, sourceRef: evidence.source_ref }];
   });
 
   return {
     resolveConcept,
+    canResolveSubject,
+    hasAssertion(fragmentId: string) {
+      return assertions.some((entry) => entry.fragmentId === fragmentId);
+    },
     answer(query: CompetencyQuery): CompetencyAnswer[] {
       return assertions
         .filter(
