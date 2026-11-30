@@ -20,7 +20,7 @@ tags: [improvement-plan, 2026-11, ontology, knowledge, concept, retrieval, tenan
 
 1. **3 つの層に分ける。** 上位オントロジー（全テナント共通の型）は `knowledge/product/`、テナント固有のドメインオントロジーは `knowledge/confidential/{tenant}/ontology/`、テナント間の対応付けは仲介と監査を通す。共有プレフィックス（`tenant_scope.shared_prefixes`）には置かない。
 2. **語彙（SKOS-lite）から始め、制約（shape）は必要な分だけ足す。** OWL の推論器は入れない。
-3. **受け入れ基準は Competency Question（CQ）にする。** CQ は「このオントロジーが答えられるべき問い」。CQ を golden scenario として評価し、答えられない概念や関係は追加しない。
+3. **受け入れ基準は Competency Question（CQ）にする。** CQ は「このオントロジーが答えられるべき問い」。固定データで期待する回答・出典・版と照合し、CQ で必要性を示せる概念や関係を追加する。
 4. **抽出は候補、確定は承認。** 文書から抽出した概念と関係は、既存の記憶の候補キューと昇格手順に乗せる。関係 1 本ごとに出典を持たせる。
 5. **ナレッジカードに型付きリンクを足し、検索で近傍をたどる。** 類似度だけの検索を、関係をたどって文脈を広げる検索に拡張する。
 6. **新しい並列の定義は作らない。** 「Ontology」を概念レジストリに 1 項目として登録する。既存の各仕組みは共通の概念 ID を参照する。定義、実行ルール、業務事実はそれぞれ既存の正本が管理する。
@@ -32,7 +32,7 @@ tags: [improvement-plan, 2026-11, ontology, knowledge, concept, retrieval, tenan
 | 事実                                                                                                                                                   | 出典                                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Intent Domain Ontology は、利用者の意図を実行形・ミッション種別・アクチュエータ・証跡要件に対応付ける。網羅性はゲートで検査している                    | `knowledge/product/governance/intent-domain-ontology.json`、`scripts/check/check_intent_domain_coverage.ts`                                    |
-| 概念レジストリは 59 語。各語に定義、正典ドキュメント、担当モジュール、`not_to_confuse_with`、ライフサイクルを持つ。重複定義はゲートで防いでいる        | `knowledge/product/governance/concept-registry.json`                                                                                           |
+| 概念レジストリは各語に定義、正典ドキュメント、担当モジュール、`not_to_confuse_with`、ライフサイクルを持つ。重複定義はゲートで防いでいる                | `knowledge/product/governance/concept-registry.json`                                                                                           |
 | Knowledge Taxonomy は kind / authority / scope と、ディレクトリごとの既定値を持つ                                                                      | `knowledge/product/governance/knowledge-taxonomy.json`、`libs/core/knowledge/knowledge-taxonomy.ts`                                            |
 | 取り込みは文書をナレッジカード候補に変換する。frontmatter は taxonomy から自動生成し、関係を表す項目はない（`tags` はフラットな配列）                  | `libs/actuators/ingest-actuator/src/normalize-card.ts`、`knowledge/product/schemas/knowledge-card.schema.json`                                 |
 | ナレッジの検索はチャンク単位の埋め込みとキーワードで行う。概念間の関係はたどらない                                                                     | `libs/core/knowledge/knowledge-index.ts`（`queryKnowledge`）                                                                                   |
@@ -55,11 +55,11 @@ tags: [improvement-plan, 2026-11, ontology, knowledge, concept, retrieval, tenan
 
 ### 2.1 層
 
-| 層                   | 置き場所                                            | 内容                                                                       | 書き込み                   |
-| -------------------- | --------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------- |
-| 上位オントロジー     | `knowledge/product/ontology/upper.json`             | 全テナント共通の型。Organization、Person、Project、Deliverable、Asset など | 製品の変更（PR）           |
-| ドメインオントロジー | `knowledge/confidential/{tenant}/ontology/`         | テナントの業務の概念・関係・制約・CQ                                       | 承認済みの昇格のみ         |
-| アラインメント       | 仲介された対応付けの記録（置き場所は ON-07 で決定） | テナント間の `exactMatch` / `closeMatch`                                   | 両テナントの承認と監査記録 |
+| 層                   | 置き場所                                            | 内容                                                               | 書き込み                   |
+| -------------------- | --------------------------------------------------- | ------------------------------------------------------------------ | -------------------------- |
+| 上位オントロジー     | `concept-registry.json`                             | 全テナント共通の型。Organization、Project、Deliverable、Asset など | 製品の変更（PR）           |
+| ドメインオントロジー | `knowledge/confidential/{tenant}/ontology/`         | テナントの業務の概念・関係・制約・CQ                               | 承認済みの昇格のみ         |
+| アラインメント       | 仲介された対応付けの記録（置き場所は ON-08 で決定） | テナント間の `exactMatch` / `closeMatch`                           | 両テナントの承認と監査記録 |
 
 上位オントロジーの型は Concept Model v3 の用語に合わせる。v3 の移行中に別名を作らない。
 
@@ -83,7 +83,8 @@ relation_type:
   inverse:       relation_type id（任意）
 
 assertion:                                        関係 1 本
-  subject / predicate / object
+  subject / object: { kind: concept | record, concept_ref, record_ref? }
+  predicate:       relation_type id
   valid_from / valid_to                           任意。時間で変わる事実のため
   provenance:    上と同じ形
 
@@ -92,7 +93,9 @@ shape:                                            制約
   rules:         [{ path: relation_type id, min, max, datatype }]
 
 competency_question:
-  id, question（自然文）, expected_answer_shape, covers: [concept / relation_type id]
+  id, question, structured_query, fixture_revision
+  expected: [{ answer_id, source_ref, source_revision }] # [] は該当なしまたは保留
+  covers: [concept / relation_type id]
 ```
 
 - ID はテナント接頭辞を持つ。予約名（`RESERVED_SCOPE_NAMES`）は接頭辞に使えない。
@@ -106,7 +109,11 @@ competency_question:
 ```yaml
 about: [acme:purchase-order] # この文書が扱う概念
 relations: # 文書から言える関係（候補として扱う）
-  - { predicate: acme:approved-by, object: acme:finance-manager }
+  - {
+      subject: { concept_ref: acme:purchase-order, record_ref: PO-123 },
+      predicate: acme:approved-by,
+      object: { concept_ref: acme:member, record_ref: 'user:aya' },
+    }
 ```
 
 既存のカードは変更不要（任意項目のため）。`tags` は残し、`about` が付いたカードは検索で概念として扱う。
@@ -118,13 +125,13 @@ relations: # 文書から言える関係（候補として扱う）
 | ID    | 施策                                                                                                                                                             | 完了を確認する証拠                                                                             |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | ON-00 | 決定記録（ADR）を起こし、概念レジストリに `ontology`・`competency-question` を登録する。既存の 3 つの語彙との関係を `not_to_confuse_with` で明記する             | 概念レジストリのゲート通過。用語集に定義が 1 か所だけある                                      |
-| ON-01 | 上位オントロジーとドメインオントロジーのスキーマ（2.2）を `knowledge/product/schemas/` に追加し、上位オントロジーの初版を置く                                    | スキーマのテスト。上位の型が Concept Model v3 の既存レジストリ ID を参照することをテストで検査 |
-| ON-02 | テナントのオントロジーを読み書きする facade（`pnpm ontology ...`）。読み書きはテナントスコープ内に限り、他テナントは拒否する                                     | 別テナントの拒否、予約名の拒否、`secure-io` 以外の経路がないことのテスト                       |
-| ON-03 | CQ の登録と評価。CQ を golden scenario として実行し、答えられない CQ と、どの CQ にも使われない概念を報告する                                                    | CQ のカバー率レポート。未使用概念の検出テスト                                                  |
+| ON-01 | ドメインオントロジーの保存スキーマ（2.2）を追加し、上位型は既存レジストリ ID で参照する                                                                          | スキーマのテスト。上位の型が Concept Model v3 の既存レジストリ ID を参照することをテストで検査 |
+| ON-02 | テナントのオントロジーを照会し、手入力した候補をテナント内で評価する facade。確定は ON-05 から                                                                   | 別テナントの拒否、予約名の拒否、`secure-io` 以外の経路がないことのテスト                       |
+| ON-03 | CQ の登録と評価。固定入力で回答 ID・出典・版・保留を照合し、未使用の概念を報告する                                                                               | CQ のカバー率レポート。未使用概念の検出テスト                                                  |
 | ON-04 | 取り込みで概念と関係の候補を抽出する op（wisdom 系、推論バックエンド使用）。結果は `status: candidate` で候補キューに入れる。`knowledge/` へは直接書かない       | stub バックエンドでの決定的テスト。出典の欠けた候補を拒否するテスト。PII ゲートを通ること      |
 | ON-05 | 候補の承認と昇格。既存の `memory-promotion-queue` と `scoped-learning-approval` に乗せ、承認で `ratified` に変える。自動抽出と手動編集が衝突したら手動を優先する | 承認なしに `ratified` にならないテスト。承認者と出典が記録に残ること                           |
 | ON-06 | shape の検証。違反を診断形式（`what — why \| next \| evidence`）で報告し、修復候補を出す                                                                         | 必須関係の欠落・型違い・多重度違反のテスト                                                     |
-| ON-07 | ナレッジカードの `about` / `relations`（2.3）と、関係をたどる検索。`queryKnowledge` の結果から近傍の概念に付いたカードを、スコープ判定を通したうえで加える       | 近傍の拡張でテナント境界を越えないテスト。既存の検索評価（hit rate）が下がらないこと           |
+| ON-07 | 根拠付きの読み取り照会を先行する。運用評価後にカードの `about` / `relations` と、可視関係をたどる検索を検討する                                                  | 近傍の拡張でテナント境界を越えないテスト。既存の検索評価（hit rate）が下がらないこと           |
 | ON-08 | テナント間アラインメント。対応付けは仲介された要求として扱い、両テナントの承認と監査記録を必須にする                                                             | 片側承認での拒否。監査記録の存在。アラインメントを通じた本文の読み出しが起きないこと           |
 
 ---
@@ -159,17 +166,17 @@ relations: # 文書から言える関係（候補として扱う）
 
 ## 6. リスクと対策
 
-| リスク                                             | 対策                                                                                  |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| LLM の抽出で誤った関係が確定する                   | 候補と確定を分け、承認を必須にする。出典と信頼度を関係ごとに残す                      |
-| 概念が増え続け、使われない                         | CQ に使われない概念を ON-03 で報告し、定期的に `deprecated` にする                    |
-| 近傍の拡張で別テナント・上位 tier の情報が混ざる   | 拡張したカードにも通常の検索と同じスコープ判定をかける（ON-07 のテスト）              |
-| 上位オントロジーが Concept Model v3 の移行とずれる | 上位の型は概念レジストリの ID を参照し、文字列で複製しない                            |
-| 共有プレフィックスに置いてテナント境界を越える     | ドメインオントロジーは `knowledge/confidential/{tenant}/` に限定し、tier-guard で検査 |
+| リスク                                             | 対策                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| LLM の抽出で誤った関係が確定する                   | 候補と確定を分け、承認を必須にする。出典と信頼度を関係ごとに残す                                     |
+| 概念が増え続け、使われない                         | CQ に使われない概念を ON-03 で報告し、定期的に `deprecated` にする                                   |
+| 近傍の拡張で別テナント・上位 tier の情報が混ざる   | 探索前に関係・端点・出典の可視性を確認する。不可視の関係は順位・件数にも反映しない（ON-07 のテスト） |
+| 上位オントロジーが Concept Model v3 の移行とずれる | 上位の型は概念レジストリの ID を参照し、文字列で複製しない                                           |
+| 共有プレフィックスに置いてテナント境界を越える     | ドメインオントロジーは `knowledge/confidential/{tenant}/` に限定し、tier-guard で検査                |
 
 ## 7. 未決事項
 
 1. アラインメントの記録の置き場所（ON-08）。テナントグループの層に置くか、仲介の記録として runtime に置くか
 2. Relationship Graph（人のノード）を、ドメインオントロジーの Person のインスタンスとして扱うか、別のままにするか
 3. 抽出 op を ingest-actuator と wisdom-actuator のどちらに置くか
-4. CQ の評価に推論バックエンドを使うか、構造化問い合わせだけで判定するか
+4. 構造化問い合わせの基準を固定した後、自然文からの変換を追加するか
