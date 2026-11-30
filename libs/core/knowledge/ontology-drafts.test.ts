@@ -28,6 +28,9 @@ beforeAll(async () => {
   bootstrap = await import('../secure-io.js');
   for (const file of [
     'knowledge/product/governance/security-policy.json',
+    'knowledge/product/schemas/member-profile.schema.json',
+    'knowledge/product/governance/reasoning-providers/codex-cli.json',
+    'knowledge/product/schemas/reasoning-provider-registry.schema.json',
     'knowledge/product/governance/standard-intents.json',
     'knowledge/product/schemas/standard-intents.schema.json',
     'knowledge/product/schemas/work-scope-policy.schema.json',
@@ -352,5 +355,80 @@ describe('ontology draft artifacts', () => {
     expect(() =>
       run(() => evaluation.requestOntologyRatification(revision, requester), { task: 'sibling' })
     ).toThrow('[ONTOLOGY_DRAFT]');
+  });
+
+  it('publishes only after authenticated approval and consumes the exact effect', async () => {
+    const { loadApprovalRequest, decideApprovalRequest, computeApprovalPresentedDigest } =
+      await import('../governance/approval-store.js');
+    const { writeMemberProfile } = await import('../organization/member-registry.js');
+    const requester = { requestedBy: 'agent:fixture' };
+    const terms = ['ratification', 'cites', 'evidence'].map((term) => ({
+      id: tenant + ':' + term,
+      label: term,
+    }));
+    const draft = {
+      ...candidate,
+      concepts: terms,
+      assertions: [
+        {
+          id: 'citation',
+          subject: { kind: 'concept', concept: { kind: 'tenant', id: terms[0].id } },
+          predicate: { kind: 'tenant', id: terms[1].id },
+          object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+          evidenceId: 'source-proof',
+          evidenceRevision: 'v1',
+          evidenceSourceRef: 'owner:proof',
+        },
+      ],
+    };
+    const evidence = {
+      fragment_id: 'source-proof',
+      source_ref: 'owner:proof',
+      tenant_slug: tenant,
+      source_tier: 'confidential' as const,
+      content: { kind: 'evidence' as const, revision: 'v1' },
+    };
+    await run(async () => {
+      const { revision } = evaluation.saveOntologyDraft(draft);
+      const { ref } = evaluation.requestOntologyRatification(revision, requester);
+      expect(() => evaluation.ratifyOntologyDraft(revision, ref, [])).toThrow(/not approved/u);
+      const [channel, requestId] = ref.split(':');
+      const request = loadApprovalRequest(channel, requestId)!;
+      const member = 'ontology-reviewer';
+      authority.withExecutionContext('sovereign_concierge', () =>
+        writeMemberProfile({
+          member_id: member,
+          display_name: 'Ontology fixture reviewer',
+          status: 'active',
+          memberships: [{ tenant_slug: tenant, role: 'approver' }],
+          access_registrations: [],
+          created_at: '2026-10-20T00:00:00.000Z',
+          updated_at: '2026-10-20T00:00:00.000Z',
+        })
+      );
+      decideApprovalRequest('infrastructure_sentinel', {
+        channel,
+        requestId,
+        decision: 'approved',
+        decidedBy: 'user:' + member,
+        decidedByType: 'human',
+        authenticated: true,
+        authMethod: 'surface_session',
+        deciderIdentitySource: 'server_resolved',
+        presentedDigest: computeApprovalPresentedDigest(request),
+      });
+      expect(() =>
+        evaluation.ratifyOntologyDraft(revision, ref, [
+          { ...evidence, content: { kind: 'evidence', revision: 'v2' } },
+        ])
+      ).toThrow('[ONTOLOGY_EVIDENCE]');
+      expect(loadApprovalRequest(channel, requestId)?.consumption).toBeUndefined();
+      const published = evaluation.ratifyOntologyDraft(revision, ref, [evidence]);
+      expect(published.status).toBe('ratified');
+      expect(loadApprovalRequest(channel, requestId)?.consumption?.effectRef).toBe(
+        'ontology-ratification:' + revision + ':' + published.destination
+      );
+      expect(() => evaluation.ratifyOntologyDraft(revision, ref, [])).toThrow(/already used/u);
+    });
   });
 });

@@ -2,7 +2,19 @@ import { readIngestedCardRevision } from '../information-assets/ingest-asset-led
 import { withExecutionContext } from '../authority.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { createApprovalRequest } from '../governance/approval-request-create.js';
-import { listApprovalRequests } from '../governance/approval-store-reader.js';
+import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
+import {
+  assuranceMeets,
+  assuranceOfAuthMethod,
+  DEFAULT_HUMAN_ONLY_MIN_ASSURANCE,
+} from '../governance/approval-assurance.js';
+import { consumeApprovalWithin } from '../governance/approval-revocation.js';
+import { resolveAccountableHuman } from '../organization/member-registry.js';
+import {
+  isApprovalRequestExpired,
+  listApprovalRequests,
+  loadApprovalRequest,
+} from '../governance/approval-store-reader.js';
 import {
   resolveApprovalRequesterInput,
   approvalRequesterActorId,
@@ -16,7 +28,14 @@ import {
   getMintedEnvelope,
 } from '../scope-envelope.js';
 import { pathResolver } from '../path-resolver.js';
-import { assertSafeRepositoryPath, loadJson, safeLstat } from '../secure-io.js';
+import {
+  assertSafeRepositoryPath,
+  loadJson,
+  safeExistsSync,
+  safeLstat,
+  safePublishExclusiveFileSync,
+  safeReadFile,
+} from '../secure-io.js';
 import {
   readScopedArtifactIndex,
   scopedArtifactDir,
@@ -564,7 +583,7 @@ function ontologyRatificationBinding(revision: string) {
     session_id: scope.session,
   } as const;
   const effect = 'ontology-ratification:' + revision + ':' + destination;
-  return { draft, effect, destination, approvalScope };
+  return { draft, effect, destination, approvalScope, context };
 }
 
 /** Open a review for the exact immutable candidate and its eventual publication path. */
@@ -627,5 +646,120 @@ export function requestOntologyRatification(
       });
       return { ref: approval.storageChannel + ':' + approval.id, status: approval.status };
     })
+  );
+}
+
+/** Publish an unchanged candidate under an authenticated tenant member's exact approval. */
+export function ratifyOntologyDraft(
+  revision: string,
+  approvalRef: string,
+  ownerFragments: readonly OntologyFragment[]
+): { destination: string; revision: string; status: 'ratified' } {
+  const binding = ontologyRatificationBinding(revision);
+  const [channel, requestId, extra] = approvalRef.split(':');
+  if (channel !== 'ontology-ratification' || !requestId || extra)
+    throw new Error('[ONTOLOGY_APPROVAL] Expected a ratification approval reference');
+  const role = 'infrastructure_sentinel';
+  const consumer = 'ontology-ratification';
+  return withExecutionContext(
+    role,
+    () =>
+      consumeApprovalWithin(
+        role,
+        { channel, requestId, consumer, consumedBy: consumer, effectRef: binding.effect },
+        (consume) => {
+          const record = loadApprovalRequest(channel, requestId);
+          if (
+            !record ||
+            record.kind !== 'mission_gate' ||
+            record.accountability?.finalDecision !== 'human_only' ||
+            record.accountability.payloadHash !== revision ||
+            record.accountability.effectBinding !== binding.effect ||
+            !record.scope ||
+            !Object.entries(binding.approvalScope).every(
+              ([key, value]) => record.scope?.[key as keyof typeof binding.approvalScope] === value
+            ) ||
+            record.decidedByType !== 'human' ||
+            record.authenticated !== true ||
+            record.decidedByIdentitySource === 'caller_supplied' ||
+            record.decidedInAgentSession ||
+            record.assuranceShortfall ||
+            !assuranceMeets(
+              assuranceOfAuthMethod(record.decidedAuthMethod),
+              DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
+            ) ||
+            !record.decidedBy?.startsWith('user:') ||
+            !record.decidedAt ||
+            !Number.isFinite(Date.parse(record.decidedAt)) ||
+            isApprovalRequestExpired(record) ||
+            isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
+            record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
+          )
+            throw new Error(
+              '[ONTOLOGY_APPROVAL] A current authenticated human decision for this exact revision is required'
+            );
+
+          const member = withExecutionContext('sovereign_concierge', () =>
+            resolveAccountableHuman(record.decidedBy!)
+          );
+          if (
+            member?.status !== 'active' ||
+            !member.memberships.some(
+              ({ tenant_slug, role }) =>
+                tenant_slug === binding.approvalScope.tenant_slug &&
+                ['owner', 'approver'].includes(role)
+            )
+          )
+            throw new Error(
+              '[ONTOLOGY_APPROVAL] The reviewer lacks current tenant approval authority'
+            );
+
+          const evaluation = evaluateOntologyCandidate(
+            binding.context,
+            binding.draft,
+            ownerFragments
+          );
+          if (
+            evaluation.unresolvedAssertions.length ||
+            evaluation.diagnostics.length ||
+            evaluation.questions.some(({ passed }) => !passed)
+          )
+            throw new Error('[ONTOLOGY_EVIDENCE] Candidate verification changed after review');
+          const bytes =
+            JSON.stringify(
+              {
+                status: 'ratified',
+                revision,
+                approval_ref: approvalRef,
+                decided_by: record.decidedBy,
+                decided_at: record.decidedAt,
+                scope: binding.approvalScope,
+                draft: binding.draft,
+              },
+              null,
+              2
+            ) + '\n';
+          withExecutionContext('ecosystem_architect', () => {
+            const file = assertSafeRepositoryPath(pathResolver.rootResolve(binding.destination), {
+              allowMissingLeaf: true,
+            });
+            if (safeExistsSync(file)) {
+              if (
+                !safeLstat(file).isFile() ||
+                safeReadFile(file, { encoding: 'utf8' }).toString() !== bytes
+              )
+                throw new Error(
+                  '[ONTOLOGY_PUBLICATION] Destination already contains different content'
+                );
+            } else {
+              safePublishExclusiveFileSync(file, bytes);
+            }
+          });
+          consume();
+          return { destination: binding.destination, revision, status: 'ratified' };
+        }
+      ),
+    undefined,
+    binding.approvalScope.tenant_slug
   );
 }
