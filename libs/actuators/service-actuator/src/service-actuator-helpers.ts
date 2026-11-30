@@ -498,6 +498,7 @@ async function handleSingleAction(
   const external: ExternalOperation = {
     operationId: `service:${input.service_id}:${input.mode.toLowerCase()}:${input.action}`,
     effect: input as unknown as Record<string, unknown>,
+    ...(input.mode === 'API' ? { networkDestination: serviceApiUrl(input) } : {}),
     ...effectDescription,
     requiresApproval: effectDescription.requiresApproval || bindingAuthorization.approvalRequired,
     ...(scope ? { tenantSlug: resolveTenantAlias(scope) } : {}),

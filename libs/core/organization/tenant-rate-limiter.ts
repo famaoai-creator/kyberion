@@ -39,7 +39,8 @@ import {
   currentResourceAccessScope,
   runInResourceAccessScope,
 } from '../foundation/resource-access-scope.js';
-import { getActiveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
+import { getActiveSandboxPolicy } from '../shell/sandbox-policy.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 
 const POLICY_PATH = 'knowledge/product/governance/tenant-rate-limit-policy.json';
 const STATE_PATH = runtimeStatePath('quota.tenantBuckets').physicalPath;
@@ -183,8 +184,12 @@ function writeRateLimitLeaf(
       allowProductKnowledgeRead: true,
     },
     () =>
-      withSandboxPolicy(
-        { ...policy, mode: 'workspace-write', writableRoots: [directory, ...missing] },
+      // Record system bookkeeping under the exact resource fence above.
+      executionAuthorityContext.run(
+        {
+          ...executionAuthorityContext.getStore(),
+          hostWritePaths: [target, ...missing].map((file) => path.resolve(file)),
+        },
         leaf
       )
   );

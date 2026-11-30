@@ -252,6 +252,7 @@ export interface SafeExecOptions {
   encoding?: BufferEncoding | null;
   maxOutputMB?: number;
   env?: Record<string, string | undefined>;
+  inheritEnv?: boolean;
   input?: string | Buffer;
 }
 
@@ -1313,7 +1314,7 @@ function prepareGovernedSyncExec(
   return {
     encoding,
     cwd,
-    env: buildSafeExecEnv(env),
+    env: options.inheritEnv === false ? { ...env } : buildSafeExecEnv(env),
     timeout: timeoutMs,
     maxBuffer: maxOutputMB * 1024 * 1024,
     input,

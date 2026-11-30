@@ -51,9 +51,7 @@ import {
   type PluginPermissionGrant,
 } from './plugin-permissions.js';
 import {
-  getActiveSandboxPolicy,
   getPluginExecutionContext,
-  intersectSandboxPolicies,
   pluginGrantNameMatches,
   SANDBOX_LOOPBACK_HOSTS,
   sandboxAllowlistEntryCovered,
@@ -112,11 +110,9 @@ export function runWithPluginGrant<T>(
   pluginId: string,
   fn: () => T
 ): T {
-  const policy = intersectSandboxPolicies(
-    getActiveSandboxPolicy(),
-    pluginGrantSandboxPolicy(grant)
+  return withSandboxPolicy(pluginGrantSandboxPolicy(grant), () =>
+    withPluginExecutionFrame({ pluginId, grant }, fn)
   );
-  return withSandboxPolicy(policy, () => withPluginExecutionFrame({ pluginId, grant }, fn));
 }
 
 /**

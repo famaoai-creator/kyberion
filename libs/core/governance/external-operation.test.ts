@@ -761,6 +761,22 @@ describe('external operation common admission', () => {
     );
   });
 
+  it('requires fresh approval when a resolved destination changes', () => {
+    const input = operation({ networkDestination: 'https://example.invalid/original' });
+    input.authority = { ...input.authority!, hasHuman: true, charter: undefined };
+    expect(() => admitExternalOperation(input)).toThrow(ExternalOperationApprovalRequired);
+    const draft = vi.mocked(createApprovalRequest).mock.calls[0]![1];
+    expect(JSON.stringify(draft)).not.toContain(input.networkDestination);
+    vi.mocked(listApprovalRequests).mockReturnValue([
+      { ...draft, id: 'apr-url', status: 'approved', channel: 'external-operation' } as never,
+    ]);
+    expect(admitExternalOperation(input).allowed).toBe(true);
+    expect(() =>
+      admitExternalOperation({ ...input, networkDestination: 'https://example.invalid/edited' })
+    ).toThrow(ExternalOperationApprovalRequired);
+    expect(reserveExternalOperation).toHaveBeenCalledTimes(1);
+  });
+
   it('uses a new approval identity for a new invocation', () => {
     const input = operation();
     input.authority = { ...input.authority!, hasHuman: true, charter: undefined };

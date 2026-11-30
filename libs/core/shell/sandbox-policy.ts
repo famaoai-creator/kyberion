@@ -8,6 +8,7 @@
 
 import * as path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 import { isPathInsideOrEqual } from '../path-resolver.js';
 import type { PluginPermissionGrant } from '../plugin/plugin-permissions.js';
 
@@ -37,11 +38,19 @@ export interface SandboxPolicy {
   enforcement_reason: string;
 }
 
-const sandboxPolicyStorage = new AsyncLocalStorage<SandboxPolicy>();
+export type ExecutionRestrictions = Pick<
+  SandboxPolicy,
+  'mode' | 'networkAccess' | 'networkAllowlist' | 'writableRoots'
+>;
 
 /** Return the policy governing the current operation, when one was installed. */
 export function getActiveSandboxPolicy(): SandboxPolicy | undefined {
-  return sandboxPolicyStorage.getStore();
+  const context = executionAuthorityContext.getStore();
+  const execution = context?.envelope?.policy.execution;
+  if (!execution) return context?.sandboxPolicy;
+  const envelopePolicy = { ...resolveSandboxPolicy(execution), ...execution };
+  const adapterPolicy = context?.sandboxPolicy;
+  return adapterPolicy ? intersectSandboxPolicies(adapterPolicy, envelopePolicy) : envelopePolicy;
 }
 
 /**
@@ -50,7 +59,11 @@ export function getActiveSandboxPolicy(): SandboxPolicy | undefined {
  * sandbox decision. The context is async-safe and nested calls inherit it.
  */
 export function withSandboxPolicy<T>(policy: SandboxPolicy, fn: () => T): T {
-  return sandboxPolicyStorage.run(policy, fn);
+  const parent = executionAuthorityContext.getStore();
+  return executionAuthorityContext.run(
+    { ...parent, sandboxPolicy: intersectSandboxPolicies(parent?.sandboxPolicy, policy) },
+    fn
+  );
 }
 
 function isPathWithin(candidate: string, root: string): boolean {
@@ -59,6 +72,13 @@ function isPathWithin(candidate: string, root: string): boolean {
 
 /** Apply the active policy to a local filesystem mutation. */
 export function assertSandboxWriteAllowed(filePath: string): void {
+  const context = executionAuthorityContext.getStore();
+  if (context?.auditStorePersistence || context?.hostWritePaths?.includes(path.resolve(filePath))) {
+    return;
+  }
+  if (context?.scratchWorkspacePath && !isPathWithin(filePath, context.scratchWorkspacePath)) {
+    throw new Error('[SCRATCH_PROMOTION_REQUIRED] Scratch writes must stay inside the workspace');
+  }
   const policy = getActiveSandboxPolicy();
   if (!policy) return;
   if (policy.mode === 'read-only') {
@@ -150,6 +170,28 @@ const SANDBOX_MODE_STRENGTH: Record<SandboxMode, number> = {
   'workspace-write': 1,
   'danger-full-access': 2,
 };
+
+export function executionRestrictionsNarrow(
+  parent: ExecutionRestrictions,
+  child: ExecutionRestrictions
+): boolean {
+  return (
+    SANDBOX_MODE_STRENGTH[child.mode] <= SANDBOX_MODE_STRENGTH[parent.mode] &&
+    (!child.networkAccess ||
+      (parent.networkAccess &&
+        (!parent.networkAllowlist ||
+          !!child.networkAllowlist?.every((entry) =>
+            parent.networkAllowlist!.some((pattern) => sandboxAllowlistEntryCovered(entry, pattern))
+          )))) &&
+    (child.mode !== 'workspace-write' ||
+      parent.mode !== 'workspace-write' ||
+      !parent.writableRoots?.length ||
+      (!!child.writableRoots?.length &&
+        child.writableRoots.every((root) =>
+          parent.writableRoots!.some((allowed) => isPathWithin(root, allowed))
+        )))
+  );
+}
 
 function intersectRoots(
   outer: readonly string[] | undefined,

@@ -3,6 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import { safeWriteFile } from '../secure-io.js';
 import {
+  assertSandboxWriteAllowed,
+  resolveSandboxPolicy,
+  withSandboxPolicy,
+} from '../shell/sandbox-policy.js';
+import { recordSandboxSubstrate } from './sandbox-enforcement.js';
+import {
   auditChain,
   holdsAuditChainLock,
   registerAuditChainIo,
@@ -71,6 +77,29 @@ describe('audit chain lock', () => {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
+  });
+
+  it('persists substrate audit records while delegated file writes stay denied', () => {
+    const unrelated = pathResolver.sharedTmp('audit-chain-lock-test/unrelated.txt');
+    const id = withSandboxPolicy(resolveSandboxPolicy({ mode: 'read-only' }), () => {
+      const sandboxId = recordSandboxSubstrate({
+        kind: 'provider-sandbox',
+        enforcement: 'cooperative',
+        mechanism: 'provider-request-test',
+      });
+      expect(() => assertSandboxWriteAllowed(unrelated)).toThrow(/SANDBOX_WRITE_DENIED/);
+      expect(() => withAuditChainLock(() => assertSandboxWriteAllowed(unrelated))).toThrow(
+        /SANDBOX_WRITE_DENIED/
+      );
+      return sandboxId;
+    });
+    expect(auditChain.loadAll()).toContainEqual(
+      expect.objectContaining({
+        operation: id,
+        action: 'sandbox:substrate',
+        metadata: expect.objectContaining({ sandbox_id: id }),
+      })
+    );
   });
 
   it('refuses a plain record inside the lock at once instead of waiting on itself', () => {

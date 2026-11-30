@@ -621,3 +621,7 @@ Also available: `heartbeat`, `leave`, `blackboard`, `handoff`, `promote-hint`. D
 
 - [QUICKSTART](../QUICKSTART.md), [TROUBLESHOOTING](./TROUBLESHOOTING.md), [OPERATOR_UX_GUIDE](../OPERATOR_UX_GUIDE.md)
 - Perception verbs `read`, `see`, `listen`, `watch`, `speak`, `draw`: [user README](./README.md#one-command-per-sense)
+
+## Contrastive Sandbox probe
+
+Run the [Sandbox pilot](../../knowledge/product/architecture/sandbox-model.md#evaluation-probe-pilot) to inspect enforcement, delivery, child exit code and audit correlation ID. The `report:` line points to detailed outcomes.

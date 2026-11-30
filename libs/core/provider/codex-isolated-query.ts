@@ -28,6 +28,7 @@ import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import { z, type ZodType } from 'zod';
 import { logger } from '../core.js';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
 import { metrics } from '../analysis/metrics.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { assertGovernedExec, safeWriteFile } from '../secure-io.js';
@@ -297,6 +298,12 @@ export async function runCodexIsolatedQuery<T>(
       '--json',
       '-',
     ];
+    recordSandboxSubstrate({
+      kind: 'provider-sandbox',
+      enforcement: 'cooperative',
+      mechanism: 'codex-isolated-cli-sandbox-request',
+      tenantSlug: owner.tenantSlug,
+    });
     const run = await runIsolatedChild(bin, args, {
       cwd: workspace.path,
       env,

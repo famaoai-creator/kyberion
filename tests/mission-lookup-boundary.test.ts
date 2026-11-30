@@ -49,6 +49,7 @@ const DIRECT_CALLERS: Record<string, LookupCategory> = {
   'libs/core/mission/mission-project-delivery-dispatch.ts': 'lifecycle',
   'libs/core/mission/mission-retrospective.ts': 'lifecycle',
   'libs/core/mission/mission-runtime.ts': 'lifecycle',
+  'libs/core/mission/mission-sandbox-settlement.ts': 'lifecycle',
   'libs/core/mission/mission-scope-approval.ts': 'lifecycle',
   'libs/core/mission/mission-seal.ts': 'lifecycle',
   // A prepared admission must resolve its exact Mission before activation.

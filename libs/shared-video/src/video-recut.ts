@@ -14,6 +14,8 @@ import {
   safeWriteFile,
 } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
+import { currentScopeEnvelope } from '@agent/core/scope-envelope';
+import { withScratchWorkspace, promoteScratchArtifact } from '@agent/core/workforce/artifact-store';
 import {
   createScratchWorkspace,
   listWorkspaces,
@@ -267,6 +269,20 @@ function scratchPath(value: string): string {
   return resolved;
 }
 
+function ownedRecutWorkspace(bundle: string) {
+  const identity = currentScopeEnvelope()?.identity;
+  if (!identity?.mission_id || identity.tier !== 'public') return undefined;
+  return listWorkspaces().find(
+    (record) =>
+      record.path === bundle &&
+      record.live &&
+      record.kind === 'scratch-dir' &&
+      record.owner.mission_id === identity.mission_id &&
+      record.owner.task_id === identity.task_id &&
+      record.owner.session_id === identity.session_id
+  );
+}
+
 function preparedBundlePath(value: string): string {
   const absolute = path.resolve(pathResolver.rootDir(), value);
   if (absolute.startsWith(path.resolve(pathResolver.sharedTmp()) + path.sep))
@@ -276,13 +292,15 @@ function preparedBundlePath(value: string): string {
   if (
     resolved !== absolute ||
     path.dirname(resolved) !== workspaceRoot ||
-    !listWorkspaces().some(
-      (record) =>
-        record.path === resolved &&
-        record.kind === 'scratch-dir' &&
-        record.live &&
-        record.owner.session_id?.startsWith('video-recut-')
-    )
+    (!ownedRecutWorkspace(resolved) &&
+      !listWorkspaces().some(
+        (record) =>
+          record.path === resolved &&
+          record.kind === 'scratch-dir' &&
+          record.live &&
+          !record.owner.mission_id &&
+          record.owner.session_id?.startsWith('video-recut-')
+      ))
   )
     throw new Error('Invalid registered recut workspace');
   return resolved;
@@ -398,11 +416,18 @@ export async function prepareVideoRecut(input: VideoRecutRequest): Promise<Prepa
   const timingSeparatorCount = subtitleText.split('-->').length - 1;
   if (timingSeparatorCount !== cues.length) throw new Error('Malformed or empty subtitle cue');
   const plan = planVideoRecut(request, cues, metadata.duration);
+  const identity = currentScopeEnvelope()?.identity;
+  const owner =
+    identity?.mission_id && identity.tier === 'public'
+      ? {
+          mission_id: identity.mission_id,
+          task_id: identity.task_id,
+          session_id: identity.session_id,
+        }
+      : { session_id: `video-recut-${randomUUID()}` };
   const bundle = request.bundle_dir
     ? scratchPath(request.bundle_dir)
-    : preparedBundlePath(
-        createScratchWorkspace({ session_id: `video-recut-${randomUUID()}` }).path
-      );
+    : preparedBundlePath(createScratchWorkspace(owner).path);
   if (
     source.startsWith(bundle + path.sep) ||
     subtitles.startsWith(bundle + path.sep) ||
@@ -412,35 +437,39 @@ export async function prepareVideoRecut(input: VideoRecutRequest): Promise<Prepa
     throw new Error('Input/output alias');
   if (safeExistsSync(bundle) && (!safeStat(bundle).isDirectory() || safeReaddir(bundle).length))
     throw new Error('Refusing to overwrite nonempty bundle');
-  safeMkdir(bundle, { recursive: true });
-  const media = `source${extension}`;
-  safeCopyFileSync(source, path.join(bundle, media));
-  const index = path.join(bundle, 'index.html');
-  const map = path.join(bundle, 'source-map.json');
-  if (request.attribution) {
-    safeMkdir(path.join(bundle, 'compositions'), { recursive: true });
-    safeWriteFile(
-      path.join(bundle, 'compositions/credits.html'),
-      creditMarkup(
-        request.attribution,
-        plan.duration_sec - plan.edited_duration,
-        metadata.width,
-        metadata.height
-      )
-    );
-  }
-  safeWriteFile(map, JSON.stringify(plan, null, 2) + '\n');
-  safeWriteFile(index, markup(request, plan, metadata.width, metadata.height, media));
-  return {
-    bundle_dir: bundle,
-    index_html: index,
-    source_map_path: map,
-    duration_sec: plan.duration_sec,
-    fps: FPS,
-    width: metadata.width,
-    height: metadata.height,
-    plan,
+  const prepare = () => {
+    safeMkdir(bundle, { recursive: true });
+    const media = `source${extension}`;
+    safeCopyFileSync(source, path.join(bundle, media));
+    const index = path.join(bundle, 'index.html');
+    const map = path.join(bundle, 'source-map.json');
+    if (request.attribution) {
+      safeMkdir(path.join(bundle, 'compositions'), { recursive: true });
+      safeWriteFile(
+        path.join(bundle, 'compositions/credits.html'),
+        creditMarkup(
+          request.attribution,
+          plan.duration_sec - plan.edited_duration,
+          metadata.width,
+          metadata.height
+        )
+      );
+    }
+    safeWriteFile(map, JSON.stringify(plan, null, 2) + '\n');
+    safeWriteFile(index, markup(request, plan, metadata.width, metadata.height, media));
+    return {
+      bundle_dir: bundle,
+      index_html: index,
+      source_map_path: map,
+      duration_sec: plan.duration_sec,
+      fps: FPS,
+      width: metadata.width,
+      height: metadata.height,
+      plan,
+    };
   };
+  const workspace = ownedRecutWorkspace(bundle);
+  return workspace ? withScratchWorkspace(workspace.id, prepare) : prepare();
 }
 
 /** Exact registered renderer only: failures are errors, never a still-image substitute. */
@@ -500,22 +529,32 @@ export async function renderVideoRecut(
     ? assertSafeRepositoryPath(pathResolver.rootResolve(backend.video_render.preload_script))
     : undefined;
   const options = getRegisteredEnvText('NODE_OPTIONS');
-  const result = await safeExecResultAsync(backend.command, args, {
-    timeoutMs: policy.render.command_timeout_ms,
-    cwd: pathResolver.rootDir(),
-    env: buildSafeExecEnv(
-      preload ? { NODE_OPTIONS: `${options ? options + ' ' : ''}--require=${preload}` } : {}
-    ),
-  });
-  if (result.status !== 0) throw new Error('Recut renderer failed; no fallback was attempted');
-  const actual = await probe(output);
-  if (
-    Math.abs(actual.duration - prepared.duration_sec) > 2 / prepared.fps ||
-    actual.width !== prepared.width ||
-    actual.height !== prepared.height ||
-    !finite(actual.fps) ||
-    Math.abs(actual.fps - prepared.fps) > 0.01
-  )
-    throw new Error('Recut output duration, dimensions or fps mismatch');
-  return { output_path: output };
+  const workspace = ownedRecutWorkspace(bundle);
+  const render = async () => {
+    const result = await safeExecResultAsync(backend.command, args, {
+      timeoutMs: policy.render.command_timeout_ms,
+      cwd: pathResolver.rootDir(),
+      env: buildSafeExecEnv(
+        preload ? { NODE_OPTIONS: `${options ? options + ' ' : ''}--require=${preload}` } : {}
+      ),
+    });
+    if (result.status !== 0) throw new Error('Recut renderer failed; no fallback was attempted');
+    const actual = await probe(output);
+    if (
+      Math.abs(actual.duration - prepared.duration_sec) > 2 / prepared.fps ||
+      actual.width !== prepared.width ||
+      actual.height !== prepared.height ||
+      !finite(actual.fps) ||
+      Math.abs(actual.fps - prepared.fps) > 0.01
+    )
+      throw new Error('Recut output duration, dimensions or fps mismatch');
+    const artifact =
+      workspace &&
+      promoteScratchArtifact(workspace.id, path.basename(output), {
+        artifact_class: 'export',
+        name: `video-recut/${workspace.id}.mp4`,
+      });
+    return { output_path: artifact ? artifact.absolute_path : output };
+  };
+  return workspace ? withScratchWorkspace(workspace.id, render) : render();
 }

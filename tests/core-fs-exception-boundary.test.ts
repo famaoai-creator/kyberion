@@ -75,6 +75,8 @@ const allowedCoreFsImports = [
   'libs/core/mission/mission-artifact-closure.test.ts',
   // Hermetic publish-artifact test: raw fs to seed/inspect a temp KYBERION_ROOT.
   'libs/core/mission/mission-artifact-publish.test.ts',
+  // The probe child fixture uses Node filesystem calls to test runtime permission denial.
+  'libs/core/harnessing/recursive-session.test.ts',
   // AL-04 / NI-05 hermetic tests: raw fs to seed/inspect a temp repo root
   // (scope trees, trash, identity ledger) — secure-io is the module under
   // test's own seam, so the fixtures must bypass it.
