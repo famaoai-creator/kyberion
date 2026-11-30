@@ -868,6 +868,14 @@ A task-profile-driven placement rule declared in `knowledge/product/governance/k
 
 A concise, frontmatter-backed knowledge artifact placed in the appropriate governed knowledge tier so later mission context retrieval can find and reuse it.
 
+### Domain Ontology
+
+A tenant's typed vocabulary and relations for a business domain. It can refer to canonical Kyberion concepts and cite scoped business records. See the [domain ontology decision](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md).
+
+### Competency Question
+
+A question used to verify that an ontology can return the expected business answer and evidence for fixed inputs.
+
 ### Design Cascade
 
 The ordered resolution of creative design defaults from explicit mission choices through theme, pattern, and engine defaults. It keeps semantic content separate from per-element style literals.

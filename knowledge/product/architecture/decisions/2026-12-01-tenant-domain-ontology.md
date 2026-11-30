@@ -1,0 +1,37 @@
+---
+title: Tenant domain ontology and canonical concept references
+tags: [architecture, knowledge, ontology, tenant]
+concepts: [domain-ontology, competency-question, asset]
+last_updated: 2026-12-01
+---
+
+# Tenant domain ontology and canonical concept references
+
+The domain ontology answers a tenant's competency questions from scoped concepts, relations, records and evidence. The product concept registry owns product definitions. Intent Domain Ontology owns intent routing and execution requirements. Knowledge Taxonomy owns card classification. Business records and the Relationship Graph own their respective facts. Consumers can share typed concept references while each owner retains its rules and data.
+
+A product reference resolves via the concept registry ID, for example `asset`. A tenant reference uses `<tenant>:<slug>`. Tenant vocabulary can reference a product type. A statement about a concept represents a rule, such as the finance role that normally approves purchase orders. A statement about a record includes the concept type and stable record reference, such as the member who approved PO-123. Record owners supply independently scoped record references. The query result carries the evidence reference and the exact expected evidence revision. The owner supplies stable source identity and immutable revision metadata.
+
+The read-only pilot accepts already scoped fragments from trusted owners. It projects confidential data for one tenant through the existing context-fragment evaluator. The endpoints, predicate, relation and evidence must all pass visibility checks before contributing to an answer. Candidate assertions have no effect on answers. A newer evidence revision invalidates the older assertion in the next projection. Owners should build the projection per request from current authoritative fragments. Keep pilot outputs in the caller's authorized scope.
+
+Before wiring a persistent publisher, bind approval to the exact candidate change, evidence revision and target scope. Revalidate current authority and expected revision before writing. Drafts can be authored and evaluated in a controlled fixture, then lifecycle transitions must use the owning approval and storage paths.
+
+## Procurement pilot
+
+After installing dependencies and building the repository, run from the repository root:
+
+```sh
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts
+pnpm exec vitest run libs/core/knowledge/domain-ontology.test.ts
+```
+
+The synthetic fixture contains a standard policy, two completed approvals, a quote and a draft. Eight questions compare exact structured answers, including source and revision. The baseline uses the existing lexical ranker over the same five evidence documents with fixed query strings. Both approaches returned the expected first source for all four positive cases. The lexical ranker returned a related document for all four cases with no authorized assertion. The ontology returned no assertion in those cases. All eight ontology outcomes remained identical after adding seven fragments that crossed tenant, tier, organization, project or record visibility boundaries.
+
+These numbers characterize the synthetic fixture. Lexical retrieval measures document relevance, and the structured queries are supplied explicitly. Natural-language translation, candidate publication, live tenant integration and retrieval augmentation require their own evaluation.
+
+## Kyberion Decision and Approval pilot
+
+The same visibility rules support a read model for existing Decision Ledger and Approval records. Query by case, item and key for the current decided value, or by case and ID for a historical value. The answer carries the original human decision, source and version. Every cited basis reference and revision must be independently visible. An active proposal or unavailable basis yields no answer. Approval history keeps approved, rejected and revoked states distinct, and shows the application outcome separately and verifies the stored presentation digest against the reviewed content. The view carries history and evidence. Effect consumers still use the existing approval and Charter checks.
+
+The same evaluator runs both pilots. The Decision experiment writes decisions through the existing ledger in an isolated scratch directory, supersedes one record through its normal write path and reads them back through the ledger. The Approval side uses synthetic records shaped by the current store contract and its real presentation digest. The fixtures cover release decisions, service goals, access proposals, restricted budget evidence and outbound approval. Each of 12 questions checks the expected ID, state, value, source, actor, timestamp and evidence, and is repeated after adding invisible fragments. The typed view matched 12/12 expectations and all 12 results were invariant. The existing lexical ranker selected the expected source first in 6/7 positive cases and returned related documents on all five no-answer cases.
+
+This run evaluates deterministic operator queries in an isolated local corpus. Tenant authoring, the approval decision UI, external effects and natural-language interpretation have separate acceptance tests.

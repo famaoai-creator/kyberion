@@ -1,0 +1,151 @@
+import {
+  evaluateContextFragment,
+  type ContextSecurityScope,
+  type GovernedContextFragment,
+} from '../governance/context-security-scope.js';
+import { pathResolver } from '../path-resolver.js';
+import { loadJson } from '../secure-io.js';
+
+export type ConceptRef = { kind: 'product'; id: string } | { kind: 'tenant'; id: string };
+
+export type OntologySubject =
+  | { kind: 'concept'; concept: ConceptRef }
+  | { kind: 'record'; concept: ConceptRef; recordRef: string };
+
+type OntologyEntry =
+  | { kind: 'concept'; id: string; label: string; broader?: ConceptRef }
+  | { kind: 'record'; concept: ConceptRef; recordRef: string }
+  | { kind: 'evidence'; revision: string }
+  | {
+      kind: 'assertion';
+      state: 'candidate' | 'ratified';
+      subject: OntologySubject;
+      predicate: ConceptRef;
+      object: OntologySubject;
+      evidenceId: string;
+      evidenceRevision: string;
+      evidenceSourceRef: string;
+    };
+
+export type OntologyFragment = GovernedContextFragment<OntologyEntry>;
+
+export interface CompetencyQuery {
+  subject: OntologySubject;
+  predicate: ConceptRef;
+}
+
+export interface CompetencyAnswer {
+  object: OntologySubject;
+  sourceRef: string;
+  revision: string;
+}
+
+interface ProductConcept {
+  id: string;
+  term: string;
+  canonical_doc: string;
+}
+
+/** Build a read-only projection from fragments supplied by trusted record owners. */
+export function openDomainOntology(
+  scope: ContextSecurityScope,
+  fragments: readonly OntologyFragment[]
+) {
+  const { terms } = loadJson<{ terms: ProductConcept[] }>(
+    pathResolver.knowledge('product/governance/concept-registry.json')
+  );
+  const product = new Map(terms.map((concept) => [concept.id, concept]));
+  const visible = fragments.filter(
+    (fragment) =>
+      fragment.source_tier === 'confidential' &&
+      fragment.tenant_slug === scope.tenant_slug &&
+      evaluateContextFragment(scope, fragment) === null
+  );
+  const indexed = new Map<string, OntologyFragment>();
+  const ambiguous = new Set<string>();
+  for (const fragment of visible) {
+    if (indexed.has(fragment.fragment_id)) ambiguous.add(fragment.fragment_id);
+    indexed.set(fragment.fragment_id, structuredClone(fragment));
+  }
+  for (const id of ambiguous) indexed.delete(id);
+
+  const tenant = scope.tenant_slug;
+  const productReadable = scope.read_tiers.includes('public');
+
+  function resolveConcept(
+    ref: ConceptRef
+  ): { label: string; sourceRef: string; broader?: ConceptRef } | undefined {
+    if (ref.kind === 'product') {
+      const concept = productReadable ? product.get(ref.id) : undefined;
+      return concept && { label: concept.term, sourceRef: concept.canonical_doc };
+    }
+    if (!tenant || !ref.id.startsWith(tenant + ':')) return undefined;
+    const fragment = indexed.get(ref.id);
+    if (fragment?.content.kind !== 'concept' || fragment.content.id !== ref.id) return undefined;
+    const broader = fragment.content.broader;
+    if (broader && (broader.kind !== 'product' || !resolveConcept(broader))) return undefined;
+    return {
+      label: fragment.content.label,
+      sourceRef: fragment.source_ref,
+      ...(broader ? { broader: { ...broader } } : {}),
+    };
+  }
+
+  const records = [...indexed.values()].flatMap(({ content }) =>
+    content.kind === 'record' ? [content] : []
+  );
+
+  function canResolveSubject(subject: OntologySubject): boolean {
+    return (
+      Boolean(resolveConcept(subject.concept)) &&
+      (subject.kind === 'concept' || records.some((record) => sameSubject(record, subject)))
+    );
+  }
+
+  const assertions = [...indexed.values()].flatMap(({ content }) => {
+    if (content.kind !== 'assertion' || content.state !== 'ratified') return [];
+    if (
+      !canResolveSubject(content.subject) ||
+      !resolveConcept(content.predicate) ||
+      !canResolveSubject(content.object)
+    )
+      return [];
+    const evidence = indexed.get(content.evidenceId);
+    if (
+      evidence?.content.kind !== 'evidence' ||
+      evidence.source_ref !== content.evidenceSourceRef ||
+      !evidence.content.revision ||
+      evidence.content.revision !== content.evidenceRevision
+    )
+      return [];
+    return [{ assertion: content, sourceRef: evidence.source_ref }];
+  });
+
+  return {
+    resolveConcept,
+    answer(query: CompetencyQuery): CompetencyAnswer[] {
+      return assertions
+        .filter(
+          ({ assertion }) =>
+            sameSubject(assertion.subject, query.subject) &&
+            sameConcept(assertion.predicate, query.predicate)
+        )
+        .map(({ assertion, sourceRef }) => ({
+          object: structuredClone(assertion.object),
+          sourceRef,
+          revision: assertion.evidenceRevision,
+        }));
+    },
+  };
+}
+
+function sameConcept(left: ConceptRef, right: ConceptRef): boolean {
+  return left.kind === right.kind && left.id === right.id;
+}
+
+function sameSubject(left: OntologySubject, right: OntologySubject): boolean {
+  if (!sameConcept(left.concept, right.concept)) return false;
+  return left.kind === 'concept'
+    ? right.kind === 'concept'
+    : right.kind === 'record' && left.recordRef === right.recordRef;
+}

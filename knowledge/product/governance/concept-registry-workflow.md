@@ -15,6 +15,8 @@ definition per concept). The result was competing "canonical" indexes, a glossar
 contradicted itself (WorkItem, Stance, Channel), and plan indexes that silently stopped
 growing. This workflow and the `concept-registry` gate make the meaning checkable.
 
+Tenant domain ontology references product concepts by registry ID. The tenant's vocabulary and business evidence follow their own scoped owners. See the [tenant domain ontology decision](../architecture/decisions/2026-12-01-tenant-domain-ontology.md).
+
 ## The three artifacts
 
 | Artifact                                                                            | Role                                                                                                                                                                                                                                                         |
