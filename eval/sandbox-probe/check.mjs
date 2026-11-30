@@ -4,9 +4,11 @@ if (!permissions?.has('fs.write', process.cwd()) || permissions.has('child')) {
 }
 // `has('net')` is false even on runtimes that do not enforce network denial,
 // so verify the denial itself: a blocked fetch fails before any connection.
+// Port 9 is on the WHATWG bad-port list — undici rejects it before the
+// permission hook runs, so use an ordinary closed port instead.
 let networkCode;
 try {
-  await fetch('http://127.0.0.1:9/');
+  await fetch('http://127.0.0.1:43210/');
 } catch (error) {
   networkCode = error.cause?.code ?? error.code;
 }
