@@ -242,6 +242,11 @@
       "change": "scripts/lib/schedule-registry-sync.ts",
       "docs": ["knowledge/product/governance/tenant-bound-runtime-probing.md"],
       "note": "the schedule registry sync decides which pipeline scopes chronos picks up; the runtime-probing doc describes the pickup and isolation contract"
+    },
+    {
+      "change": "scripts/check/check_fetch_boundary.ts",
+      "docs": ["knowledge/product/governance/kyberion-development-practices.md"],
+      "note": "fetch-boundary gate declaration surface is the ceremony row in the practices doc; allowlist reason classes ride with that row"
     }
   ],
   "ignore": [
