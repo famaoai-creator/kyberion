@@ -6,6 +6,13 @@ import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io
 import { runRecursiveSession, resumeRecursiveSession } from './recursive-session.js';
 import { copyTreeHashed, manifestsEqual, runProbe, treeManifest } from './probe-runner.js';
 import { lookupLessons } from './experience-library.js';
+import * as probeRuntime from './probe-runtime.js';
+
+/** Runtime enforcement of network denial under `--permission` (absent on Node 24). */
+const NATIVE_NETWORK_PERMISSION = probeRuntime.nodeNetworkPermissionSupported();
+/** Exercise the restricted filesystem and adoption paths independently of network support. */
+const assumeNetworkPermission = () =>
+  vi.spyOn(probeRuntime, 'nodeNetworkPermissionSupported').mockReturnValue(true);
 
 const ROOT = path.join(process.cwd(), 'active/shared/tmp/harnessing-recursive-test');
 
@@ -31,28 +38,51 @@ const base = () => ({
 });
 
 describe('runRecursiveSession', () => {
-  it.each([
-    ['outside write', "writeFileSync('../outside.txt', 'blocked')"],
-    ['network', "await fetch('http://127.0.0.1:12345')"],
-  ])('restricted probe denies %s', (_label, operation) => {
-    const scenarioDir = path.join(ROOT, 'scenario-restricted');
+  const restrictedProbe = (label: string, operation: string) => {
+    const scenarioDir = path.join(ROOT, `scenario-restricted-${label}`);
     safeMkdir(scenarioDir, { recursive: true });
     safeWriteFile(
       path.join(scenarioDir, 'probe.mjs'),
       `import { writeFileSync } from 'node:fs';\ntry { ${operation}; } catch (error) { console.error(error.cause?.code ?? error.code); process.exit(1); }\nwriteFileSync('out.txt', 'passed');`
     );
-    const outcome = runProbe({
+    return runProbe({
       label: 'restricted',
       scenarioDir,
       command: ['node', '--permission', 'probe.mjs'],
       expectOutputs: ['out.txt'],
-      runRoot: path.join(ROOT, 'run-restricted'),
+      runRoot: path.join(ROOT, `run-restricted-${label}`),
     });
+  };
+
+  it('restricted probe denies outside write', () => {
+    using _runtime = assumeNetworkPermission();
+    const outcome = restrictedProbe('write', "writeFileSync('../outside.txt', 'blocked')");
     expect(outcome.delivered).toBe(false);
     expect(outcome.error).toMatch(/ERR_ACCESS_DENIED/);
   });
 
+  it('restricted probe denies network or refuses a runtime that cannot', () => {
+    using audit = vi.spyOn(auditChain, 'recordDurable');
+    const outcome = restrictedProbe('network', "await fetch('http://127.0.0.1:12345')");
+    expect(outcome.delivered).toBe(false);
+    if (NATIVE_NETWORK_PERMISSION) {
+      expect(outcome.error).toMatch(/ERR_ACCESS_DENIED/);
+      return;
+    }
+    // Fail closed: the probe never starts, and admission records the refusal.
+    expect(outcome.error).toMatch(/SANDBOX_ENFORCEMENT_DENIED.*unsupported_runtime/);
+    expect(outcome.exit_code).toBeNull();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'sandbox:admit',
+        result: 'denied',
+        metadata: expect.objectContaining({ unavailable: 'unsupported_runtime' }),
+      })
+    );
+  });
+
   it('adopts a restricted probe candidate through the verified snapshot', async () => {
+    using _runtime = assumeNetworkPermission();
     using audit = vi.spyOn(auditChain, 'recordDurable');
     const scenarioDir = path.join(ROOT, 'scenario-restricted-adopt');
     safeMkdir(scenarioDir, { recursive: true });
@@ -596,6 +626,7 @@ describe('resumeRecursiveSession (human_gate resume)', () => {
   it.each(['legacy', 'restricted'])(
     'adopts verified %s candidate bytes after resume',
     async (mode) => {
+      using _runtime = assumeNetworkPermission();
       using audit = vi.spyOn(auditChain, 'recordDurable');
       const scenDir = scenario();
       const command =

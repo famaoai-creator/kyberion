@@ -27,6 +27,7 @@ import { isValidRelPath } from './surface-spec.js';
 import { scanOverlayForMarkers } from './leak-tripwire.js';
 import { nowIso } from '../foundation/time.js';
 import { admitSandbox } from '../governance/sandbox-enforcement.js';
+import { nodeNetworkPermissionSupported } from './probe-runtime.js';
 import { currentScopeEnvelope, narrowScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
 
 export interface ProbeSpec {
@@ -36,7 +37,10 @@ export interface ProbeSpec {
   scenarioDir: string;
   /** Optional overlay: files copied over the base copy. Absent = unmodified base. */
   overlayDir?: string;
-  /** Scenario argv. Trusted pilots use ['node', '--permission', 'probe.mjs']. */
+  /**
+   * Scenario argv. Trusted pilots use ['node', '--permission', 'probe.mjs'], which
+   * requires a Node runtime that enforces network denial (`--allow-net`).
+   */
   command: string[];
   /** Relative paths that must exist after the command for `delivered`. */
   expectOutputs?: string[];
@@ -338,11 +342,10 @@ export function runProbe(spec: ProbeSpec): RunOutcome {
         })
       : undefined;
     if (restricted) {
-      const [major, minor] = process.versions.node.split('.').map(Number);
       sandboxId = admitSandbox(
         { id: 'trusted_evaluation_probe', executionShape: 'task_session', risk: 'medium' },
         'process',
-        major < 24 || (major === 24 && minor < 12)
+        !nodeNetworkPermissionSupported()
           ? 'unsupported_runtime'
           : runDir.includes('*')
             ? 'invalid_workspace'
