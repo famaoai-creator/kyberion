@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { WorkItem } from '../workforce/work-coordination-types.js';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const secureIo = vi.hoisted(() => ({
   assertSafeRepositoryPath: (filePath: string) => {
@@ -36,7 +36,9 @@ const secureIo = vi.hoisted(() => ({
     fs.writeFileSync(filePath, data, { flag: 'wx' });
   },
   safeExistsSync: (filePath: string) => fs.existsSync(filePath),
-  safeExecResult: () => { throw new Error('Unexpected Git execution in Inbox test'); },
+  safeExecResult: () => {
+    throw new Error('Unexpected Git execution in Inbox test');
+  },
   safeLstat: (filePath: string) => fs.lstatSync(filePath),
   safeReaddir: (filePath: string) => fs.readdirSync(filePath),
   safeMkdir: (dirPath: string) => fs.mkdirSync(dirPath, { recursive: true }),
@@ -121,6 +123,8 @@ describe('deliverable inbox', () => {
     delete process.env.KYBERION_ROOT;
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it('keeps ordinary mutations independent of a malformed foreign personal lane', async () => {
     const {
@@ -371,6 +375,8 @@ describe('deliverable inbox', () => {
   });
 
   it('enforces the scoped project commitment before issuing a human receipt', async () => {
+    vi.stubEnv('KYBERION_BASE_ROLE', 'orchestrator');
+    vi.stubEnv('MISSION_ROLE', undefined);
     const {
       acceptInboxEntryWithHumanReceipt,
       acceptedProjectDeliverableIds,
@@ -487,11 +493,13 @@ describe('deliverable inbox', () => {
       source_ref: 'mission:MSN-SEARCH:ship',
       status: 'ready',
       context: { ...scope, mission_id: 'MSN-SEARCH', task_id: 'ship' },
-      depends_on: [{
-        predecessor_item_id: predecessor.item_id,
-        condition: 'accepted',
-        deliverable_id: 'DEL-SEARCH',
-      }],
+      depends_on: [
+        {
+          predecessor_item_id: predecessor.item_id,
+          condition: 'accepted',
+          deliverable_id: 'DEL-SEARCH',
+        },
+      ],
     };
     const checkDependency = () =>
       assertVerifiedWorkDependenciesReady(successor, (id) =>
@@ -503,8 +511,10 @@ describe('deliverable inbox', () => {
       return buildWorkGraph(
         [predecessor, successor],
         scope.project_id,
-        (item, edge, source) => verifyWorkDependencyEvidence(project, item, edge, source, undefined, receipts),
-        (item, edge, source) => resolveWorkDependencyHandoff(project, item, edge, source, undefined, receipts)
+        (item, edge, source) =>
+          verifyWorkDependencyEvidence(project, item, edge, source, undefined, receipts),
+        (item, edge, source) =>
+          resolveWorkDependencyHandoff(project, item, edge, source, undefined, receipts)
       );
     };
     expect(checkDependency).toThrow(/awaiting accepted/);
@@ -575,16 +585,20 @@ describe('deliverable inbox', () => {
       entryId: taskSubmission.entry_id,
     };
     for (const status of ['changes_requested', 'rejected'] as const) {
-      expect(() => markInboxEntry(taskSubmission.entry_id, status, {
-        scope: taskSubmission.scope,
-        reviewedBy: 'human:another-member',
-      })).toThrow(/designated accepting party/);
+      expect(() =>
+        markInboxEntry(taskSubmission.entry_id, status, {
+          scope: taskSubmission.scope,
+          reviewedBy: 'human:another-member',
+        })
+      ).toThrow(/designated accepting party/);
     }
-    expect(markInboxEntry(taskSubmission.entry_id, 'changes_requested', {
-      scope: taskSubmission.scope,
-      reviewedBy: 'human:owner',
-      verdictNote: 'Confirm the report lineage',
-    })).toMatchObject({ status: 'changes_requested', reviewed_by: 'human:owner' });
+    expect(
+      markInboxEntry(taskSubmission.entry_id, 'changes_requested', {
+        scope: taskSubmission.scope,
+        reviewedBy: 'human:owner',
+        verdictNote: 'Confirm the report lineage',
+      })
+    ).toMatchObject({ status: 'changes_requested', reviewed_by: 'human:owner' });
     fs.writeFileSync(
       reportPath,
       JSON.stringify({ ...artifact, artifact_id: 'ART-REPORT', mission_id: 'MSN-OTHER' })
@@ -617,11 +631,13 @@ describe('deliverable inbox', () => {
     const implementation = { ...predecessor, parent_item_id: owner.item_id };
     const afterCode: WorkItem = {
       ...successor,
-      depends_on: [{
-        ...edge,
-        predecessor_item_id: owner.item_id,
-        condition: 'accepted_and_converged',
-      }],
+      depends_on: [
+        {
+          ...edge,
+          predecessor_item_id: owner.item_id,
+          condition: 'accepted_and_converged',
+        },
+      ],
     };
     const lookup = (id: string) =>
       [owner, implementation].find((item) => item.item_id === id) ?? null;
@@ -641,26 +657,29 @@ describe('deliverable inbox', () => {
       projectDependencyWaits(project, items, codeGraph());
 
     let convergenceRecord: unknown;
-    const read = vi.spyOn(MissionEvidenceDoc.prototype, 'read').mockImplementation(() =>
-      convergenceRecord ?? null
-    );
-    const exists = vi.spyOn(MissionEvidenceDoc.prototype, 'exists').mockImplementation(() =>
-      convergenceRecord !== undefined
-    );
+    const read = vi
+      .spyOn(MissionEvidenceDoc.prototype, 'read')
+      .mockImplementation(() => convergenceRecord ?? null);
+    const exists = vi
+      .spyOn(MissionEvidenceDoc.prototype, 'exists')
+      .mockImplementation(() => convergenceRecord !== undefined);
     const write = vi.spyOn(MissionEvidenceDoc.prototype, 'write').mockImplementation((value) => {
       convergenceRecord = value;
       return { audit_event_id: '' };
     });
-    const remote = vi.spyOn(publication, 'readGitRemotePublicationHead')
+    const remote = vi
+      .spyOn(publication, 'readGitRemotePublicationHead')
       .mockReturnValue({ verified: true, head: 'd'.repeat(40) });
     const verifyRevert = vi.spyOn(git, 'verifyExactDevelopmentRevert').mockReturnValue(false);
     try {
       expect(checkCode).toThrow(/awaiting accepted_and_converged/);
       expect(codeGraph().blocked_item_ids).toContain(afterCode.item_id);
-      expect(codeWaits()).toContainEqual(expect.objectContaining({
-        item_id: afterCode.item_id,
-        reason: 'acceptance_missing',
-      }));
+      expect(codeWaits()).toContainEqual(
+        expect.objectContaining({
+          item_id: afterCode.item_id,
+          reason: 'acceptance_missing',
+        })
+      );
       const convergence = {
         mission: {
           mission_id: 'MSN-SEARCH',
@@ -677,28 +696,33 @@ describe('deliverable inbox', () => {
       recordProjectDevelopmentConvergence(convergence);
       expect(checkCode).not.toThrow();
       expect(codeGraph().ready_item_ids).toContain(afterCode.item_id);
-      const reconcile = () => withExecutionContextAsync('mission_controller', () =>
-        reconcilePublishedDevelopmentRevert({
-          mission: convergence.mission,
-          item: implementation,
-          cwd: tmpRoot,
-          revertCommit: 'c'.repeat(40),
-        })
-      );
+      const reconcile = () =>
+        withExecutionContextAsync('mission_controller', () =>
+          reconcilePublishedDevelopmentRevert({
+            mission: convergence.mission,
+            item: implementation,
+            cwd: tmpRoot,
+            revertCommit: 'c'.repeat(40),
+          })
+        );
       await expect(reconcile()).rejects.toThrow(/could not be verified/);
       expect(codeGraph().ready_item_ids).toContain(afterCode.item_id);
       verifyRevert.mockReturnValue(true);
       await reconcile();
       expect(checkCode).toThrow(/awaiting accepted_and_converged/);
       expect(codeGraph().blocked_item_ids).toContain(afterCode.item_id);
-      expect(codeWaits()).toContainEqual(expect.objectContaining({
-        item_id: afterCode.item_id,
-        predecessor_item_id: owner.item_id,
-        reason: 'convergence_reverted',
-      }));
-      expect(codeWaits([owner, afterCode])).not.toContainEqual(expect.objectContaining({
-        reason: 'convergence_reverted',
-      }));
+      expect(codeWaits()).toContainEqual(
+        expect.objectContaining({
+          item_id: afterCode.item_id,
+          predecessor_item_id: owner.item_id,
+          reason: 'convergence_reverted',
+        })
+      );
+      expect(codeWaits([owner, afterCode])).not.toContainEqual(
+        expect.objectContaining({
+          reason: 'convergence_reverted',
+        })
+      );
     } finally {
       read.mockRestore();
       exists.mockRestore();
@@ -721,9 +745,9 @@ describe('deliverable inbox', () => {
     });
     expect(readProjectDependencyHandoff(taskSubmission.scope, 'DEL-UNRELATED')).toBeUndefined();
     expect(verifyProjectDependencyAcceptance(dependency)).toBe(true);
-    expect(
-      verifyProjectDependencyAcceptance({ ...dependency, deliverableId: 'DEL-SEARCH' })
-    ).toBe(true);
+    expect(verifyProjectDependencyAcceptance({ ...dependency, deliverableId: 'DEL-SEARCH' })).toBe(
+      true
+    );
     expect(
       verifyProjectDependencyAcceptance({ ...dependency, deliverableId: 'DEL-UNRELATED' })
     ).toBe(false);
@@ -767,12 +791,14 @@ describe('deliverable inbox', () => {
     const { hasCompleteAssetDeliveryVersions, readProjectAssetDelivery } =
       await import('./deliverable-dependency-receipt.js');
     expect(hasCompleteAssetDeliveryVersions(accepted)).toBe(true);
-    expect(hasCompleteAssetDeliveryVersions({
-      ...accepted,
-      artifact_versions: accepted.artifact_versions?.filter(
-        (version) => version.artifact_ref !== 'artifact:ART-CHECK'
-      ),
-    })).toBe(false);
+    expect(
+      hasCompleteAssetDeliveryVersions({
+        ...accepted,
+        artifact_versions: accepted.artifact_versions?.filter(
+          (version) => version.artifact_ref !== 'artifact:ART-CHECK'
+        ),
+      })
+    ).toBe(false);
     expect(
       readProjectAssetDelivery(delivery.scope!, firstReceipt!.receipt_id, 'SEARCH')
     ).toMatchObject({
@@ -803,11 +829,12 @@ describe('deliverable inbox', () => {
     fs.writeFileSync(scopedDeliveryReceiptPath(delivery.scope!), JSON.stringify(phaseEntry) + '\n');
     const missionState = await import('../mission/mission-state.js');
     const mission = vi.spyOn(missionState, 'loadMissionStateIncludingArchive');
-    const linked = (track_id: string) => ({
-      ...scope,
-      mission_id: 'MSN-SEARCH',
-      relationships: { project: { project_id: scope.project_id }, track: { track_id } },
-    }) as ReturnType<typeof missionState.loadMissionStateIncludingArchive>;
+    const linked = (track_id: string) =>
+      ({
+        ...scope,
+        mission_id: 'MSN-SEARCH',
+        relationships: { project: { project_id: scope.project_id }, track: { track_id } },
+      }) as ReturnType<typeof missionState.loadMissionStateIncludingArchive>;
     try {
       mission.mockReturnValue(linked('TRK-ELSEWHERE'));
       expect(graph().ready_item_ids).not.toContain(successor.item_id);
