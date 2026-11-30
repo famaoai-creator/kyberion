@@ -425,6 +425,34 @@ describe('ontology draft artifacts', () => {
       expect(loadApprovalRequest(channel, requestId)?.consumption).toBeUndefined();
       const published = evaluation.ratifyOntologyDraft(revision, ref, [evidence]);
       expect(published.status).toBe('ratified');
+      const graph = evaluation.openRatifiedDomainOntology(revision, [evidence]);
+      const query = {
+        subject: {
+          kind: 'concept' as const,
+          concept: { kind: 'tenant' as const, id: terms[0].id },
+        },
+        predicate: { kind: 'tenant' as const, id: terms[1].id },
+      };
+      expect(graph.answer(query)).toEqual([
+        {
+          object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+          sourceRef: 'owner:proof',
+          revision: 'v1',
+        },
+      ]);
+      expect(graph.neighborhood(query.subject)).toHaveLength(1);
+      expect(() => evaluation.openRatifiedDomainOntology(revision, [])).toThrow(
+        '[ONTOLOGY_EVIDENCE]'
+      );
+      authority.withExecutionContext('ecosystem_architect', () => {
+        const file = path.join(root, published.destination);
+        const receipt = io.loadJson<Record<string, unknown>>(file);
+        io.safeWriteFile(file, JSON.stringify({ ...receipt, draft: candidate }));
+      });
+      expect(() => evaluation.openRatifiedDomainOntology(revision, [evidence])).toThrow(
+        '[ONTOLOGY_PUBLICATION]'
+      );
+
       expect(loadApprovalRequest(channel, requestId)?.consumption?.effectRef).toBe(
         'ontology-ratification:' + revision + ':' + published.destination
       );

@@ -8,6 +8,8 @@ import {
   assuranceOfAuthMethod,
   DEFAULT_HUMAN_ONLY_MIN_ASSURANCE,
 } from '../governance/approval-assurance.js';
+import { assertApprovalUsable } from '../governance/approval-separation-of-duties.js';
+import type { ApprovalRequestRecord } from '../governance/approval-store.js';
 import { consumeApprovalWithin } from '../governance/approval-revocation.js';
 import { resolveAccountableHuman } from '../organization/member-registry.js';
 import {
@@ -556,9 +558,9 @@ export function loadOntologyDraft(revision: string): OntologyCandidateBundle | n
   return draft;
 }
 
-function ontologyRatificationBinding(revision: string) {
+function ontologyRatificationBinding(revision: string, write = true) {
   const { context, scope } = activeDraftScope();
-  if (context.write_tier !== tier)
+  if (write && context.write_tier !== tier)
     throw new Error('[ONTOLOGY_SCOPE] Ratification requires confidential write authority');
   const draft = loadOntologyDraft(revision);
   if (!draft) throw new Error('[ONTOLOGY_DRAFT] Candidate revision is unavailable');
@@ -649,6 +651,44 @@ export function requestOntologyRatification(
   );
 }
 
+function assertOntologyRatificationDecision(
+  record: ApprovalRequestRecord | null,
+  revision: string,
+  binding: ReturnType<typeof ontologyRatificationBinding>,
+  published = false
+): asserts record is ApprovalRequestRecord {
+  if (
+    !record ||
+    record.status !== 'approved' ||
+    record.kind !== 'mission_gate' ||
+    record.accountability?.finalDecision !== 'human_only' ||
+    record.accountability.payloadHash !== revision ||
+    record.accountability.effectBinding !== binding.effect ||
+    !record.scope ||
+    !Object.entries(binding.approvalScope).every(
+      ([key, value]) => record.scope?.[key as keyof typeof binding.approvalScope] === value
+    ) ||
+    record.decidedByType !== 'human' ||
+    record.authenticated !== true ||
+    record.decidedByIdentitySource === 'caller_supplied' ||
+    record.decidedInAgentSession ||
+    record.assuranceShortfall ||
+    !assuranceMeets(
+      assuranceOfAuthMethod(record.decidedAuthMethod),
+      DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
+    ) ||
+    !record.decidedBy?.startsWith('user:') ||
+    !record.decidedAt ||
+    !Number.isFinite(Date.parse(record.decidedAt)) ||
+    (!published && isApprovalRequestExpired(record)) ||
+    isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
+    record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
+  )
+    throw new Error(
+      '[ONTOLOGY_APPROVAL] A current authenticated human decision for this exact revision is required'
+    );
+}
+
 /** Publish an unchanged candidate under an authenticated tenant member's exact approval. */
 export function ratifyOntologyDraft(
   revision: string,
@@ -669,36 +709,7 @@ export function ratifyOntologyDraft(
         { channel, requestId, consumer, consumedBy: consumer, effectRef: binding.effect },
         (consume) => {
           const record = loadApprovalRequest(channel, requestId);
-          if (
-            !record ||
-            record.kind !== 'mission_gate' ||
-            record.accountability?.finalDecision !== 'human_only' ||
-            record.accountability.payloadHash !== revision ||
-            record.accountability.effectBinding !== binding.effect ||
-            !record.scope ||
-            !Object.entries(binding.approvalScope).every(
-              ([key, value]) => record.scope?.[key as keyof typeof binding.approvalScope] === value
-            ) ||
-            record.decidedByType !== 'human' ||
-            record.authenticated !== true ||
-            record.decidedByIdentitySource === 'caller_supplied' ||
-            record.decidedInAgentSession ||
-            record.assuranceShortfall ||
-            !assuranceMeets(
-              assuranceOfAuthMethod(record.decidedAuthMethod),
-              DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
-            ) ||
-            !record.decidedBy?.startsWith('user:') ||
-            !record.decidedAt ||
-            !Number.isFinite(Date.parse(record.decidedAt)) ||
-            isApprovalRequestExpired(record) ||
-            isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
-            record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
-          )
-            throw new Error(
-              '[ONTOLOGY_APPROVAL] A current authenticated human decision for this exact revision is required'
-            );
-
+          assertOntologyRatificationDecision(record, revision, binding);
           const member = withExecutionContext('sovereign_concierge', () =>
             resolveAccountableHuman(record.decidedBy!)
           );
@@ -762,4 +773,76 @@ export function ratifyOntologyDraft(
     undefined,
     binding.approvalScope.tenant_slug
   );
+}
+
+/** Open the ordinary graph with an explicitly selected, verified ratified revision. */
+export function openRatifiedDomainOntology(
+  revision: string,
+  ownerFragments: readonly OntologyFragment[]
+) {
+  const binding = ontologyRatificationBinding(revision, false);
+  const receipt = withExecutionContext('ecosystem_architect', () => {
+    const file = assertSafeRepositoryPath(pathResolver.rootResolve(binding.destination));
+    if (!safeLstat(file).isFile())
+      throw new Error('[ONTOLOGY_PUBLICATION] Expected a regular file');
+    return loadJson<Record<string, unknown>>(file);
+  });
+  const approvalRef = receipt.approval_ref;
+  const [channel, id, extra] = typeof approvalRef === 'string' ? approvalRef.split(':') : [];
+  if (
+    channel !== 'ontology-ratification' ||
+    !id ||
+    extra ||
+    receipt.status !== 'ratified' ||
+    receipt.revision !== revision ||
+    !isDeepStrictEqual(receipt.scope, JSON.parse(JSON.stringify(binding.approvalScope))) ||
+    !isDeepStrictEqual(receipt.draft, binding.draft)
+  )
+    throw new Error('[ONTOLOGY_PUBLICATION] Publication differs from its authorized revision');
+
+  withExecutionContext(
+    'infrastructure_sentinel',
+    () => {
+      const record = loadApprovalRequest(channel, id);
+      assertOntologyRatificationDecision(record, revision, binding, true);
+      if (
+        record.consumption?.consumer !== 'ontology-ratification' ||
+        record.consumption.effectRef !== binding.effect ||
+        record.decidedBy !== receipt.decided_by ||
+        record.decidedAt !== receipt.decided_at
+      )
+        throw new Error('[ONTOLOGY_APPROVAL] Publication has no matching consumption receipt');
+      assertApprovalUsable(record, { consumer: 'ontology-ratification' });
+    },
+    undefined,
+    binding.approvalScope.tenant_slug
+  );
+
+  const evaluated = evaluateOntologyCandidate(binding.context, binding.draft, ownerFragments);
+  if (
+    evaluated.unresolvedAssertions.length ||
+    evaluated.diagnostics.length ||
+    evaluated.questions.some(({ passed }) => !passed)
+  )
+    throw new Error('[ONTOLOGY_EVIDENCE] Ratified revision no longer verifies');
+  const fragment = (id: string, content: OntologyFragment['content']): OntologyFragment => ({
+    ...binding.approvalScope,
+    source_tier: tier,
+    fragment_id: id,
+    source_ref: binding.destination,
+    content,
+  });
+  return openDomainOntology(binding.context, [
+    ...ownerFragments,
+    ...binding.draft.concepts.map((concept) =>
+      fragment(concept.id, { ...concept, kind: 'concept' })
+    ),
+    ...binding.draft.assertions.map(({ id, ...assertion }) =>
+      fragment('ratified:' + revision + ':' + id, {
+        ...assertion,
+        kind: 'assertion',
+        state: 'ratified',
+      })
+    ),
+  ]);
 }
