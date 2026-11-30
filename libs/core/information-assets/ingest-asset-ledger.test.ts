@@ -4,7 +4,7 @@
 // ledger live under a fixture rootDir in active/shared/tmp via the
 // TenantRegistryPathOptions seam — no real knowledge/ file is touched.
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   appendAssetRecord,
@@ -17,6 +17,7 @@ import {
   listAssets,
   normalizeIngestAssetRecord,
   readAssetLedger,
+  readIngestedCardRevision,
   stalenessReport,
   tenantIngestKnowledgeRoot,
   type IngestAssetRecord,
@@ -350,5 +351,52 @@ describe('ingest-asset-ledger (DA-05)', () => {
       /ledger must be a regular file/
     );
     safeRmSync(directoryRoot, { recursive: true, force: true });
+  });
+
+  it('reads only the active, byte-matching card accessible to the issued work scope', async () => {
+    const text = '# Verified card\n\nEvidence contents.\n';
+    const card_sha256 = createHash('sha256').update(text).digest('hex');
+    const record = makeRecord({
+      source_id: 'ontology-card',
+      target_path: 'knowledge/confidential/acme-corp/projects/project-a/reports/ontology.md',
+      card_sha256,
+    });
+    const file = path.join(fixtureRoot, record.target_path);
+    safeMkdir(path.dirname(file), { recursive: true });
+    safeWriteFile(file, text);
+    await appendAssetRecord('acme-corp', record, options);
+    const scope = {
+      tenant_slug: 'acme-corp',
+      project_id: 'project-a',
+      mission_id: 'MSN-CARD-FIXTURE',
+      purpose: 'ontology',
+      read_tiers: ['confidential'] as ['confidential'],
+      write_tier: 'confidential' as const,
+    };
+    const input = { assetId: record.asset_id, version: 1 };
+    await expect(readIngestedCardRevision(scope, input, options)).resolves.toEqual({
+      text,
+      digest: card_sha256,
+      sourceRef: assetProvenanceRef(record),
+    });
+    await expect(
+      readIngestedCardRevision({ ...scope, project_id: 'project-b' }, input, options)
+    ).rejects.toThrow('[ONTOLOGY_EVIDENCE]');
+    await expect(
+      readIngestedCardRevision({ ...scope, read_tiers: ['public'] }, input, options)
+    ).rejects.toThrow('[ONTOLOGY_EVIDENCE]');
+    safeWriteFile(file, text + 'Changed');
+    await expect(readIngestedCardRevision(scope, input, options)).rejects.toThrow(
+      '[ONTOLOGY_EVIDENCE]'
+    );
+    safeWriteFile(file, text);
+    await appendAssetRecord(
+      'acme-corp',
+      { ...record, version: 2, supersedes: 'sha256:' + record.content_sha256 },
+      options
+    );
+    await expect(readIngestedCardRevision(scope, input, options)).rejects.toThrow(
+      '[ONTOLOGY_EVIDENCE]'
+    );
   });
 });

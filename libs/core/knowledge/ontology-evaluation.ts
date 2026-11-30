@@ -1,3 +1,4 @@
+import { readIngestedCardRevision } from '../information-assets/ingest-asset-ledger.js';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
@@ -453,6 +454,34 @@ export async function extractOntologyDraft(
       '[ONTOLOGY_REFERENCE] Proposed relation has an unavailable endpoint or citation'
     );
   return { status: 'candidate', ...saveOntologyDraft(draft) };
+}
+
+/** Extract from a committed card without accepting caller-supplied evidence or text. */
+export async function extractIngestedOntologyDraft(
+  input: Parameters<typeof readIngestedCardRevision>[1],
+  propose: Parameters<typeof extractOntologyDraft>[1]
+) {
+  const { context } = activeDraftScope();
+  if (context.write_tier !== tier)
+    throw new Error('[ONTOLOGY_SCOPE] Extraction requires confidential write authority');
+  const source = await readIngestedCardRevision(context, input);
+  const evidenceId = source.sourceRef;
+  return extractOntologyDraft(
+    {
+      sourceText: source.text,
+      evidenceId,
+      ownerFragments: [
+        {
+          fragment_id: evidenceId,
+          source_ref: source.sourceRef,
+          source_tier: tier,
+          tenant_slug: context.tenant_slug,
+          content: { kind: 'evidence', revision: source.digest },
+        },
+      ],
+    },
+    propose
+  );
 }
 
 /** Save immutable candidate input as internal state under the authorized work owner. */
