@@ -1,5 +1,6 @@
 import { readIngestedCardRevision } from '../information-assets/ingest-asset-ledger.js';
-import { withExecutionContext } from '../authority.js';
+import { resolveIdentityContext, withExecutionContext } from '../authority.js';
+import { auditChain } from '../governance/audit-chain.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { createApprovalRequest } from '../governance/approval-request-create.js';
 import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
@@ -10,12 +11,14 @@ import {
 } from '../governance/approval-assurance.js';
 import { assertApprovalUsable } from '../governance/approval-separation-of-duties.js';
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
+import { withApprovalRecordLock } from '../governance/approval-apply-claim.js';
 import { consumeApprovalWithin } from '../governance/approval-revocation.js';
 import { resolveAccountableHuman } from '../organization/member-registry.js';
 import {
   isApprovalRequestExpired,
   listApprovalRequests,
   loadApprovalRequest,
+  normalizeApprovalRequestId,
 } from '../governance/approval-store-reader.js';
 import {
   resolveApprovalRequesterInput,
@@ -925,6 +928,115 @@ export function requestOntologyAlignment(input: unknown, requesterInput: Approva
         accountability: { finalDecision: 'human_only', payloadHash: digest, effectBinding: effect },
       });
       return { ref: storageChannel + ':' + approval.id, digest, status: approval.status };
+    })
+  );
+}
+
+/** Resolve alignment metadata only in a tenant-neutral, approved brokerage mission. */
+export function brokerOntologyAlignment(input: unknown, approvals: readonly string[]) {
+  const { proposal, digest } = describeOntologyAlignment(input);
+  const tenants = [proposal.left.tenant, proposal.right.tenant];
+  const envelope = currentScopeEnvelope();
+  const identity = resolveIdentityContext();
+  const broker = identity.brokerApproval;
+  const approvedAt = Date.parse(broker?.approvedAt ?? '');
+  const expiry = Date.parse(broker?.expiresAt ?? '');
+  const now = Date.now();
+  if (
+    !envelope ||
+    getMintedEnvelope(envelope.mint_ref) !== envelope ||
+    envelope.identity.tier !== 'public' ||
+    envelope.identity.tenant_slug ||
+    identity.tenantSlug ||
+    !envelope.identity.mission_id ||
+    envelope.identity.mission_id !== identity.missionId ||
+    broker?.purpose !== 'ontology-alignment' ||
+    !broker.approvedBy ||
+    !Number.isFinite(approvedAt) ||
+    approvedAt > now ||
+    !Number.isFinite(expiry) ||
+    expiry <= now ||
+    !tenants.every((tenant) => identity.brokeredTenants?.includes(tenant))
+  )
+    throw new Error('[ONTOLOGY_BROKER] An active metadata alignment brokerage mission is required');
+
+  const missionState = loadJson<{ mission_id?: string; tier?: string; status?: string }>(
+    pathResolver.active('missions/public/' + envelope.identity.mission_id + '/mission-state.json')
+  );
+  if (
+    missionState.mission_id !== envelope.identity.mission_id ||
+    missionState.tier !== 'public' ||
+    missionState.status !== 'active'
+  )
+    throw new Error('[ONTOLOGY_BROKER] Brokerage mission is no longer active');
+
+  if (approvals.length !== 2 || new Set(approvals).size !== 2)
+    throw new Error('[ONTOLOGY_ALIGNMENT] Separate approvals from both tenants are required');
+
+  const channel = 'ontology-alignment';
+  const [left, right] = approvals
+    .map((ref, index) => {
+      const [storage, id, extra] = ref.split(':');
+      if (storage !== channel || !id || extra || normalizeApprovalRequestId(id) !== id)
+        throw new Error('[ONTOLOGY_ALIGNMENT] Invalid review reference');
+      return { id, tenant: tenants[index] };
+    })
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const role = 'infrastructure_sentinel';
+  return withApprovalRecordLock(role, { channel, requestId: left.id }, () =>
+    withApprovalRecordLock(role, { channel, requestId: right.id }, () => {
+      for (const { id, tenant: expectedTenant } of [left, right]) {
+        const record = loadApprovalRequest(channel, id, {
+          scope: { tier, tenant_slug: expectedTenant },
+        });
+        const tenant = record?.scope?.tenant_slug;
+        if (
+          !record ||
+          !tenant ||
+          tenant !== expectedTenant ||
+          record.scope?.tier !== tier ||
+          record.kind !== 'mission_gate' ||
+          record.status !== 'approved' ||
+          record.accountability?.finalDecision !== 'human_only' ||
+          record.accountability.payloadHash !== digest ||
+          record.accountability.effectBinding !== channel + ':' + tenant + ':' + digest ||
+          record.decidedByType !== 'human' ||
+          record.authenticated !== true ||
+          record.decidedByIdentitySource === 'caller_supplied' ||
+          record.decidedInAgentSession ||
+          record.assuranceShortfall ||
+          !assuranceMeets(
+            assuranceOfAuthMethod(record.decidedAuthMethod),
+            DEFAULT_HUMAN_ONLY_MIN_ASSURANCE
+          ) ||
+          !record.decidedBy?.startsWith('user:') ||
+          !record.decidedAt ||
+          !Number.isFinite(Date.parse(record.decidedAt)) ||
+          isApprovalRequestExpired(record) ||
+          isApprovalRequestExpired(record, Date.parse(record.decidedAt)) ||
+          record.verifiedPresentedDigest !== computeApprovalPresentedDigest(record)
+        )
+          throw new Error('[ONTOLOGY_ALIGNMENT] Both tenants must approve the exact metadata');
+        assertApprovalUsable(record, { consumer: channel });
+        const member = withExecutionContext('sovereign_concierge', () =>
+          resolveAccountableHuman(record.decidedBy!)
+        );
+        if (
+          member?.status !== 'active' ||
+          !member.memberships.some(
+            (entry) => entry.tenant_slug === tenant && ['owner', 'approver'].includes(entry.role)
+          )
+        )
+          throw new Error('[ONTOLOGY_ALIGNMENT] Tenant approver is no longer authorized');
+      }
+      const audited = auditChain.recordDurable({
+        agentId: channel,
+        action: 'ontology.alignment.broker',
+        operation: 'verify bilateral mapping',
+        result: 'completed',
+        correlationId: digest,
+      });
+      return { status: 'ratified' as const, proposal, digest, auditId: audited.id };
     })
   );
 }

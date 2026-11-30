@@ -514,4 +514,125 @@ describe('ontology draft artifacts', () => {
     }
     expect(run(() => evaluation.requestOntologyAlignment(input, requester))).toEqual(left);
   });
+
+  it('brokers only the exact metadata approved by both tenants and records a durable audit', async () => {
+    const { loadApprovalRequest, decideApprovalRequest, computeApprovalPresentedDigest } =
+      await import('../governance/approval-store.js');
+    const { writeMemberProfile } = await import('../organization/member-registry.js');
+    const brokerMission = 'MSN-ONTOLOGY-BROKER-FIXTURE';
+    const brokerDir = path.join(root, 'active/missions/public', brokerMission);
+    io.safeMkdir(brokerDir, { recursive: true });
+    io.safeWriteFile(
+      path.join(brokerDir, 'mission-state.json'),
+      JSON.stringify({
+        mission_id: brokerMission,
+        tier: 'public',
+        status: 'active',
+        execution_mode: 'local',
+        priority: 1,
+        org_role: 'worker',
+        confidence_score: 1,
+        git: { branch: 'fixture', start_commit: 'a', latest_commit: 'a', checkpoints: [] },
+        history: [],
+        cross_tenant_brokerage: {
+          source_tenants: [tenant, otherTenant],
+          purpose: 'ontology-alignment',
+          approved_by: 'user:broker-fixture',
+          approved_at: new Date(Date.now() - 60_000).toISOString(),
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        },
+      })
+    );
+    const input = {
+      left: { tenant, concept: tenant + ':invoice' },
+      right: { tenant: otherTenant, concept: otherTenant + ':invoice' },
+      relation: 'exactMatch',
+    };
+    const requester = { requestedBy: 'agent:fixture' };
+    const tenantScopes = [{ tenant }, { tenant: otherTenant, mission: 'MSN-ONTOLOGY-NEIGHBOR' }];
+    const reviews = tenantScopes.map((scope) =>
+      run(() => evaluation.requestOntologyAlignment(input, requester), scope)
+    );
+    const approve = (index: number) =>
+      run(() => {
+        const scope = tenantScopes[index];
+        const member = 'mapping-reviewer-' + index;
+        authority.withExecutionContext('sovereign_concierge', () =>
+          writeMemberProfile({
+            member_id: member,
+            display_name: member,
+            status: 'active',
+            memberships: [{ tenant_slug: scope.tenant, role: 'approver' }],
+            access_registrations: [],
+            created_at: '2026-10-20T00:00:00.000Z',
+            updated_at: '2026-10-20T00:00:00.000Z',
+          })
+        );
+        const [channel, requestId] = reviews[index].ref.split(':');
+        const record = loadApprovalRequest(channel, requestId)!;
+        decideApprovalRequest('infrastructure_sentinel', {
+          channel,
+          requestId,
+          decision: 'approved',
+          decidedBy: 'user:' + member,
+          decidedByType: 'human',
+          authenticated: true,
+          authMethod: 'surface_session',
+          deciderIdentitySource: 'server_resolved',
+          presentedDigest: computeApprovalPresentedDigest(record),
+        });
+      }, tenantScopes[index]);
+    const broker = (proposal: unknown = input) => {
+      vi.stubEnv('MISSION_ID', brokerMission);
+      vi.stubEnv('KYBERION_TIER', 'public');
+      const envelope = scopes.mintScopeEnvelope({
+        env: { ...process.env, KYBERION_TENANT: undefined },
+        policy: { purpose: 'ontology-alignment' },
+      });
+      try {
+        return scopes.withScopeEnvelope(envelope, () =>
+          evaluation.brokerOntologyAlignment(
+            proposal,
+            reviews.map(({ ref }) => ref)
+          )
+        );
+      } finally {
+        vi.stubEnv('MISSION_ID', undefined);
+        vi.stubEnv('KYBERION_TIER', 'confidential');
+      }
+    };
+    expect(() =>
+      run(() =>
+        evaluation.brokerOntologyAlignment(
+          input,
+          reviews.map(({ ref }) => ref)
+        )
+      )
+    ).toThrow('[ONTOLOGY_BROKER]');
+    approve(0);
+    expect(() => broker()).toThrow('[ONTOLOGY_ALIGNMENT]');
+    approve(1);
+    expect(() => broker({ ...input, relation: 'closeMatch' })).toThrow('[ONTOLOGY_ALIGNMENT]');
+    const mapping = broker();
+    expect(mapping).toEqual({
+      status: 'ratified',
+      ...evaluation.describeOntologyAlignment(input),
+      auditId: expect.any(String),
+    });
+    const { auditChain } = await import('../governance/audit-chain.js');
+    const audit = authority.withExecutionContext('infrastructure_sentinel', () =>
+      auditChain.loadAll().find(({ id }) => id === mapping.auditId)
+    );
+    expect(audit).toMatchObject({
+      action: 'ontology.alignment.broker',
+      correlationId: mapping.digest,
+    });
+    expect(JSON.stringify(audit)).not.toContain(input.left.concept);
+    const statePath = path.join(brokerDir, 'mission-state.json');
+    io.safeWriteFile(
+      statePath,
+      JSON.stringify({ ...io.loadJson<object>(statePath), status: 'paused' })
+    );
+    expect(() => broker()).toThrow('[ONTOLOGY_BROKER]');
+  });
 });

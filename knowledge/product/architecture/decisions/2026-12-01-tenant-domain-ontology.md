@@ -120,3 +120,5 @@ Use `openRatifiedDomainOntology(revision, ownerFragments)` in the owning work sc
 ### Tenant alignment requests
 
 `requestOntologyAlignment` opens a review in the active participant's approval partition. The proposal contains only two namespaced concept IDs and an `exactMatch` or `closeMatch` relation. Both participants review the same canonical digest, regardless of endpoint order. This request phase does not read either concept's document content.
+
+An approved public brokerage mission with purpose `ontology-alignment` can call `brokerOntologyAlignment(proposal, approvals)`. Pass the two review references in the canonical order returned by `describeOntologyAlignment` (tenant slug ascending). The broker checks each tenant's distinct authenticated approval and current approver membership. It records the proposal digest in the durable audit chain before returning the approved mapping metadata and audit event ID. Mapping verification does not open any concept source file or grant permission to read one.
