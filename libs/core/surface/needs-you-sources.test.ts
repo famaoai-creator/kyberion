@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  project: vi.fn(),
   approvals: vi.fn(),
   inbox: vi.fn(),
   notifications: vi.fn(),
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   hygiene: vi.fn(),
 }));
 
+vi.mock('../project/project-registry.js', () => ({ loadProjectRecord: mocks.project }));
 vi.mock('../governance/approval-store.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../governance/approval-store.js')>()),
   listApprovalRequests: mocks.approvals,
@@ -33,6 +35,8 @@ vi.mock('../mission/mission-hygiene.js', () => ({ collectMissionHygieneReport: m
 
 import { readNeedsYouFailures, readNeedsYouSources } from './needs-you-sources.js';
 import { buildNeedsYouQueue } from './needs-you.js';
+import { createProjectDeliverableProjection } from './ceo-surface-summary.js';
+import type { DeliverableInboxEntry } from '../task/deliverable-inbox.js';
 
 function record(id: string, scope: Record<string, string> | undefined) {
   return {
@@ -66,6 +70,70 @@ beforeEach(() => {
 });
 
 describe('default needs-you reader (MCP)', () => {
+  it('projects scoped project criteria and withholds acceptance while evidence is missing', () => {
+    mocks.approvals.mockReturnValue([]);
+    const scope = {
+      tier: 'confidential',
+      tenant_slug: 'famao-ai',
+      project_id: 'PRJ-SEARCH',
+      organization_id: 'org',
+    };
+    const submission = {
+      ...scope,
+      scope,
+      entry_id: 'inbox-search',
+      deliverable_id: 'DEL-SEARCH',
+      phase_id: 'TRK-SEARCH',
+      title: 'Improve search',
+      summary: '',
+      artifact_paths: ['artifact:report'],
+      updated_at: '2026-11-05T10:00:00Z',
+      status: 'unread',
+    };
+    mocks.project.mockReturnValue({
+      ...scope,
+      deliverables: [
+        {
+          deliverable_id: 'DEL-SEARCH',
+          accepting_actor_id: 'user:owner',
+          outcome: { success_criteria: ['Matches archive', 'Respects custody'] },
+        },
+      ],
+    });
+    mocks.inbox.mockReturnValue([
+      {
+        ...submission,
+        criterion_evidence: [{ criterion: 'Matches archive', evidence_refs: ['artifact:check'] }],
+      },
+    ]);
+    const [item] = buildNeedsYouQueue(readNeedsYouSources(viewer), { viewer });
+    expect(item?.outcome?.project_deliverable?.phase_id).toBe('TRK-SEARCH');
+    expect(item?.outcome?.project_deliverable?.criteria).toEqual([
+      { criterion: 'Matches archive', evidence_refs: ['artifact:check'] },
+      { criterion: 'Respects custody', evidence_refs: [] },
+    ]);
+    expect(item?.actions).not.toContain('approve');
+    expect(item?.actions).toContain('request_changes');
+    expect(mocks.project).toHaveBeenCalledTimes(1);
+    const visible = readNeedsYouSources(viewer);
+    for (const [actor, expected] of [['user:owner', true], ['user:other', false]] as const) {
+      const [entry] = mocks.inbox();
+      const project_deliverable = createProjectDeliverableProjection(() => actor)(entry as DeliverableInboxEntry);
+      expect(project_deliverable?.can_review).toBe(expected);
+      const [projected] = buildNeedsYouQueue({
+        ...visible,
+        outcomes: [{ ...visible.outcomes[0], project_deliverable }],
+      }, { viewer });
+      expect(projected.actions.includes('request_changes')).toBe(expected);
+      expect(projected.actions.includes('reject')).toBe(expected);
+    }
+
+    mocks.project.mockClear();
+    const otherProjectViewer = { ...viewer, projectIds: ['PRJ-OTHER'] };
+    expect(readNeedsYouSources(otherProjectViewer).outcomes).toEqual([]);
+    expect(mocks.project).not.toHaveBeenCalled();
+  });
+
   it('preserves owner and audience through the actual source-to-queue assembly', () => {
     mocks.approvals.mockReturnValue([]);
     const base = {

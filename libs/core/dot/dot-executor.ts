@@ -84,9 +84,12 @@ import {
   releaseWorkItem,
   renewWorkItemLease,
   updateWorkItem,
+  WorkCoordinationError,
   type ReapWorkLeasesResult,
 } from '../workforce/work-coordination.js';
 import type { WorkItem, WorkItemStatus } from '../workforce/work-coordination-types.js';
+import { assertProjectWorkCapacity } from '../workforce/project-work-capacity.js';
+import { assertVerifiedWorkDependenciesReady } from '../workforce/work-dependency-evidence.js';
 import { dotBudgetThrottle } from './dot-budget.js';
 import { assertDotAccountabilityCharter } from './dot-authority.js';
 export { assertDotAccountabilityCharter } from './dot-authority.js';
@@ -697,8 +700,10 @@ export async function executeDotWorkItem(
   c: DotCharter,
   item: WorkItem,
   ports: DotExecutorPorts,
-  deps: DotExecutorDeps = {}
+  deps: DotExecutorDeps = {},
+  standingSignal?: AbortSignal
 ): Promise<DotWorkResultRow> {
+  standingSignal?.throwIfAborted();
   item = dotItemWithAdmissionProof(item, deps);
   const startedAt = nowOf(deps).toISOString();
   const actionRef = meta(item, 'action_ref') ?? item.item_id;
@@ -844,6 +849,46 @@ export async function executeDotWorkItem(
   const clock = deps.clock ?? Date.now;
   const budgetMs = wallClockMs(c);
   const deadlineAt = clock() + budgetMs;
+  const failedMode: Outcome['mode'] =
+    shape === 'pipeline' ? 'pipeline' : goalMode === 'delegated' ? 'delegated' : 'goal_turn';
+  const controller = new AbortController();
+  let eligibilityInterrupted = false;
+  let stopTurn!: (summary: string, eligibility?: boolean) => void;
+  const interruption = new Promise<Outcome>((resolve) => {
+    stopTurn = (summary, eligibility = false) => {
+      if (controller.signal.aborted) return;
+      eligibilityInterrupted = eligibility;
+      // Settle before abort listeners can reject the port promise.
+      resolve({ mode: failedMode, status: 'blocked', summary });
+      controller.abort(new Error(summary));
+    };
+  });
+  const deadlineTimer = setTimeout(() => {
+    stopTurn(
+      `exceeded wall_clock budget ${budgetMs}ms — outcome uncertain; quarantined, do not retry until an operator verifies effects (abort was requested, not confirmed)`
+    );
+  }, budgetMs);
+  const stopForEligibility = (error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    stopTurn(`${reason} — outcome uncertain; verify effects before retrying`, true);
+  };
+  const checkDependencies = (checkProjectCapacity = false) => {
+    if (controller.signal.aborted) return;
+    try {
+      const current = getWorkItem(claimed.item.item_id);
+      if (!current || current.lease_id !== lease.lease_id || current.status !== 'in_progress') {
+        throw new Error('WorkItem lease changed during Dot execution');
+      }
+      assertVerifiedWorkDependenciesReady(current, getWorkItem);
+      if (checkProjectCapacity)
+        assertProjectWorkCapacity(current, listWorkItems, listActiveWorkLeases);
+    } catch (error) {
+      stopForEligibility(error);
+    }
+  };
+  const monitorDependencies = !deps.claim;
+  const dependencyTimer = monitorDependencies ? setInterval(checkDependencies, 1_000) : undefined;
+  dependencyTimer?.unref?.();
   const renewEvery = deps.renewIntervalMs ?? Math.max(30_000, Math.floor(ttlMs / 3));
   const renewTimer = setInterval(() => {
     // Past the deadline the item is being abandoned: let the lease lapse.
@@ -854,6 +899,14 @@ export async function executeDotWorkItem(
     try {
       (deps.renew ?? renewWorkItemLease)({ leaseId: lease.lease_id, ttlMs, actorPeerId: actor });
     } catch (error) {
+      if (
+        error instanceof WorkCoordinationError &&
+        (typeof error.details.blocked_predecessor_item_id === 'string' ||
+          typeof error.details.project_work_constraint === 'string')
+      ) {
+        stopForEligibility(error);
+        return;
+      }
       logger.warn(
         `lease renewal failed for ${item.item_id} — ${error instanceof Error ? error.message : String(error)} | next: the turn continues; release may conflict if the lease lapsed | evidence: ${lease.lease_id}`
       );
@@ -861,22 +914,19 @@ export async function executeDotWorkItem(
   }, renewEvery);
   renewTimer.unref?.();
 
-  const failedMode: Outcome['mode'] =
-    shape === 'pipeline' ? 'pipeline' : goalMode === 'delegated' ? 'delegated' : 'goal_turn';
-  const controller = new AbortController();
-  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<Outcome>((resolve) => {
-    deadlineTimer = setTimeout(() => {
-      const summary = `exceeded wall_clock budget ${budgetMs}ms — outcome uncertain; quarantined, do not retry until an operator verifies effects (abort was requested, not confirmed)`;
-      // Settle the deadline before abort listeners can reject the work promise.
-      resolve({ mode: failedMode, status: 'blocked', summary });
-      controller.abort(new Error(summary));
-    }, budgetMs);
-  });
   let outcome: Outcome;
+  const stopForStandingClaim = () => {
+    stopTurn('standing Dot claim lost — outcome uncertain; verify effects before retrying');
+  };
   try {
+    standingSignal?.addEventListener('abort', stopForStandingClaim, { once: true });
+    if (standingSignal?.aborted) stopForStandingClaim();
+    if (monitorDependencies) checkDependencies();
     outcome = await Promise.race([
-      (diagnosticRefusal
+      interruption,
+      (controller.signal.aborted
+        ? interruption
+        : diagnosticRefusal
         ? Promise.resolve<Outcome>({
             mode: 'escalated',
             status: 'blocked',
@@ -906,11 +956,16 @@ export async function executeDotWorkItem(
         ...(isDotExecutorPreEffectNonRetryable(error) ? { nonRetryable: true } : {}),
         ...(isDotExecutorStaleAttemptError(error) ? { stale: true } : {}),
       })),
-      deadline,
     ]);
+    if (outcome.status === 'done' && monitorDependencies) {
+      checkDependencies(true);
+      if (eligibilityInterrupted) outcome = await interruption;
+    }
   } finally {
-    if (deadlineTimer) clearTimeout(deadlineTimer);
+    standingSignal?.removeEventListener('abort', stopForStandingClaim);
+    clearTimeout(deadlineTimer);
     clearInterval(renewTimer);
+    clearInterval(dependencyTimer);
   }
 
   if (outcome.stale) {
@@ -949,7 +1004,7 @@ export async function executeDotWorkItem(
   const nextStatus: WorkItemStatus =
     outcome.status === 'done'
       ? 'done'
-      : outcome.awaitingApproval
+      : outcome.awaitingApproval || eligibilityInterrupted
         ? 'blocked'
         : retryable
           ? 'ready'
@@ -1521,12 +1576,13 @@ export async function runDotExecutorSweep(
             if (!bound) return executeDotWorkItem(charter, item, charterPorts!, deps);
             try {
               // Ports are built inside the binding so their backend is the claimed task's chain.
-              return await bound(loadedCharter, () =>
+              return await bound(loadedCharter, (standingSignal) =>
                 executeDotWorkItem(
                   charter,
                   item,
                   typeof ports === 'function' ? ports(charter) : ports,
-                  deps
+                  deps,
+                  standingSignal
                 )
               );
             } catch (error) {

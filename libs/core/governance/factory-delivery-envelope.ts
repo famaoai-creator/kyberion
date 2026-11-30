@@ -1,3 +1,8 @@
+import { resolveStandingGrant } from './grant-resolver.js';
+import {
+  PROJECT_DELIVERY_GRANT_CAPABILITY,
+  type ProjectDeliveryGrantUse,
+} from './project-delivery-grant-scope.js';
 import { createHash } from 'node:crypto';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { resolveMissionDevelopmentBranch } from '../vcs/development-branch.js';
@@ -14,7 +19,10 @@ import {
 } from './mandate-shadow.js';
 import { LOW_RISK_GLOBS } from './pr-shadow.js';
 
-export type FactoryEnvelopeAuthorityKind = 'standing_mandate' | 'alignment_brief';
+export type FactoryEnvelopeAuthorityKind = 'standing_mandate' | 'alignment_brief' | 'project_grant';
+type FactoryProjectGrantBinding = Readonly<
+  Omit<ProjectDeliveryGrantUse, 'paths' | 'grant_id'> & { grant_id: string }
+>;
 export type FactoryMergeMode = 'auto_low_risk' | 'veto_window' | 'human_only';
 
 export interface FactoryDeliveryEnvelopeInput {
@@ -22,6 +30,7 @@ export interface FactoryDeliveryEnvelopeInput {
   tenant_slug?: string;
   authority_kind: FactoryEnvelopeAuthorityKind;
   mandate_id?: string;
+  project_grant?: FactoryProjectGrantBinding;
   alignment_approval_ref?: string;
   development_branch: string;
   scope_in: string[];
@@ -38,6 +47,7 @@ export interface FactoryDeliveryEnvelope {
   tenant_slug?: string;
   authority_kind: FactoryEnvelopeAuthorityKind;
   mandate_id?: string;
+  project_grant?: FactoryProjectGrantBinding;
   alignment_approval_ref?: string;
   development_branch: string;
   scope_in: readonly string[];
@@ -50,7 +60,12 @@ export interface FactoryDeliveryEnvelope {
 }
 
 export type FactoryEnvelopeDiffViolationCode =
-  'integrity_mismatch' | 'empty_diff' | 'high_risk_path' | 'scope_out' | 'outside_allowed_paths';
+  | 'inactive_project_grant'
+  | 'integrity_mismatch'
+  | 'empty_diff'
+  | 'high_risk_path'
+  | 'scope_out'
+  | 'outside_allowed_paths';
 
 export interface FactoryEnvelopeDiffViolation {
   code: FactoryEnvelopeDiffViolationCode;
@@ -124,6 +139,7 @@ function canonicalPayload(payload: Omit<FactoryDeliveryEnvelope, 'envelope_sha25
     mission_id: payload.mission_id,
     ...(payload.tenant_slug !== undefined ? { tenant_slug: payload.tenant_slug } : {}),
     authority_kind: payload.authority_kind,
+    ...(payload.project_grant ? { project_grant: payload.project_grant } : {}),
     ...(payload.mandate_id !== undefined ? { mandate_id: payload.mandate_id } : {}),
     ...(payload.alignment_approval_ref !== undefined
       ? { alignment_approval_ref: payload.alignment_approval_ref }
@@ -163,6 +179,9 @@ export function createFactoryDeliveryEnvelope(
 
   let mandateId: string | undefined;
   let alignmentApprovalRef: string | undefined;
+  let projectGrant: FactoryProjectGrantBinding | undefined;
+  if (input.project_grant !== undefined && input.authority_kind !== 'project_grant')
+    throw new Error('Only project_grant envelopes can carry a Project Grant binding.');
   if (input.authority_kind === 'standing_mandate') {
     const trimmed = typeof input.mandate_id === 'string' ? input.mandate_id.trim() : '';
     if (!trimmed) throw new Error('standing_mandate envelope requires mandate_id');
@@ -172,6 +191,30 @@ export function createFactoryDeliveryEnvelope(
       typeof input.alignment_approval_ref === 'string' ? input.alignment_approval_ref.trim() : '';
     if (!trimmed) throw new Error('alignment_brief envelope requires alignment_approval_ref');
     alignmentApprovalRef = trimmed;
+  } else if (input.authority_kind === 'project_grant') {
+    const binding = input.project_grant;
+    const isId = (value: unknown): value is string =>
+      typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(value);
+    if (
+      !tenantSlug ||
+      !binding ||
+      input.mandate_id ||
+      input.alignment_approval_ref ||
+      ![binding.grant_id, binding.organization_id, binding.project_id, binding.principal_id].every(
+        isId
+      ) ||
+      (binding.phase_id !== undefined && !isId(binding.phase_id))
+    )
+      throw new Error(
+        'A Project Grant envelope requires an exact tenant, Grant, organization, Project and principal.'
+      );
+    projectGrant = Object.freeze({
+      grant_id: binding.grant_id,
+      organization_id: binding.organization_id,
+      project_id: binding.project_id,
+      principal_id: binding.principal_id,
+      ...(binding.phase_id ? { phase_id: binding.phase_id } : {}),
+    });
   } else {
     throw new Error(`Invalid factory envelope authority_kind: ${String(input.authority_kind)}`);
   }
@@ -196,6 +239,7 @@ export function createFactoryDeliveryEnvelope(
     mission_id: missionId,
     ...(tenantSlug !== undefined ? { tenant_slug: tenantSlug } : {}),
     authority_kind: input.authority_kind,
+    ...(projectGrant ? { project_grant: projectGrant } : {}),
     ...(mandateId !== undefined ? { mandate_id: mandateId } : {}),
     ...(alignmentApprovalRef !== undefined ? { alignment_approval_ref: alignmentApprovalRef } : {}),
     development_branch: developmentBranch,
@@ -231,6 +275,7 @@ export function verifyFactoryEnvelopeIntegrity(envelope: FactoryDeliveryEnvelope
       mission_id: envelope.mission_id,
       tenant_slug: envelope.tenant_slug,
       authority_kind: envelope.authority_kind,
+      project_grant: envelope.project_grant,
       mandate_id: envelope.mandate_id,
       alignment_approval_ref: envelope.alignment_approval_ref,
       development_branch: envelope.development_branch,
@@ -394,6 +439,19 @@ export function createFactoryEnvelopeFromAlignedBrief(
   }
 }
 
+/** Query living authority on every use; an envelope hash only records the issued scope. */
+export function assertFactoryProjectGrantCurrent(envelope: FactoryDeliveryEnvelope): void {
+  if (envelope.authority_kind !== 'project_grant') return;
+  if (!verifyFactoryEnvelopeIntegrity(envelope) || !envelope.project_grant)
+    throw new Error('Project Grant envelope integrity check failed.');
+  const grant = resolveStandingGrant(PROJECT_DELIVERY_GRANT_CAPABILITY, {
+    tenant_slug: envelope.tenant_slug,
+    project_delivery: { ...envelope.project_grant, paths: envelope.allowed_paths },
+  });
+  if (!grant.allowed || grant.grant_id !== envelope.project_grant.grant_id)
+    throw new Error(grant.reason ?? 'The Project Grant is no longer active.');
+}
+
 export function evaluateDiffAgainstFactoryEnvelope(
   input: FactoryEnvelopeDiffCheckInput
 ): FactoryEnvelopeDiffCheckResult {
@@ -439,6 +497,16 @@ export function evaluateDiffAgainstFactoryEnvelope(
       scope_out_matches: [],
       outside_allowed_paths: [],
     };
+  }
+
+  try {
+    assertFactoryProjectGrantCurrent(envelope);
+  } catch (error) {
+    violations.push({
+      code: 'inactive_project_grant',
+      detail: error instanceof Error ? error.message : String(error),
+      paths: uniquePaths,
+    });
   }
 
   let policy: AutonomousOpsPolicy;

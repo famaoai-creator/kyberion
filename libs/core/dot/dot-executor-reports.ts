@@ -119,7 +119,7 @@ export interface DotExecutorDeps {
    * item unclaimed with its classified reason. Absent: no binding (tests,
    * tenantless hosts).
    */
-  runBound?: <T>(loaded: LoadedDotCharter, run: () => Promise<T>) => Promise<T>;
+  runBound?: <T>(loaded: LoadedDotCharter, run: (signal?: AbortSignal) => Promise<T>) => Promise<T>;
 }
 
 export function nowOf(deps: DotExecutorDeps): Date {

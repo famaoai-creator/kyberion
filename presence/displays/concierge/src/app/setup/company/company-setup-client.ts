@@ -1,3 +1,4 @@
+import { blankProjectPlan, managementProjectPlan } from '../../management/management-client';
 import { frontDeskFetch } from '../../../lib/front-desk-fetch';
 import {
   getFrontDeskAuthRevision,
@@ -212,6 +213,14 @@ export function createCompanySetupController(
       }
       if (action === 'register_company' || action === 'apply_first_work')
         command.reviewDigest = before.review!.digest;
+      if (
+        setup.firstWorkRequiresProject &&
+        (action === 'preview_first_work' || action === 'apply_first_work')
+      ) {
+        const plan = managementProjectPlan(before.draft.projectPlan ?? blankProjectPlan);
+        if (!plan) throw new SetupError('changed');
+        command.projectPlan = JSON.stringify(plan);
+      }
       if (action === 'apply_activation') command.requestId = setup.activationApproval!.id;
       sent = true;
       const result = await read('/api/setup/company', ticket.controller.signal, command);
@@ -291,8 +300,20 @@ export function createCompanySetupController(
     act,
     verifyIdentity,
     updateDraft: (patch: Partial<CompanySetupState['draft']>) => {
-      if (state.busy || state.needsRefresh || state.setup?.stage !== 'unregistered') return;
-      publish({ ...state, draft: { ...state.draft, ...patch }, review: null });
+      if (state.busy || state.needsRefresh) return;
+      if (state.setup?.stage === 'unregistered') {
+        publish({ ...state, draft: { ...state.draft, ...patch }, review: null });
+      } else if (
+        state.setup?.stage === 'active' &&
+        state.setup.firstWorkRequiresProject &&
+        patch.projectPlan
+      ) {
+        publish({
+          ...state,
+          draft: { ...state.draft, projectPlan: patch.projectPlan },
+          review: null,
+        });
+      }
     },
     dismissReview: () => {
       if (!state.busy) publish({ ...state, review: null });

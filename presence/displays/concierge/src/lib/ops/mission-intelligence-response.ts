@@ -186,6 +186,7 @@ function parseGateReadiness(value: unknown): boolean {
     !nonNegativeInteger(value.total_gate_count) ||
     !optionalString(value.current_gate_id) ||
     !optionalString(value.current_phase) ||
+    !optionalStringArray(value.missing_deliverable_ids) ||
     typeof value.ready !== 'boolean'
   ) {
     return false;
@@ -216,6 +217,27 @@ function parseProjectManagement(value: unknown): boolean {
   ) {
     return false;
   }
+  if (
+    value.dependency_waits !== undefined &&
+    (!isRecordArray(value.dependency_waits) ||
+      !value.dependency_waits.every(
+        (wait) =>
+          nonEmptyString(wait.item_id) &&
+          (wait.title === undefined || nonEmptyString(wait.title)) &&
+          (wait.predecessor_title === undefined || nonEmptyString(wait.predecessor_title)) &&
+          nonEmptyString(wait.predecessor_item_id) &&
+          typeof wait.reason === 'string' &&
+          [
+            'predecessor_incomplete',
+            'predecessor_unavailable',
+            'acceptance_missing',
+            'convergence_missing',
+            'convergence_reverted',
+            'evidence_unverified',
+          ].includes(wait.reason)
+      ))
+  )
+    return false;
   const explanations = value.lineage.role_explanations;
   return (
     ['project', 'track', 'mission', 'task', 'task_session', 'pipeline'].every((key) =>

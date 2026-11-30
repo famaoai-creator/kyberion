@@ -28,7 +28,8 @@ export async function resumeProtectedLibraryPipelineRun(
   runId: string,
   scope: PipelineJournalScope,
   assertCallerCurrent?: () => void,
-  validateSource?: (source: string) => void
+  validateSource?: (source: string) => void,
+  executionSignal?: AbortSignal
 ) {
   return withLock(`pipeline-resume:${runId}`, () =>
     resumeLibraryPipelineRunLocked(
@@ -36,7 +37,8 @@ export async function resumeProtectedLibraryPipelineRun(
       runId,
       scope,
       assertCallerCurrent,
-      validateSource
+      validateSource,
+      executionSignal
     )
   );
 }
@@ -46,7 +48,8 @@ async function resumeLibraryPipelineRunLocked(
   runId: string,
   scope: PipelineJournalScope,
   assertCallerCurrent?: () => void,
-  validateSource?: (source: string) => void
+  validateSource?: (source: string) => void,
+  executionSignal?: AbortSignal
 ) {
   assertCallerCurrent?.();
   const state = loadPipelineRunJournal(runId, undefined, scope);
@@ -286,6 +289,7 @@ async function resumeLibraryPipelineRunLocked(
               delegatedWorkItem: owner,
               resumeState: state,
               assertExecutionCurrent: assertCurrent,
+              executionSignal,
               validateLoadedPipeline: (_pipeline, source) => validateSource?.(source),
               payloadScope: snapshot.payload_scope,
               trustResolved: snapshot.trust_resolved,

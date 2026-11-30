@@ -146,6 +146,7 @@ export interface WorkItemExecutionOutcome {
 }
 
 export interface MissionWorkItemDispatchOptions {
+  signal?: AbortSignal;
   /** Narrow an owner continuation to its canonical task WorkItems. */
   itemIds?: string[];
   mode?: MissionWorkItemDispatchMode;
@@ -886,8 +887,10 @@ export function buildIndependentReviewerPrompt(input: {
 }
 
 export async function runWithWorkItemResponseDeadline<T>(
-  run: (signal: AbortSignal) => Promise<T>
+  run: (signal: AbortSignal) => Promise<T>,
+  parentSignal?: AbortSignal
 ): Promise<T> {
+  parentSignal?.throwIfAborted();
   const timeoutMs = resolveWorkItemResponseTimeoutMs();
   const controller = new AbortController();
   let timedOut = false;
@@ -898,7 +901,12 @@ export async function runWithWorkItemResponseDeadline<T>(
   timer.unref?.();
   try {
     try {
-      return await run(controller.signal);
+      const signal = parentSignal
+        ? AbortSignal.any([parentSignal, controller.signal])
+        : controller.signal;
+      const response = await run(signal);
+      signal.throwIfAborted();
+      return response;
     } catch (error) {
       if (timedOut) throw new WorkItemResponseTimeoutError(timeoutMs);
       throw error;
@@ -921,6 +929,7 @@ export async function runIndependentReviewerReview(input: {
   implementationScope: ContextSecurityScope;
   taskModelHint: TaskModelHint;
   reviewExecutionSurface?: MissionExecutionSurface;
+  signal?: AbortSignal;
   adapters: WorkItemDispatchAdapters;
 }): Promise<{
   verdict: WorkItemDispatchReviewerVerdict;
@@ -1027,7 +1036,7 @@ export async function runIndependentReviewerReview(input: {
       signal,
       contextMode: 'fresh',
       reviewOriginActorId: input.implementationActor || input.assigneePeerId,
-    })
+    }), input.signal
   );
   const reviewerResponseText = reviewerResponse.responseText;
   const verdict = parseIndependentReviewerVerdict(reviewerResponseText);
@@ -1194,6 +1203,12 @@ export async function routeToAgentOrSubagent(input: {
     },
     input.provider
   );
+  if (input.securityScope.write_tier === 'confidential') {
+    const { assertMissionProjectDeliveryDispatchCurrent } = await import(
+      './mission-project-delivery-dispatch.js'
+    );
+    assertMissionProjectDeliveryDispatchCurrent(input.missionId, input.securityScope);
+  }
   const surfaceDecision = resolveWorkItemExecutionSurface(
     input.item,
     surfacePurpose,

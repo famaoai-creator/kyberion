@@ -236,9 +236,16 @@ describe('real Concierge company setup authority', () => {
         loadTenantActivation({ customerSlug: tenant, tenantSlug: tenant, organizationId: tenant })
       )
     ).toMatchObject({ status: 'active' });
+    const projectPlan = JSON.stringify({
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 1000 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    });
     const firstPreview = await executeCompanySetup(
       auth,
-      { action: 'preview_first_work' },
+      { action: 'preview_first_work', projectPlan },
       principal
     );
     if (!('review' in firstPreview)) throw new Error('Expected first-work review');
@@ -246,7 +253,7 @@ describe('real Concierge company setup authority', () => {
     expect(firstPreview.review.summary).toContain(input.firstWork);
     const prepared = await executeCompanySetup(
       auth,
-      { action: 'apply_first_work', reviewDigest: firstPreview.review.digest },
+      { action: 'apply_first_work', reviewDigest: firstPreview.review.digest, projectPlan },
       principal
     );
     if (!('setup' in prepared)) throw new Error('Expected first-work result');

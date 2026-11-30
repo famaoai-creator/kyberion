@@ -248,6 +248,37 @@ describe('work coordination', () => {
     );
   });
 
+  it('imports typed dependencies and retains their handoff on a legacy re-sync', () => {
+    const predecessor = createWorkItem({
+      title: 'Produce',
+      description: 'Produce',
+      projectId: 'PRJ-IMPORT',
+      status: 'done',
+    });
+    const source = {
+      source: 'local' as const,
+      sourceRef: 'mission:MSN-IMPORT:deliver',
+      title: 'Deliver',
+      description: 'Deliver',
+      projectId: 'PRJ-IMPORT',
+      status: 'ready' as const,
+    };
+    const edge = {
+      predecessor_item_id: predecessor.item_id,
+      condition: 'accepted' as const,
+      handoff: {
+        acceptance_ref: 'receipt:example',
+        evidence_refs: ['proof:example'],
+        accepted_artifact_refs: ['artifact:example'],
+      },
+    };
+    const created = importExternalWorkItem({ ...source, dependsOn: [edge] });
+    expect(created.depends_on).toEqual([edge]);
+    const updated = importExternalWorkItem({ ...source, dependencies: ['legacy-produce'] });
+    expect(updated.item_id).toBe(created.item_id);
+    expect(updated.depends_on).toEqual([edge]);
+  });
+
   it('keeps the canonical context chain when an external item is updated', () => {
     const first = importExternalWorkItem({
       source: 'github',
@@ -428,6 +459,99 @@ describe('work coordination', () => {
     } catch (error) {
       expect((error as { code?: string }).code).toBe('idempotency_conflict');
     }
+  });
+
+  it('rejects declared convergence references without authoritative receipts', () => {
+    const predecessor = createWorkItem({
+      title: 'Prepare',
+      description: 'Produce the accepted change',
+      projectId: 'PRJ-1',
+      status: 'done',
+    });
+    const edge = {
+      predecessor_item_id: predecessor.item_id,
+      condition: 'accepted_and_converged' as const,
+      handoff: {
+        acceptance_ref: 'acceptance:1',
+        evidence_refs: ['evidence:1'],
+        accepted_artifact_refs: ['artifact:1'],
+        merge_commit: 'a'.repeat(40),
+      },
+    };
+    const successor = createWorkItem({
+      title: 'Ship',
+      description: 'Use the accepted change',
+      projectId: 'PRJ-1',
+      status: 'ready',
+      dependsOn: [edge],
+    });
+    const claim = () =>
+      claimWorkItem({
+        itemId: successor.item_id,
+        actorPeerId: 'peer-a',
+        purpose: 'work',
+      });
+    expect(() => claim()).toThrow(/awaiting accepted_and_converged/);
+    updateWorkItem({
+      itemId: successor.item_id,
+      dependsOn: [{ ...edge, handoff: { ...edge.handoff, convergence_ref: 'convergence:1' } }],
+    });
+    expect(() => claim()).toThrow(/awaiting accepted_and_converged/);
+    expect(getWorkItem(successor.item_id)?.status).toBe('ready');
+  });
+
+  it('rejects typed dependencies that introduce a cycle or point to another Project', () => {
+    const first = createWorkItem({ title: 'First', description: 'First', projectId: 'PRJ-1' });
+    const second = createWorkItem({
+      title: 'Second',
+      description: 'Second',
+      projectId: 'PRJ-1',
+      dependsOn: [{ predecessor_item_id: first.item_id, condition: 'accepted' }],
+    });
+    expect(() =>
+      updateWorkItem({
+        itemId: first.item_id,
+        dependsOn: [{ predecessor_item_id: second.item_id, condition: 'accepted' }],
+      })
+    ).toThrow(/cycle/);
+    expect(getWorkItem(first.item_id)).toEqual(first);
+    expect(() =>
+      createWorkItem({
+        title: 'Foreign',
+        description: 'Foreign',
+        projectId: 'PRJ-2',
+        dependsOn: [{ predecessor_item_id: first.item_id, condition: 'accepted' }],
+      })
+    ).toThrow(/crosses Project scope/);
+  });
+
+  it('does not renew or complete a running lease when its dependency now requires a verified receipt', () => {
+    const item = createWorkItem({ title: 'Publish', description: 'Publish the result' });
+    const { lease } = claimWorkItem({
+      itemId: item.item_id,
+      actorPeerId: 'peer-a',
+      purpose: 'work',
+    });
+    updateWorkItem({
+      itemId: item.item_id,
+      dependsOn: [{ predecessor_item_id: 'missing-predecessor', condition: 'accepted' }],
+    });
+    expect(() => renewWorkItemLease({ leaseId: lease.lease_id, actorPeerId: 'peer-a' })).toThrow(
+      /awaiting accepted/
+    );
+    expect(() => updateWorkItem({ itemId: item.item_id, status: 'done' })).toThrow(
+      /awaiting accepted/
+    );
+    const release = (nextStatus: 'done' | 'blocked') =>
+      releaseWorkItem({
+        itemId: item.item_id,
+        leaseId: lease.lease_id,
+        actorPeerId: 'peer-a',
+        nextStatus,
+      });
+    expect(() => release('done')).toThrow(/awaiting accepted/);
+    expect(getWorkItem(item.item_id)?.lease_id).toBe(lease.lease_id);
+    expect(release('blocked').item.status).toBe('blocked');
   });
 
   it('claims, releases, and hands off leases with version checks', () => {

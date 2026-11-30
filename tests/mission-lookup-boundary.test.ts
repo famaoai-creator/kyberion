@@ -45,6 +45,8 @@ const DIRECT_CALLERS: Record<string, LookupCategory> = {
   // An approved operation must reject ambiguous/hidden mission owners before mutation.
   'libs/core/mission/mission-mutation-snapshot.ts': 'lifecycle',
   'libs/core/mission/mission-process-planning.ts': 'lifecycle',
+  // Factory dispatch must reject hidden/ambiguous owners before a provider turn.
+  'libs/core/mission/mission-project-delivery-dispatch.ts': 'lifecycle',
   'libs/core/mission/mission-retrospective.ts': 'lifecycle',
   'libs/core/mission/mission-runtime.ts': 'lifecycle',
   'libs/core/mission/mission-scope-approval.ts': 'lifecycle',

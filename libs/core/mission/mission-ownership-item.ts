@@ -4,6 +4,8 @@
  * it. One module owns the id, the creation envelope, the parent resolution
  * used by dispatch, and the backfill for items created before parents existed.
  */
+import * as path from 'node:path';
+import { tryResolveOwnerScope, type OwnerScope } from '../governance/owner-scope.js';
 import { logger } from '../core.js';
 import {
   createWorkItemIfAbsent,
@@ -13,7 +15,9 @@ import {
   WorkCoordinationError,
 } from '../workforce/work-coordination.js';
 import type { WorkItem, WorkItemContext } from '../workforce/work-coordination-types.js';
-import { sharesWorkItemTenantScope } from '../workforce/work-item-hierarchy.js';
+import { workEffectOwnership } from '../workforce/work-effect-ownership.js';
+import { isProjectPhaseWorkItem, isProjectWorkRoot, projectPhaseWorkItemId, projectWorkRootId, sharesWorkItemTenantScope } from '../workforce/work-item-hierarchy.js';
+import { loadMissionStateAtPath } from './mission-state-reader.js';
 
 /** SO-03: deterministic namespace-safe id prefix for a mission's ownership work item. */
 const MISSION_OWNERSHIP_ITEM_PREFIX = 'mission-ownership:';
@@ -30,9 +34,48 @@ export function deriveMissionOwnershipItemId(missionId: string): string {
 /** Tenant scope carried by the ownership item when a scoped task creates it first. */
 export type MissionOwnershipScope = Pick<WorkItemContext, 'tenant_slug' | 'organization_id'>;
 
+function matchingProjectRoot(
+  root: WorkItem | null | undefined,
+  scope: WorkItemContext
+): string | undefined {
+  if (
+    root &&
+    isProjectWorkRoot(root) &&
+    root.context?.tenant_slug === scope.tenant_slug &&
+    root.context?.organization_id === scope.organization_id
+  )
+    return root.item_id;
+  return undefined;
+}
+
+function resolveMissionProjectParent(
+  owner: OwnerScope,
+  context: WorkItemContext,
+  lookup: (id: string) => WorkItem | null | undefined
+): string | undefined {
+  if (!owner.project_id) return undefined;
+  const rootId = matchingProjectRoot(lookup(projectWorkRootId(owner.project_id)), context);
+  if (!rootId) return undefined;
+  const state = loadMissionStateAtPath(path.join(owner.dir, 'mission-state.json'));
+  const trackId = state?.relationships?.track?.track_id;
+  if (
+    !state || !trackId || state.mission_id !== context.mission_id || state.tier !== owner.tier ||
+    state.tenant_slug !== context.tenant_slug || state.organization_id !== context.organization_id ||
+    state.relationships?.project?.project_id !== owner.project_id
+  ) return rootId;
+  const phase = lookup(projectPhaseWorkItemId(owner.project_id, trackId));
+  if (
+    phase && isProjectPhaseWorkItem(phase) && phase.parent_item_id === rootId &&
+    phase.context?.project_id === owner.project_id &&
+    phase.context.tenant_slug === context.tenant_slug &&
+    phase.context.organization_id === context.organization_id
+  ) return phase.item_id;
+  return rootId;
+}
+
 /**
  * Idempotent: create the mission ownership work item on first use only and
- * return it. `scope` applies only to the first creation; an existing item
+ * return it. A supplied `scope` is a first-creation fallback; an existing item
  * keeps its scope. A concurrent creation with another scope resolves to
  * whichever creation committed first.
  */
@@ -44,9 +87,14 @@ export function ensureMissionOwnershipWorkItem(
   const itemId = deriveMissionOwnershipItemId(normalizedMissionId);
   const existing = getWorkItem(itemId);
   if (existing) return existing;
+  const owner = tryResolveOwnerScope({ kind: 'mission', id: normalizedMissionId });
+  const tenant = owner ? (owner.tenant === 'shared' ? undefined : owner.tenant) : scope.tenant_slug;
+  const organization = owner ? owner.organization_id : scope.organization_id;
+  const projectId = owner?.project_id;
   const context: WorkItemContext = {
-    ...(scope.tenant_slug ? { tenant_slug: scope.tenant_slug } : {}),
-    ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
+    ...(projectId ? { project_id: projectId, mission_id: normalizedMissionId } : {}),
+    ...(tenant ? { tenant_slug: tenant } : {}),
+    ...(organization ? { organization_id: organization } : {}),
   };
   try {
     return createWorkItemIfAbsent({
@@ -58,6 +106,7 @@ export function ensureMissionOwnershipWorkItem(
         'orchestrator-session.ts serializes "who owns this mission" across processes through ' +
         'its lease.',
       projectId: 'orchestrator-sessions',
+      parentItemId: owner ? resolveMissionProjectParent(owner, context, getWorkItem) : undefined,
       ...(Object.keys(context).length > 0 ? { context } : {}),
       metadata: { mission_id: normalizedMissionId, kind: 'mission_ownership' },
     });
@@ -99,6 +148,11 @@ export function resolveMissionTaskParentItemId(
 export interface MissionTaskParentMigrationResult {
   /** Items whose parent was set by this run (apply only). */
   migrated: string[];
+  ownership_scope_repairs?: string[];
+  ownership_scope_holds?: Array<{
+    item_id: string;
+    reason: 'active_execution' | 'scope_conflict';
+  }>;
   /** Items that would be linked (dry run) — zero after a complete apply. */
   remaining: string[];
   /** Items that cannot be linked yet, with the reason. */
@@ -117,7 +171,77 @@ export function migrateMissionTaskWorkItemParents(
 ): MissionTaskParentMigrationResult {
   const result: MissionTaskParentMigrationResult = { migrated: [], remaining: [], skipped: [] };
   const read = { rootDir: options.rootDir };
-  for (const item of listWorkItems({}, read)) {
+  const items = listWorkItems({}, read);
+  const alreadyParent = new Set(items.map((item) => item.parent_item_id));
+  const byId = new Map(items.map((item) => [item.item_id, item]));
+  const repairedScopes = new Map<string, WorkItemContext>();
+  // The Mission resolver is tied to the canonical repository, never to an alternate store.
+  if (!options.rootDir) {
+    for (const item of items) {
+      const missionId = item.metadata?.mission_id;
+      if (
+        typeof missionId !== 'string' ||
+        item.item_id !== deriveMissionOwnershipItemId(missionId) ||
+        item.project_id !== 'orchestrator-sessions' ||
+        item.metadata?.kind !== 'mission_ownership'
+      )
+        continue;
+      const owner = tryResolveOwnerScope({ kind: 'mission', id: missionId });
+      if (!owner) continue;
+      const tenant = owner.tenant === 'shared' ? undefined : owner.tenant;
+      const prior = item.context;
+      if (
+        (prior?.tenant_slug && prior.tenant_slug !== tenant) ||
+        (prior?.organization_id && prior.organization_id !== owner.organization_id) ||
+        (prior?.project_id &&
+          prior.project_id !== item.project_id &&
+          prior.project_id !== owner.project_id) ||
+        (prior?.mission_id && prior.mission_id !== missionId) ||
+        (prior?.tenant_slug !== tenant && alreadyParent.has(item.item_id))
+      ) {
+        (result.ownership_scope_holds ??= []).push({
+          item_id: item.item_id,
+          reason: 'scope_conflict',
+        });
+        continue;
+      }
+      const context = {
+        ...prior,
+        ...(tenant ? { tenant_slug: tenant } : {}),
+        ...(owner.organization_id ? { organization_id: owner.organization_id } : {}),
+        ...(owner.project_id ? { project_id: owner.project_id, mission_id: missionId } : {}),
+      };
+      const preferredParent = owner.project_id && (
+        !item.parent_item_id || item.parent_item_id === projectWorkRootId(owner.project_id)
+      ) ? resolveMissionProjectParent(owner, context, (id) => byId.get(id)) : undefined;
+      const parentItemId = preferredParent !== item.parent_item_id ? preferredParent : undefined;
+      if (
+        !parentItemId &&
+        prior?.tenant_slug === context.tenant_slug &&
+        prior?.organization_id === context.organization_id &&
+        prior?.project_id === context.project_id &&
+        prior?.mission_id === context.mission_id
+      )
+        continue;
+      if (
+        item.lease_id ||
+        item.current_attempt_id ||
+        item.status === 'in_progress' ||
+        workEffectOwnership(item)?.state === 'held'
+      ) {
+        (result.ownership_scope_holds ??= []).push({
+          item_id: item.item_id,
+          reason: 'active_execution',
+        });
+        continue;
+      }
+      if (options.apply)
+        updateWorkItem({ itemId: item.item_id, expectedVersion: item.version, context, parentItemId });
+      repairedScopes.set(item.item_id, context);
+    }
+  }
+  if (repairedScopes.size) result.ownership_scope_repairs = [...repairedScopes.keys()];
+  for (const item of items) {
     const missionId = item.context?.mission_id;
     if (!missionId || !item.context?.task_id || item.parent_item_id) continue;
     const parentId = deriveMissionOwnershipItemId(missionId);
@@ -127,7 +251,7 @@ export function migrateMissionTaskWorkItemParents(
       result.skipped.push({ item_id: item.item_id, reason: 'no_ownership_item' });
       continue;
     }
-    if (!sharesWorkItemTenantScope(parent.context, item.context)) {
+    if (!sharesWorkItemTenantScope(repairedScopes.get(parentId) ?? parent.context, item.context)) {
       result.skipped.push({ item_id: item.item_id, reason: 'scope_mismatch' });
       continue;
     }

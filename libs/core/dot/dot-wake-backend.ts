@@ -109,8 +109,10 @@ export async function runDelegatedWake(
   charter: DotCharter,
   backend: DotWakeBackend,
   prompt: string,
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<string> {
+  signal?.throwIfAborted();
   // Route on the same reasoning role resolveDotWakeBackend checked for a live
   // candidate (dotReasoningRole), so the call cannot fall to a different chain.
   const options = {
@@ -124,27 +126,37 @@ export async function runDelegatedWake(
   return withSandboxPolicy(
     resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
     async () => {
-      if (backend.delegateTaskHandle) {
-        const handle = backend.delegateTaskHandle(prompt, undefined, options);
+      signal?.throwIfAborted();
+      const handle = backend.delegateTaskHandle?.(prompt, undefined, options);
+      const controller = new AbortController();
+      const abort = (reason: Error) => {
+        controller.abort(reason);
+        if (handle) void handle.cancel(reason.message).catch(() => {});
+      };
+      const onAbort = () => abort(
+        signal?.reason instanceof Error ? signal.reason : new Error('delegated wake cancelled')
+      );
+      const interrupted = new Promise<never>((_resolve, reject) => {
+        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+      });
+      const timer = setTimeout(
+        () => abort(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
+        timeoutMs
+      );
+      timer.unref?.();
+      try {
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (signal?.aborted) onAbort();
         return await Promise.race([
-          handle.join(),
-          new Promise<string>((_resolve, reject) =>
-            setTimeout(() => {
-              void handle.cancel(`wall_clock budget ${timeoutMs}ms exceeded`).catch(() => {});
-              reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`));
-            }, timeoutMs).unref?.()
-          ),
+          interrupted,
+          handle?.join() ?? (controller.signal.aborted
+            ? interrupted
+            : backend.delegateTask(prompt, undefined, { ...options, signal: controller.signal })),
         ]);
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
       }
-      return await Promise.race([
-        backend.delegateTask(prompt, undefined, options),
-        new Promise<string>((_resolve, reject) =>
-          setTimeout(
-            () => reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
-            timeoutMs
-          ).unref?.()
-        ),
-      ]);
     }
   );
 }

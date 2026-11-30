@@ -363,20 +363,40 @@ export function MissionIntelligence({
   const createTrackSeed = async (trackId: string, artifactId?: string) => {
     try {
       setTrackSeedTarget(trackId);
-      const res = await fetch(intelligenceUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'create_track_seed',
-          trackId,
-          artifactId,
-        }),
-      });
-      if (!res.ok) throw new Error('Track seed creation failed');
-      setActionResult(`${trackId}: seed ready`);
+      const submit = async (artifactId?: string, expectedProposalDigest?: string) => {
+        const response = await fetch(intelligenceUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'create_track_seed',
+            trackId,
+            artifactId,
+            expectedProposalDigest,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            expectedProposalDigest && response.status === 409
+              ? mt('chronos_phase_proposal_stale', 'The Phase changed. Review a new proposal.')
+              : mt('chronos_phase_proposal_failed', 'Could not prepare Phase work.')
+          );
+        }
+        return result;
+      };
+      const preview = await submit(artifactId);
+      if (preview.proposed_work_item && preview.proposal_digest) {
+        const { title, description } = preview.proposed_work_item;
+        const prompt = mt('chronos_phase_proposal_confirm', 'Add this work to the Phase?');
+        if (!window.confirm(`${prompt}\n\n${title}\n${description}`)) return;
+        await submit(preview.artifact_id, preview.proposal_digest);
+        setActionResult(`${mt('chronos_phase_proposal_added', 'Added to the Phase')} · ${title}`);
+      } else {
+        setActionResult(`${trackId}: seed ready`);
+      }
       await refreshData();
     } catch (err: any) {
-      setError(err.message || 'Track seed creation failed');
+      setError(err.message || mt('chronos_phase_proposal_failed', 'Could not prepare Phase work.'));
     } finally {
       setTrackSeedTarget(null);
     }

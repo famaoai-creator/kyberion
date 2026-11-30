@@ -1311,11 +1311,14 @@ export async function delegateStructured<T>(
 
   let lastError = '';
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    options.signal?.throwIfAborted();
     const raw = await backend.delegateTask(buildPrompt(attempt, lastError), options.context, {
+      ...(options.signal ? { signal: options.signal } : {}),
       ...(constrainedSampling.mode === 'native' && constrainedSampling.request
         ? { constrainedSampling: constrainedSampling.request }
         : {}),
     });
+    options.signal?.throwIfAborted();
     try {
       const parsed = parseStructuredJson(raw, 'delegateStructured');
       const validated = resolvedSchema.safeParse(parsed);

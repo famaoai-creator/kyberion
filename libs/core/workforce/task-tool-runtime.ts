@@ -6,7 +6,9 @@ import {
   type EventScope,
   type EventScopeInput,
 } from '../event/event-scope.js';
-import { getWorkItem, listActiveWorkLeases } from './work-coordination.js';
+import { assertProjectWorkCapacity } from './project-work-capacity.js';
+import { getWorkItem, listActiveWorkLeases, listWorkItems } from './work-coordination.js';
+import { assertVerifiedWorkDependenciesReady } from './work-dependency-evidence.js';
 import { coordinationNamespace } from './work-coordination-ledger.js';
 import { isWorkLeaseLive } from './work-item-lease.js';
 import type { WorkItem, WorkLease } from './work-coordination-types.js';
@@ -61,14 +63,15 @@ export interface TaskToolHandler {
   definition: ToolDefinition;
   /** Canonical capability op, not a model-selected permission. */
   op: string;
-  execute(input: Record<string, unknown>, binding: TaskToolBinding): Promise<unknown> | unknown;
+  execute(input: Record<string, unknown>, binding: TaskToolBinding, signal?: AbortSignal): Promise<unknown> | unknown;
 }
 export interface TaskToolRuntime {
   readonly binding: TaskToolBinding;
   readonly definitions: ToolDefinition[];
   assertCurrent(): void;
+  monitorDependencyValidity?: boolean;
   assertComplete?(): void;
-  execute(call: { name: string; arguments: Record<string, unknown> }): Promise<unknown>;
+  execute(call: { name: string; arguments: Record<string, unknown> }, signal?: AbortSignal): Promise<unknown>;
 }
 export interface TaskToolRuntimeOptions {
   actorId?: string;
@@ -77,6 +80,7 @@ export interface TaskToolRuntimeOptions {
   writeRoots?: string[];
   tools?: readonly TaskToolHandler[];
   assertCurrent?: () => void;
+  projectDeliveryCurrent?: (state: MissionState, taskId: string, sourcePaths: readonly string[]) => void;
   getItem?: (id: string) => WorkItem | null;
   leases?: () => WorkLease[];
   mission?: (missionId: string) => MissionState | null;
@@ -319,7 +323,8 @@ export function createRuntimeForTask(
       })
     )
       throw new Error('[TASK_TOOL_SCOPE_DENIED] WorkItem scope differs from runtime');
-    const lease = (options.leases ?? listActiveWorkLeases)().find(
+    const activeLeases = (options.leases ?? listActiveWorkLeases)();
+    const lease = activeLeases.find(
       (entry) =>
         entry.lease_id === leaseId &&
         entry.item_id === workItemId &&
@@ -347,6 +352,11 @@ export function createRuntimeForTask(
     const currentTask = tasks().find((entry) => entry.task_id === taskId);
     if (!currentTask || contractShape(currentTask) !== initialContract)
       throw new Error('[TASK_TOOL_SCOPE_DENIED] Task output contract changed; rebind the runtime');
+    if (options.projectDeliveryCurrent) options.projectDeliveryCurrent(state, taskId, sourcePaths);
+    else if (state.requires_factory_project_delivery)
+      throw new Error('[TASK_TOOL_BINDING] Factory Project delivery requires its authority verifier.');
+    assertVerifiedWorkDependenciesReady(item, getItem);
+    assertProjectWorkCapacity(item, listWorkItems, () => activeLeases);
   };
   assertCurrent();
   const read =
@@ -670,6 +680,7 @@ export function createRuntimeForTask(
     binding,
     definitions: [...handlers.values()].map((handler) => handler.definition),
     assertCurrent,
+    monitorDependencyValidity: true,
     assertComplete() {
       assertCurrent();
       if (!canEmitResult) return;
@@ -686,7 +697,8 @@ export function createRuntimeForTask(
           '[TASK_TOOL_OUTPUT_UNVERIFIED] Controller has not reflected task completion'
         );
     },
-    async execute(call) {
+    async execute(call, signal) {
+      signal?.throwIfAborted();
       assertCurrent();
       if (++calls > 64)
         throw new Error('[TASK_TOOL_BUDGET_EXCEEDED] Task tool call budget exhausted');
@@ -694,7 +706,8 @@ export function createRuntimeForTask(
       if (!handler) throw new Error(`[TASK_TOOL_DENIED] Tool is not granted: ${call.name}`);
       if (call.name === 'kyberion_task_write_source' || call.name === 'kyberion_task_run_pipeline')
         evidenceRecorded = false;
-      const result = await handler.execute(call.arguments, binding);
+      const result = await handler.execute(call.arguments, binding, signal);
+      signal?.throwIfAborted();
       assertCurrent();
       if (call.name === 'kyberion_task_write_source' && result && typeof result === 'object') {
         const proof = result as { path?: unknown; sha256?: unknown };
@@ -733,11 +746,13 @@ export async function runTaskToolLoop(
   if (!backend.generateWithTools)
     throw new Error('[TASK_TOOL_CAPABILITY_UNAVAILABLE] Backend cannot call tools');
   let lastText = '';
+  let activePipeline: Promise<unknown> | undefined;
   let pendingApproval: { code?: string; approvalRequestId?: string } | undefined;
   const checkedBackend: Pick<ReasoningBackend, 'generateWithTools'> = {
     async generateWithTools(prompt, tools, callOptions) {
       runtime.assertCurrent();
       const result = await backend.generateWithTools!(prompt, tools, callOptions);
+      runtime.assertCurrent();
       if (result.text) lastText = result.text;
       return result;
     },
@@ -764,10 +779,15 @@ export async function runTaskToolLoop(
       },
       ...(options.preStep ?? []),
     ],
-    executeTool: async (call) => {
+    executeTool: async (call, context) => {
       let value: unknown;
       try {
-        value = await runtime.execute({ name: call.name, arguments: call.input });
+        const operation = runtime.execute(
+          { name: call.name, arguments: call.input },
+          context.signal
+        );
+        if (call.name === 'kyberion_task_run_pipeline') activePipeline = operation;
+        value = await operation;
       } catch (error) {
         if (
           error &&
@@ -783,6 +803,8 @@ export async function runTaskToolLoop(
           };
         }
         throw error;
+      } finally {
+        if (call.name === 'kyberion_task_run_pipeline') activePipeline = undefined;
       }
       return {
         resultText: typeof value === 'string' ? value : JSON.stringify(value),
@@ -791,6 +813,10 @@ export async function runTaskToolLoop(
     },
     shouldStopAfterTurn: async (ctx) =>
       Boolean(pendingApproval) || Boolean(await options.shouldStopAfterTurn?.(ctx)),
+  }).finally(async () => {
+    // The goal driver can abandon its wait while the pipeline still owns effects.
+    // Keep the task boundary open until the execution and checkpoint settle.
+    await activePipeline?.catch(() => undefined);
   });
   runtime.assertCurrent();
   if (pendingApproval) throw pendingApproval;

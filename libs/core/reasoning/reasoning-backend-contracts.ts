@@ -420,6 +420,7 @@ export interface ReasoningCallOptions {
 export type ReasoningTextStream = AsyncIterable<string>;
 
 export interface StructuredDelegationOptions {
+  signal?: AbortSignal;
   context?: string;
   maxRetries?: number;
   /** Optional native constrained-sampling request. Validation remains the fallback. */

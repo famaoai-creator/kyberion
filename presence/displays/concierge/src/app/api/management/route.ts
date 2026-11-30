@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
       'name',
       'purpose',
       'summary',
+      'plan',
     ]);
     if (!parsed.ok || typeof parsed.body.tenant !== 'string')
       throw new SurfaceManagementError(
@@ -110,6 +111,7 @@ export async function POST(req: NextRequest) {
           version: result.version,
           replayed: result.replayed,
           ...(result.auditPending ? { auditPending: true } : {}),
+          ...(result.workRootPending ? { workRootPending: true } : {}),
         },
       },
       { headers: { 'Cache-Control': 'no-store' } }

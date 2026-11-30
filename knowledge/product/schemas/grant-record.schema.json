@@ -131,6 +131,43 @@
                 "maxLength": 2048
               }
             },
+            "project_delivery": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "organization_id",
+                "project_id",
+                "principal_id",
+                "allowed_paths",
+                "budget"
+              ],
+              "properties": {
+                "organization_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "project_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "principal_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "allowed_paths": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "phase_ids": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+                },
+                "budget": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["currency", "amount_minor"],
+                  "properties": {
+                    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+                    "amount_minor": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+                  }
+                }
+              }
+            },
             "service_allocation": {
               "type": "object",
               "additionalProperties": false,

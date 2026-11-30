@@ -1396,6 +1396,20 @@ export function safeExecResultAsync(
   status: number | null;
   error?: Error;
 }> {
+  assertNotShellScriptInvocation(command, args);
+  return runGovernedExecAsync(command, args, options);
+}
+
+function runGovernedExecAsync(
+  command: string,
+  args: string[] = [],
+  options: any = {}
+): Promise<{
+  stdout: string;
+  stderr: string;
+  status: number | null;
+  error?: Error;
+}> {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     cwd = process.cwd(),
@@ -1403,10 +1417,12 @@ export function safeExecResultAsync(
     maxOutputMB = 10,
     input,
     forceKillOnAbort = false,
+    signal,
   } = options;
-  assertNotShellScriptInvocation(command, args);
   assertSensitiveTextAllowed(`${command} ${args.join(' ')}`, 'execute');
   assertExecPolicy(command, args);
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const ownProcessGroup = Boolean(signal) && platformFacts.family === 'posix';
   return new Promise((resolve) => {
     // `input` (like safeExecResult's) is written to stdin and closed; without
     // it stdin stays ignored.
@@ -1415,6 +1431,7 @@ export function safeExecResultAsync(
       cwd,
       env: buildSafeExecEnv(env),
       shell: false,
+      ...(ownProcessGroup ? { detached: true } : {}),
       stdio: [withInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     if (withInput && child.stdin) {
@@ -1436,22 +1453,43 @@ export function safeExecResultAsync(
     }): void => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', cancel);
       resolve(result);
     };
-    const abort = (error: Error) => {
-      child.kill(forceKillOnAbort ? 'SIGKILL' : 'SIGTERM');
-      if (!forceKillOnAbort) return;
-      clearTimeout(timeout);
-      // Descendants can inherit these pipes and delay the close event.
+    const kill = (killSignal: 'SIGTERM' | 'SIGKILL') => {
+      if (ownProcessGroup && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, killSignal);
+          return;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+        }
+      }
+      child.kill(killSignal);
+    };
+    const closePipes = () => {
       child.stdin?.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
+    };
+    const abort = (error: Error) => {
+      kill(signal || forceKillOnAbort ? 'SIGKILL' : 'SIGTERM');
+      if (!signal && !forceKillOnAbort) return;
+      clearTimeout(timeout);
+      // Descendants can inherit these pipes and delay the close event.
+      closePipes();
+      if (signal) return; // A cancellable caller waits for child termination.
       finish({
         stdout: Buffer.concat(stdout).toString(),
         stderr: Buffer.concat(stderr).toString(),
         status: 1,
         error,
       });
+    };
+    const cancel = () => {
+      clearTimeout(timeout);
+      kill('SIGKILL');
+      closePipes();
     };
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -1469,6 +1507,7 @@ export function safeExecResultAsync(
       }
       target.push(chunk);
     };
+    signal?.addEventListener('abort', cancel, { once: true });
     child.stdout.on('data', (chunk: Buffer) => append(stdout, chunk));
     child.stderr.on('data', (chunk: Buffer) => append(stderr, chunk));
     child.on('error', (error) => {
@@ -1483,7 +1522,9 @@ export function safeExecResultAsync(
     child.on('close', (status) => {
       clearTimeout(timeout);
       const outputError = outputBytes > maxBytes;
-      const error = timedOut
+      const error = signal?.aborted
+        ? signal.reason
+        : timedOut
         ? new Error(`command timed out after ${timeoutMs}ms`)
         : outputError
           ? new Error(`command output exceeded ${maxOutputMB}MB`)
@@ -1612,6 +1653,30 @@ export function safeExecShellScriptResult(
       error: err,
     };
   }
+}
+
+/** Run an intentional shell script through the cancellable command transport. */
+export async function safeExecShellScriptResultAsync(
+  shell: SafeShell | UserLoginShell,
+  script: string,
+  options: SafeShellScriptOptions & { signal: AbortSignal }
+) {
+  const { argv, execOptions } = buildShellScriptArgv(shell, script, options);
+  const result = await runGovernedExecAsync(shell, argv, execOptions);
+  options.signal.throwIfAborted();
+  return result;
+}
+
+export async function safeExecShellScriptAsync(
+  shell: SafeShell | UserLoginShell,
+  script: string,
+  options: SafeShellScriptOptions & { signal: AbortSignal }
+): Promise<string> {
+  const result = await safeExecShellScriptResultAsync(shell, script, options);
+  if (result.error) throw result.error;
+  if (result.status !== 0)
+    throw new Error(result.stderr.trim() || `Shell script exited with status ${result.status}`);
+  return result.stdout;
 }
 
 /**

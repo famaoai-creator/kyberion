@@ -165,6 +165,24 @@ To see which objectives an organization's solution projects advance, ask
 organization status in the intended tenant, then use `pnpm project show
 <project-id> --json` to inspect one project and its tracks.
 
+## Submit and accept a Project deliverable
+
+Submit the registered artifact IDs and map each acceptance criterion to its
+evidence. Use the criterion text from the Project's Deliverable commitment.
+
+```sh
+pnpm project submit-deliverable PRJ-RELEASE --deliverable-id DEL-RELEASE \
+  --artifacts ART-REPORT,ART-CHECKS \
+  --evidence '{"Checks pass":["ART-CHECKS"]}' --json
+```
+
+Add `--phase-id` for a Phase commitment. Use `--mission-id` and, when applicable,
+`--task-id` for a submission produced in that execution scope. The designated
+accepting actor can open the submission in Concierge **Inbox**, compare the
+criteria with the submitted evidence, and accept it or request changes.
+Use `pnpm project show PRJ-RELEASE --json` to inspect any remaining dependency
+waits before starting the next WorkItem.
+
 ## Open and evaluate completed work
 
 Completed Mission and Track results offer feedback in the matching selected

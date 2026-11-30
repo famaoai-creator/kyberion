@@ -1,3 +1,4 @@
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from './continuous-work-plan.js';
 /** Governed collectors. Source observations cannot select actions or authority. */
 import * as path from 'node:path';
 import { dotStatePath } from '../dot/dot-state-paths.js';
@@ -176,7 +177,7 @@ export async function collectContinuousOperationsSources(
   options: ContinuousCollectionOptions,
   deps: ContinuousCollectionDeps = {}
 ): Promise<ContinuousSourceSnapshot[]> {
-  const config = parseContinuousOperationsConfig(input);
+  const config = parseContinuousOperationsConfig(input, READ_LEGACY_CONTINUOUS_WORK_PLAN);
   // Authorization precedes even disabled source reads and collector callbacks.
   (deps.authorize ?? assertContinuousOperationsCollectionAuthority)(config, options.charter);
   if (!config.enabled) return [];
