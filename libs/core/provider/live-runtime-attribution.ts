@@ -35,6 +35,8 @@
  * the leak guard is a Vitest globalSetup and loads it straight from source.
  */
 
+import { RUNTIME_STATE_PATHS } from '../foundation/runtime-state-roots.js';
+
 /** Shape checks shared by the file rules below. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,9 +55,8 @@ const SUPERVISOR_EVENTS_FILE =
   /^active\/shared\/observability\/mission-control\/agent-runtime-supervisor-events-[^/]*\.jsonl$/;
 const AUDIT_FILE = /^active\/shared\/logs\/audit\/[^/]+\.jsonl$/;
 const SESSION_LENGTH_FILE = /^active\/shared\/runtime\/session-length\/[^/]+\.json$/;
-const PROVIDER_CACHE_STORE = 'active/shared/runtime/provider-cache.json';
-const PROVIDER_CAPABILITY_REGISTRY_STORE =
-  'active/shared/runtime/provider-capability-registry.json';
+const PROVIDER_CACHE_STORE = RUNTIME_STATE_PATHS['provider.cache'];
+const PROVIDER_CAPABILITY_REGISTRY_STORE = RUNTIME_STATE_PATHS['provider.capabilityRegistry'];
 /** The supervisor daemon's heartbeat id — owner of the decision journal above. */
 const SUPERVISOR_DAEMON_ID = 'agent-runtime-supervisor-daemon';
 /**
@@ -64,8 +65,8 @@ const SUPERVISOR_DAEMON_ID = 'agent-runtime-supervisor-daemon';
  * decisions, not operator or mission events.
  */
 const BROKER_DECISION_ACTIONS = new Set(['provider_selection', 'reasoning_runtime_selection']);
-export const TRIGGER_DELIVERY_JOURNAL = 'active/shared/runtime/trigger-deliveries.jsonl';
-export const PIPELINE_SCHEDULES_STORE = 'active/shared/runtime/pipeline-schedules.json';
+export const TRIGGER_DELIVERY_JOURNAL = RUNTIME_STATE_PATHS['trigger.deliveryJournal'];
+export const PIPELINE_SCHEDULES_STORE = RUNTIME_STATE_PATHS['pipeline.scheduleRegistry'];
 
 const PROCESS_LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 const DELIVERY_STATUSES = new Set(['delivered', 'failed', 'rejected', 'duplicate']);
