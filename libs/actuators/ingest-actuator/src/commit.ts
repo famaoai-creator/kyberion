@@ -33,6 +33,7 @@
  * only code that opens that grant.
  */
 
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -599,6 +600,7 @@ export async function commitIngest(
             }
           : {}),
         content_sha256: contentSha256,
+        card_sha256: createHash('sha256').update(finalCard).digest('hex'),
         retrieved_at:
           String(input.source_meta?.retrieved_at || '').trim() ||
           frontmatterString(frontmatter, 'retrieved_at') ||

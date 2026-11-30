@@ -49,6 +49,8 @@ export interface IngestAssetRecord {
   source_url?: string;
   source_version?: string;
   content_sha256: string;
+  /** Digest of the exact scrubbed card landed by the commit ceremony. */
+  card_sha256?: string;
   retrieved_at: string;
   ingested_at: string;
   /** Who performed the ingest ceremony (KYBERION_BASE_ROLE / MISSION_ROLE). */
@@ -163,6 +165,9 @@ function assertAssetRecord(record: IngestAssetRecord): void {
   if (!SHA256_RE.test(String(record.content_sha256 || ''))) {
     problems.push('content_sha256 must be a sha256 hex digest');
   }
+  if (record.card_sha256 !== undefined && !SHA256_RE.test(record.card_sha256)) {
+    problems.push('card_sha256 must be a sha256 hex digest');
+  }
   if (!String(record.retrieved_at || '').trim()) problems.push('retrieved_at is required');
   if (!String(record.ingested_at || '').trim()) problems.push('ingested_at is required');
   if (!String(record.ingested_by || '').trim()) problems.push('ingested_by is required');
@@ -211,6 +216,9 @@ export function normalizeIngestAssetRecord(
   const sourceSystem = requiredString(value.source_system);
   const sourceId = requiredString(value.source_id);
   const contentSha256 = requiredString(value.content_sha256);
+  const cardSha256 = value.card_sha256;
+  if (cardSha256 !== undefined && (typeof cardSha256 !== 'string' || !SHA256_RE.test(cardSha256)))
+    return null;
   const retrievedAt = requiredString(value.retrieved_at);
   const ingestedAt = requiredString(value.ingested_at);
   const ingestedBy = requiredString(value.ingested_by);
@@ -269,6 +277,7 @@ export function normalizeIngestAssetRecord(
       ? {}
       : { source_version: optionalString(value.source_version) }),
     content_sha256: contentSha256,
+    ...(typeof cardSha256 === 'string' ? { card_sha256: cardSha256 } : {}),
     retrieved_at: retrievedAt,
     ingested_at: ingestedAt,
     ingested_by: ingestedBy,

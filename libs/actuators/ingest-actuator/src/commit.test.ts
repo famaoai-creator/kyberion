@@ -6,6 +6,7 @@
 // a SUPERSEDE (same target_path, version 2, supersedes ref, dedup registry
 // consistent). Hermetic: tenant profile + ledger + landing root live under a
 // fixture rootDir in active/shared/tmp via the path_options seam.
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -296,7 +297,9 @@ describe('ingest:commit ceremony + supersede E2E (DA-05 acceptance 3)', () => {
     expect(result.provenance_ref).toBe(`asset:${assetId}@v1`);
     const landed = path.join(fixtureRoot, 'knowledge/confidential/acme-corp/reports/q1.md');
     expect(safeExistsSync(landed)).toBe(true);
-    expect(String(safeReadFile(landed, { encoding: 'utf8' }))).toContain('Version one body.');
+    const landedCard = String(safeReadFile(landed, { encoding: 'utf8' }));
+    expect(landedCard).toContain('Version one body.');
+    expect(result.asset?.card_sha256).toBe(createHash('sha256').update(landedCard).digest('hex'));
   });
 
   it('exact re-ingest is a duplicate: no write, no new ledger record', async () => {

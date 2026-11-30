@@ -92,3 +92,5 @@ Trusted callers can use `openDomainOntology(scope, fragments).neighborhood(subje
 ### Authorized extraction into candidate drafts
 
 The Wisdom TypeScript adapter `runOntologyCandidateExtraction` accepts exact source bytes and a visible, trusted owner evidence fragment whose revision is the SHA-256 of those bytes. It requires an active confidential work envelope, scrubs the source before reasoning, and sends it in a framed local-only reasoning payload. Each suggested assertion must quote the scrubbed source. Ingest supplies the citation from the trusted fragment and validates endpoints before saving an immutable candidate draft. The adapter returns a candidate revision for the existing draft reader and evaluation path.
+
+The ingest asset ledger records the digest of each newly landed scrubbed card in `card_sha256`. This is distinct from `content_sha256`, which identifies the original source for deduplication. Older ledger rows may omit the landed-card digest.
