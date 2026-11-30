@@ -782,6 +782,29 @@ async function opApply(
   if (forwarded) return forwarded;
 
   const handlers: Record<string, () => Promise<any>> = {
+    ontology_candidate_extract: async () => {
+      const { runIngestedOntologyCandidateExtraction } =
+        await import('./reasoning/reasoning-ops.js');
+      const assetId = resolveVars(params.asset_id, ctx);
+      const version = resolveVars(params.version, ctx);
+      if (
+        typeof assetId !== 'string' ||
+        !/^ing-[a-f0-9]{16}$/u.test(assetId) ||
+        (typeof version !== 'string' && typeof version !== 'number') ||
+        !/^[1-9][0-9]*$/u.test(String(version)) ||
+        !Number.isSafeInteger(Number(version))
+      ) {
+        throw new Error(
+          '[INVALID_PARAMS] ontology_candidate_extract requires an asset ID and positive version'
+        );
+      }
+      const result = await runIngestedOntologyCandidateExtraction({
+        assetId,
+        version: Number(version),
+      });
+      return { ...ctx, [params.export_as || 'ontology_candidate']: result };
+    },
+
     knowledge_inject: async () => {
       await runWithOperationRetry('knowledge_inject', async () => {
         const kPath = resolveVars(params.knowledge_path, ctx);

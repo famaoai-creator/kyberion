@@ -557,8 +557,8 @@
       "path": "libs/actuators/wisdom-actuator",
       "d": "Knowledge-tier search, injection, import/export, and decision-support operations",
       "s": "implemented",
-      "version": "2.1.0",
-      "capability_count": 81,
+      "version": "2.2.0",
+      "capability_count": 82,
       "ops": [
         "a2a_fanout",
         "a2a_roleplay",
@@ -610,6 +610,7 @@
         "knowledge_search",
         "knowledge_validation_sweep",
         "log",
+        "ontology_candidate_extract",
         "peer_advice",
         "perspective_fanout",
         "pptx_diff",

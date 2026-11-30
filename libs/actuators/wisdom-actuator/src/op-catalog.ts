@@ -10,6 +10,22 @@ import { withCatalogInputContract } from '@agent/core/actuator/actuator-sdk';
 import type { PipelineStepType } from '@agent/core/actuator/actuator-op-registry';
 import type { ActuatorOpDescription } from '@agent/core/actuator/actuator-sdk';
 
+const ONTOLOGY_EXTRACT_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    asset_id: { type: 'string', minLength: 1 },
+    version: {
+      anyOf: [
+        { type: 'integer', minimum: 1 },
+        { type: 'string', minLength: 1 },
+      ],
+    },
+    export_as: { type: 'string', minLength: 1 },
+  },
+  required: ['asset_id', 'version'],
+  additionalProperties: false,
+};
+
 const WISDOM_INPUT_SCHEMA = {
   type: 'object',
   properties: {
@@ -224,6 +240,7 @@ export const WISDOM_ACTUATOR_TRANSFORM_OPS = [
 
 export const WISDOM_ACTUATOR_APPLY_OPS = [
   'document_review',
+  'ontology_candidate_extract',
   'a2a_fanout',
   'perspective_fanout',
   'a2a_roleplay',
@@ -345,6 +362,7 @@ const ENSEMBLE_OPS = new Set([
 
 const SINGLE_REASONING_OPS = new Set([
   'document_review',
+  'ontology_candidate_extract',
   'reasoning',
   'peer_advice',
   'synthesize_counterparty_persona',
@@ -417,15 +435,19 @@ function toSpec(op: string, kind: PipelineStepType) {
     kind,
     owner: forwardTo?.actuator || 'wisdom',
     input_schema:
-      op === 'document_review'
-        ? DOCUMENT_REVIEW_INPUT_SCHEMA
-        : WISDOM_REQUIRED_INPUTS[op]
-          ? { ...WISDOM_INPUT_SCHEMA, required: WISDOM_REQUIRED_INPUTS[op] }
-          : WISDOM_INPUT_SCHEMA,
+      op === 'ontology_candidate_extract'
+        ? ONTOLOGY_EXTRACT_INPUT_SCHEMA
+        : op === 'document_review'
+          ? DOCUMENT_REVIEW_INPUT_SCHEMA
+          : WISDOM_REQUIRED_INPUTS[op]
+            ? { ...WISDOM_INPUT_SCHEMA, required: WISDOM_REQUIRED_INPUTS[op] }
+            : WISDOM_INPUT_SCHEMA,
     examples:
-      op === 'document_review'
-        ? [{ target: 'docs/GLOSSARY.md', preset: 'comprehension', export_as: 'document_review' }]
-        : [{ export_as: 'result' }],
+      op === 'ontology_candidate_extract'
+        ? [{ asset_id: '{{commit.asset.asset_id}}', version: '{{commit.asset.version}}' }]
+        : op === 'document_review'
+          ? [{ target: 'docs/GLOSSARY.md', preset: 'comprehension', export_as: 'document_review' }]
+          : [{ export_as: 'result' }],
     idempotency: IDEMPOTENCY_BY_OP[op] || 'non_idempotent',
     execution_kind: executionKind,
     ...(canonicalOp ? { canonical_op: canonicalOp, deprecated: true } : {}),

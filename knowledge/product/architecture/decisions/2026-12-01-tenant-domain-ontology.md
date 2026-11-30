@@ -96,3 +96,17 @@ The Wisdom TypeScript adapter `runOntologyCandidateExtraction` accepts exact sou
 The ingest asset ledger records the digest of each newly landed scrubbed card in `card_sha256`. This is distinct from `content_sha256`, which identifies the original source for deduplication. Older ledger rows may omit the landed-card digest.
 
 After a successful ingest, an authorized caller can pass the returned asset ID and version to `runIngestedOntologyCandidateExtraction({ assetId, version })`. Wisdom reopens the latest ledger entry under the active tenant and work scope and verifies the current landed bytes. Successful extraction cites the asset's versioned provenance reference and card digest. A superseded version, inaccessible card or mismatched digest cannot start extraction.
+
+A confidential ADF can run `wisdom:ontology_candidate_extract` after a successful `ingest:commit`. Guard the step with `commit.committed == true` to skip duplicate landings. Set `asset_id` and `version` to the corresponding output fields. The result in `ontology_candidate` contains the draft revision. Scheduled incremental sync retains its existing source-discovery behavior.
+
+```json
+{
+  "role": "sink",
+  "op": "wisdom:ontology_candidate_extract",
+  "params": {
+    "asset_id": "{{commit.asset.asset_id}}",
+    "version": "{{commit.asset.version}}",
+    "export_as": "ontology_candidate"
+  }
+}
+```

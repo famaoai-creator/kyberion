@@ -140,6 +140,7 @@ export type PipelineStep =
         | 'knowledge_import'
         | 'knowledge_inject'
         | 'log'
+        | 'ontology_candidate_extract'
         | 'peer_advice'
         | 'pptx_diff'
         | 'propose_tool_calls'

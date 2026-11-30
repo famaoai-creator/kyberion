@@ -12,6 +12,14 @@ vi.mock('@agent/core/knowledge-index', async (importOriginal) => ({
   queryKnowledgeByConcept: index.queryKnowledgeByConcept,
 }));
 
+const extractCandidate = vi.hoisted(() =>
+  vi.fn(async () => ({ status: 'candidate', revision: 'a'.repeat(64) }))
+);
+vi.mock('./reasoning/reasoning-ops.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./reasoning/reasoning-ops.js')>()),
+  runIngestedOntologyCandidateExtraction: extractCandidate,
+}));
+
 import { handleAction } from './index.js';
 
 afterEach(() => {
@@ -121,4 +129,25 @@ describe('knowledge_search containment scope', () => {
       },
     });
   });
+});
+
+it('dispatches the ingest asset reference through the Wisdom pipeline operation', async () => {
+  const asset = { asset_id: 'ing-' + 'b'.repeat(16), version: 2 };
+  const result = await handleAction({
+    action: 'pipeline',
+    steps: [
+      {
+        type: 'apply',
+        op: 'ontology_candidate_extract',
+        params: { asset_id: '{{commit.asset.asset_id}}', version: '{{commit.asset.version}}' },
+      },
+    ],
+    context: { commit: { asset } },
+  });
+  expect(result.status).toBe('succeeded');
+  expect(extractCandidate).toHaveBeenCalledWith({
+    assetId: asset.asset_id,
+    version: asset.version,
+  });
+  expect(result.context.ontology_candidate).toMatchObject({ status: 'candidate' });
 });
