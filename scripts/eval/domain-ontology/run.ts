@@ -1,17 +1,14 @@
 import { evaluateProcurementCandidate } from './candidate.js';
 import { ontologyCandidateJsonSchema } from '@agent/core/knowledge';
+import { createStandardYargs } from '@agent/core/cli-utils';
 import { createLogger } from '@agent/core/logger';
+import { defineScript, isDirectScript, stripSharedScriptFlags } from '../../lib/harness.js';
 import { measureDecisionKnowledge } from './decisions.js';
 import { measureProcurementPilot } from './procurement.js';
 
 const logger = createLogger('domain-ontology-eval');
-if (process.argv.includes('--candidate-schema')) {
-  process.stdout.write(JSON.stringify(ontologyCandidateJsonSchema(), null, 2) + '\n');
-} else {
-  run();
-}
 
-function run() {
+function run(): void {
   const report = measureProcurementPilot();
   const candidate = evaluateProcurementCandidate();
   logger.info(
@@ -31,3 +28,29 @@ function run() {
     process.exitCode = 1;
   }
 }
+
+export const runDomainOntologyEval = defineScript({
+  name: 'eval:domain-ontology',
+  flags: [],
+  async run({ argv }) {
+    const options = await createStandardYargs([
+      'node',
+      'domain-ontology-eval',
+      ...stripSharedScriptFlags(argv),
+    ])
+      .option('candidate-schema', {
+        type: 'boolean',
+        default: false,
+        describe: 'Print the ontology candidate JSON Schema and exit',
+      })
+      .parseSync();
+    if (options['candidate-schema']) {
+      process.stdout.write(JSON.stringify(ontologyCandidateJsonSchema(), null, 2) + '\n');
+      return;
+    }
+    run();
+  },
+});
+
+if (isDirectScript(import.meta.url, 'run.ts') || isDirectScript(import.meta.url, 'run.js'))
+  void runDomainOntologyEval();
