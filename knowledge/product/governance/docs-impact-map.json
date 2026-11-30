@@ -252,6 +252,11 @@
       "change": "scripts/lib/ci/ci-failure-triage.ts",
       "docs": ["knowledge/product/governance/operations-hygiene-runbook.md"],
       "note": "the triage classifier's failure classes and evidence shape are described by runbook section 1 (CI failure triage)"
+    },
+    {
+      "change": "scripts/check/check_fetch_boundary.ts",
+      "docs": ["knowledge/product/governance/kyberion-development-practices.md"],
+      "note": "fetch-boundary gate declaration surface is the ceremony row in the practices doc; allowlist reason classes ride with that row"
     }
   ],
   "ignore": [

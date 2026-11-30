@@ -1,0 +1,187 @@
+{
+  "documentation_only": true,
+  "version": 1,
+  "note": "Files allowed to call raw fetch() or bind the global fetch — every other outbound call must route through secureFetch/runExternalOperation. reason must be one of: provider-transport, channel-transport, local-runtime, configured-endpoint, operation-target, external-flow, check-probe, boundary-harness.",
+  "entries": [
+    {
+      "file": "libs/actuators/browser-actuator/src/browser-automation-runtime-lightpanda.ts",
+      "reason": "local-runtime",
+      "note": "Lightpanda local browser runtime control endpoint"
+    },
+    {
+      "file": "libs/actuators/network-actuator/src/network-pipeline-helpers.ts",
+      "reason": "operation-target",
+      "note": "The network op’s declared purpose is the request itself; admission happens on the op contract"
+    },
+    {
+      "file": "libs/actuators/search-actuator/src/rustxng-client.ts",
+      "reason": "configured-endpoint",
+      "note": "SearXNG base URL is operator-configured (local or hosted)"
+    },
+    {
+      "file": "libs/actuators/search-actuator/src/search-helpers.ts",
+      "reason": "configured-endpoint",
+      "note": "Search backend endpoint resolution follows the configured provider"
+    },
+    {
+      "file": "libs/core/analysis/trace.ts",
+      "reason": "configured-endpoint",
+      "note": "OTLP-style trace export to an operator-configured endpoint"
+    },
+    {
+      "file": "libs/core/governance/audit-forwarder.ts",
+      "reason": "configured-endpoint",
+      "note": "Forwards the audit chain to the operator-configured forward URL"
+    },
+    {
+      "file": "libs/core/governance/cloudflare-os-control-plane.ts",
+      "reason": "boundary-harness",
+      "note": "withNetworkEgressGuard installs the fetch interceptor for confined runs; the binding is the guard itself, not a transport call"
+    },
+    {
+      "file": "libs/core/ingress/public-ingress-service.ts",
+      "reason": "configured-endpoint",
+      "note": "Ingress provider webhook/source URL is declared in the provider descriptor"
+    },
+    {
+      "file": "libs/core/integrations/bluebubbles-adapter.ts",
+      "reason": "configured-endpoint",
+      "note": "BlueBubbles server base URL is operator-configured; the fetch implementation is injectable for tests"
+    },
+    {
+      "file": "libs/core/mesh/peer-messaging.ts",
+      "reason": "configured-endpoint",
+      "note": "Tenant peer base URLs are brokered and tenant-scoped"
+    },
+    {
+      "file": "libs/core/provider/gemini-api-backend.ts",
+      "reason": "provider-transport",
+      "note": "Gemini API transport; governance at the reasoning broker layer"
+    },
+    {
+      "file": "libs/core/provider/grok-api-backend.ts",
+      "reason": "provider-transport",
+      "note": "Grok API transport; governance at the reasoning broker layer"
+    },
+    {
+      "file": "libs/core/provider/openai-compatible-backend.ts",
+      "reason": "provider-transport",
+      "note": "OpenAI-compatible API transport; governance at the reasoning broker layer"
+    },
+    {
+      "file": "libs/core/provider/openrouter-backend.ts",
+      "reason": "provider-transport",
+      "note": "OpenRouter API transport; governance at the reasoning broker layer"
+    },
+    {
+      "file": "libs/core/provider/windows-local-assist-bridge.ts",
+      "reason": "local-runtime",
+      "note": "Windows local assist loopback bridge"
+    },
+    {
+      "file": "libs/core/surface/a2ui.ts",
+      "reason": "local-runtime",
+      "note": "A2UI surface dispatch on the local surface runtime"
+    },
+    {
+      "file": "libs/core/surface/control-plane-client.ts",
+      "reason": "local-runtime",
+      "note": "Control-plane loopback client"
+    },
+    {
+      "file": "libs/core/surface/presence-bridge.ts",
+      "reason": "local-runtime",
+      "note": "Presence bridge loopback endpoint"
+    },
+    {
+      "file": "libs/core/surface/surface-runtime.ts",
+      "reason": "local-runtime",
+      "note": "Surface runtime probe/dispatch on loopback"
+    },
+    {
+      "file": "libs/core/voice/speech-cpp-client.ts",
+      "reason": "local-runtime",
+      "note": "Local speech engine client"
+    },
+    {
+      "file": "libs/shared-media/src/image-generation/providers/llm-api.ts",
+      "reason": "provider-transport",
+      "note": "LLM image-generation API transport; governance at the media router"
+    },
+    {
+      "file": "libs/shared-mobile/src/mirror-session.ts",
+      "reason": "local-runtime",
+      "note": "Mobile mirror session on loopback"
+    },
+    {
+      "file": "libs/shared-voice/src/voice-hub-playback.ts",
+      "reason": "local-runtime",
+      "note": "Voice-hub playback loopback client"
+    },
+    {
+      "file": "satellites/discord-bridge/src/index.ts",
+      "reason": "channel-transport",
+      "note": "Discord platform API client inside the satellite bridge"
+    },
+    {
+      "file": "satellites/telegram-bridge/src/index.ts",
+      "reason": "channel-transport",
+      "note": "Telegram Bot API client inside the satellite bridge"
+    },
+    {
+      "file": "satellites/telegram-bridge/src/polling.ts",
+      "reason": "channel-transport",
+      "note": "Telegram getUpdates long-poll client"
+    },
+    {
+      "file": "satellites/voice-hub/server.ts",
+      "reason": "local-runtime",
+      "note": "Voice-hub loopback server calls"
+    },
+    {
+      "file": "satellites/voice-hub/voice-stt-transcribe.ts",
+      "reason": "local-runtime",
+      "note": "Local STT service calls"
+    },
+    {
+      "file": "scripts/check/check_chronos_dom_contrast.ts",
+      "reason": "check-probe",
+      "note": "Probes the local Chronos surface for DOM contrast"
+    },
+    {
+      "file": "scripts/check/check_chronos_perf_baseline.ts",
+      "reason": "check-probe",
+      "note": "Probes the local Chronos surface for perf baselines"
+    },
+    {
+      "file": "scripts/check/check_plugin_views_e2e.ts",
+      "reason": "check-probe",
+      "note": "E2E probe against the local plugin view surface"
+    },
+    {
+      "file": "scripts/inspect_browser_page.ts",
+      "reason": "operation-target",
+      "note": "kyberion browser inspect --mode fetch — the declared operation’s purpose is the request itself"
+    },
+    {
+      "file": "scripts/presence/demo_presence_timeline.ts",
+      "reason": "check-probe",
+      "note": "Demo script against the local presence surface"
+    },
+    {
+      "file": "scripts/presence/demo_voice_hub_ingest.ts",
+      "reason": "check-probe",
+      "note": "Demo ingest against the local voice hub"
+    },
+    {
+      "file": "scripts/run_realtime_voice_conversation.ts",
+      "reason": "local-runtime",
+      "note": "Realtime voice loop on loopback"
+    },
+    {
+      "file": "scripts/setup/setup_oauth.ts",
+      "reason": "external-flow",
+      "note": "User-initiated OAuth device/browser flow against the provider"
+    }
+  ]
+}
