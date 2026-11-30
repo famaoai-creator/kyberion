@@ -533,6 +533,19 @@ describe('ontology draft artifacts', () => {
           });
           writeCard(text);
           await appendAssetRecord(tenant, ingestAsset);
+          const extract = () =>
+            evaluation.extractIngestedOntologyDraft(
+              { assetId: ingestAsset.asset_id, version: ingestAsset.version },
+              async () => ({
+                concepts: [{ ...terms[0], quote: 'Exact published bytes.' }],
+                assertions: [],
+              })
+            );
+          const first = await extract();
+          expect(await extract()).toEqual(first);
+          expect(
+            evaluation.loadOntologyDraft(first.revision)?.concepts[0].provenance?.[0]
+          ).toMatchObject({ recorded_at: ingestAsset.ingested_at });
         }
         const { revision } = evaluation.saveOntologyDraft(draft);
         const { ref } = evaluation.requestOntologyRatification(revision, requester);

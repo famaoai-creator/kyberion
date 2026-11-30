@@ -378,6 +378,7 @@ describe('ingest-asset-ledger (DA-05)', () => {
       text,
       digest: card_sha256,
       sourceRef: assetProvenanceRef(record),
+      ingestedAt: record.ingested_at,
     });
     await expect(
       readIngestedCardRevision({ ...scope, project_id: 'project-b' }, input, options)

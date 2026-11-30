@@ -53,7 +53,7 @@ type OntologyEntry =
   | ({ kind: 'concept' } & OntologyConceptDefinition)
   | ({ kind: 'relation_type' } & OntologyRelationDefinition)
   | { kind: 'record'; concept: ConceptRef; recordRef: string }
-  | { kind: 'evidence'; revision: string }
+  | { kind: 'evidence'; revision: string; recordedAt?: string }
   | {
       kind: 'assertion';
       state: 'candidate' | 'ratified';

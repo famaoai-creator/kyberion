@@ -429,7 +429,7 @@ export async function readIngestedCardRevision(
   scope: ContextSecurityScope,
   input: { assetId: string; version: number },
   options: IngestLedgerPathOptions = {}
-): Promise<{ text: string; sourceRef: string; digest: string }> {
+): Promise<{ text: string; sourceRef: string; digest: string; ingestedAt: string }> {
   const tenant = scope.tenant_slug;
   const unavailable = () => new Error('[ONTOLOGY_EVIDENCE] Ingested card revision is unavailable');
   if (
@@ -487,7 +487,12 @@ export async function readIngestedCardRevision(
   if (!stat.isFile() || stat.size > 128_000) throw unavailable();
   const text = safeReadFile(file, { encoding: 'utf8' }).toString();
   if (createHash('sha256').update(text).digest('hex') !== active.card_sha256) throw unavailable();
-  return { text, sourceRef: assetProvenanceRef(active), digest: active.card_sha256 };
+  return {
+    text,
+    sourceRef: assetProvenanceRef(active),
+    digest: active.card_sha256,
+    ingestedAt: active.ingested_at,
+  };
 }
 
 /** One current-source observation supplied by the caller for staleness comparison. */

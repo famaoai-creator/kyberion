@@ -695,7 +695,7 @@ export async function extractOntologyDraft(
   )
     throw new Error('[ONTOLOGY_PII] Proposal failed the PII gate');
   const { revision } = source.content;
-  const recordedAt = new Date().toISOString();
+  const recordedAt = source.content.recordedAt ?? new Date().toISOString();
   const cite = (quote: string): OntologyProvenance => {
     const offset = cleaned.scrubbed_text.indexOf(quote);
     if (offset < 0)
@@ -777,7 +777,11 @@ export async function extractIngestedOntologyDraft(
           source_ref: source.sourceRef,
           source_tier: tier,
           tenant_slug: context.tenant_slug,
-          content: { kind: 'evidence', revision: source.digest },
+          content: {
+            kind: 'evidence',
+            revision: source.digest,
+            recordedAt: source.ingestedAt,
+          },
         },
       ],
     },
