@@ -65,6 +65,8 @@ node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts
 node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --candidate-schema
 ```
 
+Candidate relation shapes can set `datatype` to `concept` or `record` to constrain the endpoint representation. The evaluator reports the expected and observed kinds alongside the existing range and cardinality checks. Older revisions can omit the field.
+
 ### Immutable draft revisions
 
 Under an active confidential mission scope, use the existing scoped artifact store to save internal candidate state. The revision includes the validated JSON and the complete work scope. An identical save returns the same revision. Loading requires its artifact index entry and recomputes the revision. The same identifier is unavailable in another task, session or tenant.

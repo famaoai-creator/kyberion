@@ -73,6 +73,29 @@ describe('ontology candidate preview', () => {
     ]);
   });
 
+  it('checks the endpoint datatype independently of its referenced concept', () => {
+    const draft = structuredClone(candidateBundle);
+    const shape = draft.shapes[0];
+    draft.shapes = [
+      { ...shape, id: 'concept-endpoint', datatype: 'concept' },
+      { ...shape, id: 'record-endpoint', datatype: 'record' },
+    ];
+    expect(evaluateProcurementCandidate(draft).diagnostics).toEqual([
+      expect.objectContaining({
+        id: 'record-endpoint',
+        why: 'object datatype mismatch',
+        evidence: expect.objectContaining({ datatype: 'record', observedDatatypes: ['concept'] }),
+      }),
+    ]);
+
+    expect(() =>
+      evaluateProcurementCandidate({
+        ...draft,
+        shapes: [{ ...shape, datatype: 'string' }],
+      } as never)
+    ).toThrow();
+  });
+
   it('reports minimum, maximum and object type violations, and fails a stale citation', () => {
     const draft = structuredClone(candidateBundle);
     const shape = draft.shapes[0];

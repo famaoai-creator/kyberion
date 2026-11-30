@@ -90,7 +90,7 @@ assertion:                                        関係 1 本
 
 shape:                                            制約
   target:        concept id
-  rules:         [{ path: relation_type id, min, max, datatype }]
+  rules:         [{ path: relation_type id, min, max, datatype }] # datatype: concept | record
 
 competency_question:
   id, question, structured_query, fixture_revision
@@ -156,7 +156,7 @@ relations:
 
 [ADR と再現手順](../../../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md)に、共通概念参照・可視性・履歴・出典の契約を記録した。現行 Ledger を使った Decision と、現行契約の合成 Approval で 12/12、発注の合成データで 8/8 の CQ が期待どおり。権限外の断片を追加しても各ケースで結果は同じだった。Decision・Approval の出典を求める 7 問では、現行検索の先頭出典は 6/7 一致した。構造化照会の結果と文書順位は別の指標として扱う。
 
-ON-01〜03 と ON-06 のうち、候補 JSON の厳格な検証、認可済みスコープ内での手入力候補の試算、CQ の完全一致と未使用語彙の報告、関係の最小・最大多重度と型の診断を実装した。JSON Schema は検証と同じ定義から出力できる。候補は認可済みの作業スコープ内で不変の版として保存・再読込できる。データ型制約と承認による確定は後続とする。
+ON-01〜03 と ON-06 のうち、候補 JSON の厳格な検証、認可済みスコープ内での手入力候補の試算、CQ の完全一致と未使用語彙の報告、関係の最小・最大多重度と型の診断を実装した。JSON Schema は検証と同じ定義から出力できる。候補は認可済みの作業スコープ内で不変の版として保存・再読込できる。shape の任意の `datatype` では端点の種類（`concept` / `record`）を検証する。承認による確定は後続とする。
 
 ### ナレッジカード接続
 

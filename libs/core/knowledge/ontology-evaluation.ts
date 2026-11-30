@@ -86,6 +86,7 @@ const bundle = z.strictObject({
         id: slug,
         query,
         range: ref,
+        datatype: z.enum(['concept', 'record']).optional(),
         min: z.number().int().min(0).max(1000),
         max: z.number().int().min(0).max(1000),
       })
@@ -116,6 +117,7 @@ export interface OntologyCandidateBundle {
     id: string;
     query: CompetencyQuery;
     range: ConceptRef;
+    datatype?: OntologySubject['kind'];
     min: number;
     max: number;
   }>;
@@ -267,13 +269,29 @@ export function evaluateOntologyCandidate(
       ...(matches.some(({ object }) => !isDeepStrictEqual(object.concept, shape.range))
         ? ['object type mismatch']
         : []),
+      ...(shape.datatype && matches.some(({ object }) => object.kind !== shape.datatype)
+        ? ['object datatype mismatch']
+        : []),
     ];
     return why.map((reason) => ({
       id: shape.id,
       what: 'Relation shape failed',
       why: reason,
-      next: 'Review the candidate assertions and their cited evidence',
-      evidence: { count, min: shape.min, max: shape.max },
+      next:
+        reason === 'object datatype mismatch'
+          ? 'Use an endpoint of the expected kind and verify its source evidence'
+          : 'Review the candidate assertions and their cited evidence',
+      evidence: {
+        count,
+        min: shape.min,
+        max: shape.max,
+        ...(reason === 'object datatype mismatch'
+          ? {
+              datatype: shape.datatype,
+              observedDatatypes: [...new Set(matches.map(({ object }) => object.kind))].sort(),
+            }
+          : {}),
+      },
     }));
   });
   return {
