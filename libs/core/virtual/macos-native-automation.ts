@@ -290,18 +290,22 @@ export function performMacOSMouseOperation(operation: MouseOperation): void {
 }
 export function listMacOSAXWindows(appName: string): string[] {
   if (!isMacOS() || !appName.trim() || appName.length > 256 || appName.includes('\0')) return [];
+  let response: Record<string, unknown>;
   try {
-    const value = run('windows', { application: appName }).windows;
-    if (
-      !Array.isArray(value) ||
-      value.length > 1000 ||
-      !value.every((entry) => typeof entry === 'string')
-    )
-      throw new Error('native_response_invalid');
-    return value;
+    response = run('windows', { application: appName });
   } catch {
     throw new Error('macos_windows_unavailable');
   }
+  if (response.error === 'window_target_ambiguous') throw new Error(response.error);
+  const value = response.windows;
+  if (
+    !Array.isArray(value) ||
+    value.length > 1000 ||
+    !value.every((entry) => typeof entry === 'string')
+  ) {
+    throw new Error('macos_windows_unavailable');
+  }
+  return value;
 }
 export function getMacOSFocusedInput(): FocusedInputState {
   if (!isMacOS()) return emptyInput();

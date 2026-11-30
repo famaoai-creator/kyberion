@@ -190,6 +190,21 @@ export function renderCaptureResult(result: CaptureResult, asJson: boolean): str
   return lines.join('\n');
 }
 
+function escapeWindowControls(text: string, escapeAscii: boolean): string {
+  return Array.from(text, (character) => {
+    const code = character.codePointAt(0)!;
+    const unsafe =
+      (escapeAscii && code < 32) ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x061c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069);
+    return unsafe ? '\\u' + code.toString(16).padStart(4, '0') : character;
+  }).join('');
+}
+
 async function listCaptureWindows(
   application: string,
   json: boolean,
@@ -206,6 +221,13 @@ async function listCaptureWindows(
     !Array.isArray(windows) ||
     !windows.every((title) => typeof title === 'string')
   ) {
+    const step = Array.isArray(result.results) ? result.results.find(isRecord) : undefined;
+    if (step?.error === 'window_target_ambiguous') {
+      throw new ScriptExitError(
+        1,
+        '[capture] App name is ambiguous. Use its bundle ID with --app.'
+      );
+    }
     throw new ScriptExitError(
       1,
       '[capture] Cannot list app windows. Check the app name and macOS Accessibility access.'
@@ -214,9 +236,9 @@ async function listCaptureWindows(
   const titles = windows.filter((title) => title.trim());
   print(
     json
-      ? JSON.stringify({ application, windows: titles }, null, 2)
+      ? escapeWindowControls(JSON.stringify({ application, windows: titles }, null, 2), false)
       : titles.length
-        ? titles.join('\n')
+        ? titles.map((title) => escapeWindowControls(title, true)).join('\n')
         : 'No window titles reported for the requested app.'
   );
 }

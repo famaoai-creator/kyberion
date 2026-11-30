@@ -212,6 +212,22 @@ describe('pnpm kyberion capture', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
+  it('escapes terminal controls in window titles and preserves exact JSON values', async () => {
+    const title = 'Reports\n\u001b[2J\u009b';
+    const args = ['--window', '--app', 'Finder', '--list-windows'];
+    const deps = {
+      async capture() {
+        return { status: 'succeeded', context: { window_list: [title] } };
+      },
+    };
+    const output: string[] = [];
+    await runCaptureCommand(args, (line) => output.push(line), deps);
+    await runCaptureCommand([...args, '--json'], (line) => output.push(line), deps);
+    expect(output[0]).toBe('Reports\\u000a\\u001b[2J\\u009b');
+    expect(output[1]).not.toContain('\u009b');
+    expect(JSON.parse(output[1]).windows).toEqual([title]);
+  });
+
   it('surfaces actuator failures and unreadable outputs as governed errors', async () => {
     await expect(
       runCaptureCommand(['--screen', '--out', 'active/shared/tmp/cap-fail.png'], () => {}, {

@@ -41,6 +41,11 @@ func ax(_ value: CFTypeRef?) -> AXUIElement? {
   guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
   return (value as! AXUIElement)
 }
+func runningApplications(named name: String) -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter {
+    $0.localizedName == name || $0.bundleIdentifier == name
+  }
+}
 func number(_ p: [String: Any], _ key: String) -> Double {
   guard let v = p[key] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue.isFinite, abs(v.doubleValue) <= 100000 else { fail() }
   return v.doubleValue
@@ -66,8 +71,13 @@ case "screen":
   emit(["width": bounds.width, "height": bounds.height])
 case "windows":
   guard AXIsProcessTrusted(), let name = p["application"] as? String, !name.isEmpty, name.count <= 256 else { fail() }
+  let applications = runningApplications(named: name)
+  guard applications.count <= 1 else {
+    emit(["error": "window_target_ambiguous"])
+    exit(0)
+  }
   var titles: [String] = []
-  for app in NSWorkspace.shared.runningApplications where app.localizedName == name || app.bundleIdentifier == name {
+  for app in applications {
     let element = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(element, 1)
     guard let windows = attr(element,kAXWindowsAttribute) as? [AXUIElement], windows.count <= 1000 else { fail() }
@@ -82,9 +92,7 @@ case "capture-window-id":
   guard let application = p["application"] as? String, !application.isEmpty,
         let policy = p["matchPolicy"] as? String, ["strict", "prefix", "contains"].contains(policy) else { fail() }
   let title = p["title"] as? String
-  let owners = Set(NSWorkspace.shared.runningApplications.filter {
-    $0.localizedName == application || $0.bundleIdentifier == application
-  }.map { Int($0.processIdentifier) })
+  let owners = Set(runningApplications(named: application).map { Int($0.processIdentifier) })
   guard owners.count == 1 else {
     emit(["error": owners.isEmpty ? "window_target_unavailable" : "window_target_ambiguous"])
     exit(0)

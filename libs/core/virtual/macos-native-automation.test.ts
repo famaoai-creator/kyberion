@@ -63,6 +63,10 @@ describe('macOS native automation', () => {
     io.safeLstat.mockReturnValue(stat);
   });
   afterEach(() => platform(originalPlatform));
+  it('rejects window title discovery when the app selector matches multiple processes', () => {
+    io.safeExecResult.mockReturnValue(response({ error: 'window_target_ambiguous' }));
+    expect(() => listMacOSAXWindows('Finder')).toThrow('window_target_ambiguous');
+  });
   it('resolves a unique capture window without exposing other window metadata', () => {
     io.safeExecResult.mockReturnValue(response({ windowId: 42 }));
 
