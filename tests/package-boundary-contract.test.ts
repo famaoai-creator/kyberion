@@ -34,6 +34,7 @@ const ALLOWED_TEST_SOURCE_IMPORTS = new Map<string, string[]>([
     'tests/vitest-active-leak-guard.ts',
     [
       '../libs/core/provider/session-hook-provenance.js',
+      '../libs/core/provider/live-runtime-attribution.js',
       '../libs/core/foundation/runtime-state-roots.js',
     ],
   ],

@@ -166,7 +166,7 @@ describe('vitest live-state leak guard', () => {
       expect(leaks.by_area).toEqual({ 'active/shared/logs/audit': 1 });
       // The first unattributed line and its row kind, never its payload.
       expect(leaks.grown_unattributed[AUDIT]).toEqual({
-        reason: 'row is not an attributed session-hook row',
+        reason: 'row is not an attributed row',
         line: 2,
         agentId: 'claude-code',
         action: 'claude_code_tool',
@@ -289,6 +289,350 @@ describe('vitest live-state leak guard', () => {
 
     it('fails closed when the grown file cannot be read', () => {
       expect(grewOnlyBySessionHooks(path.join(FIXTURE_ROOT, 'missing.jsonl'), 0, 10)).toBe(false);
+    });
+  });
+
+  describe('live-runtime appends by hosted daemons', () => {
+    const DELIVERIES = 'active/shared/runtime/trigger-deliveries.jsonl';
+    const PROCLOG = 'active/shared/logs/process/chronos_daemon.log';
+    const EVENTS = 'active/shared/logs/worker-events/worker-events-2026-11-30.jsonl';
+    const SCHEDULES = 'active/shared/runtime/pipeline-schedules.json';
+    // A pid that exists while the suite runs stands in for a live daemon.
+    const LIVE_PID = process.pid;
+    // Well above any platform pid ceiling: guaranteed dead for the liveness probe.
+    const DEAD_PID = 0x7ffffffe;
+
+    const deliveryRow = (n: number, pid: number | null = LIVE_PID) => ({
+      idempotencyKey: `cron:daily-job:0 * * * *@2026-11-30T10:0${n}`,
+      source: 'cron',
+      status: 'delivered',
+      createdBy: { authority_role: 'infrastructure_sentinel', level: 40 },
+      recordedAt: '2026-11-30T01:00:00.000Z',
+      deliveryId: 'dot-wake:delivered',
+      claimId: `claim-${n}`,
+      ...(typeof pid === 'number' ? { claimOwnerPid: pid } : {}),
+      attempt: 1,
+    });
+    const logRow = (pid: number | undefined = LIVE_PID) => ({
+      ts: '2026-11-30T01:00:52.005Z',
+      level: 'info',
+      name: 'chronos_daemon',
+      msg: '[CHRONOS] ✓ daily-job: succeeded',
+      ...(pid !== undefined ? { meta: { pid, emitter: 'core' } } : {}),
+    });
+    const eventRow = (deliveryId?: string) => ({
+      type: 'step_end',
+      ts: '2026-11-30T01:00:52.004Z',
+      seq: 311,
+      ...(deliveryId !== undefined ? { source: { trigger_delivery_id: deliveryId } } : {}),
+      payload: { status: 'success' },
+    });
+    const schedulesJson = (ids: string[]) =>
+      JSON.stringify({
+        version: 1,
+        schedules: ids.map((id) => ({ id, name: id, pipelinePath: `pipelines/${id}.json` })),
+      });
+
+    const jsonl = (...rows: unknown[]) => rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+    const append = (rel: string, content: string) =>
+      safeAppendFileSync(path.join(FIXTURE_ROOT, rel), content);
+    const grownAfter = (rel: string, content: string) => {
+      const before = snapshot(FIXTURE_ROOT);
+      append(rel, content);
+      return summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+    };
+
+    it('does not report delivery rows whose claimed writer pid is alive', () => {
+      write(DELIVERIES, jsonl(deliveryRow(1)));
+      const leaks = grownAfter(DELIVERIES, jsonl(deliveryRow(2), deliveryRow(3)));
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([DELIVERIES]);
+    });
+
+    it('reports a delivery row whose writer pid is dead or missing', () => {
+      write(DELIVERIES, jsonl(deliveryRow(1)));
+      expect(grownAfter(DELIVERIES, jsonl(deliveryRow(2, DEAD_PID))).grown).toEqual([DELIVERIES]);
+      write(DELIVERIES, jsonl(deliveryRow(1)));
+      expect(grownAfter(DELIVERIES, jsonl(deliveryRow(2, null))).grown).toEqual([DELIVERIES]);
+    });
+
+    it('reports a malformed delivery row even with a live pid', () => {
+      write(DELIVERIES, jsonl(deliveryRow(1)));
+      const bad = { claimOwnerPid: LIVE_PID, note: 'not a delivery' };
+      expect(grownAfter(DELIVERIES, jsonl(bad)).grown).toEqual([DELIVERIES]);
+    });
+
+    it('does not report process-log rows stamped with a live writer pid', () => {
+      write(PROCLOG, jsonl(logRow()));
+      const leaks = grownAfter(PROCLOG, jsonl(logRow(), logRow()));
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([PROCLOG]);
+    });
+
+    it('reports a process-log row whose pid is dead', () => {
+      write(PROCLOG, jsonl(logRow()));
+      expect(grownAfter(PROCLOG, jsonl(logRow(DEAD_PID))).grown).toEqual([PROCLOG]);
+    });
+
+    it('attributes a worker event correlated to a recorded delivery', () => {
+      const delivery = deliveryRow(7);
+      write(DELIVERIES, jsonl(delivery));
+      write(EVENTS, jsonl(eventRow('cron:older-job@2026-11-29T09:00')));
+      const leaks = grownAfter(EVENTS, jsonl(eventRow(delivery.idempotencyKey)));
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([EVENTS]);
+    });
+
+    it('reports a worker event naming a delivery the journal does not know', () => {
+      write(DELIVERIES, jsonl(deliveryRow(7)));
+      write(EVENTS, jsonl(eventRow('cron:older-job@2026-11-29T09:00')));
+      expect(grownAfter(EVENTS, jsonl(eventRow('cron:forged@2026-11-30T11:00'))).grown).toEqual([
+        EVENTS,
+      ]);
+    });
+
+    it('reports a worker event without a delivery correlation', () => {
+      write(EVENTS, jsonl(eventRow('cron:older-job@2026-11-29T09:00')));
+      expect(grownAfter(EVENTS, jsonl(eventRow())).grown).toEqual([EVENTS]);
+    });
+
+    it('does not report a re-saved schedule store with an unchanged id set', () => {
+      write(SCHEDULES, schedulesJson(['a-daily', 'b-hourly']));
+      const before = snapshot(FIXTURE_ROOT);
+      // Replace the file (new inode) with the same schedule ids — bookkeeping churn.
+      write(`${SCHEDULES}.next`, schedulesJson(['b-hourly', 'a-daily']));
+      safeRmSync(path.join(FIXTURE_ROOT, SCHEDULES));
+      safeMoveSync(
+        path.join(FIXTURE_ROOT, `${SCHEDULES}.next`),
+        path.join(FIXTURE_ROOT, SCHEDULES)
+      );
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([SCHEDULES]);
+    });
+
+    it('reports a replaced schedule store whose id set changed', () => {
+      write(SCHEDULES, schedulesJson(['a-daily']));
+      const before = snapshot(FIXTURE_ROOT);
+      write(`${SCHEDULES}.next`, schedulesJson(['a-daily', 'c-injected']));
+      safeRmSync(path.join(FIXTURE_ROOT, SCHEDULES));
+      safeMoveSync(
+        path.join(FIXTURE_ROOT, `${SCHEDULES}.next`),
+        path.join(FIXTURE_ROOT, SCHEDULES)
+      );
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([SCHEDULES]);
+    });
+
+    it('attributes a heartbeat rewrite by the same live daemon only', () => {
+      const HEARTBEAT = 'active/shared/runtime/heartbeats/supervisor-daemon.json';
+      const beat = (pid: number, ts: string) =>
+        JSON.stringify({ daemon_id: 'sup', pid, status: 'running', timestamp: ts });
+      write(HEARTBEAT, beat(LIVE_PID, 't1'));
+      const before = snapshot(FIXTURE_ROOT);
+      write(`${HEARTBEAT}.next`, beat(LIVE_PID, 't2'));
+      safeRmSync(path.join(FIXTURE_ROOT, HEARTBEAT));
+      safeMoveSync(
+        path.join(FIXTURE_ROOT, `${HEARTBEAT}.next`),
+        path.join(FIXTURE_ROOT, HEARTBEAT)
+      );
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([HEARTBEAT]);
+    });
+
+    it('reports a heartbeat rewrite claiming a dead pid', () => {
+      const HEARTBEAT = 'active/shared/runtime/heartbeats/supervisor-daemon.json';
+      const beat = (pid: number) =>
+        JSON.stringify({ daemon_id: 'sup', pid, status: 'running', timestamp: 't' });
+      write(HEARTBEAT, beat(DEAD_PID));
+      const before = snapshot(FIXTURE_ROOT);
+      write(`${HEARTBEAT}.next`, beat(DEAD_PID));
+      safeRmSync(path.join(FIXTURE_ROOT, HEARTBEAT));
+      safeMoveSync(
+        path.join(FIXTURE_ROOT, `${HEARTBEAT}.next`),
+        path.join(FIXTURE_ROOT, HEARTBEAT)
+      );
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([HEARTBEAT]);
+    });
+
+    it('attributes a dot-autonomy rewrite with an unchanged identity projection', () => {
+      const DOT = 'active/shared/runtime/dot/public/shared/autonomy/repo-guardian.json';
+      const state = (checkDay: string) =>
+        JSON.stringify({
+          dot_id: 'repo-guardian',
+          level: 'L3',
+          since: 's',
+          history: [{ level: 'L3', at: 'a' }],
+          last_promotion_check_day: checkDay,
+        });
+      write(DOT, state('d1'));
+      const before = snapshot(FIXTURE_ROOT);
+      write(`${DOT}.next`, state('d1'));
+      safeRmSync(path.join(FIXTURE_ROOT, DOT));
+      safeMoveSync(path.join(FIXTURE_ROOT, `${DOT}.next`), path.join(FIXTURE_ROOT, DOT));
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([DOT]);
+    });
+
+    it('names a created ledger holding only live-runtime rows', () => {
+      const before = snapshot(FIXTURE_ROOT);
+      write('active/shared/logs/process/worker_daemon.log', jsonl(logRow(), logRow()));
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.created).toEqual(['active/shared/logs/process/worker_daemon.log']);
+      expect(leaks.created_live_runtime_only).toEqual([
+        'active/shared/logs/process/worker_daemon.log',
+      ]);
+    });
+
+    const heartbeat = (daemonId: string, pid: number) =>
+      JSON.stringify({ daemon_id: daemonId, pid, status: 'running', timestamp: 't' });
+
+    it('names a created declared store only while its pinned pid is alive', () => {
+      const NEW_BEAT = 'active/shared/runtime/heartbeats/new-daemon.json';
+      let before = snapshot(FIXTURE_ROOT);
+      write(NEW_BEAT, heartbeat('new-daemon', LIVE_PID));
+      let leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.created).toEqual([NEW_BEAT]);
+      expect(leaks.created_live_runtime_only).toEqual([NEW_BEAT]);
+      // A heartbeat claiming a dead pid is not attributed.
+      safeRmSync(path.join(FIXTURE_ROOT, NEW_BEAT));
+      before = snapshot(FIXTURE_ROOT);
+      write(NEW_BEAT, heartbeat('new-daemon', DEAD_PID));
+      leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.created).toEqual([NEW_BEAT]);
+      expect(leaks.created_live_runtime_only).toEqual([]);
+    });
+
+    it('attributes supervisor decision rows while the supervisor heartbeat is live', () => {
+      const EVENTS_LEDGER =
+        'active/shared/observability/mission-control/agent-runtime-supervisor-events-2026-11-30.jsonl';
+      const row = (n: number) => ({ ts: `t${n}`, decision: 'a2a_inflight_metric' });
+      write(
+        'active/shared/runtime/heartbeats/agent-runtime-supervisor-daemon.json',
+        heartbeat('agent-runtime-supervisor-daemon', LIVE_PID)
+      );
+      write(EVENTS_LEDGER, jsonl(row(1)));
+      const leaks = grownAfter(EVENTS_LEDGER, jsonl(row(2)));
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([EVENTS_LEDGER]);
+    });
+
+    it('reports supervisor decision rows when the supervisor heartbeat is dead', () => {
+      const EVENTS_LEDGER =
+        'active/shared/observability/mission-control/agent-runtime-supervisor-events-2026-11-30.jsonl';
+      const row = (n: number) => ({ ts: `t${n}`, decision: 'a2a_inflight_metric' });
+      write(
+        'active/shared/runtime/heartbeats/agent-runtime-supervisor-daemon.json',
+        heartbeat('agent-runtime-supervisor-daemon', DEAD_PID)
+      );
+      write(EVENTS_LEDGER, jsonl(row(1)));
+      expect(grownAfter(EVENTS_LEDGER, jsonl(row(2))).grown).toEqual([EVENTS_LEDGER]);
+    });
+
+    it('attributes key-result rows to the dot heartbeat the row names', () => {
+      const KR = 'active/shared/runtime/dot/public/shared/kr-ledger.jsonl';
+      const row = (n: number) => ({
+        scope: 'dot',
+        dot_id: 'repo-guardian',
+        kr_id: `kr-${n}`,
+        measured_at: `t${n}`,
+      });
+      write(
+        'active/shared/runtime/heartbeats/dot-repo-guardian.json',
+        heartbeat('dot-repo-guardian', LIVE_PID)
+      );
+      write(KR, jsonl(row(1)));
+      const leaks = grownAfter(KR, jsonl(row(2)));
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([KR]);
+    });
+
+    it('reports key-result rows naming a dot with no live heartbeat', () => {
+      const KR = 'active/shared/runtime/dot/public/shared/kr-ledger.jsonl';
+      const row = (n: number) => ({
+        scope: 'dot',
+        dot_id: 'ghost-dot',
+        kr_id: `kr-${n}`,
+        measured_at: `t${n}`,
+      });
+      write(KR, jsonl(row(1)));
+      expect(grownAfter(KR, jsonl(row(2))).grown).toEqual([KR]);
+    });
+
+    it('attributes a watchdog last-run rewrite whose anomaly sets are unchanged', () => {
+      const WATCHDOG = 'active/shared/runtime/heartbeats/watchdog-runs/last-run.json';
+      const run = (ts: string) =>
+        JSON.stringify({ timestamp: ts, unhealthy: {}, confirmed: [], alerted: [] });
+      write(WATCHDOG, run('t1'));
+      const before = snapshot(FIXTURE_ROOT);
+      write(`${WATCHDOG}.next`, run('t2'));
+      safeRmSync(path.join(FIXTURE_ROOT, WATCHDOG));
+      safeMoveSync(path.join(FIXTURE_ROOT, `${WATCHDOG}.next`), path.join(FIXTURE_ROOT, WATCHDOG));
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([WATCHDOG]);
+    });
+
+    it('reports a live file deleted mid-run, and names a released lock transient', () => {
+      const VICTIM = 'active/shared/runtime/reports/weekly-digest.json';
+      const HELD_LOCK = 'active/shared/runtime/locks/report.lock';
+      write(VICTIM, '{}');
+      write(HELD_LOCK, String(LIVE_PID));
+      const before = snapshot(FIXTURE_ROOT);
+      safeRmSync(path.join(FIXTURE_ROOT, VICTIM));
+      safeRmSync(path.join(FIXTURE_ROOT, HELD_LOCK));
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.removed).toEqual([VICTIM]);
+      expect(leaks.transient_locks).toEqual([HELD_LOCK]);
+    });
+
+    it('attributes a byte-identical rewrite of a knowledge-tier profile file only', () => {
+      const PROFILE = 'knowledge/personal/my-vision.md';
+      write(PROFILE, '# Vision\n\nStable content.\n');
+      const replace = (content: string) => {
+        write(`${PROFILE}.next`, content);
+        safeRmSync(path.join(FIXTURE_ROOT, PROFILE));
+        safeMoveSync(path.join(FIXTURE_ROOT, `${PROFILE}.next`), path.join(FIXTURE_ROOT, PROFILE));
+      };
+      let before = snapshot(FIXTURE_ROOT);
+      replace('# Vision\n\nStable content.\n');
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([PROFILE]);
+      // A rewrite that changed content is reported.
+      before = snapshot(FIXTURE_ROOT);
+      replace('# Vision\n\nEdited content.\n');
+      expect(summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT).grown).toEqual([PROFILE]);
+    });
+
+    it('attributes a session-length rewrite for the same session id only', () => {
+      const LENGTH = 'active/shared/runtime/session-length/devin-example.json';
+      const counters = (prompts: number, sessionId = 'example') =>
+        JSON.stringify({
+          version: 1,
+          session_id: sessionId,
+          prompts,
+          tool_events: prompts * 20,
+          updated_at: `t${prompts}`,
+        });
+      const replace = (content: string) => {
+        write(`${LENGTH}.next`, content);
+        safeRmSync(path.join(FIXTURE_ROOT, LENGTH));
+        safeMoveSync(path.join(FIXTURE_ROOT, `${LENGTH}.next`), path.join(FIXTURE_ROOT, LENGTH));
+      };
+      write(LENGTH, counters(5));
+      let before = snapshot(FIXTURE_ROOT);
+      replace(counters(6));
+      const leaks = summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT);
+      expect(leaks.grown).toEqual([]);
+      expect(leaks.live_runtime_writes).toEqual([LENGTH]);
+      // A rewrite that changes the session id is a real change, not churn.
+      before = snapshot(FIXTURE_ROOT);
+      replace(counters(6, 'other'));
+      expect(summarizeLeaks(before, snapshot(FIXTURE_ROOT), FIXTURE_ROOT).grown).toEqual([LENGTH]);
     });
   });
 
