@@ -49,7 +49,7 @@ export interface EgressPolicyFile {
    * independent deny; this tightens the *public* unlisted case under a
    * tenant context. An `enforce` scope can only ever tighten, never relax.
    */
-  scoped_modes?: Record<'tenant', EgressPolicyMode>;
+  scoped_modes?: Partial<Record<'tenant', EgressPolicyMode>>;
   /**
    * QM-11: operator policy for LINKS SHARED IN MESSAGES — deliberately
    * separate from the network-egress allowlist above (mentioning a URL to a
