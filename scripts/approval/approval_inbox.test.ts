@@ -73,6 +73,11 @@ describe('approval_inbox', () => {
       scope: { ...request.scope!, project_id: 'private-project' },
     });
     expect(await runApprovalInbox(args)).toEqual({ status: 'unavailable' });
+    vi.mocked(loadApprovalRequest).mockReturnValue({
+      ...request,
+      title: 'Changed after the decision',
+    });
+    expect(await runApprovalInbox(args)).toEqual({ status: 'unavailable' });
     vi.mocked(loadApprovalRequest).mockReturnValue(null);
     expect(await runApprovalInbox(args)).toEqual({ status: 'unavailable' });
   });
@@ -127,6 +132,22 @@ describe('approval_inbox', () => {
           { recursive: true, force: true }
         )
       );
+    }
+  });
+
+  it('guides an unscoped operator without reading an approval', async () => {
+    vi.mocked(currentScope).mockReturnValue({ tier: 'public' });
+    vi.mocked(loadApprovalRequest).mockClear();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runApprovalInbox(['explain', '--channel', 'terminal', '--id', 'r1']);
+      expect(process.exitCode).toBe(2);
+      expect(errors.mock.calls.flat().join(' ')).toContain('pnpm scope show');
+      expect(loadApprovalRequest).not.toHaveBeenCalled();
+    } finally {
+      process.exitCode = undefined;
+      errors.mockRestore();
+      vi.mocked(currentScope).mockReset();
     }
   });
 

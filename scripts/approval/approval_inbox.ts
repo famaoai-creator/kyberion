@@ -180,7 +180,10 @@ function explainApproval(argv: string[]) {
   }
   const scope = currentScope();
   if (scope.tier !== 'confidential' || !scope.tenant_slug || !scope.mission_id) {
-    throw new ScriptExitError(2, 'explain requires an active confidential mission scope');
+    throw new ScriptExitError(
+      2,
+      'Approval history requires an active confidential mission scope. Check the current scope with pnpm scope show, then rerun from the mission that can read the approval.'
+    );
   }
   const record = loadApprovalRequest(channel, id, { scope });
   const view = openDecisionKnowledge(

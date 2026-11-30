@@ -44,7 +44,7 @@ From an authenticated, confidential mission scope, inspect an approval request b
 node --import ./scripts/ts-loader.mjs scripts/approval/approval_inbox.ts explain --channel terminal --id <approval-id>
 ```
 
-The lookup uses the active scope and the existing approval reader. The answer includes the original decision, evidence digest and effect outcome when available. A missing, inaccessible or unverified record yields `{"status":"unavailable"}`.
+Use `pnpm scope show` to check the current work scope. The lookup uses the active scope and the existing approval reader. The answer includes the original decision, evidence digest and effect outcome when available. A missing, inaccessible or unverified record yields `{"status":"unavailable"}`.
 
 ### Shared record concepts and log evidence
 
@@ -56,7 +56,7 @@ A local audit sample on 2026-11-30 contained 207 explicitly public, unbound entr
 
 `evaluateOntologyCandidate(scope, input, ownerFragments)` accepts a versioned JSON bundle of tenant vocabulary, candidate assertions, fixed competency questions and relationship shapes. The caller supplies the existing authorized mission scope and the scoped records and evidence provided by their owners. The bundle carries candidate data and cannot supply approval state, evidence records or its own authority.
 
-The preview checks exact answer IDs and evidence regardless of result order, reports declared vocabulary unused by the questions, and diagnoses missing relationships, maximum cardinality and object type. Shape counts use distinct target IDs. Unavailable references and stale citations are reported separately from valid empty answers. The ordinary read projection continues to exclude candidates. The shape evaluator covers the relation constraints needed by this pilot. Datatype constraints and approval-mediated publication remain future work.
+The preview checks exact answer IDs and evidence regardless of result order, reports declared vocabulary unused by the questions, and diagnoses missing relationships, maximum cardinality and object type. Shape counts use distinct target IDs. Unavailable references and stale citations are reported separately from valid empty answers. The ordinary read projection continues to exclude candidates. Shapes can constrain endpoint datatype to `concept` or `record`. Candidate revisions can be submitted for scoped approval and published after an authenticated tenant approver accepts the exact revision and current evidence.
 
 After building core, run the evaluation to see the candidate preview alongside the procurement and Decision results. Add `--candidate-schema` to print the JSON Schema generated from the same strict storage contract.
 
