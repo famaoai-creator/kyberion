@@ -637,7 +637,8 @@ export async function extractOntologyDraft(
     evidenceId: string;
     ownerFragments: readonly OntologyFragment[];
   },
-  propose: (request: { text: string; tenant: string; schema: z.ZodType }) => Promise<unknown>
+  propose: (request: { text: string; tenant: string; schema: z.ZodType }) => Promise<unknown>,
+  options: { capability?: MemoryWriteCapability } = {}
 ): Promise<{ status: 'candidate'; revision: string }> {
   const { context } = activeDraftScope();
   if (context.write_tier !== tier)
@@ -754,13 +755,18 @@ export async function extractOntologyDraft(
     throw new Error(
       '[ONTOLOGY_REFERENCE] Proposed relation has an unavailable endpoint or citation'
     );
-  return { status: 'candidate', ...saveOntologyDraft(draft) };
+  const saved = saveOntologyDraft(draft);
+  if (draft.concepts.length || draft.assertions.length) {
+    ensureOntologyQueueEntry(saved.revision, ontologyRatificationBinding(saved.revision), options);
+  }
+  return { status: 'candidate', ...saved };
 }
 
 /** Extract from a committed card without accepting caller-supplied evidence or text. */
 export async function extractIngestedOntologyDraft(
   input: Parameters<typeof readIngestedCardRevision>[1],
-  propose: Parameters<typeof extractOntologyDraft>[1]
+  propose: Parameters<typeof extractOntologyDraft>[1],
+  options: Parameters<typeof extractOntologyDraft>[2] = {}
 ) {
   const { context } = activeDraftScope();
   if (context.write_tier !== tier)
@@ -785,7 +791,8 @@ export async function extractIngestedOntologyDraft(
         },
       ],
     },
-    propose
+    propose,
+    options
   );
 }
 

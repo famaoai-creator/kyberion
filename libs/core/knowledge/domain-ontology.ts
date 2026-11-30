@@ -124,6 +124,11 @@ export function openDomainOntology(
   const tenant = scope.tenant_slug;
   const productReadable = scope.read_tiers.includes('public');
 
+  function tenantFragment(ref: ConceptRef): OntologyFragment | undefined {
+    if (ref.kind === 'product' || !tenant || !ref.id.startsWith(tenant + ':')) return undefined;
+    return indexed.get(ref.id);
+  }
+
   function hasEvidence(id: string, source: string, revision: string): boolean {
     const evidence = indexed.get(id);
     return (
@@ -147,16 +152,16 @@ export function openDomainOntology(
       const concept = productReadable ? product.get(ref.id) : undefined;
       return concept && { label: concept.term, sourceRef: concept.canonical_doc };
     }
-    if (!tenant || !ref.id.startsWith(tenant + ':')) return undefined;
-    const fragment = indexed.get(ref.id);
-    if (fragment?.content.kind !== 'concept' || fragment.content.id !== ref.id) return undefined;
-    const { broader, pref_label, alt_labels, definition, status, provenance } = fragment.content;
+    const fragment = tenantFragment(ref);
+    const entry = fragment?.content;
+    if (entry?.kind !== 'concept' || entry.id !== ref.id) return undefined;
+    const { broader, pref_label, alt_labels, definition, status, provenance } = entry;
     if (!availableProvenance(provenance)) return undefined;
     if (status === 'candidate' && !options.includeCandidates) return undefined;
     if (broader && (broader.kind !== 'product' || !resolveConceptDefinition(broader)))
       return undefined;
     return {
-      label: fragment.content.label,
+      label: entry.label,
       sourceRef: fragment.source_ref,
       ...(pref_label ? { pref_label: { ...pref_label } } : {}),
       ...(alt_labels ? { alt_labels: structuredClone(alt_labels) } : {}),
@@ -169,7 +174,7 @@ export function openDomainOntology(
 
   function resolveConcept(ref: ConceptRef): ReturnType<typeof resolveConceptDefinition> {
     const definition = resolveConceptDefinition(ref);
-    const entry = ref.kind === 'tenant' ? indexed.get(ref.id)?.content : undefined;
+    const entry = tenantFragment(ref)?.content;
     if (!definition || entry?.kind !== 'concept' || !entry.related) return definition;
     return {
       ...definition,
@@ -180,8 +185,7 @@ export function openDomainOntology(
   }
 
   function resolveRelation(ref: ConceptRef): OntologyRelationDefinition | undefined {
-    if (ref.kind !== 'tenant' || !tenant || !ref.id.startsWith(tenant + ':')) return undefined;
-    const relation = indexed.get(ref.id)?.content;
+    const relation = tenantFragment(ref)?.content;
     if (
       relation?.kind !== 'relation_type' ||
       relation.id !== ref.id ||

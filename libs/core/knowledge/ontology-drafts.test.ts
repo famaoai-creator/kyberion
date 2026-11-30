@@ -544,6 +544,16 @@ describe('ontology draft artifacts', () => {
           const first = await extract();
           expect(await extract()).toEqual(first);
           expect(
+            loadMemoryPromotionCandidate('ontology-' + first.revision, {
+              tier: 'confidential',
+              tenant_slug: tenant,
+              mission_id: mission,
+            })
+          ).toMatchObject({
+            status: 'queued',
+            origin: { record_kind: 'ontology_revision', record_id: first.revision },
+          });
+          expect(
             evaluation.loadOntologyDraft(first.revision)?.concepts[0].provenance?.[0]
           ).toMatchObject({ recorded_at: ingestAsset.ingested_at });
         }
