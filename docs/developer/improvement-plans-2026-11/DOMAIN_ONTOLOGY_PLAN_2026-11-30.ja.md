@@ -1,18 +1,18 @@
 ---
 title: テナントのドメインオントロジー構築の計画 (ON-00〜08)
 kind: plan
-status: planned
+status: partial
 last_updated: 2026-12-01
 tags: [improvement-plan, 2026-11, ontology, knowledge, concept, retrieval, tenant]
 ---
 
 # テナントのドメインオントロジー構築の計画 (ON-00〜08)
 
-> **位置づけ**: Kyberion 自身を説明する語彙（概念レジストリ、Intent Domain Ontology、Knowledge Taxonomy）は整っている。一方、**テナントの業務ドメインの概念と関係を作り、検証し、検索や実行に使う仕組み**はない。本計画はその仕組みを、既存の取り込み・承認・検索の部品の上に足す。
+> **位置づけ**: Kyberion 自身を説明する語彙（概念レジストリ、Intent Domain Ontology、Knowledge Taxonomy）は整っている。一方、**テナントの業務ドメインの概念と関係を作り、検証し、検索や実行に使う仕組み**を、既存の取り込み・承認・検索の部品の上に構築する。
 >
 > **関連**: [Concept Model v3 の移行計画](./CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md) / [記憶のループを閉じる計画](./MEMORY_LOOP_CLOSURE_PLAN_2026-11-10.ja.md) / [情報資産のスコープモデル](./INFORMATION_ASSET_SCOPE_MODEL_DESIGN_2026-11-05.ja.md) / [重複概念の切り出し計画](../improvement-plans-2026-10/CONCEPT_CONSOLIDATION_PLAN_2026-10-21.ja.md) / [concept-registry-workflow](../../../knowledge/product/governance/concept-registry-workflow.md)
 >
-> **起票日**: 2026-11-30 / **状態**: planned（オーナーの採択待ち。ON-00 の決定記録を採択してから着手する）
+> **起票日**: 2026-11-30 / **状態**: partial（実装・合成データでの検証済み。機密業務データでの運用評価は未実施）
 
 ---
 
@@ -221,9 +221,8 @@ node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --publ
 | 上位オントロジーが Concept Model v3 の移行とずれる | 上位の型は概念レジストリの ID を参照し、文字列で複製しない                                           |
 | 共有プレフィックスに置いてテナント境界を越える     | ドメインオントロジーは `knowledge/confidential/{tenant}/` に限定し、tier-guard で検査                |
 
-## 7. 未決事項
+## 7. 残る運用評価と設計判断
 
-1. アラインメント（ON-08）は各テナントの承認台帳に概念 ID と対応種別を記録し、仲介監査には照合したダイジェストを保存する。
-2. Relationship Graph（人のノード）を、ドメインオントロジーの Person のインスタンスとして扱うか、別のままにするか
-3. 抽出 op を ingest-actuator と wisdom-actuator のどちらに置くか
-4. 構造化問い合わせの基準を固定した後、自然文からの変換を追加するか
+- 抽出は `wisdom:ontology_candidate_extract` が担当する。取り込みは確定済み資産の ID と版を渡す。
+- テナント間アラインメントは、両テナントの承認台帳に概念 ID と対応種別を記録し、仲介監査に照合したダイジェストを保存する。実業務に適用する判断は運用パイロットの結果と具体的なテナント間 CQ に基づく。
+- Relationship Graph の人物ノードをテナントの Person インスタンスとして扱うか、自然文から構造化問い合わせへの変換を追加するかは、今後の設計判断とする。
