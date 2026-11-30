@@ -29,6 +29,8 @@ beforeAll(async () => {
   for (const file of [
     'knowledge/product/governance/security-policy.json',
     'knowledge/product/schemas/member-profile.schema.json',
+    'knowledge/product/schemas/tenant-profile.schema.json',
+    'knowledge/product/schemas/ingest-asset-record.schema.json',
     'knowledge/product/schemas/memory-candidate.schema.json',
     'knowledge/product/governance/knowledge-promotion-policy.json',
     'knowledge/product/schemas/knowledge-promotion-policy.schema.json',
@@ -417,123 +419,189 @@ describe('ontology draft artifacts', () => {
     ).toThrow('[ONTOLOGY_DRAFT]');
   });
 
-  it('publishes only after authenticated approval and consumes the exact effect', async () => {
-    const { loadApprovalRequest, decideApprovalRequest, computeApprovalPresentedDigest } =
-      await import('../governance/approval-store.js');
-    const { loadMemoryPromotionCandidate } = await import('./memory-promotion-queue.js');
-    const { writeMemberProfile } = await import('../organization/member-registry.js');
-    const requester = { requestedBy: 'agent:fixture' };
-    const terms = ['ratification', 'cites', 'evidence'].map((term) => ({
-      id: tenant + ':' + term,
-      label: term,
-    }));
-    const draft = {
-      ...candidate,
-      concepts: terms,
-      assertions: [
-        {
-          id: 'citation',
-          subject: { kind: 'concept', concept: { kind: 'tenant', id: terms[0].id } },
-          predicate: { kind: 'tenant', id: terms[1].id },
-          object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
-          evidenceId: 'source-proof',
-          evidenceRevision: 'v1',
-          evidenceSourceRef: 'owner:proof',
-        },
-      ],
-    };
-    const evidence = {
-      fragment_id: 'source-proof',
-      source_ref: 'owner:proof',
-      tenant_slug: tenant,
-      source_tier: 'confidential' as const,
-      content: { kind: 'evidence' as const, revision: 'v1' },
-    };
-    await run(async () => {
-      const { revision } = evaluation.saveOntologyDraft(draft);
-      const { ref } = evaluation.requestOntologyRatification(revision, requester);
-      expect(() => evaluation.ratifyOntologyDraft(revision, ref, [])).toThrow(/not approved/u);
-      const [channel, requestId] = ref.split(':');
-      const request = loadApprovalRequest(channel, requestId)!;
-      const member = 'ontology-reviewer';
-      authority.withExecutionContext('sovereign_concierge', () =>
-        writeMemberProfile({
-          member_id: member,
-          display_name: 'Ontology fixture reviewer',
-          status: 'active',
-          memberships: [{ tenant_slug: tenant, role: 'approver' }],
-          access_registrations: [],
-          created_at: '2026-10-20T00:00:00.000Z',
-          updated_at: '2026-10-20T00:00:00.000Z',
-        })
-      );
-      decideApprovalRequest('infrastructure_sentinel', {
-        channel,
-        requestId,
-        decision: 'approved',
-        decidedBy: 'user:' + member,
-        decidedByType: 'human',
-        authenticated: true,
-        authMethod: 'surface_session',
-        deciderIdentitySource: 'server_resolved',
-        presentedDigest: computeApprovalPresentedDigest(request),
-      });
-      expect(() =>
-        evaluation.ratifyOntologyDraft(revision, ref, [
-          { ...evidence, content: { kind: 'evidence', revision: 'v2' } },
-        ])
-      ).toThrow('[ONTOLOGY_EVIDENCE]');
-      expect(loadApprovalRequest(channel, requestId)?.consumption).toBeUndefined();
-      const published = evaluation.ratifyOntologyDraft(revision, ref, [evidence]);
-      expect(published.status).toBe('ratified');
-      evaluation.reconcileOntologyPromotionQueue(revision);
-      expect(
-        loadMemoryPromotionCandidate('ontology-' + revision, {
-          tier: 'confidential',
-          tenant_slug: tenant,
-          mission_id: mission,
-        })
-      ).toMatchObject({
-        status: 'promoted',
-        promoted_ref: published.destination,
-        decided_by: { kind: 'human', id: 'user:' + member },
-        origin: { attributes: { approval_ref: ref } },
-      });
-
-      const graph = evaluation.openRatifiedDomainOntology(revision, [evidence]);
-      const query = {
-        subject: {
-          kind: 'concept' as const,
-          concept: { kind: 'tenant' as const, id: terms[0].id },
-        },
-        predicate: { kind: 'tenant' as const, id: terms[1].id },
+  it.each(['owner', 'ingested'] as const)(
+    'publishes only after authenticated approval and current %s evidence',
+    async (sourceKind) => {
+      const { loadApprovalRequest, decideApprovalRequest, computeApprovalPresentedDigest } =
+        await import('../governance/approval-store.js');
+      const { loadMemoryPromotionCandidate } = await import('./memory-promotion-queue.js');
+      const { writeMemberProfile } = await import('../organization/member-registry.js');
+      const requester = { requestedBy: 'agent:fixture' };
+      const { appendAssetRecord, assetProvenanceRef, deriveAssetId } =
+        await import('../information-assets/ingest-asset-ledger.js');
+      const text = '# Verified source\n\nExact published bytes.\n';
+      const cardDigest = createHash('sha256').update(text).digest('hex');
+      const sourcePath = 'knowledge/confidential/' + tenant + '/reports/ontology.md';
+      const filePath = path.join(root, sourcePath);
+      const ingestAsset = {
+        asset_id: deriveAssetId('fixture', 'ratification'),
+        source_system: 'fixture',
+        source_id: 'ratification',
+        content_sha256: cardDigest,
+        card_sha256: cardDigest,
+        retrieved_at: '2026-10-20T00:00:00.000Z',
+        ingested_at: '2026-10-20T00:00:00.000Z',
+        ingested_by: 'ecosystem_architect',
+        visible_to: [tenant],
+        transform_chain: ['normalize_card'],
+        target_path: sourcePath,
+        version: 1,
+        status: 'active' as const,
       };
-      expect(graph.answer(query)).toEqual([
-        {
-          object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
-          sourceRef: 'owner:proof',
-          revision: 'v1',
-        },
-      ]);
-      expect(graph.neighborhood(query.subject)).toHaveLength(1);
-      expect(() => evaluation.openRatifiedDomainOntology(revision, [])).toThrow(
-        '[ONTOLOGY_EVIDENCE]'
-      );
-      authority.withExecutionContext('ecosystem_architect', () => {
-        const file = path.join(root, published.destination);
-        const receipt = io.loadJson<Record<string, unknown>>(file);
-        io.safeWriteFile(file, JSON.stringify({ ...receipt, draft: candidate }));
-      });
-      expect(() => evaluation.openRatifiedDomainOntology(revision, [evidence])).toThrow(
-        '[ONTOLOGY_PUBLICATION]'
-      );
+      const ingested = sourceKind === 'ingested';
+      const evidenceSource = ingested ? assetProvenanceRef(ingestAsset) : 'owner:proof';
+      const evidenceId = ingested ? evidenceSource : 'source-proof';
+      const evidenceVersion = ingested ? cardDigest : 'v1';
+      const writeCard = (body: string) =>
+        authority.withExecutionContext('ecosystem_architect', () => {
+          io.safeMkdir(path.dirname(filePath), { recursive: true });
+          io.safeWriteFile(filePath, body);
+        });
+      const terms = ['ratification', 'cites', 'evidence'].map((term) => ({
+        id: tenant + ':' + sourceKind + '-' + term,
+        label: term,
+      }));
+      const draft = {
+        ...candidate,
+        concepts: terms,
+        assertions: [
+          {
+            id: 'citation',
+            subject: { kind: 'concept', concept: { kind: 'tenant', id: terms[0].id } },
+            predicate: { kind: 'tenant', id: terms[1].id },
+            object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+            evidenceId,
+            evidenceRevision: evidenceVersion,
+            evidenceSourceRef: evidenceSource,
+          },
+        ],
+      };
+      const evidence = {
+        fragment_id: evidenceId,
+        source_ref: evidenceSource,
+        tenant_slug: tenant,
+        source_tier: 'confidential' as const,
+        content: { kind: 'evidence' as const, revision: evidenceVersion },
+      };
+      await run(async () => {
+        if (ingested) {
+          authority.withExecutionContext('sovereign_concierge', () => {
+            const profile = path.join(root, 'knowledge/personal/tenants', tenant + '.json');
+            io.safeMkdir(path.dirname(profile), { recursive: true });
+            io.safeWriteFile(
+              profile,
+              JSON.stringify({
+                tenant_slug: tenant,
+                display_name: 'Ontology fixture',
+                status: 'active',
+                assigned_role: 'owner',
+              })
+            );
+          });
+          writeCard(text);
+          await appendAssetRecord(tenant, ingestAsset);
+        }
+        const { revision } = evaluation.saveOntologyDraft(draft);
+        const { ref } = evaluation.requestOntologyRatification(revision, requester);
+        await expect(evaluation.ratifyOntologyDraft(revision, ref, [])).rejects.toThrow(
+          /not approved/u
+        );
+        const [channel, requestId] = ref.split(':');
+        const request = loadApprovalRequest(channel, requestId)!;
+        const member = 'ontology-reviewer';
+        authority.withExecutionContext('sovereign_concierge', () =>
+          writeMemberProfile({
+            member_id: member,
+            display_name: 'Ontology fixture reviewer',
+            status: 'active',
+            memberships: [{ tenant_slug: tenant, role: 'approver' }],
+            access_registrations: [],
+            created_at: '2026-10-20T00:00:00.000Z',
+            updated_at: '2026-10-20T00:00:00.000Z',
+          })
+        );
+        decideApprovalRequest('infrastructure_sentinel', {
+          channel,
+          requestId,
+          decision: 'approved',
+          decidedBy: 'user:' + member,
+          decidedByType: 'human',
+          authenticated: true,
+          authMethod: 'surface_session',
+          deciderIdentitySource: 'server_resolved',
+          presentedDigest: computeApprovalPresentedDigest(request),
+        });
+        if (ingested) writeCard(text + 'Changed');
+        const stale = ingested
+          ? [evidence]
+          : [{ ...evidence, content: { kind: 'evidence' as const, revision: 'v2' } }];
+        await expect(evaluation.ratifyOntologyDraft(revision, ref, stale)).rejects.toThrow(
+          '[ONTOLOGY_EVIDENCE]'
+        );
+        if (ingested) writeCard(text);
+        expect(loadApprovalRequest(channel, requestId)?.consumption).toBeUndefined();
+        const published = await evaluation.ratifyOntologyDraft(
+          revision,
+          ref,
+          ingested ? [] : [evidence]
+        );
+        expect(published.status).toBe('ratified');
+        evaluation.reconcileOntologyPromotionQueue(revision);
+        expect(
+          loadMemoryPromotionCandidate('ontology-' + revision, {
+            tier: 'confidential',
+            tenant_slug: tenant,
+            mission_id: mission,
+          })
+        ).toMatchObject({
+          status: 'promoted',
+          promoted_ref: published.destination,
+          decided_by: { kind: 'human', id: 'user:' + member },
+          origin: { attributes: { approval_ref: ref } },
+        });
 
-      expect(loadApprovalRequest(channel, requestId)?.consumption?.effectRef).toBe(
-        'ontology-ratification:' + revision + ':' + published.destination
-      );
-      expect(() => evaluation.ratifyOntologyDraft(revision, ref, [])).toThrow(/already used/u);
-    });
-  });
+        const graph = await evaluation.openRatifiedDomainOntology(
+          revision,
+          ingested ? [] : [evidence]
+        );
+        const query = {
+          subject: {
+            kind: 'concept' as const,
+            concept: { kind: 'tenant' as const, id: terms[0].id },
+          },
+          predicate: { kind: 'tenant' as const, id: terms[1].id },
+        };
+        expect(graph.answer(query)).toEqual([
+          {
+            object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+            sourceRef: evidenceSource,
+            revision: evidenceVersion,
+          },
+        ]);
+        expect(graph.neighborhood(query.subject)).toHaveLength(1);
+        if (ingested) writeCard(text + 'Changed again');
+        await expect(
+          evaluation.openRatifiedDomainOntology(revision, [...(ingested ? [evidence] : [])])
+        ).rejects.toThrow('[ONTOLOGY_EVIDENCE]');
+        if (ingested) writeCard(text);
+        authority.withExecutionContext('ecosystem_architect', () => {
+          const file = path.join(root, published.destination);
+          const receipt = io.loadJson<Record<string, unknown>>(file);
+          io.safeWriteFile(file, JSON.stringify({ ...receipt, draft: candidate }));
+        });
+        await expect(evaluation.openRatifiedDomainOntology(revision, [evidence])).rejects.toThrow(
+          '[ONTOLOGY_PUBLICATION]'
+        );
+
+        expect(loadApprovalRequest(channel, requestId)?.consumption?.effectRef).toBe(
+          'ontology-ratification:' + revision + ':' + published.destination
+        );
+        await expect(evaluation.ratifyOntologyDraft(revision, ref, [])).rejects.toThrow(
+          /already used/u
+        );
+      });
+    }
+  );
 
   it('opens independently scoped reviews for the same metadata-only alignment', async () => {
     const { loadApprovalRequest } = await import('../governance/approval-store-reader.js');

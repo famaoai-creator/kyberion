@@ -742,17 +742,54 @@ function assertOntologyRatificationDecision(
     );
 }
 
+async function refreshOntologyIngestEvidence(
+  binding: ReturnType<typeof ontologyRatificationBinding>,
+  ownerFragments: readonly OntologyFragment[]
+): Promise<OntologyFragment[]> {
+  const assertions = binding.draft.assertions.filter(({ evidenceSourceRef }) =>
+    evidenceSourceRef.startsWith('asset:ing-')
+  );
+  if (!assertions.length) return [...ownerFragments];
+  const evidence = new Map<string, OntologyFragment>();
+  for (const { evidenceId, evidenceSourceRef, evidenceRevision } of assertions) {
+    const match = /^asset:(ing-[a-f0-9]{16})@v([1-9][0-9]*)$/u.exec(evidenceSourceRef);
+    if (!match || evidenceId !== evidenceSourceRef)
+      throw new Error('[ONTOLOGY_EVIDENCE] Invalid ingest provenance binding');
+    const earlier = evidence.get(evidenceId);
+    if (earlier?.content.kind === 'evidence' && earlier.content.revision === evidenceRevision)
+      continue;
+    const current = await readIngestedCardRevision(binding.context, {
+      assetId: match[1],
+      version: Number(match[2]),
+    });
+    if (current.sourceRef !== evidenceSourceRef || current.digest !== evidenceRevision)
+      throw new Error('[ONTOLOGY_EVIDENCE] The approved ingest revision changed');
+    evidence.set(evidenceId, {
+      fragment_id: evidenceId,
+      source_ref: current.sourceRef,
+      source_tier: tier,
+      tenant_slug: binding.context.tenant_slug,
+      content: { kind: 'evidence', revision: current.digest },
+    });
+  }
+  return [
+    ...ownerFragments.filter(({ fragment_id }) => !evidence.has(fragment_id)),
+    ...evidence.values(),
+  ];
+}
+
 /** Publish an unchanged candidate under an authenticated tenant member's exact approval. */
-export function ratifyOntologyDraft(
+export async function ratifyOntologyDraft(
   revision: string,
   approvalRef: string,
   ownerFragments: readonly OntologyFragment[],
   options: { capability?: MemoryWriteCapability } = {}
-): { destination: string; revision: string; status: 'ratified' } {
+): Promise<{ destination: string; revision: string; status: 'ratified' }> {
   const binding = ontologyRatificationBinding(revision);
   const [channel, requestId, extra] = approvalRef.split(':');
   if (channel !== 'ontology-ratification' || !requestId || extra)
     throw new Error('[ONTOLOGY_APPROVAL] Expected a ratification approval reference');
+  const currentFragments = await refreshOntologyIngestEvidence(binding, ownerFragments);
   const role = 'infrastructure_sentinel';
   const consumer = 'ontology-ratification';
   const publication = withExecutionContext(
@@ -786,7 +823,7 @@ export function ratifyOntologyDraft(
           const evaluation = evaluateOntologyCandidate(
             binding.context,
             binding.draft,
-            ownerFragments
+            currentFragments
           );
           if (
             evaluation.unresolvedAssertions.length ||
@@ -911,12 +948,13 @@ export function reconcileOntologyPromotionQueue(
 }
 
 /** Open the ordinary graph with an explicitly selected, verified ratified revision. */
-export function openRatifiedDomainOntology(
+export async function openRatifiedDomainOntology(
   revision: string,
   ownerFragments: readonly OntologyFragment[]
 ) {
   const { binding } = readRatifiedOntologyProof(revision);
-  const evaluated = evaluateOntologyCandidate(binding.context, binding.draft, ownerFragments);
+  const currentFragments = await refreshOntologyIngestEvidence(binding, ownerFragments);
+  const evaluated = evaluateOntologyCandidate(binding.context, binding.draft, currentFragments);
   if (
     evaluated.unresolvedAssertions.length ||
     evaluated.diagnostics.length ||
@@ -931,7 +969,7 @@ export function openRatifiedDomainOntology(
     content,
   });
   return openDomainOntology(binding.context, [
-    ...ownerFragments,
+    ...currentFragments,
     ...binding.draft.concepts.map((concept) =>
       fragment(concept.id, { ...concept, kind: 'concept' })
     ),
