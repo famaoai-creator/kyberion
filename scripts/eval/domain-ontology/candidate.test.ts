@@ -159,6 +159,32 @@ describe('ontology candidate preview', () => {
     expect(() => evaluateProcurementCandidate(draft)).toThrow('[ONTOLOGY_TIME]');
   });
 
+  it('binds question coverage to a visible fixture revision independent of fragment order', () => {
+    const draft = structuredClone(candidateBundle);
+    const baseline = evaluateProcurementCandidate(draft);
+    expect(baseline.coverage).toEqual({ registered: 0, verified: 0, total: 1 });
+    draft.questions[0].fixture_revision = baseline.fixtureRevision;
+    draft.questions[0].covers = [{ kind: 'tenant', id: draft.concepts[0].id }];
+    const pinned = evaluateOntologyCandidate(pilotScope, draft, [
+      ...[...pilotFragments].reverse(),
+      ...hiddenFragments,
+    ]);
+    expect(pinned.fixtureRevision).toBe(baseline.fixtureRevision);
+    expect(pinned.questions[0].passed).toBe(true);
+    expect(pinned.coverage).toEqual({ registered: 1, verified: 1, total: 1 });
+    expect(pinned.unusedConcepts).toEqual([]);
+
+    const changed = evaluateOntologyCandidate(pilotScope, draft, pilotFragments.slice(1));
+    expect(changed.questions[0]).toMatchObject({ passed: false, why: 'Fixture revision differs' });
+    expect(changed.coverage.verified).toBe(0);
+
+    draft.questions[0].covers = [{ kind: 'tenant', id: 'procurement-pilot:missing' }];
+    expect(evaluateProcurementCandidate(draft).questions[0]).toMatchObject({
+      passed: false,
+      why: 'Covered vocabulary is unavailable',
+    });
+  });
+
   it('does not change preview results when inaccessible records are added', () => {
     expect(
       evaluateOntologyCandidate(pilotScope, candidateBundle, [

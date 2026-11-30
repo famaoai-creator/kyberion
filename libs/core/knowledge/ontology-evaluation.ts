@@ -1,3 +1,4 @@
+import { canonicalJson } from '../decision-ledger/model.js';
 import { readIngestedCardRevision } from '../information-assets/ingest-asset-ledger.js';
 import { resolveIdentityContext, withExecutionContext } from '../authority.js';
 import { auditChain } from '../governance/audit-chain.js';
@@ -174,6 +175,11 @@ const bundle = z.strictObject({
         question: text,
         query,
         expected: z.array(answer).max(100),
+        fixture_revision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/u)
+          .optional(),
+        covers: z.array(ref).min(1).max(32).optional(),
       })
     )
     .max(100),
@@ -215,6 +221,8 @@ export interface OntologyCandidateBundle {
     question: string;
     query: CompetencyQuery;
     expected: CompetencyAnswer[];
+    fixture_revision?: string;
+    covers?: ConceptRef[];
   }>;
   shapes: Array<{
     id: string;
@@ -303,6 +311,10 @@ export function validateOntologyCandidate(scope: ContextSecurityScope, input: un
   }
   for (const question of draft.questions) {
     for (const expected of question.expected) assertLocal(expected.object.concept);
+    const covers = question.covers ?? [];
+    for (const reference of covers) assertLocal(reference);
+    if (new Set(covers.map(({ id, kind }) => kind + ':' + id)).size !== covers.length)
+      throw new Error('[ONTOLOGY_REFERENCE] Duplicate competency question coverage');
   }
   for (const shape of draft.shapes) {
     assertLocal(shape.range);
@@ -334,12 +346,32 @@ export function evaluateOntologyCandidate(
     source_ref: 'candidate:' + id,
     content,
   });
+  const fixture = ownerFragments.filter(
+    (entry) =>
+      entry.source_tier === 'confidential' &&
+      entry.tenant_slug === draft.tenant &&
+      evaluateContextFragment(scope, entry) === null &&
+      (entry.content.kind !== 'assertion' || entry.content.state === 'ratified') &&
+      (entry.content.kind !== 'concept' || entry.content.status !== 'candidate')
+  );
+  const fixtureGraph = openDomainOntology(scope, fixture);
+  const fixtureRevision = createHash('sha256')
+    .update(
+      JSON.stringify(
+        fixture
+          .filter(
+            ({ content, fragment_id }) =>
+              content.kind !== 'assertion' || fixtureGraph.hasAssertion(fragment_id)
+          )
+          .map((entry) => canonicalJson(entry))
+          .sort()
+      )
+    )
+    .digest('hex');
   const graph = openDomainOntology(
     scope,
     [
-      ...ownerFragments.filter(
-        ({ content }) => content.kind !== 'assertion' || content.state === 'ratified'
-      ),
+      ...fixture,
       ...draft.concepts.map((concept) =>
         fragment(concept.id, {
           ...concept,
@@ -375,19 +407,35 @@ export function evaluateOntologyCandidate(
     Boolean(
       graph.resolveRelation(inputQuery.predicate) || graph.resolveConcept(inputQuery.predicate)
     );
-  const checked = draft.questions.map(({ id, query: inputQuery, expected }) => {
-    if (!queryAvailable(inputQuery))
-      return { id, passed: false, answerCount: 0, why: 'Reference is unavailable' };
-    const actual = graph.answer(inputQuery);
-    return { id, passed: sameAnswers(actual, expected), answerCount: actual.length };
-  });
-  const used = new Set(
-    draft.questions.flatMap(({ query: inputQuery, expected }) => [
-      inputQuery.subject.concept.id,
-      inputQuery.predicate.id,
-      ...expected.map(({ object }) => object.concept.id),
-    ])
+  const vocabularyAvailable = (reference: ConceptRef) =>
+    Boolean(graph.resolveConcept(reference) || graph.resolveRelation(reference));
+  const checked = draft.questions.map(
+    ({ id, query: inputQuery, expected, fixture_revision, covers }) => {
+      if (fixture_revision && fixture_revision !== fixtureRevision)
+        return { id, passed: false, answerCount: 0, why: 'Fixture revision differs' };
+      if (covers?.some((reference) => !vocabularyAvailable(reference)))
+        return { id, passed: false, answerCount: 0, why: 'Covered vocabulary is unavailable' };
+      if (!queryAvailable(inputQuery))
+        return { id, passed: false, answerCount: 0, why: 'Reference is unavailable' };
+      const actual = graph.answer(inputQuery);
+      return { id, passed: sameAnswers(actual, expected), answerCount: actual.length };
+    }
   );
+  const coverage = (passedOnly: boolean) =>
+    new Set(
+      draft.questions.flatMap(({ query: inputQuery, expected, covers }, index) => {
+        if (passedOnly && !checked[index].passed) return [];
+        return [
+          inputQuery.subject.concept.id,
+          inputQuery.predicate.id,
+          ...expected.map(({ object }) => object.concept.id),
+          ...(covers ?? []).filter(vocabularyAvailable).map(({ id }) => id),
+        ];
+      })
+    );
+  const used = coverage(false);
+  const verified = coverage(true);
+  const vocabulary = [...draft.concepts, ...(draft.relation_types ?? [])];
   const diagnostics = draft.shapes.flatMap<{
     id: string;
     what: string;
@@ -492,9 +540,15 @@ export function evaluateOntologyCandidate(
   }
   return {
     status: 'preview' as const,
+    fixtureRevision,
+    coverage: {
+      registered: vocabulary.filter(({ id }) => used.has(id)).length,
+      verified: vocabulary.filter(({ id }) => verified.has(id)).length,
+      total: vocabulary.length,
+    },
     questions: checked,
     unresolvedAssertions,
-    unusedConcepts: draft.concepts.map(({ id }) => id).filter((id) => !used.has(id)),
+    unusedConcepts: vocabulary.map(({ id }) => id).filter((id) => !used.has(id)),
     diagnostics,
   };
 }
