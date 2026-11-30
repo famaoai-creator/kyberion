@@ -1,4 +1,5 @@
 {
+  "documentation_only": true,
   "version": 1,
   "note": "Files allowed to call raw fetch() or bind the global fetch — every other outbound call must route through secureFetch/runExternalOperation. reason must be one of: provider-transport, channel-transport, local-runtime, configured-endpoint, operation-target, external-flow, check-probe, boundary-harness.",
   "entries": [
