@@ -471,7 +471,11 @@ describe('ontology draft artifacts', () => {
       }));
       const draft = {
         ...candidate,
-        concepts: terms,
+        concepts: [
+          { ...terms[0], related: [{ kind: 'tenant', id: terms[2].id }] },
+          terms[1],
+          { ...terms[2], status: 'deprecated' },
+        ],
         assertions: [
           {
             id: 'citation',
@@ -586,6 +590,13 @@ describe('ontology draft artifacts', () => {
             revision: evidenceVersion,
           },
         ]);
+        expect(graph.resolveConcept(query.subject.concept)).toMatchObject({
+          status: 'ratified',
+          related: [{ kind: 'tenant', id: terms[2].id }],
+        });
+        const deprecated = { kind: 'tenant' as const, id: terms[2].id };
+        expect(graph.resolveConcept(deprecated)).toMatchObject({ status: 'deprecated' });
+        expect(graph.canLinkTenantConcept(deprecated)).toBe(false);
         expect(graph.neighborhood(query.subject)).toHaveLength(1);
         if (ingested) writeCard(text + 'Changed again');
         await expect(

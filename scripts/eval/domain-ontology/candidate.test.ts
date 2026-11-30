@@ -54,6 +54,20 @@ describe('ontology candidate preview', () => {
     expect(() => evaluateProcurementCandidate(draft)).toThrow();
   });
 
+  it('rejects forged ratification and unresolved related concepts', () => {
+    const draft = structuredClone(candidateBundle);
+    expect(() =>
+      evaluateProcurementCandidate({
+        ...draft,
+        concepts: [{ ...draft.concepts[0], status: 'ratified' }],
+      })
+    ).toThrow();
+    draft.concepts[0].related = [{ kind: 'tenant', id: 'procurement-pilot:missing' }];
+    expect(() => evaluateProcurementCandidate(draft)).toThrow('Related concept is unavailable');
+    draft.concepts[0].related = [{ kind: 'tenant', id: draft.concepts[0].id }];
+    expect(() => evaluateProcurementCandidate(draft)).toThrow('exclude self');
+  });
+
   it('validates typed endpoints and distinct-object cardinality for candidate questions', () => {
     const draft = structuredClone(candidateBundle);
     const [edge] = draft.assertions;

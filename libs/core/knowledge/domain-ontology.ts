@@ -26,6 +26,8 @@ export interface OntologyConceptDefinition {
   alt_labels?: Record<string, string[]>;
   definition?: string;
   broader?: ConceptRef;
+  related?: ConceptRef[];
+  status?: 'candidate' | 'ratified' | 'deprecated';
 }
 
 export interface OntologyRelationDefinition {
@@ -109,7 +111,7 @@ export function openDomainOntology(
   const tenant = scope.tenant_slug;
   const productReadable = scope.read_tiers.includes('public');
 
-  function resolveConcept(
+  function resolveConceptDefinition(
     ref: ConceptRef
   ): (Omit<OntologyConceptDefinition, 'id'> & { sourceRef: string }) | undefined {
     if (ref.kind === 'product') {
@@ -119,8 +121,10 @@ export function openDomainOntology(
     if (!tenant || !ref.id.startsWith(tenant + ':')) return undefined;
     const fragment = indexed.get(ref.id);
     if (fragment?.content.kind !== 'concept' || fragment.content.id !== ref.id) return undefined;
-    const { broader, pref_label, alt_labels, definition } = fragment.content;
-    if (broader && (broader.kind !== 'product' || !resolveConcept(broader))) return undefined;
+    const { broader, pref_label, alt_labels, definition, status } = fragment.content;
+    if (status === 'candidate' && !options.includeCandidates) return undefined;
+    if (broader && (broader.kind !== 'product' || !resolveConceptDefinition(broader)))
+      return undefined;
     return {
       label: fragment.content.label,
       sourceRef: fragment.source_ref,
@@ -128,6 +132,19 @@ export function openDomainOntology(
       ...(alt_labels ? { alt_labels: structuredClone(alt_labels) } : {}),
       ...(definition ? { definition } : {}),
       ...(broader ? { broader: { ...broader } } : {}),
+      ...(status ? { status } : {}),
+    };
+  }
+
+  function resolveConcept(ref: ConceptRef): ReturnType<typeof resolveConceptDefinition> {
+    const definition = resolveConceptDefinition(ref);
+    const entry = ref.kind === 'tenant' ? indexed.get(ref.id)?.content : undefined;
+    if (!definition || entry?.kind !== 'concept' || !entry.related) return definition;
+    return {
+      ...definition,
+      related: structuredClone(
+        entry.related.filter((related) => resolveConceptDefinition(related))
+      ),
     };
   }
 
@@ -205,8 +222,10 @@ export function openDomainOntology(
       return (
         ref.kind !== 'product' &&
         Boolean(
-          resolveConcept(ref) &&
-          fragment &&
+          resolveConceptDefinition(ref) &&
+          fragment?.content.kind === 'concept' &&
+          fragment.content.status !== 'candidate' &&
+          fragment.content.status !== 'deprecated' &&
           !fragment.organization_id &&
           !fragment.project_id &&
           !fragment.mission_id &&

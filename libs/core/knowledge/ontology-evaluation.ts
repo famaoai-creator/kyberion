@@ -102,6 +102,8 @@ const conceptDefinition = z.strictObject({
   id: tenantKey,
   label: text,
   broader: ref.optional(),
+  related: z.array(ref).max(32).optional(),
+  status: z.enum(['candidate', 'deprecated']).optional(),
   pref_label: z
     .record(language, text)
     .refine((labels) => Object.keys(labels).length <= 16)
@@ -172,7 +174,9 @@ const bundle = z.strictObject({
 export interface OntologyCandidateBundle {
   version: 1;
   tenant: string;
-  concepts: OntologyConceptDefinition[];
+  concepts: Array<
+    Omit<OntologyConceptDefinition, 'status'> & { status?: 'candidate' | 'deprecated' }
+  >;
   relation_types?: OntologyRelationDefinition[];
   assertions: Array<{
     id: string;
@@ -236,6 +240,13 @@ export function validateOntologyCandidate(scope: ContextSecurityScope, input: un
       assertLocal(concept.broader);
       if (concept.broader.kind !== 'product')
         throw new Error('[ONTOLOGY_REFERENCE] Broader types must be product concepts');
+    }
+    const relatedIds = new Set<string>();
+    for (const related of concept.related ?? []) {
+      assertLocal(related);
+      if (related.id === concept.id || relatedIds.has(related.id))
+        throw new Error('[ONTOLOGY_REFERENCE] Related concepts must be distinct and exclude self');
+      relatedIds.add(related.id);
     }
     if (ids.has(concept.id)) throw new Error('[ONTOLOGY_DUPLICATE] Duplicate candidate concept ID');
     ids.add(concept.id);
@@ -308,7 +319,13 @@ export function evaluateOntologyCandidate(
       ...ownerFragments.filter(
         ({ content }) => content.kind !== 'assertion' || content.state === 'ratified'
       ),
-      ...draft.concepts.map((concept) => fragment(concept.id, { ...concept, kind: 'concept' })),
+      ...draft.concepts.map((concept) =>
+        fragment(concept.id, {
+          ...concept,
+          kind: 'concept',
+          status: concept.status ?? 'candidate',
+        })
+      ),
       ...(draft.relation_types ?? []).map((relation) =>
         fragment(relation.id, { ...relation, kind: 'relation_type' })
       ),
@@ -324,6 +341,8 @@ export function evaluateOntologyCandidate(
       throw new Error(
         '[ONTOLOGY_REFERENCE] Candidate concept is ambiguous or its upper type is unavailable'
       );
+    if (concept.related?.some((related) => !graph.resolveConcept(related)))
+      throw new Error('[ONTOLOGY_REFERENCE] Related concept is unavailable');
   }
   const unresolvedAssertions = draft.assertions
     .filter(({ id }) => !graph.hasAssertion('candidate:' + id))
@@ -1092,7 +1111,11 @@ export async function openRatifiedDomainOntology(
   return openDomainOntology(binding.context, [
     ...currentFragments,
     ...binding.draft.concepts.map((concept) =>
-      fragment(concept.id, { ...concept, kind: 'concept' })
+      fragment(concept.id, {
+        ...concept,
+        kind: 'concept',
+        status: concept.status === 'deprecated' ? 'deprecated' : 'ratified',
+      })
     ),
     ...(binding.draft.relation_types ?? []).map((relation) =>
       fragment(relation.id, { ...relation, kind: 'relation_type' })
