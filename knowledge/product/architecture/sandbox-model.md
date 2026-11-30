@@ -31,13 +31,15 @@ The reference monitor at the governed I/O boundary enforces the applicable polic
 
 The declaration identifies the mechanism. The existing `SandboxPolicy.enforcement` (`full` / `partial`) describes whether the adapter can satisfy its requested policy. Neither a remote location nor a provider label establishes which individual restrictions hold.
 
+Satisfaction is not symmetric. `os` also satisfies `process`, and every declaration satisfies `cooperative`; `remote` satisfies only `remote` or `cooperative`. No in-repo substrate declares `os` — a workload whose minimum is `os` cannot start until one does. A denied admission reports `requires <shape minimum> and <risk minimum>` — compare each against the offered level to see which minimum failed.
+
 The [enforcement policy](../governance/sandbox-enforcement-policy.json) declares minimum levels by execution shape and risk. Admission enforces both and records the classification, offered level, required levels, Sandbox ID, and decision before execution. The trusted evaluation probe uses the medium-risk task-session policy. Existing substrate observation paths retain their current admission behavior.
 
 ## Existing boundaries
 
 Dispatch boundaries can mint file and network restrictions under `ScopeEnvelope.policy.execution`. Governed I/O applies those restrictions together with any legacy adapter policy. Pipeline approval continuation carries the original restrictions into the resumed process.
 
-The network actuator's HTTP fetch and exposure check, and the service actuator's direct API mode, supply the resolved destination to external operation admission. The active execution policy checks it before approval, reservation, and dispatch. The approval binds a digest of the destination, and commit rechecks the binding and active execution policy. Pending approvals created before this destination binding require a new decision for these paths.
+The network actuator's HTTP fetch and exposure check, and the service actuator's direct API mode, supply the resolved destination to external operation admission. The active execution policy checks it before approval, reservation, and dispatch. The approval binds a digest of the destination, and commit rechecks the binding and active execution policy. Pending approvals created before this destination binding require a new decision for these paths. Network allowlist entries match exactly, `*` matches every host, and `*.example.com` matches subdomains only — covering the apex too requires both `example.com` and `*.example.com`.
 
 | Execution                                     | Scope and exit                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -65,7 +67,7 @@ The audit chain validates the caller and serializes the record before entering i
 
 ## Scratch promotion
 
-Work entered through `withScratchWorkspace` uses the live workspace's owner and a minted scope envelope. Governed file writes and copies must stay inside that workspace. Call `promoteScratchArtifact` to route a file through the scoped artifact store. Promotion reads one regular file of at most 1024 MB from the workspace and derives the artifact destination from the owner and tier. A failed store write records a denied promotion. `discardScratchWorkspace` releases the workspace for ledger reclamation. Both actions record the workspace ID in the audit chain.
+Work entered through `withScratchWorkspace` uses the live workspace's owner and a minted scope envelope. Governed file writes and copies must stay inside that workspace. Call `withPromotedScratchFile` to route a file through the scoped artifact store. Promotion reads one regular file of at most 1024 MB from the workspace and derives the artifact destination from the owner and tier. A failed store write records a denied promotion. `discardScratchWorkspace` releases the workspace for ledger reclamation. Both actions record the workspace ID in the audit chain.
 
 Video recut uses this boundary for the automatically allocated workspace of a public mission. Its renderer verifies the MP4 before promotion and returns the scoped artifact path. Explicit scratch bundle destinations and runs outside a public mission retain the local scratch workflow.
 
