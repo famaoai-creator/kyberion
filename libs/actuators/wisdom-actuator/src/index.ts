@@ -27,6 +27,7 @@ if (isDirectEntry(import.meta.url, 'libs/actuators/wisdom-actuator/src/index.ts'
   void runActuatorCliEntryPoint(main, 'wisdom-actuator');
 }
 
+export { runOntologyCandidateExtraction } from './reasoning/reasoning-ops.js';
 export { handleAction } from './wisdom-pipeline-helpers.js';
 export const actuator = defineCatalogBackedActuator({
   id: 'wisdom-actuator',

@@ -14,6 +14,7 @@ import {
 } from '../workforce/artifact-store.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { scrubContent } from '../governance/pii-scrubber.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import {
   evaluateContextFragment,
@@ -353,6 +354,105 @@ function draftName(revision: string): string {
   if (!revisionPattern.test(revision))
     throw new Error('[ONTOLOGY_REVISION] Invalid draft revision');
   return 'ontology-drafts/' + revision + '.json';
+}
+
+const extractionProposal = z.strictObject({
+  concepts: bundle.shape.concepts.max(50),
+  assertions: z
+    .array(
+      z.strictObject({
+        id: slug,
+        subject: target,
+        predicate,
+        object: target,
+        quote: z.string().min(8).max(500),
+      })
+    )
+    .max(100),
+});
+
+/** Extract a candidate from a byte-bound source supplied by an authorized owner adapter. */
+export async function extractOntologyDraft(
+  input: {
+    sourceText: string;
+    evidenceId: string;
+    ownerFragments: readonly OntologyFragment[];
+  },
+  propose: (request: { text: string; tenant: string; schema: z.ZodType }) => Promise<unknown>
+): Promise<{ status: 'candidate'; revision: string }> {
+  const { context } = activeDraftScope();
+  if (context.write_tier !== tier)
+    throw new Error('[ONTOLOGY_SCOPE] Extraction requires confidential write authority');
+  const { sourceText, evidenceId } = input;
+  const fragments = structuredClone(input.ownerFragments);
+  const evidence = fragments.filter(
+    (fragment) =>
+      fragment.fragment_id === evidenceId &&
+      fragment.source_tier === tier &&
+      fragment.tenant_slug === context.tenant_slug &&
+      evaluateContextFragment(context, fragment) === null
+  );
+  const source = evidence[0];
+  if (
+    evidence.length !== 1 ||
+    source.content.kind !== 'evidence' ||
+    !sourceText.trim() ||
+    Buffer.byteLength(sourceText) > 128_000 ||
+    source.content.revision !== createHash('sha256').update(sourceText).digest('hex')
+  )
+    throw new Error(
+      '[ONTOLOGY_EVIDENCE] A visible source with a matching content revision is required'
+    );
+
+  const cleaned = scrubContent(sourceText);
+  if (cleaned.blocked) throw new Error('[ONTOLOGY_PII] Source failed the PII gate');
+  const proposal = extractionProposal.parse(
+    await propose({
+      text: cleaned.scrubbed_text,
+      tenant: context.tenant_slug!,
+      schema: extractionProposal,
+    })
+  );
+  const values = [
+    JSON.stringify(proposal),
+    ...proposal.concepts.map(({ label }) => label),
+    ...proposal.assertions.flatMap(({ subject, object, quote }) => [
+      quote,
+      ...(subject.kind === 'record' ? [subject.recordRef] : []),
+      ...(object.kind === 'record' ? [object.recordRef] : []),
+    ]),
+  ];
+  if (
+    values.some((value) => {
+      const output = scrubContent(value);
+      return output.blocked || output.applied.length > 0;
+    })
+  )
+    throw new Error('[ONTOLOGY_PII] Proposal failed the PII gate');
+  const { revision } = source.content;
+  const assertions = proposal.assertions.map(({ quote, ...assertion }) => {
+    if (!cleaned.scrubbed_text.includes(quote))
+      throw new Error('[ONTOLOGY_EVIDENCE] A proposed relation lacks a source excerpt');
+    return {
+      ...assertion,
+      evidenceId,
+      evidenceRevision: revision,
+      evidenceSourceRef: source.source_ref,
+    };
+  });
+  const draft = {
+    version: 1,
+    tenant: context.tenant_slug,
+    concepts: proposal.concepts,
+    assertions,
+    questions: [],
+    shapes: [],
+  };
+  if (evaluateOntologyCandidate(context, draft, fragments).unresolvedAssertions.length)
+    throw new Error(
+      '[ONTOLOGY_REFERENCE] Proposed relation has an unavailable endpoint or citation'
+    );
+  return { status: 'candidate', ...saveOntologyDraft(draft) };
 }
 
 /** Save immutable candidate input as internal state under the authorized work owner. */

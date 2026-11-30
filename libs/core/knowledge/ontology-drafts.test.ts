@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -29,6 +29,8 @@ beforeAll(async () => {
   for (const file of [
     'knowledge/product/governance/security-policy.json',
     'knowledge/product/governance/agent-policies.yaml',
+    'knowledge/product/governance/knowledge-sync-rules.json',
+    'knowledge/product/schemas/knowledge-sync-rules.schema.json',
     'knowledge/product/governance/concept-registry.json',
     'knowledge/product/governance/mission-management-config.json',
     'knowledge/product/schemas/scoped-artifact-index-entry.schema.json',
@@ -200,6 +202,86 @@ describe('ontology draft artifacts', () => {
       expect(() => evaluation.loadOntologyDraft(saved.revision)).toThrow(
         'differs from its revision'
       );
+    });
+  });
+
+  it('stores a candidate only after scope, source bytes and cited excerpt pass', async () => {
+    const sourceText = 'The change references the release.';
+    const revision = createHash('sha256').update(sourceText).digest('hex');
+    const input = {
+      sourceText,
+      evidenceId: 'owner-note',
+      ownerFragments: [
+        {
+          fragment_id: 'owner-note',
+          source_tier: 'confidential' as const,
+          tenant_slug: tenant,
+          mission_id: mission,
+          source_ref: 'owner:note',
+          content: { kind: 'evidence' as const, revision },
+        },
+      ],
+    };
+    const terms = ['change', 'references', 'release'].map((name) => ({
+      id: tenant + ':' + name,
+      label: name,
+    }));
+    const proposal = {
+      concepts: terms,
+      assertions: [
+        {
+          id: 'linked-release',
+          subject: { kind: 'concept', concept: { kind: 'tenant', id: terms[0].id } },
+          predicate: { kind: 'tenant', id: terms[1].id },
+          object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+          quote: sourceText,
+        },
+      ],
+    };
+    const model = vi.fn(async () => proposal);
+    await expect(
+      run(() => evaluation.extractOntologyDraft({ ...input, sourceText: 'Different text' }, model))
+    ).rejects.toThrow('[ONTOLOGY_EVIDENCE]');
+    expect(model).not.toHaveBeenCalled();
+    const blocked = 'Example with a -----BEGIN PRIVATE KEY----- marker.';
+    await expect(
+      run(() =>
+        evaluation.extractOntologyDraft(
+          {
+            ...input,
+            sourceText: blocked,
+            ownerFragments: [
+              {
+                ...input.ownerFragments[0],
+                content: {
+                  kind: 'evidence',
+                  revision: createHash('sha256').update(blocked).digest('hex'),
+                },
+              },
+            ],
+          },
+          model
+        )
+      )
+    ).rejects.toThrow('[ONTOLOGY_PII]');
+    expect(model).not.toHaveBeenCalled();
+
+    await expect(
+      run(() =>
+        evaluation.extractOntologyDraft(input, async () => ({
+          ...proposal,
+          assertions: [{ ...proposal.assertions[0], quote: 'Fabricated excerpt' }],
+        }))
+      )
+    ).rejects.toThrow('[ONTOLOGY_EVIDENCE]');
+    await run(async () => {
+      const saved = await evaluation.extractOntologyDraft(input, model);
+      expect(saved.status).toBe('candidate');
+      expect(evaluation.loadOntologyDraft(saved.revision)?.assertions[0]).toMatchObject({
+        evidenceId: 'owner-note',
+        evidenceRevision: revision,
+        evidenceSourceRef: 'owner:note',
+      });
     });
   });
 });

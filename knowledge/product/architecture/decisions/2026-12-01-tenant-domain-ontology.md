@@ -88,3 +88,7 @@ Run `node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts` 
 ### Relationship neighborhood
 
 Trusted callers can use `openDomainOntology(scope, fragments).neighborhood(subject, { maxDepth, limit })` to read outgoing paths. Traversal follows ratified assertions whose endpoints and cited source revisions passed the projection's visibility checks. It returns one shortest path per reached endpoint, with a predicate, source and revision for each step. The default is two hops and 25 results. Depth is bounded at four hops and results at 100. Candidate assertions remain excluded even when the same projection supports candidate preview.
+
+### Authorized extraction into candidate drafts
+
+The Wisdom TypeScript adapter `runOntologyCandidateExtraction` accepts exact source bytes and a visible, trusted owner evidence fragment whose revision is the SHA-256 of those bytes. It requires an active confidential work envelope, scrubs the source before reasoning, and sends it in a framed local-only reasoning payload. Each suggested assertion must quote the scrubbed source. Ingest supplies the citation from the trusted fragment and validates endpoints before saving an immutable candidate draft. The adapter returns a candidate revision for the existing draft reader and evaluation path.
