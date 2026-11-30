@@ -157,6 +157,7 @@
 - [Provider CLI Capability Report](./product/architecture/provider-cli-capability-report.md) (public | Unknown)
 - [Provider Capability Scan Framework](./product/architecture/provider-capability-scan-framework.md) (public | Unknown)
 - [Provider Native Capability Bridge](./product/architecture/provider-native-capability-bridge.md) (public | Unknown)
+- [Provider managed-install declarations](./product/architecture/provider-managed-install.md) (public | Unknown)
 - [Realtime Media Session, Meeting Intelligence, and Avatar Model](./product/architecture/realtime-media-session-architecture.md) (public | Ecosystem Architect)
 - [Remote Compute Actuator and Seam Provider Model](./product/architecture/remote-compute-actuator-model.md) (public | Ecosystem Architect)
 - [Resident Dot Model — always-on agents in Kyberion](./product/architecture/resident-dot-model.md) (public | Ecosystem Architect)

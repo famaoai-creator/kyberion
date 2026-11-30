@@ -426,8 +426,13 @@ pnpm onboarding llm attest --tenant <tenant-slug> --provider claude --training-u
   --apply --accept --approval-request-id <request-id>
 ```
 
-- `--provider` は `provider-egress-policy.json` に宣言された id だけを受け付ける。`--training-use none`
+- `--provider` は `provider-egress-policy.json`（または managed-install 宣言）で宣言された id だけを
+  受け付ける。`--training-use none`
   には `--plan`・`--basis`・`--attested-by` が必須。`--apply` だけでは書き込まず、`--accept` が要る。
+- shipped policy にないサードパーティ provider は、policy ファイルを手編集せず `pnpm provider:install`
+  で宣言する（installation owner の承認が宣言値に hash で結び付く。宣言できるのは egress class と
+  endpoint domain の送出ファクトだけで、`training_use` のような契約クレームはこの attest 経路に残る）。
+  設計: [provider-managed-install](../architecture/provider-managed-install.md)。
 - 承認依頼は tenant・provider・training_use・plan・basis・attested-by・有効日数に hash で結び付く。
   承認済みで期限内（72 時間）の依頼で、値が完全に一致するときだけ記録される。未承認・却下・値の違う依頼は
   拒否され、同じ承認は 1 回しか使えない。承認は認証済みの人間だけが行え、エージェントの決定は承認ストアが拒否する。

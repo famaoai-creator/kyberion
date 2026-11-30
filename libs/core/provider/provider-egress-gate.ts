@@ -62,6 +62,7 @@ import {
   readCustodyProviderAttestationEntry,
   type NonTenantCustodyOwner,
 } from './custody-provider-attestation-store.js';
+import { listManagedProviderDeclarations } from './provider-managed-install.js';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
 
 const logger = createLogger('provider-egress-gate');
@@ -132,13 +133,13 @@ export function _resetProviderEgressPolicyCacheForTests(): void {
 }
 
 /**
- * Load + schema-validate the policy file, caching the result per path (like
- * `loadEgressPolicy` in egress-policy.ts). Never throws: a missing or
- * malformed file is reported as `{status: 'missing' | 'invalid'}` so
- * `checkProviderEgress` can fail closed for confidential/personal without
+ * Load + schema-validate the shipped policy file, caching the result per
+ * path (like `loadEgressPolicy` in egress-policy.ts). Never throws: a
+ * missing or malformed file is reported as `{status: 'missing' | 'invalid'}`
+ * so `checkProviderEgress` can fail closed for confidential/personal without
  * crashing the caller.
  */
-export function loadProviderEgressPolicy(): PolicyLoadResult {
+export function loadShippedProviderEgressPolicy(): PolicyLoadResult {
   let filePath: string;
   try {
     filePath = policyPath();
@@ -167,6 +168,37 @@ export function loadProviderEgressPolicy(): PolicyLoadResult {
     };
     return cachedResult;
   }
+}
+
+export function loadProviderEgressPolicy(): PolicyLoadResult {
+  const shipped = loadShippedProviderEgressPolicy();
+  if (shipped.status !== 'ok') return shipped;
+  // Managed third-party installs (provider-managed-install.ts) overlay the
+  // shipped policy: approved, valid declarations add providers the shipped
+  // file does not know. The overlay is applied per call — never folded into
+  // the cached catalog — so a declaration applied after the first load is
+  // honored immediately. Managed ids can never shadow a shipped id — the
+  // store and the governance facade both refuse it, and the merge skips any
+  // that got in anyway. Contract claims (training_use) never come through
+  // this path: a managed declaration contributes egress class + endpoint
+  // domains only, and training_use reads as 'unknown' until a custody
+  // attestation says otherwise. A tenant-bound process sees no managed
+  // declarations — the store refuses the read — so tenant material cannot
+  // ride on them.
+  const managed = listManagedProviderDeclarations();
+  const declarations = Object.entries(managed.declarations);
+  if (declarations.length === 0) return shipped;
+  const providers = { ...shipped.policy.providers };
+  for (const [id, declaration] of declarations) {
+    if (Object.hasOwn(providers, id)) continue;
+    providers[id] = {
+      egress: declaration.egress,
+      ...(declaration.endpoint_domains?.length
+        ? { endpoint_domains: declaration.endpoint_domains }
+        : {}),
+    };
+  }
+  return { status: 'ok', policy: { ...shipped.policy, providers } };
 }
 
 export interface ProviderEgressCheckInput {

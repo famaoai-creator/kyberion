@@ -78,6 +78,7 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   'onboarding-authority': { decision: 'organization onboarding authority' },
   'project-trust': { decision: 'managed project trust grant' },
   'plugin-install': { decision: 'third-party plugin install' },
+  'provider-install': { decision: 'third-party provider managed-install declaration' },
   chronos: { decision: 'chronos surface approvals (incl. plugin views)' },
   concierge: { decision: 'concierge-mediated decisions (secret introduction)' },
   'peer-recovery': { decision: 'mesh peer recovery' },

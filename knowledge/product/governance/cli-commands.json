@@ -3784,6 +3784,17 @@
       "native_help": true
     },
     {
+      "id": "script.provider.install",
+      "script": "provider:install",
+      "command": "provider install",
+      "noun": "provider",
+      "verb": "install",
+      "audience": "operator",
+      "description": "cli_cmd_script_provider_install",
+      "group": "operate",
+      "native_help": true
+    },
+    {
       "id": "script.pr.create",
       "module": "scripts/publish/publish_pull_request.ts",
       "command": "pr create",

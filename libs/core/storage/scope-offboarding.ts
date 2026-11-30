@@ -502,6 +502,9 @@ export const TENANT_RUNTIME_PARTITION_TARGET_KINDS = {
   // System / person custody provider attestations: never tenant-partitioned
   // (tenant attestations live in the tenant profile), so nothing to offboard.
   provider_attestations: 'not_offboarded',
+  // Managed third-party provider declarations are installation configuration
+  // (system partition): never tenant-partitioned, so nothing to offboard.
+  provider_installs: 'not_offboarded',
   // R5 idempotency reservations hold replayable tenant delegation output: purge with the tenant.
   delegation_idempotency: 'tenant_runtime_state',
   // Delivery intents prevent replay: explicit offboarding exports and soft-deletes them; never TTL.
