@@ -146,6 +146,15 @@ diff; they do not prove that an arbitrary starting checkout was current. This
 checkout comparison is a required operational preflight, not a new claim made
 by those automated checks.
 
+CI evaluates the merge preview, not just the pushed head: a gate that passes
+on the branch but fails on the PR's merge commit usually means the branch
+predates a stricter gate on main (new scan coverage, or a baseline the merge
+regenerates). Merge or rebase `origin/main` first and reproduce the failure
+locally before attributing it to your change. Likewise, `git worktree add
+<path> <commit-ish>` lands on a detached HEAD — check out the intended branch
+before committing there, or the commit sits on `(no branch)` while the branch
+pointer stays behind.
+
 **Incoming format-patch intake.** When a `~/cursor-*`-style `git format-patch`
 file must land on a moved main, update main to `origin/main` first and apply
 with `git am -3` — the patch's recorded blob index lines enable a real 3-way
