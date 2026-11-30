@@ -60,6 +60,7 @@ export function runDecisionKnowledge(opts: Record<string, string>) {
   const graph = openDecisionKnowledge(
     {
       ...scope,
+      mission_id: scope.mission_id,
       read_tiers: ['confidential'],
       write_tier: 'confidential',
       purpose: 'decision-history',
