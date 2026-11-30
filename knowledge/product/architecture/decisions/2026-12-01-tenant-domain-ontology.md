@@ -56,7 +56,7 @@ A local audit sample on 2026-11-30 contained 207 explicitly public, unbound entr
 
 `evaluateOntologyCandidate(scope, input, ownerFragments)` accepts a versioned JSON bundle of tenant vocabulary, candidate assertions, fixed competency questions and relationship shapes. The caller supplies the existing authorized mission scope and the scoped records and evidence provided by their owners. The bundle carries candidate data and cannot supply approval state, evidence records or its own authority.
 
-The preview checks exact answer IDs and evidence regardless of result order, reports declared vocabulary unused by the questions, and diagnoses missing relationships, maximum cardinality and object type. Shape counts use distinct target IDs. Unavailable references and stale citations are reported separately from valid empty answers. The ordinary read projection continues to exclude candidates. The shape evaluator covers the relation constraints needed by this pilot. Datatype constraints and persisted authoring remain future work.
+The preview checks exact answer IDs and evidence regardless of result order, reports declared vocabulary unused by the questions, and diagnoses missing relationships, maximum cardinality and object type. Shape counts use distinct target IDs. Unavailable references and stale citations are reported separately from valid empty answers. The ordinary read projection continues to exclude candidates. The shape evaluator covers the relation constraints needed by this pilot. Datatype constraints and approval-mediated publication remain future work.
 
 After building core, run the evaluation to see the candidate preview alongside the procurement and Decision results. Add `--candidate-schema` to print the JSON Schema generated from the same strict storage contract.
 
@@ -64,3 +64,11 @@ After building core, run the evaluation to see the candidate preview alongside t
 node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts
 node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --candidate-schema
 ```
+
+### Immutable draft revisions
+
+Under an active confidential mission scope, use the existing scoped artifact store to save internal candidate state. The revision includes the validated JSON and the complete work scope. An identical save returns the same revision. Loading requires its artifact index entry and recomputes the revision. The same identifier is unavailable in another task, session or tenant.
+
+Trusted dispatch callers use `saveOntologyDraft` with an active issued envelope and confidential write authority. The API does not issue or infer its authority from caller input.
+
+Runtime callers can load a revision with `loadOntologyDraft` and pass it to `evaluateOntologyCandidate` with fresh owner fragments. A saved draft can contain references that require repair. The evaluation reports those against current evidence. Saving creates an internal work artifact and carries no approval or publication authority.

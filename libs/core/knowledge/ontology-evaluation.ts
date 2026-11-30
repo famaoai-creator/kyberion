@@ -1,3 +1,17 @@
+import { createHash } from 'node:crypto';
+import * as path from 'node:path';
+import {
+  contextSecurityScopeFromEnvelope,
+  currentScopeEnvelope,
+  getMintedEnvelope,
+} from '../scope-envelope.js';
+import { pathResolver } from '../path-resolver.js';
+import { assertSafeRepositoryPath, loadJson, safeLstat } from '../secure-io.js';
+import {
+  readScopedArtifactIndex,
+  scopedArtifactDir,
+  writeScopedArtifact,
+} from '../workforce/artifact-store.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -108,12 +122,8 @@ export interface OntologyCandidateBundle {
 }
 export const ontologyCandidateJsonSchema = () => z.toJSONSchema(bundle);
 
-/** Simulate a submitted bundle inside its caller's already-authorized confidential mission. */
-export function evaluateOntologyCandidate(
-  scope: ContextSecurityScope,
-  input: unknown,
-  ownerFragments: readonly OntologyFragment[]
-) {
+/** Validate caller-supplied candidate data against a trusted scope. */
+export function validateOntologyCandidate(scope: ContextSecurityScope, input: unknown) {
   // Core builds without strictNullChecks, which weakens Zod's inferred required keys.
   const draft = bundle.parse(input) as OntologyCandidateBundle;
   if (
@@ -123,18 +133,10 @@ export function evaluateOntologyCandidate(
   )
     throw new Error('[ONTOLOGY_SCOPE] Candidate requires an authorized confidential tenant scope');
 
-  const selectedScope = {
-    source_tier: 'confidential' as const,
-    tenant_slug: draft.tenant,
-    organization_id: scope.organization_id,
-    project_id: scope.project_id,
-    mission_id: scope.mission_id,
-    task_id: scope.task_id,
-    session_id: scope.session_id,
-  };
   if (
     evaluateContextFragment(scope, {
-      ...selectedScope,
+      source_tier: 'confidential',
+      tenant_slug: draft.tenant,
       fragment_id: 'candidate',
       source_ref: 'candidate',
       content: null,
@@ -180,6 +182,25 @@ export function evaluateOntologyCandidate(
     if (shape.min > shape.max) throw new Error('[ONTOLOGY_SHAPE] Minimum exceeds maximum');
   }
 
+  return draft;
+}
+
+/** Simulate a submitted bundle inside its caller's already-authorized confidential mission. */
+export function evaluateOntologyCandidate(
+  scope: ContextSecurityScope,
+  input: unknown,
+  ownerFragments: readonly OntologyFragment[]
+) {
+  const draft = validateOntologyCandidate(scope, input);
+  const selectedScope = {
+    source_tier: 'confidential' as const,
+    tenant_slug: draft.tenant,
+    organization_id: scope.organization_id,
+    project_id: scope.project_id,
+    mission_id: scope.mission_id,
+    task_id: scope.task_id,
+    session_id: scope.session_id,
+  };
   const fragment = (id: string, content: OntologyFragment['content']): OntologyFragment => ({
     ...selectedScope,
     fragment_id: id,
@@ -275,4 +296,87 @@ function sameAnswers(
     pending.splice(index, 1);
   }
   return pending.length === 0;
+}
+
+const tier = 'confidential';
+const artifactClass = 'state';
+const revisionPattern = /^[a-f0-9]{64}$/u;
+
+function activeDraftScope() {
+  const envelope = currentScopeEnvelope();
+  if (!envelope || getMintedEnvelope(envelope.mint_ref) !== envelope)
+    throw new Error('[ONTOLOGY_SCOPE] An active minted mission scope is required');
+  const context = contextSecurityScopeFromEnvelope(envelope);
+  if (
+    !context?.tenant_slug ||
+    envelope.identity.tier !== tier ||
+    !context.read_tiers.includes(tier)
+  )
+    throw new Error('[ONTOLOGY_SCOPE] A confidential tenant mission is required');
+  const scope = {
+    tenant: context.tenant_slug,
+    organization: context.organization_id,
+    project: context.project_id,
+    mission: context.mission_id,
+    task: context.task_id,
+    session: context.session_id,
+  };
+  return { scope, context };
+}
+
+function draftRevision(
+  scope: ReturnType<typeof activeDraftScope>['scope'],
+  draft: OntologyCandidateBundle
+): string {
+  return createHash('sha256').update(JSON.stringify({ scope, draft })).digest('hex');
+}
+
+function draftName(revision: string): string {
+  if (!revisionPattern.test(revision))
+    throw new Error('[ONTOLOGY_REVISION] Invalid draft revision');
+  return 'ontology-drafts/' + revision + '.json';
+}
+
+/** Save immutable candidate input as internal state under the authorized work owner. */
+export function saveOntologyDraft(input: unknown): { revision: string } {
+  const { scope, context } = activeDraftScope();
+  if (context.write_tier !== tier)
+    throw new Error('[ONTOLOGY_SCOPE] Draft storage requires confidential write authority');
+  const draft = validateOntologyCandidate(context, input);
+  const revision = draftRevision(scope, draft);
+  writeScopedArtifact({
+    scope,
+    tier,
+    artifact_class: artifactClass,
+    name: draftName(revision),
+    content: draft,
+    create_only: true,
+    reuse_identical: true,
+  });
+  return { revision };
+}
+
+/** Load the indexed revision for this exact work scope. */
+export function loadOntologyDraft(revision: string): OntologyCandidateBundle | null {
+  const name = draftName(revision);
+  const { scope, context } = activeDraftScope();
+  const { dir, scope_kind } = scopedArtifactDir(scope, artifactClass, tier);
+  const file = assertSafeRepositoryPath(path.join(dir, name), { allowMissingLeaf: true });
+  const relative = path.relative(pathResolver.rootDir(), file).split(path.sep).join('/');
+  const listed = readScopedArtifactIndex(scope, tier).some(
+    (entry) =>
+      entry.path === relative &&
+      entry.name === name &&
+      entry.artifact_class === artifactClass &&
+      entry.scope_kind === scope_kind &&
+      Object.entries(scope).every(
+        ([key, value]) => entry.scope[key as keyof typeof scope] === value
+      )
+  );
+  if (!listed) return null;
+  if (!safeLstat(file).isFile()) throw new Error('[ONTOLOGY_DRAFT] Expected a regular draft file');
+  const draft = validateOntologyCandidate(context, loadJson<unknown>(file));
+  if (draftRevision(scope, draft) !== revision)
+    throw new Error('[ONTOLOGY_DRAFT] Stored draft differs from its revision');
+  return draft;
 }

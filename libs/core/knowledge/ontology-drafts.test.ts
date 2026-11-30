@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const root = path.join(source, 'active/shared/tmp', 'vitest-ontology-drafts-' + randomUUID());
+const mission = 'MSN-ONTOLOGY-DRAFT-FIXTURE';
+const tenant = 'ontology-fixture';
+const otherTenant = 'ontology-neighbor';
+let scopes: typeof import('../scope-envelope.js');
+let artifacts: typeof import('../workforce/artifact-store.js');
+let io: typeof import('../secure-io.js');
+let authority: typeof import('../authority.js');
+let evaluation: typeof import('./ontology-evaluation.js');
+let bootstrap: typeof import('../secure-io.js');
+
+const candidate = {
+  version: 1,
+  tenant,
+  concepts: [{ id: tenant + ':change', label: 'Change draft' }],
+  assertions: [],
+  questions: [],
+  shapes: [],
+};
+
+beforeAll(async () => {
+  bootstrap = await import('../secure-io.js');
+  for (const file of [
+    'knowledge/product/governance/security-policy.json',
+    'knowledge/product/governance/agent-policies.yaml',
+    'knowledge/product/governance/concept-registry.json',
+    'knowledge/product/governance/mission-management-config.json',
+    'knowledge/product/schemas/scoped-artifact-index-entry.schema.json',
+  ]) {
+    bootstrap.safeMkdir(path.dirname(path.join(root, file)), { recursive: true });
+    bootstrap.safeCopyFileSync(path.join(source, file), path.join(root, file));
+  }
+  bootstrap.safeWriteFile(path.join(root, 'package.json'), '{}');
+  for (const [tenantSlug, id] of [
+    [tenant, mission],
+    [otherTenant, 'MSN-ONTOLOGY-NEIGHBOR'],
+  ]) {
+    const dir = path.join(root, 'active/missions/confidential', tenantSlug, id);
+    bootstrap.safeMkdir(dir, { recursive: true });
+    bootstrap.safeWriteFile(
+      path.join(dir, 'mission-state.json'),
+      JSON.stringify({
+        mission_id: id,
+        tenant_slug: tenantSlug,
+        tier: 'confidential',
+        status: 'active',
+        execution_mode: 'local',
+        priority: 1,
+        org_role: 'worker',
+        confidence_score: 1,
+        git: { branch: 'fixture', start_commit: 'a', latest_commit: 'a', checkpoints: [] },
+        history: [],
+      })
+    );
+  }
+  vi.stubEnv('KYBERION_ROOT', root);
+  vi.stubEnv('MISSION_ROLE', 'mission_controller');
+  vi.stubEnv('KYBERION_BASE_ROLE', 'sovereign');
+  vi.stubEnv('KYBERION_TIER', 'confidential');
+  vi.resetModules();
+  scopes = await import('../scope-envelope.js');
+  artifacts = await import('../workforce/artifact-store.js');
+  io = await import('../secure-io.js');
+  authority = await import('../authority.js');
+  evaluation = await import('./ontology-evaluation.js');
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+  bootstrap?.safeRmSync(root, { recursive: true, force: true });
+  vi.resetModules();
+});
+
+function run<T>(
+  operation: () => T,
+  options: { tenant?: string; mission?: string; task?: string } = {}
+) {
+  const envelope = scopes.mintScopeEnvelope({
+    env: {
+      ...process.env,
+      KYBERION_TENANT: options.tenant ?? tenant,
+      MISSION_ID: options.mission ?? mission,
+      KYBERION_TASK_ID: options.task,
+      KYBERION_SCOPE_ENV_PATH: path.join(root, 'unused.env'),
+    },
+    policy: { purpose: 'ontology-drafts' },
+  });
+  return authority.withExecutionContext(
+    'mission_controller',
+    () => scopes.withScopeEnvelope(envelope, operation),
+    'sovereign',
+    options.tenant ?? tenant
+  );
+}
+
+describe('ontology draft artifacts', () => {
+  it('persists immutable revisions, reuses identical bytes and restores earlier versions', () => {
+    run(() => {
+      const first = evaluation.saveOntologyDraft(candidate);
+      expect(evaluation.saveOntologyDraft(candidate)).toEqual(first);
+      const changed = { ...candidate, concepts: [{ ...candidate.concepts[0], label: 'Changed' }] };
+      const second = evaluation.saveOntologyDraft(changed);
+      expect(second.revision).not.toBe(first.revision);
+      expect(evaluation.loadOntologyDraft(first.revision)).toEqual(candidate);
+      expect(evaluation.loadOntologyDraft(second.revision)).toEqual(changed);
+      expect(artifacts.readScopedArtifactIndex({ mission, tenant })).toHaveLength(2);
+    });
+  });
+
+  it('refuses missing authority and keeps revisions inside the matching entity scope', () => {
+    expect(() => evaluation.saveOntologyDraft(candidate)).toThrow('active minted mission scope');
+    run(() => {
+      const issued = scopes.currentScopeEnvelope()!;
+      expect(() =>
+        scopes.withScopeEnvelope({ ...issued }, () => evaluation.saveOntologyDraft(candidate))
+      ).toThrow('active minted mission scope');
+    });
+    const saved = run(() => evaluation.saveOntologyDraft(candidate));
+    expect(run(() => evaluation.loadOntologyDraft(saved.revision), { task: 'task-x' })).toBeNull();
+    expect(
+      run(() => evaluation.loadOntologyDraft(saved.revision), {
+        tenant: otherTenant,
+        mission: 'MSN-ONTOLOGY-NEIGHBOR',
+      })
+    ).toBeNull();
+    expect(() =>
+      run(() => evaluation.saveOntologyDraft({ ...candidate, tenant: otherTenant }))
+    ).toThrow('[ONTOLOGY_SCOPE]');
+  });
+
+  it('reevaluates a restored draft against current owner evidence', () => {
+    run(() => {
+      const by = { kind: 'tenant', id: tenant + ':approved-by' } as const;
+      const subject = {
+        kind: 'concept',
+        concept: { kind: 'tenant', id: tenant + ':change' },
+      } as const;
+      const object = {
+        kind: 'concept',
+        concept: { kind: 'tenant', id: tenant + ':owner' },
+      } as const;
+      const started = evaluation.saveOntologyDraft({
+        ...candidate,
+        concepts: [
+          ...candidate.concepts,
+          { id: by.id, label: 'Approved by' },
+          { id: object.concept.id, label: 'Owner' },
+        ],
+        assertions: [
+          {
+            id: 'example',
+            subject,
+            predicate: by,
+            object,
+            evidenceId: 'approval-note',
+            evidenceSourceRef: 'owner:note',
+            evidenceRevision: 'r1',
+          },
+        ],
+        questions: [
+          {
+            id: 'expected',
+            question: 'Who approves a change?',
+            query: { subject, predicate: by },
+            expected: [{ object, sourceRef: 'owner:note', revision: 'r1' }],
+          },
+        ],
+      });
+      const restored = evaluation.loadOntologyDraft(started.revision);
+      const scope = scopes.contextSecurityScopeFromEnvelope(scopes.currentScopeEnvelope()!)!;
+      const evidence = (revision: string): import('./domain-ontology.js').OntologyFragment => ({
+        fragment_id: 'approval-note',
+        source_ref: 'owner:note',
+        source_tier: 'confidential',
+        tenant_slug: tenant,
+        mission_id: mission,
+        content: { kind: 'evidence', revision },
+      });
+      expect(
+        evaluation.evaluateOntologyCandidate(scope, restored, [evidence('r1')]).questions
+      ).toMatchObject([{ passed: true }]);
+      expect(
+        evaluation.evaluateOntologyCandidate(scope, restored, [evidence('r2')]).unresolvedAssertions
+      ).toMatchObject([{ id: 'example' }]);
+    });
+  });
+
+  it('rejects indexed content modified outside its immutable revision', () => {
+    run(() => {
+      const saved = evaluation.saveOntologyDraft({ ...candidate, concepts: [] });
+      const { dir } = artifacts.scopedArtifactDir({ mission, tenant }, 'state', 'confidential');
+      const storagePath = path.join(dir, 'ontology-drafts', saved.revision + '.json');
+      io.safeWriteFile(storagePath, JSON.stringify(candidate));
+      expect(() => evaluation.loadOntologyDraft(saved.revision)).toThrow(
+        'differs from its revision'
+      );
+    });
+  });
+});
