@@ -714,4 +714,62 @@ describe('customer-decision overview and learning (CD-12, real paths)', () => {
     },
     120_000
   );
+
+  it('explains a decision from the native ledger and agenda without writing to either', async () => {
+    const { asLedgerWriter } = await import('../customer-decision/common.js');
+    const { agendaContentHash, readAgenda } = await import('@agent/core/customer-decision');
+    const { appendDecisions } = await import('@agent/core/decision-ledger');
+    const { resetCurrentScope } = await import('@agent/core/scope-context');
+    const location = { tenantSlug: TENANT, caseId: CASE };
+    const { id, version } = asLedgerWriter(TENANT, () => {
+      const agenda = readAgenda(location, agendaId)!;
+      const version = agendaContentHash(agenda);
+      const { appended } = appendDecisions(
+        location,
+        [
+          {
+            item: 'PILOT',
+            key: 'evidence.lookup',
+            level: 'product-fixed',
+            state: 'decided',
+            value: 'verified',
+            basis: [{ ref: 'agenda:' + agendaId, version }],
+            origin: 'facade',
+            decided_by: { kind: 'human', id: 'user:alice' },
+            decided_at: NOW,
+          },
+        ],
+        { caseId: CASE }
+      );
+      return { id: appended[0].id, version };
+    });
+    vi.stubEnv('KYBERION_TIER', 'confidential');
+    vi.stubEnv('KYBERION_TENANT', TENANT);
+    vi.stubEnv('MISSION_ID', 'MSN-DECISION-EVIDENCE');
+    resetCurrentScope();
+    try {
+      const tenantStore = ['knowledge/confidential/' + TENANT + '/decisions'];
+      const before = snapshot(tenantStore);
+      expect(before.size).toBeGreaterThan(0);
+      expect(
+        await run(['explain', '--case', CASE, '--item', 'PILOT', '--key', 'evidence.lookup'])
+      ).toMatchObject({
+        status: 'found',
+        answer: {
+          id,
+          state: 'current',
+          concept: { kind: 'product', id: 'decision-record' },
+          evidence: [{ sourceRef: 'agenda:' + agendaId, version }],
+        },
+      });
+      expect(await run(['explain', '--case', CASE, '--decision', id])).toMatchObject({
+        status: 'found',
+        answer: { id },
+      });
+      expect(snapshot(tenantStore)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+      resetCurrentScope();
+    }
+  });
 });
