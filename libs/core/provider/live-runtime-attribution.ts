@@ -160,7 +160,14 @@ function isRuntimeHealthRow(row: Record<string, unknown>): boolean {
  * `<name>-daemon` heartbeat id.
  */
 function liveHealthWriter(processName: string, liveDaemons: ReadonlySet<string>): boolean {
-  return liveDaemons.has(processName) || liveDaemons.has(`${processName}-daemon`);
+  const stripped = processName.endsWith('-daemon')
+    ? processName.slice(0, -'-daemon'.length)
+    : undefined;
+  return (
+    liveDaemons.has(processName) ||
+    liveDaemons.has(`${processName}-daemon`) ||
+    (stripped !== undefined && liveDaemons.has(stripped))
+  );
 }
 
 /** A chained audit row: stable id, writer agentId, action, ISO timestamp. */

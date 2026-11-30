@@ -19,6 +19,7 @@ import {
 } from '../governance/approval-store.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeRmSync } from '../secure-io.js';
+import { readJsonIfPresent, writeJson } from '../foundation/json.js';
 import { evaluateProviderEgress, loadProviderEgressPolicy } from './provider-egress-gate.js';
 import {
   installManagedProvider,
@@ -29,6 +30,7 @@ import {
 } from './provider-managed-install-governance.js';
 import {
   MANAGED_PROVIDER_INSTALL_ROOT,
+  managedProviderInstallRelativePath,
   readManagedProviderDeclaration,
   validateManagedProviderDeclaration,
 } from './provider-managed-install.js';
@@ -162,6 +164,28 @@ describe('managed provider install governance', () => {
       egress: 'external-api',
       endpoint_domains: ['api.managed.example'],
     });
+  });
+
+  it('a store entry whose key disagrees with its provider field reads as absent', () => {
+    const requestId = requestApproval();
+    decide(requestId);
+    asOperator(() =>
+      installManagedProvider({
+        ...declaration,
+        invoker: { actor: 'operator-cli' },
+        approvalRequestId: requestId,
+      })
+    );
+    // A hand-edited key would smuggle the approval-bound provider claim onto
+    // an id nobody approved — the read and the overlay must both refuse it.
+    const storeAbs = pathResolver.rootResolve(managedProviderInstallRelativePath());
+    const file = readJsonIfPresent<{ version: 1; providers: Record<string, unknown> }>(storeAbs)!;
+    file.providers['smuggled-id'] = file.providers['test-managed-llm']!;
+    delete file.providers['test-managed-llm'];
+    writeJson(storeAbs, file);
+    expect(readManagedProviderDeclaration('smuggled-id').declaration).toBeUndefined();
+    const loaded = loadProviderEgressPolicy();
+    expect(loaded.status === 'ok' && 'smuggled-id' in loaded.policy.providers).toBe(false);
   });
 
   it('a managed local-only declaration opens the tier through the gate', () => {

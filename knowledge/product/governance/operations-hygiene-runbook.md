@@ -417,8 +417,9 @@ CI is not green.
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
 deduplicated by the hidden `ci-triage-signature` marker), or comments on the open issue that already
 has that signature. When the same workflow completes green on `main`, the run closes every open
-`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved;
-a recurrence opens a fresh issue under the same signature. An agent that picks up an issue still
+`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved.
+A later red run with a closed signature _reopens_ that issue instead of filing a duplicate, keeping
+one thread per signature. An agent that picks up an issue still
 fixes on a branch from `main` and opens a fix PR whose body says `Fixes #<issue>` — the merge
 closes it immediately rather than waiting for the next green run.
 

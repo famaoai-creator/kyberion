@@ -204,6 +204,7 @@ describe('ci failure triage', () => {
     const report = triageCiLog(
       [
         'echo "::warning::apt attempt failed; retrying in 15s"',
+        'printf "%s failed\\n" "step prepare"',
         'worker exited without writing a result file',
         '##[error]Process completed with exit code 1.',
       ].join('\n')

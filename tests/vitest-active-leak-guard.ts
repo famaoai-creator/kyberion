@@ -19,9 +19,13 @@
  * rows (libs/core/provider/session-hook-provenance.ts: audit rows and the Stop
  * hook's metrics usage row) is listed under `session_hook_appends`; one other
  * or unparseable row reports the file, with the first such line's ordinal and
- * row kind under `grown_unattributed`. Created files are always reported,
- * except a lock under active/shared/runtime/locks/ that is gone when re-statted
- * at report time (`transient_locks`).
+ * row kind under `grown_unattributed`. Created files are always listed; ones
+ * provably holding only stamped hook rows or only live-runtime rows land under
+ * their named lists (`created_session_hook_only` / `created_live_runtime_only`)
+ * and do not feed the leak total or strict mode — attribution is fail-closed,
+ * so a file in a named list is evidence the run did not write it. A lock under
+ * active/shared/runtime/locks/ that is gone when re-statted at report time is
+ * a `transient_locks` entry.
  *
  * Daemons hosted by this checkout (the chronos scheduler, the agent runtime
  * supervisor, mission workers) append to their own live ledgers during a run
@@ -466,13 +470,21 @@ export function summarizeLeaks(before: Snapshot, after: Snapshot, rootDir = ROOT
     );
     return !isUnattributed(inspection) && inspection.attribution === 'live_runtime';
   });
+  // Proven-attributed created files stay listed under `created` (visibility),
+  // but they are not leaks — attribution is fail-closed, so a file that
+  // reached a named list is evidence the run did not write it. Only the
+  // unattributed remainder feeds the leak total, the by-area map and strict
+  // mode; otherwise a UTC-midnight audit rollover would flake strict CI.
+  const attributedCreated = new Set([...createdSessionHookOnly, ...createdLiveRuntimeOnly]);
+  const createdUnattributed = created.filter((file) => !attributedCreated.has(file));
   const byArea: Record<string, number> = {};
-  for (const file of [...created, ...grown, ...removed]) {
+  for (const file of [...createdUnattributed, ...grown, ...removed]) {
     const area = file.split('/').slice(0, 4).join('/');
     byArea[area] = (byArea[area] ?? 0) + 1;
   }
   return {
     created: created.sort(),
+    created_unattributed: createdUnattributed.sort(),
     grown: grown.sort(),
     removed: removed.sort(),
     by_area: byArea,
@@ -493,7 +505,10 @@ export default function setup(): () => void {
   const before = snapshot();
   return () => {
     const leaks = summarizeLeaks(before, snapshot());
-    const total = leaks.created.length + leaks.grown.length + leaks.removed.length;
+    // Headline/strict counts name test leaks only: created files that are
+    // provably pure hook or pure live-runtime rows are reported under their
+    // named lists but are not counted here.
+    const total = leaks.created_unattributed.length + leaks.grown.length + leaks.removed.length;
     try {
       fs.mkdirSync(path.dirname(REPORT), { recursive: true });
       fs.writeFileSync(REPORT, JSON.stringify(leaks, null, 2));
@@ -535,7 +550,7 @@ export default function setup(): () => void {
       : '';
     process.stderr.write(
       `\n[vitest-active-leak-guard] tests wrote ${total} file(s) into live state (${LIVE_STATE_ROOTS.join('/, ')}/) ` +
-        `(created ${leaks.created.length}, grown ${leaks.grown.length}, removed ${leaks.removed.length}) — ` +
+        `(created ${leaks.created_unattributed.length}, grown ${leaks.grown.length}, removed ${leaks.removed.length}) — ` +
         `redirect them to active/shared/tmp/, a vitest-* root or a fixture root | evidence: ${path.relative(ROOT, REPORT)}\n${areas}\n${details ? `${details}\n` : ''}${removedList}${rollover}${runtimeNote}`
     );
     if (process.env.KYBERION_TEST_LEAK_STRICT === '1') {

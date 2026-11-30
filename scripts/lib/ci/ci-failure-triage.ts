@@ -470,12 +470,14 @@ function extractUnknown(lines: readonly string[], job: string | undefined): CiFa
   }
   if (anchor === -1) return [];
   // Only the annotation marks a trustworthy "error precedes" position — the
-  // generic fallback's first match is where evidence starts. `echo` lines are
-  // echoed script text, not step output — they carry the words that tripped
-  // the old generic scan without being the failure.
+  // generic fallback's first match is where evidence starts. `echo`/`printf`
+  // lines are echoed script text, not step output — they carry the words
+  // that tripped the old generic scan without being the failure.
   const before = annotated
     ? evidenceLines(
-        lines.slice(Math.max(0, anchor - 12), anchor).filter((l) => !/^\s*echo\b/u.test(l)),
+        lines
+          .slice(Math.max(0, anchor - 12), anchor)
+          .filter((l) => !/^\s*(?:echo|printf)\b/u.test(l)),
         10
       )
     : [];

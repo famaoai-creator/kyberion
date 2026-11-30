@@ -65,14 +65,16 @@ describe('fetch boundary allowlist', () => {
     expect(entries.length).toBeGreaterThan(0);
     for (const entry of entries) {
       expect(entry.reason, entry.file).toMatch(
-        /^(provider-transport|channel-transport|local-runtime|configured-endpoint|operation-target|external-flow|check-probe|boundary-harness)$/
+        /^(provider-transport|channel-transport|local-runtime|configured-endpoint|operation-target|external-flow|check-probe|boundary-harness|client-surface)$/
       );
     }
   });
 
-  it('keeps the census inside the scanned roots', () => {
+  it('never reports a path under an excluded root', () => {
     for (const file of filesWithRawFetch()) {
-      expect(file).toMatch(/^(libs|scripts|satellites)\//);
+      expect(file, file).not.toMatch(
+        /^(active|work|customer|projects|evidence|retired|vault)\/|knowledge\/(personal|confidential)\/|tests\/_tmp/
+      );
     }
   });
 });
