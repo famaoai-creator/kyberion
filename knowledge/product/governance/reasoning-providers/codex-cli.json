@@ -70,6 +70,10 @@
           },
           "planner": {
             "refused": "codex CLI has no text-only / no-exec headless mode: even --sandbox read-only still lets the model run shell commands, which would violate the planner tier's no-exec invariant. Refusing delegation rather than granting an under-restricted approximation."
+          },
+          "analyst": {
+            "args": ["--sandbox", "read-only"],
+            "notes": "Analyst tier grant: the read-only Seatbelt sandbox physically blocks filesystem writes AND outbound network for model-spawned commands (verified live 2026-11-29, codex 0.172: writes rejected, curl exits on DNS-resolution failure). Shell exec itself is still permitted, so this honestly remains analyst, not planner."
           }
         },
         "install_path_markers": ["/@openai/codex/"],

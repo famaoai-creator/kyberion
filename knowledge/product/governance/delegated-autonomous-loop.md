@@ -1,7 +1,7 @@
 ---
 title: 受信と実行権限を分離する自律ループ
 tags: [governance, autonomy, dots, delegation, audit, enterprise]
-last_updated: 2026-10-20
+last_updated: 2026-11-29
 status: active
 ---
 
@@ -17,7 +17,7 @@ status: active
 
 dots の能力は実際の runner によって異なる。ToolUse を持たない経路は受信・提案・登録に限定する。ツール利用可能な経路でも、宣言したロールと実行先の認可を維持する。診断や continuous work 等の既存の人間承認境界を、通常 intake の緩和によって解除してはならない。
 
-CLI へのテキスト委任では、実際に選ばれる候補ごとに既存の planner 権限設定と読み取り専用 sandbox を適用する。読み取り・計画専用を投影できない候補は、フォールバック先も含めて起動しない。`advisory` というプロンプトだけを OS 上の実行禁止の証明にしない。
+CLI へのテキスト委任では、読み取り専用 sandbox の下で advisory 権限プロファイルを最も厳格な順（planner → analyst）に適用する。各候補は正直に投影できる最も厳しいプロファイルで評価され、最も厳格なものをいずれかの候補が投影できる profile で委任する。planner を投影できない候補はその tier では起動しないが、より緩い advisory tier（analyst: 書込み・network 禁止の読み取り専用実行）を投影できる場合はそちらでフォールバック可能であり、いずれの advisory tier も投影できない候補はフォールバック先も含めて起動しない。`advisory` というプロンプトだけを OS 上の実行禁止の証明にしない。
 
 ## 設定する責任と拡張点
 

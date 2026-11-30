@@ -144,6 +144,37 @@ describe('codex-cli-query', () => {
     });
   });
 
+  it('parses output already-valid JSON containing a fenced block inside a string', async () => {
+    // Live failure (dot wake, codex advisory): the model's `answer` string
+    // carried a ```dot-proposals``` fence; extractJsonPayload matched the
+    // generic fence and extracted `dot-proposals\n[]\n` instead of the JSON.
+    mocks.safeReadFile.mockReturnValue(
+      JSON.stringify({ answer: '観測なし\n\n```dot-proposals\n[]\n```' })
+    );
+    mocks.spawnMock.mockReturnValueOnce(createChild(0, ''));
+    const result = await runCodexCliQuery({
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      schema: z.object({ answer: z.string() }),
+      options: { bin: 'codex' },
+    });
+    expect(result).toEqual({ answer: '観測なし\n\n```dot-proposals\n[]\n```' });
+  });
+
+  it('still extracts a fenced payload when the raw output is prose-wrapped', async () => {
+    mocks.safeReadFile.mockReturnValue(
+      'Here is the answer:\n\n```json\n{"answer":"ok"}\n```\n\nHope this helps.'
+    );
+    mocks.spawnMock.mockReturnValueOnce(createChild(0, ''));
+    const result = await runCodexCliQuery({
+      systemPrompt: 'sys',
+      userPrompt: 'usr',
+      schema: z.object({ answer: z.string() }),
+      options: { bin: 'codex' },
+    });
+    expect(result).toEqual({ answer: 'ok' });
+  });
+
   it('keeps a missing CLI binary unpriced instead of charging the prompt estimate', async () => {
     const child = new EventEmitter() as any;
     child.stdout = new PassThrough();

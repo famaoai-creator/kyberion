@@ -22,7 +22,12 @@ import {
 import type { ReasoningBackend } from '../reasoning/reasoning-backend-contracts.js';
 import { isReasoningRole } from '../reasoning/reasoning-route-resolver.js';
 import type { DotCharter } from './dot-charter.js';
-import { assertAdvisoryBackendPermission } from '../provider/provider-permission-profiles.js';
+import {
+  ADVISORY_PERMISSION_PROFILES,
+  advisoryCandidateIdentifiers,
+  anyCandidateAdmitsAdvisoryProfile,
+  isAdvisoryDenialError,
+} from '../provider/provider-permission-profiles.js';
 import { resolveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
 
 export type DotWakeBackend = Pick<
@@ -113,38 +118,58 @@ export async function runDelegatedWake(
 ): Promise<string> {
   // Route on the same reasoning role resolveDotWakeBackend checked for a live
   // candidate (dotReasoningRole), so the call cannot fall to a different chain.
-  const options = {
-    advisory: true,
-    profile: 'planner',
-    role: dotReasoningRole(charter),
-  } as const;
-  // Unnamed injected ports are explicit hosts/test seams. Every production
-  // backend has a governed identity, rechecked per candidate by failover.
-  if (backend.name) assertAdvisoryBackendPermission(backend.name, options);
-  return withSandboxPolicy(
-    resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
-    async () => {
-      if (backend.delegateTaskHandle) {
-        const handle = backend.delegateTaskHandle(prompt, undefined, options);
-        return await Promise.race([
-          handle.join(),
-          new Promise<string>((_resolve, reject) =>
-            setTimeout(() => {
-              void handle.cancel(`wall_clock budget ${timeoutMs}ms exceeded`).catch(() => {});
-              reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`));
-            }, timeoutMs).unref?.()
-          ),
-        ]);
-      }
-      return await Promise.race([
-        backend.delegateTask(prompt, undefined, options),
-        new Promise<string>((_resolve, reject) =>
-          setTimeout(
-            () => reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
-            timeoutMs
-          ).unref?.()
-        ),
-      ]);
+  const role = dotReasoningRole(charter);
+  // Governed identifiers covering every failover candidate — a planner-refused
+  // chain head (e.g. codex has no no-exec mode) must not mask a
+  // planner-capable secondary nor kill the wake.
+  const identifiers = advisoryCandidateIdentifiers(backend);
+  let lastError: unknown;
+  // Advisory profiles strictest-first. Every failover candidate re-checks the
+  // tier inside its own adapter, so a refusal on the primary never kills the
+  // wake: the chain either serves this profile from another candidate or the
+  // all-denied aggregate falls through to the next honest advisory tier.
+  for (const profile of ADVISORY_PERMISSION_PROFILES) {
+    if (identifiers.length && !anyCandidateAdmitsAdvisoryProfile(identifiers, profile)) {
+      lastError = new Error(
+        `[ADVISORY_BACKEND_DENIED] no failover candidate can project advisory profile "${profile}": ${identifiers.join(', ')}`
+      );
+      continue;
     }
+    const options = { advisory: true, profile, role } as const;
+    try {
+      return await withSandboxPolicy(
+        resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
+        async () => {
+          if (backend.delegateTaskHandle) {
+            const handle = backend.delegateTaskHandle(prompt, undefined, options);
+            return await Promise.race([
+              handle.join(),
+              new Promise<string>((_resolve, reject) =>
+                setTimeout(() => {
+                  void handle.cancel(`wall_clock budget ${timeoutMs}ms exceeded`).catch(() => {});
+                  reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`));
+                }, timeoutMs).unref?.()
+              ),
+            ]);
+          }
+          return await Promise.race([
+            backend.delegateTask(prompt, undefined, options),
+            new Promise<string>((_resolve, reject) =>
+              setTimeout(
+                () => reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
+                timeoutMs
+              ).unref?.()
+            ),
+          ]);
+        }
+      );
+    } catch (error) {
+      if (!isAdvisoryDenialError(error)) throw error;
+      lastError = error;
+    }
+  }
+  throw (
+    lastError ??
+    new Error('[ADVISORY_BACKEND_DENIED] no advisory permission profile could be attempted')
   );
 }

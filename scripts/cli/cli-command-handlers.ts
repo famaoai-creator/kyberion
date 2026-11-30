@@ -493,6 +493,12 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       if (!filePath) {
         throw new ScriptExitError(1, 'Usage: pnpm kyberion preview <pipeline.json>');
       }
+      if (filePath.startsWith('-')) {
+        throw new ScriptExitError(
+          1,
+          `Usage: pnpm kyberion preview <pipeline.json> — the file path is positional; unknown flag '${filePath}'`
+        );
+      }
       const { assertPipelinePreviewResourcePath, previewPipeline } =
         await import('@agent/core/pipeline/pipeline-preview');
       const resolvedPreviewPath = pathResolver.rootResolve(filePath);
