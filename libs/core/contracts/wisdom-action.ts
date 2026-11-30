@@ -168,6 +168,16 @@ export type PipelineStep =
       op: 'if' | 'while';
       params?: PipelineParams;
     };
+export type KnowledgeSearchParams = KnowledgeSearchParams1 & {
+  query?: string;
+  about?: string;
+  tier?: KnowledgeTier;
+  limit?: number;
+  export_as?: ExportAs;
+};
+export type KnowledgeSearchParams1 = {
+  [k: string]: unknown;
+};
 export type KnowledgeTier = StorageDataTier;
 export type ExportAs = string;
 export type KnowledgeImportParams = KnowledgeImportParams1 & {
@@ -190,12 +200,6 @@ export interface PipelineOptions {
   max_steps?: number;
   timeout_ms?: number;
   compatibility_mode?: boolean;
-}
-export interface KnowledgeSearchParams {
-  query: string;
-  tier?: KnowledgeTier;
-  limit?: number;
-  export_as?: ExportAs;
 }
 export interface KnowledgeReadParams {
   path: string;

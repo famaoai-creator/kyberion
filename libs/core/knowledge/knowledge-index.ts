@@ -43,13 +43,19 @@ import {
 } from './knowledge-index-usage.js';
 import { physicalScopedPath } from '../storage/physical-namespace.js';
 import type { ScopeContext } from '../scope-context.js';
-import { currentScope } from '../scope-context.js';
+import { currentScope, scopeContextKey } from '../scope-context.js';
 import { segmentWords } from '../foundation/locale-normalize.js';
 import {
   createMemoryEligibilityResolver,
   resolveMemoryEligibility,
   selectIndependentMemory,
 } from './memory-provenance.js';
+
+import {
+  assertKnowledgeCardConceptLinks,
+  readKnowledgeCardConceptLinks,
+} from './card-concept-links.js';
+import type { ConceptRef } from './domain-ontology.js';
 
 /**
  * Reactive Knowledge Index v3.0
@@ -124,6 +130,21 @@ export interface KnowledgeQueryOptions {
 }
 
 const logger = createLogger('knowledge-index');
+const cardSubjects = new WeakMap<
+  KnowledgeHint,
+  {
+    about: readonly ConceptRef[];
+    file: string;
+    knowledgeBase: string;
+    tier: KnowledgeHint['tier'];
+    source: string;
+    hash: string;
+  }
+>();
+const cardIndexScopeKeys = new WeakMap<
+  KnowledgeHintIndex,
+  { key: string; members: WeakSet<KnowledgeHint> }
+>();
 const USAGE_YIELD_CACHE_TTL_MS = 15_000;
 const usageYieldCache = new Map<string, { expiresAt: number; values: Map<string, number> }>();
 
@@ -617,6 +638,16 @@ export async function buildScopedIndex(
     : hints;
 
   const index = new KnowledgeHintIndex(filteredHints, effectiveScope);
+  if (scopeContext) {
+    try {
+      cardIndexScopeKeys.set(index, {
+        key: scopeContextKey(scopeContext),
+        members: new WeakSet(filteredHints),
+      });
+    } catch {
+      // A legacy scope may still support lexical reads, but cannot bind a direct lookup.
+    }
+  }
 
   // Lexical retrieval validates publication before any optional model use.
   if (options.hydrateEmbeddings !== false) await _hydrateEmbedCache(index, effectiveScope);
@@ -1072,7 +1103,7 @@ function _scanMarkdownHints(
               ? { learning_candidate_id: _extractFrontmatterValue(content, 'candidate_id') }
               : {}),
           };
-          hints.push({
+          const documentHint: KnowledgeHint = {
             topic: title,
             hint: excerpt ? `${title}. ${excerpt.slice(0, 200)}` : `See ${relSource} for details.`,
             source: relSource,
@@ -1082,7 +1113,22 @@ function _scanMarkdownHints(
             ...rankingMetadata,
             ...sourceIdentity,
             ...(customerId ? { customerId } : {}),
-          });
+          };
+          hints.push(documentHint);
+          try {
+            const about = readKnowledgeCardConceptLinks(content).about;
+            if (about?.length)
+              cardSubjects.set(documentHint, {
+                about,
+                file: fullPath,
+                knowledgeBase,
+                tier,
+                source: relSource,
+                hash: sourceIdentity.source_sha256,
+              });
+          } catch {
+            // Legacy or malformed optional metadata cannot prevent lexical retrieval.
+          }
           // KM-02 Task 1: index the document body as chunks so terms that
           // only appear past the first paragraph become searchable.
           const chunks = _chunkMarkdownBody(content);
@@ -1443,6 +1489,70 @@ export function queryKnowledge(
   return independentHints(_aggregateByDocument(ranked), options.scopeContext, resolve).slice(
     0,
     maxResults
+  );
+}
+
+/** Direct subject lookup over the same eligible card pool used by lexical retrieval. */
+export function queryKnowledgeByConcept(
+  index: KnowledgeHintIndex,
+  concept: ConceptRef,
+  options: KnowledgeQueryOptions & {
+    visibleOntology?: NonNullable<
+      Parameters<typeof assertKnowledgeCardConceptLinks>[1]
+    >['visibleOntology'];
+  } = {}
+): KnowledgeHint[] {
+  const scopeContext = options.scopeContext ?? currentScope();
+  const localTenant = scopeContext.tier === 'public' ? undefined : scopeContext.tenant_slug;
+  assertKnowledgeCardConceptLinks(
+    { about: [concept] },
+    {
+      tenant: localTenant,
+      visibleOntology: options.visibleOntology,
+    }
+  );
+  const resolve = createMemoryEligibilityResolver();
+  const indexedScopeKey = cardIndexScopeKeys.get(index);
+  const sameIndexedScope = Boolean(indexedScopeKey?.key === scopeContextKey(scopeContext));
+  const hits = _filteredHints(index, { ...options, scopeContext }, resolve).filter((hint) => {
+    const metadata = cardSubjects.get(hint);
+    if (
+      !metadata ||
+      hint.tier !== metadata.tier ||
+      hint.source !== metadata.source ||
+      hint.source_sha256 !== metadata.hash
+    )
+      return false;
+    if (
+      metadata.tier !== 'public' &&
+      metadata.tier !== 'product' &&
+      (!sameIndexedScope || !indexedScopeKey?.members.has(hint))
+    )
+      return false;
+    if (
+      concept.kind !== 'product' &&
+      (hint.tier !== 'confidential' || !hint.source.startsWith('confidential/' + localTenant + '/'))
+    )
+      return false;
+    if (!metadata.about.some((ref) => ref.kind === concept.kind && ref.id === concept.id))
+      return false;
+    try {
+      return (
+        isSafeScannerPath(metadata.knowledgeBase, metadata.file) &&
+        safeLstat(metadata.file).isFile() &&
+        createHash('sha256').update(readTextFile(metadata.file)).digest('hex') ===
+          hint.source_sha256
+      );
+    } catch {
+      return false;
+    }
+  });
+  hits.sort((left, right) =>
+    left.source < right.source ? -1 : left.source > right.source ? 1 : 0
+  );
+  return independentHints(_aggregateByDocument(hits), scopeContext, resolve).slice(
+    0,
+    options.maxResults ?? 5
   );
 }
 

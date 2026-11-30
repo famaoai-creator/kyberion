@@ -1,3 +1,4 @@
+import { measureKnowledgeCardSearch } from './card-search.js';
 import { evaluateProcurementCandidate } from './candidate.js';
 import { ontologyCandidateJsonSchema } from '@agent/core/knowledge';
 import { createStandardYargs } from '@agent/core/cli-utils';
@@ -8,12 +9,13 @@ import { measureProcurementPilot } from './procurement.js';
 
 const logger = createLogger('domain-ontology-eval');
 
-function run(): void {
+async function run(): Promise<void> {
   const report = measureProcurementPilot();
   const candidate = evaluateProcurementCandidate();
+  const cardSearch = await measureKnowledgeCardSearch();
   logger.info(
     JSON.stringify(
-      { procurement: report, decisions: measureDecisionKnowledge(), candidate },
+      { procurement: report, decisions: measureDecisionKnowledge(), candidate, cardSearch },
       null,
       2
     )
@@ -23,7 +25,9 @@ function run(): void {
     candidate.diagnostics.length > 0 ||
     candidate.unresolvedAssertions.length > 0 ||
     !report.results.some((result) => result.lexicalSource) ||
-    report.results.some((result) => !result.ontologyExact || !result.scopeInvariant)
+    report.results.some((result) => !result.ontologyExact || !result.scopeInvariant) ||
+    cardSearch.conceptTop3 !== cardSearch.examples ||
+    cardSearch.unchangedWithHiddenCard !== cardSearch.examples
   ) {
     process.exitCode = 1;
   }
@@ -48,7 +52,7 @@ export const runDomainOntologyEval = defineScript({
       process.stdout.write(JSON.stringify(ontologyCandidateJsonSchema(), null, 2) + '\n');
       return;
     }
-    run();
+    await run();
   },
 });
 

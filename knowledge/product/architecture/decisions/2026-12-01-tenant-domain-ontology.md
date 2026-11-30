@@ -72,3 +72,13 @@ Under an active confidential mission scope, use the existing scoped artifact sto
 Trusted dispatch callers use `saveOntologyDraft` with an active issued envelope and confidential write authority. The API does not issue or infer its authority from caller input.
 
 Runtime callers can load a revision with `loadOntologyDraft` and pass it to `evaluateOntologyCandidate` with fresh owner fragments. A saved draft can contain references that require repair. The evaluation reports those against current evidence. Saving creates an internal work artifact and carries no approval or publication authority.
+
+### Knowledge card subject lookup
+
+Knowledge Taxonomy supplies `kind`, `authority` and `scope`. Optional `about` references identify a card's subject by product or tenant concept ID. The ingest ceremony checks the exact Markdown being written, including that its linked fields match the candidate metadata after scrubbing. Product IDs resolve through the registry. Tenant links require matching tenant-wide vocabulary from a trusted scoped owner adapter. Public and shared cards only accept product references.
+
+Optional `relations` declare candidate triples with subject, predicate, object and source revision. The revision must match the source version, or the content digest for unversioned input. Card relations do not contribute facts to the ontology read projection.
+
+Use `wisdom:knowledge_search` with `params: { "about": "approval-request", "limit": 3 }` for direct lookup of a product concept. The same operation continues to accept `query` for lexical and hybrid lookup. The direct lookup uses the existing card eligibility resolver before matching subject metadata. Direct lookup scans current Markdown without embedding hydration. Reusing an index through the core API also rechecks the matched document bytes and exact confidential scope. The disk cache holds embedding vectors keyed by text hashes.
+
+Run `node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts` for the fixed corpus. With supplied concept IDs, direct lookup returned the expected source in the first three results for 4/4 questions. Lexical lookup returned the expected source in 0/4 questions. Adding a confidential card to the fixture index changed none of the four public result lists. This evaluates linked retrieval with fixed IDs and synthetic documents.

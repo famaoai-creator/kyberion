@@ -23,7 +23,7 @@ function assertDirectActionParams(
 ) {
   switch (action) {
     case 'knowledge_search':
-      assertRequiredString(params, action, 'query');
+      assertRequiredString(params, action, params.about === undefined ? 'query' : 'about');
       break;
     case 'knowledge_read':
       assertRequiredString(params, action, 'path');

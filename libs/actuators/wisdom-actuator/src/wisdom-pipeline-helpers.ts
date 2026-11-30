@@ -464,7 +464,7 @@ async function opCapture(
       return { ...ctx, [params.export_as || 'history_search_results']: report };
     },
     knowledge_search: async () => {
-      const { buildScopedIndex, queryKnowledgeHybrid, DEFAULT_SCOPE } =
+      const { buildScopedIndex, queryKnowledgeHybrid, queryKnowledgeByConcept, DEFAULT_SCOPE } =
         await import('@agent/core/knowledge-index');
       const securityScope =
         ctx.security_scope && typeof ctx.security_scope === 'object'
@@ -513,19 +513,30 @@ async function opCapture(
         ...(tenantKey ? { customerId: tenantKey } : {}),
         ...(scopeContext ? { scopeContext } : {}),
       };
+      const about = params.about === undefined ? undefined : String(resolveVars(params.about, ctx));
       const scopeKey = JSON.stringify(scope);
-      let index = ctx._knowledgeIndex;
-      if (!index || ctx._knowledgeIndexScopeKey !== scopeKey) {
-        index = await buildScopedIndex(scope);
-      }
+      const index =
+        about !== undefined
+          ? await buildScopedIndex(scope, undefined, { hydrateEmbeddings: false })
+          : ctx._knowledgeIndex && ctx._knowledgeIndexScopeKey === scopeKey
+            ? ctx._knowledgeIndex
+            : await buildScopedIndex(scope);
       const query = String(resolveVars(params.query ?? '', ctx));
-      const results = await queryKnowledgeHybrid(index, query, {
+      const queryOptions = {
         maxResults: Number(params.limit || params.max_results || 5),
         scope:
           securityScope?.mission_id || securityScope?.project_id
             ? String(securityScope.mission_id || securityScope.project_id)
             : undefined,
-      });
+      };
+      const results =
+        about === undefined
+          ? await queryKnowledgeHybrid(index, query, queryOptions)
+          : queryKnowledgeByConcept(
+              index,
+              { kind: 'product', id: about },
+              { ...queryOptions, scopeContext }
+            );
       const normalized = results.map((entry) => ({
         source_ref: entry.source,
         tier: entry.tier || 'public',
@@ -537,9 +548,12 @@ async function opCapture(
         title: entry.topic,
         tags: entry.tags || [],
         score: entry.confidence,
-        retrieval_reason: entry.embeddingBackend
-          ? 'scoped hybrid lexical-semantic retrieval'
-          : 'scoped lexical retrieval fallback',
+        retrieval_reason:
+          about !== undefined
+            ? 'scoped direct concept lookup'
+            : entry.embeddingBackend
+              ? 'scoped hybrid lexical-semantic retrieval'
+              : 'scoped lexical retrieval fallback',
         provenance: {
           source_ref: entry.source,
           matched_chunk_index: entry.matchedChunkIndex,
@@ -551,8 +565,9 @@ async function opCapture(
       }));
       return {
         ...ctx,
-        _knowledgeIndex: index,
-        _knowledgeIndexScopeKey: scopeKey,
+        ...(about === undefined
+          ? { _knowledgeIndex: index, _knowledgeIndexScopeKey: scopeKey }
+          : {}),
         [params.export_as || 'found_knowledge']: normalized,
       };
     },

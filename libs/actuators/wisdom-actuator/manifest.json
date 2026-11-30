@@ -1,6 +1,6 @@
 {
   "actuator_id": "wisdom-actuator",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Knowledge-tier search, injection, import/export, and decision-support operations",
   "contract_schema": "knowledge/product/schemas/wisdom-action.schema.json",
   "resilience_tier": "adaptive_retry",

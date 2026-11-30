@@ -3,8 +3,7 @@ import {
   type ContextSecurityScope,
   type GovernedContextFragment,
 } from '../governance/context-security-scope.js';
-import { pathResolver } from '../path-resolver.js';
-import { loadJson } from '../secure-io.js';
+import { loadProductConceptRegistry } from './product-concept-registry.js';
 
 export type ConceptRef = { kind: 'product'; id: string } | { kind: 'tenant'; id: string };
 
@@ -48,22 +47,13 @@ export interface CompetencyAnswer {
   revision: string;
 }
 
-interface ProductConcept {
-  id: string;
-  term: string;
-  canonical_doc: string;
-}
-
 /** Build a read-only projection from fragments supplied by trusted record owners. */
 export function openDomainOntology(
   scope: ContextSecurityScope,
   fragments: readonly OntologyFragment[],
   options: { includeCandidates?: boolean } = {}
 ) {
-  const { terms } = loadJson<{ terms: ProductConcept[] }>(
-    pathResolver.knowledge('product/governance/concept-registry.json')
-  );
-  const product = new Map(terms.map((concept) => [concept.id, concept]));
+  const product = loadProductConceptRegistry();
   const visible = fragments.filter(
     (fragment) =>
       fragment.source_tier === 'confidential' &&
@@ -137,6 +127,22 @@ export function openDomainOntology(
   return {
     resolveConcept,
     canResolveSubject,
+    canLinkTenantConcept(ref: ConceptRef): boolean {
+      const fragment = indexed.get(ref.id);
+      return (
+        ref.kind !== 'product' &&
+        Boolean(
+          resolveConcept(ref) &&
+          fragment &&
+          !fragment.organization_id &&
+          !fragment.project_id &&
+          !fragment.mission_id &&
+          !fragment.task_id &&
+          !fragment.session_id &&
+          !fragment.purpose_tags?.length
+        )
+      );
+    },
     hasAssertion(fragmentId: string) {
       return assertions.some((entry) => entry.fragmentId === fragmentId);
     },

@@ -480,6 +480,12 @@
       "note": "dry-run receipt before an approved governed cleanup; apply receipts are mission evidence"
     },
     {
+      "file": "scripts/eval/domain-ontology/card-search.ts",
+      "count": 1,
+      "classification": "legit-tmp",
+      "note": "One isolated synthetic knowledge corpus for an evaluation invocation. Its card files are removed in finally."
+    },
+    {
       "file": "scripts/eval/domain-ontology/decisions.ts",
       "count": 1,
       "classification": "legit-tmp",

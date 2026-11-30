@@ -1,5 +1,6 @@
 /** Domain barrel — public surface for libs/core/knowledge */
 export * from './decision-knowledge.js';
+export * from './card-concept-links.js';
 export * from './distill-candidate-registry.js';
 export * from './domain-ontology.js';
 export * from './feedback-loop.js';

@@ -34,6 +34,12 @@
  */
 
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  assertKnowledgeCardConceptLinks,
+  parseKnowledgeCardConceptLinks,
+  readKnowledgeCardConceptLinks,
+} from '@agent/core/knowledge';
 import { baseRoleEnvText } from '@agent/core/foundation';
 import {
   appendAssetRecord,
@@ -310,7 +316,12 @@ function scrubCardParts(normalized: NormalizeCardResult, overrideIds: string[]):
  * a SUPERSEDE (same target_path, version+1, supersedes ref) when the same
  * source arrives with new content.
  */
-export async function commitIngest(input: IngestCommitInput): Promise<IngestCommitResult> {
+export async function commitIngest(
+  input: IngestCommitInput,
+  ownerOntology?: NonNullable<
+    Parameters<typeof assertKnowledgeCardConceptLinks>[1]
+  >['visibleOntology']
+): Promise<IngestCommitResult> {
   const tenantSlug = String(input?.tenant_slug || '').trim();
   if (!tenantSlug) fail('tenant_slug is required');
   const normalized = input?.normalized;
@@ -496,6 +507,24 @@ export async function commitIngest(input: IngestCommitInput): Promise<IngestComm
     : scrub.body;
   const finalCard =
     scrub.frontmatter_block !== null ? `${scrub.frontmatter_block}\n\n${finalBody}\n` : finalBody;
+  const declaredLinks = parseKnowledgeCardConceptLinks(frontmatter);
+  const persistedLinks = readKnowledgeCardConceptLinks(finalCard);
+  if (!isDeepStrictEqual(declaredLinks, persistedLinks))
+    fail('card concept metadata differs from the content to be written');
+  if (persistedLinks.about?.length || persistedLinks.relations?.length) {
+    const decodedLinks = JSON.stringify(persistedLinks);
+    const checkedLinks = scrubContent(decodedLinks);
+    if (checkedLinks.blocked || checkedLinks.scrubbed_text !== decodedLinks)
+      fail('card concept metadata contains values that require PII or secret scrubbing');
+  }
+  assertKnowledgeCardConceptLinks(persistedLinks, {
+    tenant: isPublicTarget || tenantSlug === COMMON_TENANT_SLUG ? undefined : tenantSlug,
+    visibleOntology: ownerOntology,
+    sourceRevision:
+      input.source_meta?.source_version ||
+      frontmatterString(frontmatter, 'source_version') ||
+      contentSha256,
+  });
   const appliedRuleIds = scrub.applied.map((entry) => entry.rule_id);
   const baseTransformChain =
     Array.isArray(input.transform_chain) && input.transform_chain.length > 0
