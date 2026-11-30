@@ -200,6 +200,19 @@ describe('ci failure triage', () => {
     expect(report.failures[0]?.evidence[0]).toBe('Error: something odd happened');
   });
 
+  it('anchors unknown evidence on ##[error] and captures the failing step tail', () => {
+    const report = triageCiLog(
+      [
+        'echo "::warning::apt attempt failed; retrying in 15s"',
+        'worker exited without writing a result file',
+        '##[error]Process completed with exit code 1.',
+      ].join('\n')
+    );
+    const unknown = report.failures.find((f) => f.class === 'unknown');
+    expect(unknown?.evidence[0]).toContain('worker exited without writing');
+    expect(unknown?.evidence.at(-1)).toContain('##[error]Process completed');
+  });
+
   it('does not mistake passing gates or warn-level chatter for an error block', () => {
     const report = triageCiLog(
       [
