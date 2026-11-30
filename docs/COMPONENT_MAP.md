@@ -259,6 +259,7 @@ Current delivery model:
 - mission/control-plane workers write deterministic updates to `active/shared/coordination/channels/<surface>/outbox/`
 - channel bridges or control surfaces deliver/render those updates
 - delivery observability lives under `active/shared/observability/channels/`
+- per-channel feature coverage is declared in `libs/core/surface/channel-capabilities.ts` and rendered as `docs/developer/CHANNEL_CAPABILITY_MATRIX.md` (`pnpm kyberion generate channel-capability-matrix`); per-seam purposes/tiers/policies render as `docs/developer/SEAM_INDEX.md` (`pnpm kyberion generate capability-seams`)
 
 Operations console access modes (Concierge `/ops` + `/api/ops`; the role type is still named `ChronosAccessRole`):
 
