@@ -35,3 +35,13 @@ The same visibility rules support a read model for existing Decision Ledger and 
 The same evaluator runs both pilots. The Decision experiment writes decisions through the existing ledger in an isolated scratch directory, supersedes one record through its normal write path and reads them back through the ledger. The Approval side uses synthetic records shaped by the current store contract and its real presentation digest. The fixtures cover release decisions, service goals, access proposals, restricted budget evidence and outbound approval. Each of 12 questions checks the expected ID, state, value, source, actor, timestamp and evidence, and is repeated after adding invisible fragments. The typed view matched 12/12 expectations and all 12 results were invariant. The existing lexical ranker selected the expected source first in 6/7 positive cases and returned related documents on all five no-answer cases.
 
 This run evaluates deterministic operator queries in an isolated local corpus. Tenant authoring, the approval decision UI, external effects and natural-language interpretation have separate acceptance tests.
+
+### Approval history CLI
+
+From an authenticated, confidential mission scope, inspect an approval request by its storage channel and ID:
+
+```sh
+node --import ./scripts/ts-loader.mjs scripts/approval/approval_inbox.ts explain --channel terminal --id <approval-id>
+```
+
+The lookup uses the active scope and the existing approval reader. The answer includes the original decision, evidence digest and effect outcome when available. A missing, inaccessible or unverified record yields `{"status":"unavailable"}`.
