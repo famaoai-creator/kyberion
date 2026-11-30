@@ -140,7 +140,14 @@
     "knowledgeSearchParams": {
       "type": "object",
       "additionalProperties": false,
-      "anyOf": [{ "required": ["query"] }, { "required": ["about"] }],
+      "oneOf": [
+        { "required": ["query"], "not": { "required": ["about"] } },
+        {
+          "required": ["about"],
+          "not": { "required": ["query"] },
+          "properties": { "tier": { "enum": ["public", "confidential"] } }
+        }
+      ],
       "properties": {
         "query": {
           "type": "string",

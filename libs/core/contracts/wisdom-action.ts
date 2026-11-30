@@ -168,18 +168,23 @@ export type PipelineStep =
       op: 'if' | 'while';
       params?: PipelineParams;
     };
-export type KnowledgeSearchParams = KnowledgeSearchParams1 & {
+export type KnowledgeSearchParams = {
   query?: string;
   about?: string;
   tier?: KnowledgeTier;
   limit?: number;
   export_as?: ExportAs;
-};
-export type KnowledgeSearchParams1 = {
-  [k: string]: unknown;
-};
+} & KnowledgeSearchParams1;
 export type KnowledgeTier = StorageDataTier;
 export type ExportAs = string;
+export type KnowledgeSearchParams1 =
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      tier?: 'public' | 'confidential';
+      [k: string]: unknown;
+    };
 export type KnowledgeImportParams = KnowledgeImportParams1 & {
   package_path?: string;
   source_path?: string;

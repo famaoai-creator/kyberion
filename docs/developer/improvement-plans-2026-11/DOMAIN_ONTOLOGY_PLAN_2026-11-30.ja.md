@@ -107,16 +107,23 @@ competency_question:
 `knowledge-card.schema.json` に任意項目を 2 つ足す。
 
 ```yaml
-about: [acme:purchase-order] # この文書が扱う概念
-relations: # 文書から言える関係（候補として扱う）
-  - {
-      subject: { concept_ref: acme:purchase-order, record_ref: PO-123 },
-      predicate: acme:approved-by,
-      object: { concept_ref: acme:member, record_ref: 'user:aya' },
-    }
+about:
+  - kind: tenant
+    id: acme:purchase-order
+relations:
+  - subject:
+      kind: record
+      concept: { kind: tenant, id: acme:purchase-order }
+      recordRef: PO-123
+    predicate: { kind: tenant, id: acme:approved-by }
+    object:
+      kind: record
+      concept: { kind: tenant, id: acme:member }
+      recordRef: 'user:aya'
+    source_revision: v3
 ```
 
-既存のカードは変更不要（任意項目のため）。`tags` は残し、`about` が付いたカードは検索で概念として扱う。
+`source_revision` には取り込み元の版を指定する。この例では、認可済みの内部アダプターから `acme` のテナント全体で使える語彙を渡す。公開カードに主題を付ける場合は、例として `about: [{ kind: product, id: approval-request }]` を使える。既存カードの `tags` と分類項目は引き続き利用できる。
 
 ---
 

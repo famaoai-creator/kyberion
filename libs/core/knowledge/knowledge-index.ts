@@ -580,7 +580,7 @@ const TIER1_SUBDIRS = [
 export async function buildScopedIndex(
   scope: KnowledgeScope = DEFAULT_SCOPE,
   rootDir?: string,
-  options: { hydrateEmbeddings?: boolean } = {}
+  options: { hydrateEmbeddings?: boolean; linkedCardsOnly?: boolean } = {}
 ): Promise<KnowledgeHintIndex> {
   const knowledgeBase = rootDir || pathResolver.knowledge();
   const hints: KnowledgeHint[] = [];
@@ -602,10 +602,10 @@ export async function buildScopedIndex(
   for (const tier of effectiveScope.tiers) {
     switch (tier) {
       case 'public':
-        _scanPublicTier(knowledgeBase, domains, hints);
+        _scanPublicTier(knowledgeBase, domains, hints, options.linkedCardsOnly);
         break;
       case 'product':
-        _scanProductTier(knowledgeBase, domains, hints);
+        _scanProductTier(knowledgeBase, domains, hints, options.linkedCardsOnly);
         break;
       case 'confidential':
         _scanConfidentialTier(
@@ -617,7 +617,8 @@ export async function buildScopedIndex(
           hints,
           effectiveScope.systemAuthority === true,
           effectiveScope.customerId === 'common' ? undefined : effectiveScope.scopeContext,
-          effectiveScope.includeCommon !== false
+          effectiveScope.includeCommon !== false,
+          options.linkedCardsOnly
         );
         break;
       case 'personal':
@@ -626,7 +627,8 @@ export async function buildScopedIndex(
           domains,
           effectiveScope.scopeContext?.tenant_slug || effectiveScope.customerId,
           hints,
-          effectiveScope.systemAuthority === true
+          effectiveScope.systemAuthority === true,
+          options.linkedCardsOnly
         );
         break;
     }
@@ -650,7 +652,8 @@ export async function buildScopedIndex(
   }
 
   // Lexical retrieval validates publication before any optional model use.
-  if (options.hydrateEmbeddings !== false) await _hydrateEmbedCache(index, effectiveScope);
+  if (!options.linkedCardsOnly && options.hydrateEmbeddings !== false)
+    await _hydrateEmbedCache(index, effectiveScope);
 
   return index;
 }
@@ -713,10 +716,15 @@ async function _hydrateEmbedCache(index: KnowledgeHintIndex, scope: KnowledgeSco
 
 // ─── Tier scanners ────────────────────────────────────────────────────────────
 
-function _scanPublicTier(knowledgeBase: string, domains: string[], hints: KnowledgeHint[]): void {
+function _scanPublicTier(
+  knowledgeBase: string,
+  domains: string[],
+  hints: KnowledgeHint[],
+  linkedCardsOnly = false
+): void {
   // Structured JSON hints
   const hintsDir = path.join(knowledgeBase, 'public/procedures/hints');
-  if (safeExistsSync(hintsDir)) {
+  if (!linkedCardsOnly && safeExistsSync(hintsDir)) {
     _loadJsonHints(hintsDir, knowledgeBase, 'public', undefined, hints);
   }
 
@@ -724,18 +732,23 @@ function _scanPublicTier(knowledgeBase: string, domains: string[], hints: Knowle
   for (const domain of domains) {
     const dir = path.join(knowledgeBase, 'public', domain);
     if (safeExistsSync(dir)) {
-      _scanMarkdownHints(dir, knowledgeBase, 'public', undefined, hints);
+      _scanMarkdownHints(dir, knowledgeBase, 'public', undefined, hints, { linkedCardsOnly });
     }
   }
 }
 
-function _scanProductTier(knowledgeBase: string, domains: string[], hints: KnowledgeHint[]): void {
+function _scanProductTier(
+  knowledgeBase: string,
+  domains: string[],
+  hints: KnowledgeHint[],
+  linkedCardsOnly = false
+): void {
   const productRoot = path.join(knowledgeBase, 'product');
   if (!safeExistsSync(productRoot)) return;
 
   // Structured JSON hints under product/hints if present
   const hintsDir = path.join(productRoot, 'hints');
-  if (safeExistsSync(hintsDir)) {
+  if (!linkedCardsOnly && safeExistsSync(hintsDir)) {
     _loadJsonHints(hintsDir, knowledgeBase, 'product', undefined, hints);
   }
 
@@ -747,7 +760,7 @@ function _scanProductTier(knowledgeBase: string, domains: string[], hints: Knowl
   // D8: only the public partition of the hint store is product-level; the
   // pre-partition legacy directory is read for one release.
   for (const feedbackHintsDir of [hintPartitionDir({ tier: 'public' }), legacyHintsDir()]) {
-    if (safeExistsSync(feedbackHintsDir)) {
+    if (!linkedCardsOnly && safeExistsSync(feedbackHintsDir)) {
       _loadJsonHints(feedbackHintsDir, knowledgeBase, 'product', undefined, hints);
     }
   }
@@ -757,11 +770,13 @@ function _scanProductTier(knowledgeBase: string, domains: string[], hints: Knowl
     for (const domain of domains) {
       const dir = path.join(productRoot, domain);
       if (safeExistsSync(dir)) {
-        _scanMarkdownHints(dir, knowledgeBase, 'product', undefined, hints);
+        _scanMarkdownHints(dir, knowledgeBase, 'product', undefined, hints, { linkedCardsOnly });
       }
     }
   } else {
-    _scanMarkdownHints(productRoot, knowledgeBase, 'product', undefined, hints);
+    _scanMarkdownHints(productRoot, knowledgeBase, 'product', undefined, hints, {
+      linkedCardsOnly,
+    });
   }
 }
 
@@ -772,7 +787,8 @@ function _scanConfidentialTier(
   hints: KnowledgeHint[],
   systemAuthority = false,
   scopeContext?: ScopeContext,
-  includeCommon = true
+  includeCommon = true,
+  linkedCardsOnly = false
 ): void {
   const confidentialRoot = path.join(knowledgeBase, 'confidential');
   // Each root is checked on its own: a tenant-bound reader may see its own
@@ -801,11 +817,17 @@ function _scanConfidentialTier(
       for (const domain of domains) {
         const dir = path.join(root, domain);
         if (safeExistsSync(dir)) {
-          _scanMarkdownHints(dir, knowledgeBase, 'confidential', tenant, hints, options);
+          _scanMarkdownHints(dir, knowledgeBase, 'confidential', tenant, hints, {
+            ...options,
+            linkedCardsOnly,
+          });
         }
       }
     } else {
-      _scanMarkdownHints(root, knowledgeBase, 'confidential', tenant, hints, options);
+      _scanMarkdownHints(root, knowledgeBase, 'confidential', tenant, hints, {
+        ...options,
+        linkedCardsOnly,
+      });
     }
   };
 
@@ -889,7 +911,8 @@ function _scanPersonalTier(
   domains: string[],
   customerId: string | undefined,
   hints: KnowledgeHint[],
-  systemAuthority = false
+  systemAuthority = false,
+  linkedCardsOnly = false
 ): void {
   if (!customerId && !systemAuthority) return;
   // Stance overlay: knowledge/personal/stances/{slug}/ takes precedence over knowledge/personal/
@@ -913,7 +936,7 @@ function _scanPersonalTier(
 
   for (const { dir } of roots) {
     const tempHints: KnowledgeHint[] = [];
-    _scanMarkdownHints(dir, knowledgeBase, 'personal', customerId, tempHints);
+    _scanMarkdownHints(dir, knowledgeBase, 'personal', customerId, tempHints, { linkedCardsOnly });
     for (const hint of tempHints) {
       if (!seenSources.has(hint.source)) {
         seenSources.add(hint.source);
@@ -1070,7 +1093,7 @@ function _scanMarkdownHints(
   tier: NonNullable<KnowledgeHint['tier']>,
   customerId: string | undefined,
   hints: KnowledgeHint[],
-  options: { excludeDirectories?: ReadonlySet<string> } = {},
+  options: { excludeDirectories?: ReadonlySet<string>; linkedCardsOnly?: boolean } = {},
   atRoot = true
 ): void {
   if (!isSafeScannerPath(knowledgeBase, dir)) return;
@@ -1091,6 +1114,13 @@ function _scanMarkdownHints(
       try {
         if (!safeLstat(fullPath).isFile()) continue;
         const content = readTextFile(fullPath);
+        let about: readonly ConceptRef[] | undefined;
+        try {
+          about = readKnowledgeCardConceptLinks(content).about;
+        } catch {
+          // Malformed optional metadata cannot prevent lexical retrieval.
+        }
+        if (options.linkedCardsOnly && !about?.length) continue;
         const title = _extractMarkdownTitle(content, entry);
         if (title) {
           const relSource = scannerSource(knowledgeBase, fullPath);
@@ -1115,20 +1145,16 @@ function _scanMarkdownHints(
             ...(customerId ? { customerId } : {}),
           };
           hints.push(documentHint);
-          try {
-            const about = readKnowledgeCardConceptLinks(content).about;
-            if (about?.length)
-              cardSubjects.set(documentHint, {
-                about,
-                file: fullPath,
-                knowledgeBase,
-                tier,
-                source: relSource,
-                hash: sourceIdentity.source_sha256,
-              });
-          } catch {
-            // Legacy or malformed optional metadata cannot prevent lexical retrieval.
-          }
+          if (about?.length)
+            cardSubjects.set(documentHint, {
+              about,
+              file: fullPath,
+              knowledgeBase,
+              tier,
+              source: relSource,
+              hash: sourceIdentity.source_sha256,
+            });
+          if (options.linkedCardsOnly) continue;
           // KM-02 Task 1: index the document body as chunks so terms that
           // only appear past the first paragraph become searchable.
           const chunks = _chunkMarkdownBody(content);

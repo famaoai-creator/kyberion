@@ -57,7 +57,12 @@ export async function measureKnowledgeCardSearch() {
       scope: 'global',
       ...(id ? { about: [{ kind: 'product', id }] } : {}),
     });
-    safeWriteFile(path.join(full, file + '.md'), frontmatter + '\n\n' + title + ' reference.\n');
+    const additionalBody =
+      file === 'lexical-decoy' ? '\n' + 'Additional background. '.repeat(160) : '';
+    safeWriteFile(
+      path.join(full, file + '.md'),
+      frontmatter + '\n\n' + title + ' reference.\n' + additionalBody
+    );
   };
   try {
     for (const item of questions) {
@@ -73,6 +78,14 @@ export async function measureKnowledgeCardSearch() {
           knowledge,
           { hydrateEmbeddings: false }
         );
+        const directIndex = await buildScopedIndex(
+          { tiers: ['public'], domains: ['governance'] },
+          knowledge,
+          { linkedCardsOnly: true }
+        );
+        deepStrictEqual(directIndex.hints.length, questions.length);
+        if (!before.hints.some((hint) => hint.chunkIndex !== undefined))
+          throw new Error('Expected the lexical index to contain body chunks');
         writeCard(
           'confidential/' + tenant + '/governance',
           'hidden-approval',
@@ -86,7 +99,7 @@ export async function measureKnowledgeCardSearch() {
             scopeContext: { tier: 'confidential', tenant_slug: tenant },
           },
           knowledge,
-          { hydrateEmbeddings: false }
+          { linkedCardsOnly: true }
         );
         if (!after.hints.some(({ source }) => source.includes('hidden-approval.md')))
           throw new Error('The hidden card was not indexed in the fixture');
@@ -96,6 +109,10 @@ export async function measureKnowledgeCardSearch() {
           const lexical = queryKnowledge(before, phrase, options).map(({ source }) => source);
           const linked = queryKnowledgeByConcept(before, subject, options).map(
             ({ source }) => source
+          );
+          deepStrictEqual(
+            queryKnowledgeByConcept(directIndex, subject, options).map(({ source }) => source),
+            linked
           );
           const guarded = queryKnowledgeByConcept(after, subject, options).map(
             ({ source }) => source
@@ -120,7 +137,7 @@ export async function measureKnowledgeCardSearch() {
         const projectIndex = await buildScopedIndex(
           { tiers: ['confidential'], domains: ['governance'], scopeContext: projectB },
           knowledge,
-          { hydrateEmbeddings: false }
+          { linkedCardsOnly: true }
         );
         if (
           !queryKnowledgeByConcept(projectIndex, concept, { scopeContext: projectB }).some(
@@ -139,7 +156,7 @@ export async function measureKnowledgeCardSearch() {
         const indexA = await buildScopedIndex(
           { tiers: ['confidential'], domains: ['governance'], scopeContext: projectA },
           knowledge,
-          { hydrateEmbeddings: false }
+          { linkedCardsOnly: true }
         );
         const projectABefore = queryKnowledgeByConcept(indexA, concept, { scopeContext: projectA });
         indexA.hints.push(
@@ -172,6 +189,8 @@ export async function measureKnowledgeCardSearch() {
         );
         return {
           examples: results.length,
+          lexicalIndexHints: before.hints.length,
+          directIndexHints: directIndex.hints.length,
           lexicalTop3: results.filter(({ lexical, expected }) => lexical.includes(expected)).length,
           conceptTop3: results.filter(({ linked, expected }) => linked.includes(expected)).length,
           unchangedWithHiddenCard: results.length,

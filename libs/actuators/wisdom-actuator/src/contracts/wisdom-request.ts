@@ -17,12 +17,27 @@ function assertRequiredString(params: Record<string, unknown>, action: string, k
   }
 }
 
+export function assertKnowledgeSearchMode(params: Record<string, unknown>): void {
+  if (params.about === undefined) return;
+  if (params.query !== undefined) {
+    throw new Error(
+      '[INVALID_PARAMS] knowledge_search accepts either params.query or params.about'
+    );
+  }
+  if (typeof params.tier === 'string' && params.tier.trim().toLowerCase() === 'personal') {
+    throw new Error(
+      '[INVALID_PARAMS] concept lookup supports public and confidential tiers. Use params.query for personal knowledge'
+    );
+  }
+}
+
 function assertDirectActionParams(
   action: WisdomDirectAction['action'],
   params: Record<string, unknown>
 ) {
   switch (action) {
     case 'knowledge_search':
+      assertKnowledgeSearchMode(params);
       assertRequiredString(params, action, params.about === undefined ? 'query' : 'about');
       break;
     case 'knowledge_read':
@@ -58,6 +73,9 @@ function assertPipelineStep(step: unknown): asserts step is PipelineStep {
   const op = step.op;
   if (!['capture', 'transform', 'apply', 'control'].includes(String(type))) {
     throw new Error(`[UNKNOWN_TYPE] Unknown wisdom step type: ${String(type)}`);
+  }
+  if (op === 'knowledge_search' && isRecord(step.params)) {
+    assertKnowledgeSearchMode(step.params);
   }
   if (typeof op !== 'string' || !op) {
     throw new Error('[INVALID_REQUEST] Pipeline step op must be a non-empty string');

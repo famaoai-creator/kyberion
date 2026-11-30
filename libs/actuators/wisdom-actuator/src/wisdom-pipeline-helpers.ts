@@ -54,7 +54,7 @@ import {
 } from './knowledge/knowledge-package.js';
 import type { WisdomContext } from './contracts/wisdom-context.js';
 import { makeWisdomReceipt, type WisdomReceipt } from './contracts/wisdom-result.js';
-import { validateWisdomRequest } from './contracts/wisdom-request.js';
+import { assertKnowledgeSearchMode, validateWisdomRequest } from './contracts/wisdom-request.js';
 import {
   parseWisdomJsonObject,
   parseWisdomReconcileStrategy,
@@ -464,6 +464,7 @@ async function opCapture(
       return { ...ctx, [params.export_as || 'history_search_results']: report };
     },
     knowledge_search: async () => {
+      assertKnowledgeSearchMode(params);
       const { buildScopedIndex, queryKnowledgeHybrid, queryKnowledgeByConcept, DEFAULT_SCOPE } =
         await import('@agent/core/knowledge-index');
       const securityScope =
@@ -471,21 +472,38 @@ async function opCapture(
           ? (ctx.security_scope as Record<string, unknown>)
           : undefined;
       const requestedTier = params.tier ? normalizeKnowledgeTier(params.tier) : undefined;
-      const readTiers = Array.isArray(securityScope?.read_tiers)
+      const allowedTiers = Array.isArray(securityScope?.read_tiers)
         ? securityScope.read_tiers.filter((tier): tier is 'personal' | 'confidential' | 'public' =>
             KNOWLEDGE_TIER_PATTERN.test(String(tier))
           )
         : requestedTier
           ? [requestedTier]
           : DEFAULT_SCOPE.tiers;
-      if (requestedTier && !readTiers.includes(requestedTier)) {
+      if (requestedTier && !allowedTiers.includes(requestedTier)) {
         throw new Error(
           `[KNOWLEDGE_SCOPE_VIOLATION] requested tier ${requestedTier} is outside the read scope`
         );
       }
-      if (readTiers.some((tier) => tier !== 'public') && !securityScope?.tenant_id) {
+      const about = params.about === undefined ? undefined : String(resolveVars(params.about, ctx));
+      if (about !== undefined && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(about)) {
         throw new Error(
-          '[KNOWLEDGE_SCOPE_REQUIRED] tenant_id is required for non-public knowledge search'
+          '[INVALID_PARAMS] params.about must be a registered product concept ID, such as approval-request'
+        );
+      }
+      const selectedTiers = requestedTier ? [requestedTier] : allowedTiers;
+      const readTiers =
+        about === undefined ? selectedTiers : selectedTiers.filter((tier) => tier !== 'personal');
+      if (about !== undefined && !readTiers.length && selectedTiers.includes('personal')) {
+        throw new Error(
+          '[INVALID_PARAMS] concept lookup supports public and confidential tiers. Use params.query for personal knowledge'
+        );
+      }
+      if (
+        readTiers.some((tier) => tier !== 'public') &&
+        !(securityScope?.tenant_slug || securityScope?.tenant_id)
+      ) {
+        throw new Error(
+          '[KNOWLEDGE_SCOPE_REQUIRED] tenant_slug is required for non-public knowledge search'
         );
       }
       // Knowledge directories are named by slug; tenant_id is only an alias.
@@ -499,25 +517,30 @@ async function opCapture(
       // Pass the participant's containment chain so the confidential scan
       // covers its own organization/project/mission path, never siblings.
       const scopeContext =
-        tenantKey && readTiers.includes('confidential')
+        tenantKey &&
+        (readTiers.includes('confidential') ||
+          (readTiers.includes('personal') && allowedTiers.includes('confidential')))
           ? {
               tier: 'confidential' as const,
               tenant_slug: tenantKey,
               ...optionalId('organization_id'),
               ...optionalId('project_id'),
               ...optionalId('mission_id'),
+              ...optionalId('task_id'),
+              ...optionalId('session_id'),
             }
           : undefined;
       const scope = {
         tiers: readTiers,
-        ...(tenantKey ? { customerId: tenantKey } : {}),
+        ...(tenantKey && readTiers.some((tier) => tier !== 'public')
+          ? { customerId: tenantKey }
+          : {}),
         ...(scopeContext ? { scopeContext } : {}),
       };
-      const about = params.about === undefined ? undefined : String(resolveVars(params.about, ctx));
       const scopeKey = JSON.stringify(scope);
       const index =
         about !== undefined
-          ? await buildScopedIndex(scope, undefined, { hydrateEmbeddings: false })
+          ? await buildScopedIndex(scope, undefined, { linkedCardsOnly: true })
           : ctx._knowledgeIndex && ctx._knowledgeIndexScopeKey === scopeKey
             ? ctx._knowledgeIndex
             : await buildScopedIndex(scope);

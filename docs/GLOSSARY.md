@@ -874,11 +874,15 @@ A task-profile-driven placement rule declared in `knowledge/product/governance/k
 
 ### Knowledge Card
 
-A concise, frontmatter-backed knowledge artifact placed in the appropriate governed knowledge tier so later mission context retrieval can find and reuse it.
+A concise, frontmatter-backed knowledge artifact stored in a governed knowledge tier. Its [Knowledge Taxonomy](#knowledge-taxonomy) fields classify the document. Its optional `about` field points to registered concepts that the document covers. Candidate `relations` cite a source revision. See the [knowledge card contract](../knowledge/product/schemas/knowledge-card.schema.json).
+
+### Knowledge Taxonomy
+
+The classification used for knowledge placement and retrieval. `kind` identifies the document category, `authority` describes the document's standing, and `scope` describes its applicability. Access is determined by the governed storage tier and scope policy. See the [taxonomy schema](../knowledge/product/schemas/knowledge-taxonomy.schema.json).
 
 ### Domain Ontology
 
-A tenant's typed vocabulary and relations for a business domain. It can refer to canonical Kyberion concepts and cite scoped business records. See the [domain ontology decision](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md).
+A tenant's typed vocabulary and relations for a business domain. It can reference product concepts and cite scoped business records. Decision and Approval state comes from the owner records. See the [domain ontology decision](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md).
 
 ### Competency Question
 
