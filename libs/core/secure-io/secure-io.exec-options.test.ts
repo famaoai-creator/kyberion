@@ -36,6 +36,7 @@ import {
   safeExecResultAsync,
   safeExecShellScript,
   safeExecShellScriptResult,
+  safeExecShellScriptResultAsync,
   safeSpawn,
 } from '../secure-io.js';
 
@@ -217,6 +218,26 @@ describe('generic exec helpers reject shell-script invocations', () => {
     expect(safeExec('echo', ['-c'])).toBe('-c\n');
   });
 });
+
+it.skipIf(platformFacts.family !== 'posix')(
+  'passes async shell script and its arguments separately with shell disabled',
+  async () => {
+    const shell = '/bin/sh';
+    const script = 'printf "%s" "$1"';
+    const literal = 'two words';
+    const result = await safeExecShellScriptResultAsync(shell, script, {
+      scriptArgs: ['kyberion-test', literal],
+      signal: new AbortController().signal,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(literal);
+    expect(childProcessSpies.spawn).toHaveBeenLastCalledWith(
+      shell,
+      ['-c', script, 'kyberion-test', literal],
+      expect.objectContaining({ shell: false })
+    );
+  }
+);
 
 describe('safeExecResultAsync — stdin input', () => {
   it('writes input to the child stdin and closes it', async () => {

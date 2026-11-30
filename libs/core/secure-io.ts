@@ -1405,13 +1405,16 @@ export function safeExecResultAsync(
   error?: Error;
 }> {
   assertNotShellScriptInvocation(command, args);
-  return runGovernedExecAsync(command, args, options);
+  return runGovernedExecAsync(command, args, options, (spawnOptions) =>
+    spawn(command, args, spawnOptions)
+  );
 }
 
 function runGovernedExecAsync(
   command: string,
-  args: string[] = [],
-  options: any = {}
+  args: string[],
+  options: any,
+  launch: (options: SpawnOptions) => ChildProcess
 ): Promise<{
   stdout: string;
   stderr: string;
@@ -1435,7 +1438,7 @@ function runGovernedExecAsync(
     // `input` (like safeExecResult's) is written to stdin and closed; without
     // it stdin stays ignored.
     const withInput = input !== undefined;
-    const child = spawn(command, args, {
+    const child = launch({
       cwd,
       env: buildSafeExecEnv(env),
       shell: false,
@@ -1480,8 +1483,8 @@ function runGovernedExecAsync(
     };
     const closePipes = () => {
       child.stdin?.destroy();
-      child.stdout.destroy();
-      child.stderr.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
     };
     const abort = (error: Error) => {
       kill(signal || forceKillOnAbort ? 'SIGKILL' : 'SIGTERM');
@@ -1519,8 +1522,8 @@ function runGovernedExecAsync(
       target.push(chunk);
     };
     signal?.addEventListener('abort', cancel, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => append(stdout, chunk));
-    child.stderr.on('data', (chunk: Buffer) => append(stderr, chunk));
+    child.stdout?.on('data', (chunk: Buffer) => append(stdout, chunk));
+    child.stderr?.on('data', (chunk: Buffer) => append(stderr, chunk));
     child.on('error', (error) => {
       clearTimeout(timeout);
       finish({
@@ -1673,7 +1676,10 @@ export async function safeExecShellScriptResultAsync(
   options: SafeShellScriptOptions & { signal: AbortSignal }
 ) {
   const { argv, execOptions } = buildShellScriptArgv(shell, script, options);
-  const result = await runGovernedExecAsync(shell, argv, execOptions);
+  // Keep shell argv on its own spawn site, as in the synchronous helpers.
+  const result = await runGovernedExecAsync(shell, argv, execOptions, (spawnOptions) =>
+    spawn(shell, argv, spawnOptions)
+  );
   options.signal.throwIfAborted();
   return result;
 }
