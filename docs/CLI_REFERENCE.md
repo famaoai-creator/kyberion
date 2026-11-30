@@ -436,6 +436,7 @@ Repository build, test, generator and gate scripts for contributors.
 | `pnpm kyberion format`                              | `pnpm format`                              | Format the repository with Prettier                                                               |
 | `pnpm kyberion generate artifact-kinds`             |                                            | Generate schema-backed artifact, intent and work policy types                                     |
 | `pnpm kyberion generate capability-seams`           |                                            | Regenerate the capability seam graph                                                              |
+| `pnpm kyberion generate channel-capability-matrix`  |                                            | Regenerate the channel capability matrix                                                          |
 | `pnpm kyberion generate cli-reference`              | `pnpm generate:cli-reference`              | Regenerate the CLI command reference page                                                         |
 | `pnpm kyberion generate env-registry`               | `pnpm generate:env-registry`               | Regenerate the environment variable registry                                                      |
 | `pnpm kyberion generate governance-catalogs`        | `pnpm generate:governance-catalogs`        | Rebuild governed catalogs from directory sources                                                  |

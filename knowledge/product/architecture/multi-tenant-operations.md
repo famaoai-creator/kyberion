@@ -376,6 +376,13 @@ Whose statement applies is decided by the material's **custody owner**
 --request-approval` as the next step. The endpoint-domain layer
   (`egress-policy.json` `tenant_allowed_domains['*']`) still applies to
   tenantless material.
+- `egress-policy.json` `scoped_modes` stages warn→enforce per context:
+  `tenant: "enforce"` means a call that declares a `tenant_slug` may only
+  reach declared destinations — an unlisted host denies instead of warn —
+  while ambient (unscoped) calls keep the global `mode`. Confidential and
+  personal tier egress is already mode-independent deny, so the scoped
+  switch tightens the public unlisted case under a tenant context; a scope
+  set to `"warn"` softens without touching the global mode.
 
 ## 7. Cross-Tenant Knowledge Sharing
 

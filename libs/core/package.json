@@ -6452,6 +6452,10 @@
       "types": "./dist/surface/channel-adapter-registry.d.ts",
       "default": "./dist/surface/channel-adapter-registry.js"
     },
+    "./surface/channel-capabilities": {
+      "types": "./dist/surface/channel-capabilities.d.ts",
+      "default": "./dist/surface/channel-capabilities.js"
+    },
     "./surface/channel-directory": {
       "types": "./dist/surface/channel-directory.d.ts",
       "default": "./dist/surface/channel-directory.js"

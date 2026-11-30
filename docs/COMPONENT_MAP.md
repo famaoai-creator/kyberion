@@ -20,7 +20,7 @@ For a layer-oriented view of the concepts themselves, read:
 
 ## System at a glance
 
-The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
+The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution — `libs/core/governance/egress-policy.ts` decides whether a host may be reached (deny/warn/allow); a `tenant_slug`-scoped call additionally enforces declared destinations under `scoped_modes.tenant: "enforce"`. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
 
 `libs/core/governance/autonomous-loop-readiness.ts` reports operational blockers and learning warnings with a prioritized diagnostic. Within one process, callers can opt into a reasoning data-use restriction in `libs/core/reasoning/reasoning-egress-scope.ts`. The endpoint gate applies it across nested calls, and `libs/core/mission/mission-llm.ts` refuses direct profiles while that restriction is active.
 
@@ -259,6 +259,7 @@ Current delivery model:
 - mission/control-plane workers write deterministic updates to `active/shared/coordination/channels/<surface>/outbox/`
 - channel bridges or control surfaces deliver/render those updates
 - delivery observability lives under `active/shared/observability/channels/`
+- per-channel feature coverage is declared in `libs/core/surface/channel-capabilities.ts` and rendered as `docs/developer/CHANNEL_CAPABILITY_MATRIX.md` (`pnpm kyberion generate channel-capability-matrix`); per-seam purposes/tiers/policies render as `docs/developer/SEAM_INDEX.md` (`pnpm kyberion generate capability-seams`)
 
 Operations console access modes (Concierge `/ops` + `/api/ops`; the role type is still named `ChronosAccessRole`):
 
@@ -373,6 +374,7 @@ The kernel of the ecosystem. Important responsibilities:
 - resource locks, leases, and concurrency guards: one lease primitive in `lease/` — `lease-backend.ts` (exclusion, fenced records, `resource_kind`), `lease-terms.ts` (holder, expiry, fence), `resource-lease.ts` / `device-lease.ts` (held leases on the backend), `lease-audit.ts` (one audit shape); WorkItem claims (`workforce/work-item-lease.ts`), Co-Session path leases, Mission Lease and device leases are adapters
 - CLI utilities and common runtime helpers
 - runtime supervision for agent, PTY, and service ownership
+- live-state write provenance for the Vitest leak guard: `provider/session-hook-provenance.ts` (agent-session hook rows) and `provider/live-runtime-attribution.ts` (hosted-daemon rows and re-saved runtime stores, pid-liveness and delivery-correlation checked)
 - control-plane helpers for channel routing, feedback, and session-scoped artifacts
 - mission orchestration worker and event contracts
 - agent collaboration observability: worker-event + mission-control JSONL projected into a nodes/edges/attention graph (`agent/agent-collaboration-projection.ts`, `agent/agent-collaboration-events.ts`) and folded into a `mission -> task -> agent -> child agent` wait-tree (`agent/agent-collaboration-tree.ts`, `composeCollaborationTree`)

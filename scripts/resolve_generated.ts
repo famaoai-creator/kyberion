@@ -164,8 +164,15 @@ export const GENERATED_ARTIFACT_STEPS: readonly GeneratedArtifactStep[] = [
   {
     id: 'capability-seams',
     script: 'scripts/generate/generate_capability_seams.ts',
-    tracked: ['docs/developer/CAPABILITY_SEAMS.md'],
+    tracked: ['docs/developer/CAPABILITY_SEAMS.md', 'docs/developer/SEAM_INDEX.md'],
     run: async (argv) => (await import('./generate/generate_capability_seams.js')).main(argv),
+  },
+  {
+    id: 'channel-capability-matrix',
+    script: 'scripts/generate/generate_channel_capability_matrix.ts',
+    tracked: ['docs/developer/CHANNEL_CAPABILITY_MATRIX.md'],
+    run: async (argv) =>
+      (await import('./generate/generate_channel_capability_matrix.js')).main(argv),
   },
   {
     id: 'package-dependency-graph',
