@@ -73,7 +73,7 @@ export function admitSandbox(
 
 /** Observe a legacy substrate launch without changing its admission behavior. */
 export function recordSandboxSubstrate(input: {
-  kind: 'child-process' | 'provider-sandbox' | 'provider-home' | 'browser-iframe';
+  kind: 'child-process' | 'provider-sandbox' | 'provider-home' | 'browser-iframe' | 'in-process';
   enforcement: SandboxEnforcementLevel;
   mechanism: string;
   tenantSlug?: string;

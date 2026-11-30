@@ -61,7 +61,7 @@ A mission gadget invocation can supply this binding in its trusted invocation co
 
 ## Existing substrate audit
 
-Governed Code Mode and browser plugin frames report `process` with the specific Node permission or browser CSP mechanism. The isolated Claude tenant home and Codex sandbox requests report `cooperative`. A provider request alone does not verify host enforcement. These observation records carry a Sandbox ID and preserve the existing execution admission behavior.
+Governed Code Mode and browser plugin frames report `process` with the specific Node permission or browser CSP mechanism. The isolated Claude tenant home and Codex sandbox requests report `cooperative`. The actuator playground reports an `in-process` `cooperative` substrate on each invocation — its enforcement is the worker role plus the tenant-partitioned scratch, not host isolation. A provider request alone does not verify host enforcement. These observation records carry a Sandbox ID and preserve the existing execution admission behavior.
 
 The audit chain validates the caller and serializes the record before entering its existing store writer context. Audit-owned persistence can append while the caller's sandbox is read-only. The caller still cannot write workspace files or gain the audit writer context by acquiring the public audit lock.
 

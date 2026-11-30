@@ -1,6 +1,22 @@
+import { writeFileSync, unlinkSync } from 'node:fs';
+
 const permissions = process.permission;
 if (!permissions?.has('fs.write', process.cwd()) || permissions.has('child')) {
   throw new Error('Unexpected sandbox process permissions');
+}
+// The staged run directory is the only writable root — an over-wide
+// --allow-fs-write would pass the check above, so probe an outside path.
+let outsideWriteCode;
+try {
+  writeFileSync('../probe-escape-check.txt', 'x');
+  unlinkSync('../probe-escape-check.txt');
+} catch (error) {
+  outsideWriteCode = error.code;
+}
+if (outsideWriteCode !== 'ERR_ACCESS_DENIED') {
+  throw new Error(
+    `Outside-write was not denied by the runtime (${outsideWriteCode ?? 'write succeeded'})`
+  );
 }
 // `has('net')` is false even on runtimes that do not enforce network denial,
 // so verify the denial itself: a blocked fetch fails before any connection.
