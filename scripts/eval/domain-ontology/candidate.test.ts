@@ -1,3 +1,4 @@
+import { RESERVED_SCOPE_NAMES } from '@agent/core/entity-scope';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateOntologyCandidate,
@@ -44,6 +45,19 @@ describe('ontology candidate preview', () => {
       )
     ).toThrow('[ONTOLOGY_SCOPE]');
   });
+
+  it.each(RESERVED_SCOPE_NAMES)(
+    'rejects reserved namespace %s even when the draft and scope agree',
+    (tenant) => {
+      expect(() =>
+        evaluateOntologyCandidate(
+          { ...pilotScope, tenant_slug: tenant },
+          { ...candidateBundle, tenant, concepts: [], assertions: [], questions: [], shapes: [] },
+          []
+        )
+      ).toThrow('[ONTOLOGY_SCOPE]');
+    }
+  );
 
   it('validates language-keyed concept vocabulary at the candidate boundary', () => {
     const draft = structuredClone(candidateBundle);
@@ -255,6 +269,11 @@ describe('ontology candidate preview', () => {
       'required relation missing',
       'maximum cardinality exceeded',
       'object type mismatch',
+    ]);
+    expect(report.diagnostics.map(({ next }) => next)).toEqual([
+      'Add the missing relation with a verified source revision',
+      'Review conflicting targets and retain only the supported facts',
+      'Use a target with the declared range concept and verify its source',
     ]);
   });
 });

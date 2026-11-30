@@ -436,6 +436,15 @@ export function evaluateOntologyCandidate(
   const used = coverage(false);
   const verified = coverage(true);
   const vocabulary = [...draft.concepts, ...(draft.relation_types ?? [])];
+  const shapeRepairs = {
+    'reference is unavailable': 'Select a visible subject, predicate and expected range',
+    'required relation missing': 'Add the missing relation with a verified source revision',
+    'maximum cardinality exceeded':
+      'Review conflicting targets and retain only the supported facts',
+    'object type mismatch': 'Use a target with the declared range concept and verify its source',
+    'object datatype mismatch':
+      'Use an endpoint of the expected kind and verify its source evidence',
+  };
   const diagnostics = draft.shapes.flatMap<{
     id: string;
     what: string;
@@ -451,27 +460,24 @@ export function evaluateOntologyCandidate(
   }>((shape) => {
     const matches = graph.answer(shape.query);
     const count = new Set(matches.map(({ object }) => subjectKey(object))).size;
-    const why = [
+    const why: Array<keyof typeof shapeRepairs> = [
       ...(!queryAvailable(shape.query) || !graph.resolveConcept(shape.range)
-        ? ['reference is unavailable']
+        ? ['reference is unavailable' as const]
         : []),
-      ...(count < shape.min ? ['required relation missing'] : []),
-      ...(count > shape.max ? ['maximum cardinality exceeded'] : []),
+      ...(count < shape.min ? ['required relation missing' as const] : []),
+      ...(count > shape.max ? ['maximum cardinality exceeded' as const] : []),
       ...(matches.some(({ object }) => !isDeepStrictEqual(object.concept, shape.range))
-        ? ['object type mismatch']
+        ? ['object type mismatch' as const]
         : []),
       ...(shape.datatype && matches.some(({ object }) => object.kind !== shape.datatype)
-        ? ['object datatype mismatch']
+        ? ['object datatype mismatch' as const]
         : []),
     ];
     return why.map((reason) => ({
       id: shape.id,
       what: 'Relation shape failed',
       why: reason,
-      next:
-        reason === 'object datatype mismatch'
-          ? 'Use an endpoint of the expected kind and verify its source evidence'
-          : 'Review the candidate assertions and their cited evidence',
+      next: shapeRepairs[reason],
       evidence: {
         count,
         min: shape.min,
