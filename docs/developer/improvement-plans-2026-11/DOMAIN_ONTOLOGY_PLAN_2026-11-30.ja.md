@@ -170,6 +170,12 @@ ON-07 の直接照会を実装した。Taxonomy が分類を決め、カード�
 
 ### 既存の公開カードでの検索試行
 
+現在のチェックアウトに同梱された公開カードで順位を再現するには、コアをビルドして次を実行する。比較は公開データのみで、キーワード検索では埋め込みを使わない。
+
+```sh
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --public-cards
+```
+
 公開の手順書3件に、主題と一致する既存の製品概念 ID を1件ずつ `about` に付けた。各方式は `wisdom:knowledge_search` の `tier: public`、`limit: 3` で実行した。下表の質問を `query`、概念 ID を `about` にそれぞれ指定する。
 
 | 質問                                                 | 概念 ID    | 期待する出典                                                     | キーワード順位 | 概念順位 |

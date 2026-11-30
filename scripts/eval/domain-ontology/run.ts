@@ -1,4 +1,4 @@
-import { measureKnowledgeCardSearch } from './card-search.js';
+import { measureKnowledgeCardSearch, measurePublicProductCardSearch } from './card-search.js';
 import { evaluateProcurementCandidate } from './candidate.js';
 import { ontologyCandidateJsonSchema } from '@agent/core/knowledge';
 import { createStandardYargs } from '@agent/core/cli-utils';
@@ -50,8 +50,19 @@ export const runDomainOntologyEval = defineScript({
         type: 'string',
         describe: 'Look up one question in the synthetic Decision and Approval pilot',
       })
-      .conflicts('decision-question', 'candidate-schema')
+      .option('public-cards', {
+        type: 'boolean',
+        describe: 'Compare lexical and concept lookup on shipped public knowledge cards',
+      })
+      .conflicts('decision-question', ['candidate-schema', 'public-cards'])
+      .conflicts('public-cards', 'candidate-schema')
       .parseSync();
+    if (options['public-cards']) {
+      const report = await measurePublicProductCardSearch();
+      process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+      if (report.conceptTop3 !== report.cases) process.exitCode = 1;
+      return;
+    }
     if (options['candidate-schema']) {
       process.stdout.write(JSON.stringify(ontologyCandidateJsonSchema(), null, 2) + '\n');
       return;

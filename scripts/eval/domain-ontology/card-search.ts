@@ -204,3 +204,56 @@ export async function measureKnowledgeCardSearch() {
     safeRmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** Compare the two existing retrieval paths on public product cards shipped with Kyberion. */
+export async function measurePublicProductCardSearch() {
+  const cases = [
+    {
+      phrase: '社内で使われている未登録の外部サービスを洗い出すには',
+      id: 'asset',
+      expected: 'public/procedures/system/external-asset-inventory.md',
+    },
+    {
+      phrase: '設計と試験の実施結果を検収用にまとめるには',
+      id: 'evidence',
+      expected: 'public/procedures/service/deliver-design-spec-and-test-pack.md',
+    },
+    {
+      phrase: '端末を切り替えても同じ画面の状態を引き継ぐには',
+      id: 'surface',
+      expected: 'public/procedures/system/cross-device-handoff-operations.md',
+    },
+  ];
+  return withExecutionContextAsync('knowledge_steward', async () => {
+    const scope = { tiers: ['public' as const] };
+    const options = { maxResults: 3, scopeContext: { tier: 'public' as const } };
+    const lexical = await buildScopedIndex(scope, undefined, { hydrateEmbeddings: false });
+    const linked = await buildScopedIndex(scope, undefined, { linkedCardsOnly: true });
+    const rank = (sources: string[], expected: string) => {
+      const index = sources.indexOf(expected);
+      return index < 0 ? null : index + 1;
+    };
+    const results = cases.map(({ phrase, id, expected }) => ({
+      phrase,
+      id,
+      expected,
+      lexicalRank: rank(
+        queryKnowledge(lexical, phrase, options).map(({ source }) => source),
+        expected
+      ),
+      conceptRank: rank(
+        queryKnowledgeByConcept(linked, { kind: 'product', id }, options).map(
+          ({ source }) => source
+        ),
+        expected
+      ),
+    }));
+    return {
+      corpus: 'repository-public-knowledge' as const,
+      cases: results.length,
+      lexicalTop3: results.filter(({ lexicalRank }) => lexicalRank !== null).length,
+      conceptTop3: results.filter(({ conceptRank }) => conceptRank !== null).length,
+      results,
+    };
+  });
+}
