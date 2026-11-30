@@ -65,6 +65,8 @@ import {
   type OntologySubject,
   type OntologyFragment,
   type OntologyConceptDefinition,
+  type OntologyRelationDefinition,
+  subjectKey,
 } from './domain-ontology.js';
 
 const slug = z
@@ -114,6 +116,18 @@ const bundle = z.strictObject({
   version: z.literal(1),
   tenant: slug,
   concepts: z.array(conceptDefinition).max(500),
+  relation_types: z
+    .array(
+      z.strictObject({
+        id: tenantKey,
+        domain: ref,
+        range: ref,
+        cardinality: z.enum(['0..1', '1', '0..n', '1..n']),
+        inverse: predicate.optional(),
+      })
+    )
+    .max(100)
+    .optional(),
   assertions: z
     .array(
       z.strictObject({
@@ -155,6 +169,7 @@ export interface OntologyCandidateBundle {
   version: 1;
   tenant: string;
   concepts: OntologyConceptDefinition[];
+  relation_types?: OntologyRelationDefinition[];
   assertions: Array<{
     id: string;
     subject: OntologySubject;
@@ -219,6 +234,15 @@ export function validateOntologyCandidate(scope: ContextSecurityScope, input: un
     if (ids.has(concept.id)) throw new Error('[ONTOLOGY_DUPLICATE] Duplicate candidate concept ID');
     ids.add(concept.id);
   }
+  for (const relation of draft.relation_types ?? []) {
+    assertLocal({ kind: 'tenant', id: relation.id });
+    assertLocal(relation.domain);
+    assertLocal(relation.range);
+    if (relation.inverse) assertLocal(relation.inverse);
+    if (ids.has(relation.id))
+      throw new Error('[ONTOLOGY_DUPLICATE] Duplicate relation vocabulary ID');
+    ids.add(relation.id);
+  }
   for (const items of [draft.assertions, draft.questions, draft.shapes]) {
     const itemIds = new Set(items.map(({ id }) => id));
     if (itemIds.size !== items.length)
@@ -273,6 +297,9 @@ export function evaluateOntologyCandidate(
         ({ content }) => content.kind !== 'assertion' || content.state === 'ratified'
       ),
       ...draft.concepts.map((concept) => fragment(concept.id, { ...concept, kind: 'concept' })),
+      ...(draft.relation_types ?? []).map((relation) =>
+        fragment(relation.id, { ...relation, kind: 'relation_type' })
+      ),
       ...draft.assertions.map(({ id, ...assertion }) =>
         fragment('candidate:' + id, { ...assertion, kind: 'assertion', state: 'candidate' })
       ),
@@ -291,7 +318,9 @@ export function evaluateOntologyCandidate(
     .map(({ id }) => ({ id, why: 'Reference or evidence is unavailable' }));
   const queryAvailable = (inputQuery: CompetencyQuery) =>
     graph.canResolveSubject(inputQuery.subject) &&
-    Boolean(graph.resolveConcept(inputQuery.predicate));
+    Boolean(
+      graph.resolveRelation(inputQuery.predicate) || graph.resolveConcept(inputQuery.predicate)
+    );
   const checked = draft.questions.map(({ id, query: inputQuery, expected }) => {
     if (!queryAvailable(inputQuery))
       return { id, passed: false, answerCount: 0, why: 'Reference is unavailable' };
@@ -305,18 +334,21 @@ export function evaluateOntologyCandidate(
       ...expected.map(({ object }) => object.concept.id),
     ])
   );
-  const diagnostics = draft.shapes.flatMap((shape) => {
+  const diagnostics = draft.shapes.flatMap<{
+    id: string;
+    what: string;
+    why: string;
+    next: string;
+    evidence: {
+      count: number;
+      min: number;
+      max: number | null;
+      datatype?: OntologySubject['kind'];
+      observedDatatypes?: OntologySubject['kind'][];
+    };
+  }>((shape) => {
     const matches = graph.answer(shape.query);
-    const count = new Set(
-      matches.map(({ object }) =>
-        JSON.stringify([
-          object.kind,
-          object.concept.kind,
-          object.concept.id,
-          object.kind === 'record' ? object.recordRef : null,
-        ])
-      )
-    ).size;
+    const count = new Set(matches.map(({ object }) => subjectKey(object))).size;
     const why = [
       ...(!queryAvailable(shape.query) || !graph.resolveConcept(shape.range)
         ? ['reference is unavailable']
@@ -351,6 +383,55 @@ export function evaluateOntologyCandidate(
       },
     }));
   });
+  for (const relation of draft.relation_types ?? []) {
+    const predicate = { kind: 'tenant' as const, id: relation.id };
+    const inverse = relation.inverse && graph.resolveRelation(relation.inverse);
+    const report = (why: string, count = 0, min = 0, max: number | null = null) =>
+      diagnostics.push({
+        id: relation.id,
+        what: 'Relation type failed',
+        why,
+        next: 'Review the relation definition and its cited assertions',
+        evidence: { count, min, max },
+      });
+    if (!graph.resolveRelation(predicate)) report('relation endpoints are unavailable');
+    if (
+      relation.inverse &&
+      (!inverse ||
+        !isDeepStrictEqual(inverse.domain, relation.range) ||
+        !isDeepStrictEqual(inverse.range, relation.domain))
+    )
+      report('inverse must reverse the domain and range');
+    const assertions = draft.assertions.filter(({ predicate }) => predicate.id === relation.id);
+    if (
+      assertions.some(
+        ({ subject, object }) =>
+          !isDeepStrictEqual(subject.concept, relation.domain) ||
+          !isDeepStrictEqual(object.concept, relation.range)
+      )
+    )
+      report('relation domain or range mismatch');
+    const subjects = new Map<string, OntologySubject>();
+    for (const query of [
+      ...assertions,
+      ...draft.questions.map(({ query }) => query),
+      ...draft.shapes.map(({ query }) => query),
+    ]) {
+      if (
+        query.predicate.id === relation.id &&
+        isDeepStrictEqual(query.subject.concept, relation.domain)
+      )
+        subjects.set(subjectKey(query.subject), query.subject);
+    }
+    for (const subject of subjects.values()) {
+      const matches = graph.answer({ subject, predicate });
+      const count = new Set(matches.map(({ object }) => subjectKey(object))).size;
+      const min = relation.cardinality.startsWith('0') ? 0 : 1;
+      const max = relation.cardinality.endsWith('n') ? null : 1;
+      if (max !== null && count > max) report('relation cardinality exceeded', count, min, max);
+      if (count < min) report('required relation missing', count, min, max);
+    }
+  }
   return {
     status: 'preview' as const,
     questions: checked,
@@ -996,6 +1077,9 @@ export async function openRatifiedDomainOntology(
     ...currentFragments,
     ...binding.draft.concepts.map((concept) =>
       fragment(concept.id, { ...concept, kind: 'concept' })
+    ),
+    ...(binding.draft.relation_types ?? []).map((relation) =>
+      fragment(relation.id, { ...relation, kind: 'relation_type' })
     ),
     ...binding.draft.assertions.map(({ id, ...assertion }) =>
       fragment('ratified:' + revision + ':' + id, {

@@ -54,6 +54,63 @@ describe('ontology candidate preview', () => {
     expect(() => evaluateProcurementCandidate(draft)).toThrow();
   });
 
+  it('validates typed endpoints and distinct-object cardinality for candidate questions', () => {
+    const draft = structuredClone(candidateBundle);
+    const [edge] = draft.assertions;
+    const question = draft.questions[1];
+    const relation = {
+      id: 'procurement-pilot:assigned-to',
+      domain: edge.subject.concept,
+      range: edge.object.concept,
+      cardinality: '1' as const,
+    };
+    draft.relation_types = [relation];
+    edge.predicate = { kind: 'tenant', id: relation.id };
+    question.query.predicate = edge.predicate;
+
+    const valid = evaluateProcurementCandidate(draft);
+    expect(valid.questions[1].passed).toBe(true);
+    expect(valid.diagnostics).toEqual([]);
+
+    const inverse = { kind: 'tenant' as const, id: 'procurement-pilot:assigned-order' };
+    draft.relation_types = [
+      { ...relation, inverse },
+      { ...relation, id: inverse.id, domain: relation.range, range: relation.domain },
+    ];
+    expect(evaluateProcurementCandidate(draft).diagnostics).toEqual([]);
+    draft.relation_types[1].domain = relation.domain;
+    expect(evaluateProcurementCandidate(draft).diagnostics).toContainEqual(
+      expect.objectContaining({ why: 'inverse must reverse the domain and range' })
+    );
+    draft.relation_types = [relation];
+
+    draft.assertions.push({ ...edge, id: 'another-citation' });
+    expect(evaluateProcurementCandidate(draft).diagnostics).toEqual([]);
+    draft.assertions[1].object = {
+      kind: 'record',
+      concept: edge.object.concept,
+      recordRef: 'member:aya',
+    };
+    expect(evaluateProcurementCandidate(draft).diagnostics).toContainEqual(
+      expect.objectContaining({
+        why: 'relation cardinality exceeded',
+        evidence: { count: 2, min: 1, max: 1 },
+      })
+    );
+
+    draft.assertions = [];
+    expect(evaluateProcurementCandidate(draft).diagnostics).toContainEqual(
+      expect.objectContaining({ why: 'required relation missing' })
+    );
+    draft.assertions = [{ ...edge, object: edge.subject }];
+    const invalid = evaluateProcurementCandidate(draft);
+    expect(invalid.diagnostics).toContainEqual(
+      expect.objectContaining({ why: 'relation domain or range mismatch' })
+    );
+    expect(invalid.questions[1].answerCount).toBe(0);
+    expect(invalid.unresolvedAssertions).toHaveLength(1);
+  });
+
   it('does not change preview results when inaccessible records are added', () => {
     expect(
       evaluateOntologyCandidate(pilotScope, candidateBundle, [

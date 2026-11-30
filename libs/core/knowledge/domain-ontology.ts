@@ -28,8 +28,17 @@ export interface OntologyConceptDefinition {
   broader?: ConceptRef;
 }
 
+export interface OntologyRelationDefinition {
+  id: string;
+  domain: ConceptRef;
+  range: ConceptRef;
+  cardinality: '0..1' | '1' | '0..n' | '1..n';
+  inverse?: Extract<ConceptRef, { kind: 'tenant' }>;
+}
+
 type OntologyEntry =
   | ({ kind: 'concept' } & OntologyConceptDefinition)
+  | ({ kind: 'relation_type' } & OntologyRelationDefinition)
   | { kind: 'record'; concept: ConceptRef; recordRef: string }
   | { kind: 'evidence'; revision: string }
   | {
@@ -111,6 +120,20 @@ export function openDomainOntology(
     };
   }
 
+  function resolveRelation(ref: ConceptRef): OntologyRelationDefinition | undefined {
+    if (ref.kind !== 'tenant' || !tenant || !ref.id.startsWith(tenant + ':')) return undefined;
+    const relation = indexed.get(ref.id)?.content;
+    if (
+      relation?.kind !== 'relation_type' ||
+      relation.id !== ref.id ||
+      !resolveConcept(relation.domain) ||
+      !resolveConcept(relation.range)
+    )
+      return undefined;
+    const { kind: _kind, ...definition } = relation;
+    return structuredClone(definition);
+  }
+
   const records = [...indexed.values()].flatMap(({ content }) =>
     content.kind === 'record' ? [content] : []
   );
@@ -128,10 +151,14 @@ export function openDomainOntology(
       (content.state !== 'ratified' && !options.includeCandidates)
     )
       return [];
+    const relation = resolveRelation(content.predicate);
     if (
       !canResolveSubject(content.subject) ||
-      !resolveConcept(content.predicate) ||
-      !canResolveSubject(content.object)
+      !canResolveSubject(content.object) ||
+      (relation
+        ? !sameConcept(content.subject.concept, relation.domain) ||
+          !sameConcept(content.object.concept, relation.range)
+        : !resolveConcept(content.predicate))
     )
       return [];
     const evidence = indexed.get(content.evidenceId);
@@ -147,6 +174,7 @@ export function openDomainOntology(
 
   return {
     resolveConcept,
+    resolveRelation,
     canResolveSubject,
     canLinkTenantConcept(ref: ConceptRef): boolean {
       const fragment = indexed.get(ref.id);
@@ -239,7 +267,7 @@ function sameSubject(left: OntologySubject, right: OntologySubject): boolean {
     : right.kind === 'record' && left.recordRef === right.recordRef;
 }
 
-function subjectKey(subject: OntologySubject): string {
+export function subjectKey(subject: OntologySubject): string {
   return JSON.stringify([
     subject.kind,
     subject.concept.kind,
