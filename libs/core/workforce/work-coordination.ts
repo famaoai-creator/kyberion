@@ -1,4 +1,4 @@
-import { assertProjectWorkCapacity } from './project-work-capacity.js';
+import { assertProjectWorkCapacity, assertProjectWorkCompletion } from './project-work-capacity.js';
 import { assertWorkDependencyTopology } from './work-graph.js';
 import { assertVerifiedWorkDependenciesReady } from './work-dependency-evidence.js';
 import {
@@ -524,8 +524,7 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
     items: currentWorkItems,
   });
   const nextStatus = input.status || current.status;
-  // Archiving (cancelling) never waits on predecessors: successors still verify
-  // this item's own acceptance evidence before treating it as satisfied.
+  // Archiving never waits on predecessors; successors verify this item's own acceptance.
   const advancesExecution =
     nextStatus !== current.status &&
     (nextStatus === 'in_progress' ||
@@ -535,13 +534,7 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
   if (advancesExecution && !replacesDependencies)
     assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   if (advancesExecution && nextStatus === 'done')
-    assertProjectWorkCapacity(
-      current,
-      currentWorkItems,
-      currentLeaseRecords,
-      undefined,
-      'complete'
-    );
+    assertProjectWorkCompletion(current, currentWorkItems, currentLeaseRecords);
   const statusOrigin = parentStatus.nextStatusOrigin(parentStatusStore, current, input);
   const shouldClearLease =
     isTerminalStatus(nextStatus) || (input.endAttempt === true && nextStatus === 'blocked');
@@ -989,13 +982,7 @@ function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
 
   const requestedStatus = input.nextStatus || 'ready';
   if (requestedStatus === 'done')
-    assertProjectWorkCapacity(
-      current,
-      currentWorkItems,
-      currentLeaseRecords,
-      undefined,
-      'complete'
-    );
+    assertProjectWorkCompletion(current, currentWorkItems, currentLeaseRecords);
   if (requestedStatus === 'done' || requestedStatus === 'review')
     assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   const now = nowIso();

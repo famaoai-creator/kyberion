@@ -88,7 +88,7 @@ import {
   type ReapWorkLeasesResult,
 } from '../workforce/work-coordination.js';
 import type { WorkItem, WorkItemStatus } from '../workforce/work-coordination-types.js';
-import { assertProjectWorkCapacity } from '../workforce/project-work-capacity.js';
+import { assertProjectWorkCompletion } from '../workforce/project-work-capacity.js';
 import { assertVerifiedWorkDependenciesReady } from '../workforce/work-dependency-evidence.js';
 import { dotBudgetThrottle } from './dot-budget.js';
 import { assertDotAccountabilityCharter } from './dot-authority.js';
@@ -881,13 +881,7 @@ export async function executeDotWorkItem(
       }
       assertVerifiedWorkDependenciesReady(current, getWorkItem);
       if (checkProjectCapacity)
-        assertProjectWorkCapacity(
-          current,
-          listWorkItems,
-          listActiveWorkLeases,
-          undefined,
-          'complete'
-        );
+        assertProjectWorkCompletion(current, listWorkItems, listActiveWorkLeases);
     } catch (error) {
       stopForEligibility(error);
     }

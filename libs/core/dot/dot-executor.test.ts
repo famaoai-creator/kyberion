@@ -969,7 +969,10 @@ describe('executor bounds and escalation', () => {
   });
 
   it.each([
-    ['Work dependency is awaiting accepted: predecessor', { blocked_predecessor_item_id: 'predecessor' }],
+    [
+      'Work dependency is awaiting accepted: predecessor',
+      { blocked_predecessor_item_id: 'predecessor' },
+    ],
     ['Project schedule has ended', { project_work_constraint: 'schedule' }],
   ])('aborts and quarantines running work when renewal refuses: %s', async (reason, details) => {
     vi.useFakeTimers();
@@ -980,11 +983,7 @@ describe('executor bounds and escalation', () => {
     const h = harness([target]);
     h.deps.renewIntervalMs = 10;
     h.deps.renew = () => {
-      throw new WorkCoordinationError(
-        'validation_error',
-        reason,
-        details
-      );
+      throw new WorkCoordinationError('validation_error', reason, details);
     };
     let signal: AbortSignal | undefined;
     const p = ports({
@@ -1013,11 +1012,16 @@ describe('executor bounds and escalation', () => {
     vi.spyOn(coordination, 'claimWorkItem').mockImplementation(h.deps.claim!);
     delete h.deps.claim;
     vi.spyOn(coordination, 'getWorkItem').mockReturnValue({
-      ...target, lease_id: 'lease-1', status: 'in_progress',
+      ...target,
+      lease_id: 'lease-1',
+      status: 'in_progress',
     });
-    const verify = vi.spyOn(dependencyEvidence, 'assertVerifiedWorkDependenciesReady')
+    const verify = vi
+      .spyOn(dependencyEvidence, 'assertVerifiedWorkDependenciesReady')
       .mockImplementationOnce(() => {})
-      .mockImplementation(() => { throw new Error('acceptance revoked'); });
+      .mockImplementation(() => {
+        throw new Error('acceptance revoked');
+      });
     let portSignal: AbortSignal | undefined;
     const p = ports({
       runPipeline: vi.fn((_ref: string, _ctx: Record<string, unknown>, signal?: AbortSignal) => {
@@ -1035,16 +1039,23 @@ describe('executor bounds and escalation', () => {
   });
 
   it('rejects a successful port response when Project eligibility changed before settlement', async () => {
-    const target = item('w1', { requested_work_shape: 'pipeline', pipeline_ref: 'pipelines/ok.json' });
+    const target = item('w1', {
+      requested_work_shape: 'pipeline',
+      pipeline_ref: 'pipelines/ok.json',
+    });
     const h = harness([target]);
     vi.spyOn(coordination, 'claimWorkItem').mockImplementation(h.deps.claim!);
     delete h.deps.claim;
     vi.spyOn(coordination, 'getWorkItem').mockReturnValue({
-      ...target, lease_id: 'lease-1', status: 'in_progress',
+      ...target,
+      lease_id: 'lease-1',
+      status: 'in_progress',
     });
-    const capacity = vi.spyOn(projectCapacity, 'assertProjectWorkCapacity').mockImplementation(() => {
-      throw new Error('Project schedule ended before settlement');
-    });
+    const capacity = vi
+      .spyOn(projectCapacity, 'assertProjectWorkCompletion')
+      .mockImplementation(() => {
+        throw new Error('Project schedule ended before settlement');
+      });
     const result = await executeDotWorkItem(charter(), target, ports(), h.deps);
     expect(capacity).toHaveBeenCalledOnce();
     expect(result).toMatchObject({
@@ -1055,7 +1066,10 @@ describe('executor bounds and escalation', () => {
   });
 
   it('aborts and quarantines an executor turn after the standing claim is lost', async () => {
-    const target = item('w1', { requested_work_shape: 'pipeline', pipeline_ref: 'pipelines/ok.json' });
+    const target = item('w1', {
+      requested_work_shape: 'pipeline',
+      pipeline_ref: 'pipelines/ok.json',
+    });
     const h = harness([target]);
     const standing = new AbortController();
     let portSignal: AbortSignal | undefined;

@@ -69,3 +69,12 @@ export function assertProjectWorkCapacity(
       max_parallel: project.plan.resources.max_parallel,
     });
 }
+
+/** Completion settles work already in flight: schedule and assignee still apply, parallelism does not. */
+export function assertProjectWorkCompletion(
+  item: WorkItem,
+  items: () => readonly WorkItem[],
+  readLeases: () => WorkLease[]
+): void {
+  assertProjectWorkCapacity(item, items, readLeases, undefined, 'complete');
+}

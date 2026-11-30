@@ -1,8 +1,5 @@
 import { resolveLinkedProjectRoot } from './project-linked-repository.js';
-import {
-  reconcileCommittedProjectWorkRoot,
-  reconcileProjectWorkHierarchy,
-} from './project-work-root.js';
+import * as workRoot from './project-work-root.js';
 import * as path from 'node:path';
 import { executionAgentId } from '../governance/execution-agent-id.js';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
@@ -54,7 +51,7 @@ import { loadState, saveState } from '../mission/mission-state.js';
 import type { MissionState } from '../mission/mission-types.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { pathResolver } from '../path-resolver.js';
-import { defineCatalog } from '../foundation/governed-catalog.js';
+import { loadProjectOperatingSystemArtifactMap } from './project-os-artifact-map.js';
 import { nowIso } from '../foundation/time.js';
 import { validateWritePermission } from '../tier-guard.js';
 import {
@@ -123,6 +120,10 @@ import {
   type ManagedProjectCreateInput,
 } from './project-managed-record.js';
 
+export {
+  loadProjectOperatingSystemArtifactMap,
+  type ProjectOperatingSystemArtifactMap,
+} from './project-os-artifact-map.js';
 export {
   assertManagedProjectId,
   buildManagedProjectRecord,
@@ -310,38 +311,6 @@ function assertProjectOsPathSegment(value: string, label: string): string {
     throw new Error(`[RESOURCE_PATH_SCOPE] invalid project OS ${label}: ${value}`);
   }
   return normalized;
-}
-
-export interface ProjectOperatingSystemArtifactMap {
-  concept: string;
-  layers: Array<{
-    id: string;
-    name: string;
-    scope: 'project' | 'track' | 'mixed';
-    artifacts: string[];
-  }>;
-  lifecycle: Array<{
-    phase: string;
-    scope: 'project' | 'track' | 'mixed';
-    required: string[];
-  }>;
-  dependencies: string[][];
-}
-
-const PROJECT_OS_ARTIFACT_MAP_PATH = pathResolver.knowledge(
-  'product/orchestration/project-operating-system-artifact-map.json'
-);
-const PROJECT_OS_ARTIFACT_MAP_SCHEMA_PATH = pathResolver.knowledge(
-  'product/schemas/project-operating-system-artifact-map.schema.json'
-);
-const projectOsArtifactMapCatalog = defineCatalog<ProjectOperatingSystemArtifactMap>({
-  id: 'project-operating-system-artifact-map',
-  path: PROJECT_OS_ARTIFACT_MAP_PATH,
-  schema: PROJECT_OS_ARTIFACT_MAP_SCHEMA_PATH,
-});
-
-export function loadProjectOperatingSystemArtifactMap(): ProjectOperatingSystemArtifactMap {
-  return projectOsArtifactMapCatalog.load();
 }
 
 export function ensureProjectOsScaffold(
@@ -581,7 +550,7 @@ function createManagedProjectInternal(
         ...(input.organization_id ? { organization_id: input.organization_id } : {}),
       },
     });
-    reconcileCommittedProjectWorkRoot(record, input.rootDir);
+    workRoot.reconcileCommittedProjectWorkRoot(record, input.rootDir);
   }
   return record;
 }
@@ -686,7 +655,7 @@ function updateManagedProjectInternal(
     }
     throw error;
   }
-  reconcileCommittedProjectWorkRoot(next);
+  workRoot.reconcileCommittedProjectWorkRoot(next);
   return loadProjectRecord(current.project_id)!;
 }
 
@@ -1117,7 +1086,7 @@ export function reconcileProjectOperationalState(
       },
     });
   }
-  if (options.apply && !options.deferWorkRoot) reconcileProjectWorkHierarchy(project);
+  if (options.apply && !options.deferWorkRoot) workRoot.reconcileProjectWorkHierarchy(project);
   return {
     project_id: project.project_id,
     status: options.apply && issues.length > 0 ? 'repaired' : issues.length > 0 ? 'drift' : 'clean',
@@ -1509,7 +1478,7 @@ function bootstrapManagedProjectUnderLock(input: ProjectBootstrapInput): Project
       input.onCommit(result);
     }
     commitCompleted = true;
-    reconcileProjectWorkHierarchy(nextProject, rootDir);
+    workRoot.reconcileProjectWorkHierarchy(nextProject, rootDir);
     auditChain.record({
       agentId: executionAgentId('project_controller'),
       action: 'project.created',

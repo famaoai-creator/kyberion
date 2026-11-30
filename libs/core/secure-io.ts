@@ -77,10 +77,7 @@ import {
 } from './secure-io-path-guard.js';
 export { safeRealpath } from './secure-io-path-guard.js';
 import { platformFacts } from './platform-facts.js';
-import {
-  releaseOwnedProcessGroup,
-  trackOwnedProcessGroup,
-} from './foundation/owned-process-groups.js';
+import * as ownedGroups from './foundation/owned-process-groups.js';
 
 /**
  * Take ownership of the explicit CLI credential pipe on inherited FD 3.
@@ -1445,7 +1442,7 @@ function runGovernedExecAsync(
       stdio: [withInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     const groupId = ownProcessGroup ? child.pid : undefined;
-    if (groupId !== undefined) trackOwnedProcessGroup(groupId);
+    if (groupId !== undefined) ownedGroups.trackOwnedProcessGroup(groupId);
     if (withInput && child.stdin) {
       // A child that exits before reading all of stdin must not crash the caller (EPIPE).
       child.stdin.on('error', () => undefined);
@@ -1465,7 +1462,7 @@ function runGovernedExecAsync(
     }): void => {
       if (settled) return;
       settled = true;
-      if (groupId !== undefined) releaseOwnedProcessGroup(groupId);
+      if (groupId !== undefined) ownedGroups.releaseOwnedProcessGroup(groupId);
       signal?.removeEventListener('abort', cancel);
       resolve(result);
     };
