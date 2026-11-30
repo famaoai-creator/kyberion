@@ -138,6 +138,12 @@ const SAFE_EXEC_ENV_ALLOWLIST = [
   'SHLVL',
   'NODE_ENV',
   'CI',
+  // Operator log controls are process-behavior vars like NODE_ENV/CI, not
+  // secrets — without them a `LOG_LEVEL=debug pnpm kyberion …` run drops the
+  // operator's debug intent at every spawned command boundary and only
+  // info-level lines ever reach the console or the process log file.
+  'LOG_LEVEL',
+  'LOG_FORMAT',
   // Test-run markers: a child spawned by a test resolves live operational
   // stores into the same vitest-live sandbox as its parent (path-resolver).
   // Unset outside Vitest, so production children are unaffected.

@@ -64,7 +64,7 @@ import { nowIso } from '../foundation/time.js';
 // ---------------------------------------------------------------------------
 
 /** KD-05 capability tier names (subagent-capability-profiles.ts registry). */
-export type DelegationCapabilityTier = 'implementer' | 'explorer' | 'planner';
+export type DelegationCapabilityTier = 'implementer' | 'explorer' | 'analyst' | 'planner';
 
 /**
  * Privilege ordering of the KD-05 capability tiers — higher number = MORE
@@ -73,8 +73,11 @@ export type DelegationCapabilityTier = 'implementer' | 'explorer' | 'planner';
  *
  * - `implementer`: `allowedOps: '*'` — full read/write/exec ("Full
  *   read/write/exec tier"). Most privileged.
- * - `explorer`: a finite read-only op list (`file:read`, searches, ...) —
- *   "must never change repository or knowledge state". Middle.
+ * - `explorer`: a finite read-only op list (`file:read`, searches,
+ *   `network:fetch`, ...) — "must never change repository or knowledge
+ *   state". Middle.
+ * - `analyst`: the explorer list minus `network:fetch` — read-only and
+ *   offline. Below explorer.
  * - `planner`: `allowedOps: []` — "no tool execution at all". Least
  *   privileged.
  *
@@ -84,8 +87,9 @@ export type DelegationCapabilityTier = 'implementer' | 'explorer' | 'planner';
  */
 export const CAPABILITY_TIER_PRIVILEGE: Readonly<Record<DelegationCapabilityTier, number>> = {
   planner: 0,
-  explorer: 1,
-  implementer: 2,
+  analyst: 1,
+  explorer: 2,
+  implementer: 3,
 };
 
 /**

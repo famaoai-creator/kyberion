@@ -32,6 +32,7 @@ import {
   withWallClockBudget,
   DelegationWallClockExceededError,
 } from '../mission/delegation-concurrency.js';
+import { withDelegationHostLeafIo } from '../workforce/delegated-task-observability.js';
 
 export interface CodexCliQueryOptions {
   bin?: string;
@@ -140,7 +141,13 @@ class CodexCliQuery {
     );
     const schemaPath = this.tempFilePath('codex-schema', 'json');
     const outputPath = this.tempFilePath('codex-output', 'json');
-    safeWriteFile(schemaPath, JSON.stringify(schemaJson, null, 2), { mkdir: true });
+    let preserveFailedOutput = false;
+    // Adapter scaffolding, not a model effect: an advisory (read-only)
+    // delegation still needs its --output-schema leaf on disk — write it
+    // through the exact-leaf host-IO narrowing instead of the ambient policy.
+    withDelegationHostLeafIo(schemaPath, () =>
+      safeWriteFile(schemaPath, JSON.stringify(schemaJson, null, 2), { mkdir: true })
+    );
 
     try {
       const prompt = [
@@ -186,7 +193,16 @@ class CodexCliQuery {
         const raw = readTextFile(outputPath);
         completionChars = raw.length;
         const clean = extractJsonPayload(raw);
-        const parsedJson = parseSafeJsonInput(clean, 'Codex CLI structured response');
+        let parsedJson: unknown;
+        try {
+          parsedJson = parseSafeJsonInput(clean, 'Codex CLI structured response');
+        } catch (err) {
+          // Keep the offending last-message file for post-mortem diagnosis;
+          // the finally cleanup skips it and tmp GC reclaims it later.
+          preserveFailedOutput = true;
+          const detail = err instanceof Error ? err.message : String(err);
+          throw new Error(`${detail} (raw output preserved: ${outputPath})`);
+        }
         let parsed = params.schema.safeParse(parsedJson);
         if (!parsed.success) {
           // `normalizeCodexSchema` makes optional properties nullable for the
@@ -219,8 +235,19 @@ class CodexCliQuery {
         )
       );
     } finally {
-      safeRmSync(schemaPath, { force: true });
-      safeRmSync(outputPath, { force: true });
+      // Scaffold cleanup must not surface under advisory read-only policy
+      // either: narrow to the tmp leaf, and never let a denied cleanup mask
+      // the turn's real outcome.
+      try {
+        withDelegationHostLeafIo(outputPath, () => {
+          safeRmSync(schemaPath, { force: true });
+          if (!preserveFailedOutput) safeRmSync(outputPath, { force: true });
+        });
+      } catch (err) {
+        logger.debug(
+          `[codex-cli] scaffold cleanup failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
   }
 
@@ -374,6 +401,15 @@ function assertRegularCodexOutputPath(outputPath: string): void {
 
 function extractJsonPayload(raw: string): string {
   const trimmed = raw.trim();
+  // A fence inside an already-valid JSON payload is string content, not a
+  // wrapper — only fall back to fence extraction when the raw text itself
+  // does not parse (e.g. prose around a ```json block).
+  try {
+    JSON.parse(trimmed);
+    return trimmed;
+  } catch {
+    /* not raw JSON — try fence extraction */
+  }
   const fenced = trimmed.match(/```json\s*([\s\S]*?)```/u) || trimmed.match(/```\s*([\s\S]*?)```/u);
   if (fenced?.[1]) {
     return fenced[1].trim();
