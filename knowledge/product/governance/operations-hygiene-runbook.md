@@ -962,6 +962,8 @@ only at debug.
 
 ## §5 Tests: pollution and host dependencies
 
+When a test starts a child process that writes fixture files, await its exit after requesting termination and before resetting or removing the fixture directory. A signal alone does not establish that the child has stopped writing.
+
 The shared live-state test sandbox includes both the Vitest pool and run ID.
 Whole-ledger metrics fixtures also use the worker PID as their pool identifier.
 This keeps rows written by other test files in the same run out of exact

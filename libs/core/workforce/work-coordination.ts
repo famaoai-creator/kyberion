@@ -1641,7 +1641,5 @@ export function listActiveWorkLeases(): WorkLease[] {
 }
 
 export function ensureDefaultWorkCoordinationCatalog(): void {
-  withExecutionContext('infrastructure_sentinel', () => {
-    ensureStore();
-  });
+  withExecutionContext('infrastructure_sentinel', () => ensureStore());
 }

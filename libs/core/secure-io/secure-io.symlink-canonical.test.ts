@@ -98,7 +98,7 @@ function startFlipper(sw: string, targets: string[], ms = 9000) {
   return safeSpawn(process.execPath, ['-e', flipper, sw, ...targets], { stdio: 'ignore' });
 }
 
-/** A flipper still running into the next test would race its fixture reset. */
+/** Fixture writers must exit before the next test resets scratch. */
 async function stopFlipper(child: ReturnType<typeof safeSpawn>): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -183,7 +183,7 @@ async function hardLinkChurn(
     });
     result.appends = await hammer(ms, () => safeAppendFileSync(rel, 'X'));
   } finally {
-    child.kill('SIGKILL');
+    await stopFlipper(child);
   }
   result.secretGrew = fs.statSync(secretPath).size - before;
   return result;
@@ -248,7 +248,7 @@ async function concurrentChange(
     result.appends = await hammer(ms, () => attempt(() => safeAppendFileSync(rel, '')));
     result.stats = await hammer(ms, () => attempt(() => safeStat(rel)));
   } finally {
-    child.kill('SIGKILL');
+    await stopFlipper(child);
   }
   return result;
 }
@@ -683,7 +683,7 @@ describe('secure-io symlink canonicalization (data-only persona)', () => {
         if ((read + refused) % 50 === 0) await new Promise((r) => setImmediate(r));
       }
     } finally {
-      child.kill('SIGKILL');
+      await stopFlipper(child);
     }
     expect(read).toBeGreaterThan(50);
     expect(refused).toBe(0);
@@ -722,7 +722,7 @@ describe('secure-io symlink canonicalization (data-only persona)', () => {
         if ((read + refused) % 50 === 0) await new Promise((r) => setImmediate(r));
       }
     } finally {
-      child.kill('SIGKILL');
+      await stopFlipper(child);
     }
     expect(read).toBeGreaterThan(50);
     expect(refused).toBe(0);
