@@ -224,7 +224,10 @@ describe('ontology draft artifacts', () => {
 
   it('rejects indexed content modified outside its immutable revision', () => {
     run(() => {
-      const saved = evaluation.saveOntologyDraft({ ...candidate, concepts: [] });
+      const saved = evaluation.saveOntologyDraft({
+        ...candidate,
+        concepts: [{ id: tenant + ':tamper', label: 'Tamper fixture' }],
+      });
       const { dir } = artifacts.scopedArtifactDir({ mission, tenant }, 'state', 'confidential');
       const storagePath = path.join(dir, 'ontology-drafts', saved.revision + '.json');
       io.safeWriteFile(storagePath, JSON.stringify(candidate));
@@ -306,6 +309,46 @@ describe('ontology draft artifacts', () => {
     await run(async () => {
       const saved = await evaluation.extractOntologyDraft(input, model);
       expect(saved.status).toBe('candidate');
+      const ownerConcepts = terms.map(({ id, label }) => ({
+        ...input.ownerFragments[0],
+        fragment_id: id,
+        source_ref: 'owner:manual',
+        content: { kind: 'concept' as const, id, label },
+      }));
+      const { quote: _quote, id: _id, ...assertion } = proposal.assertions[0];
+      const ownerAssertion = {
+        ...input.ownerFragments[0],
+        fragment_id: 'manual-relation',
+        content: {
+          ...assertion,
+          kind: 'assertion' as const,
+          state: 'ratified' as const,
+          subject: {
+            kind: 'concept' as const,
+            concept: { kind: 'tenant' as const, id: terms[0].id },
+          },
+          predicate: { kind: 'tenant' as const, id: terms[1].id },
+          object: {
+            kind: 'concept' as const,
+            concept: { kind: 'tenant' as const, id: terms[0].id },
+          },
+          evidenceId: input.evidenceId,
+          evidenceRevision: revision,
+          evidenceSourceRef: 'owner:note',
+        },
+      };
+      const competing = await evaluation.extractOntologyDraft(
+        {
+          ...input,
+          ownerFragments: [...input.ownerFragments, ...ownerConcepts, ownerAssertion],
+        },
+        model
+      );
+      expect(evaluation.loadOntologyDraft(competing.revision)).toMatchObject({
+        concepts: [],
+        assertions: [],
+      });
+
       expect(evaluation.loadOntologyDraft(saved.revision)?.assertions[0]).toMatchObject({
         evidenceId: 'owner-note',
         evidenceRevision: revision,

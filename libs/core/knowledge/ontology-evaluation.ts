@@ -474,13 +474,23 @@ export async function extractOntologyDraft(
       evidenceSourceRef: source.source_ref,
     };
   });
-  const draft = {
+  const proposalDraft = validateOntologyCandidate(context, {
     version: 1,
     tenant: context.tenant_slug,
     concepts: proposal.concepts,
     assertions,
     questions: [],
     shapes: [],
+  });
+  const ownerGraph = openDomainOntology(context, fragments);
+  const draft = {
+    ...proposalDraft,
+    concepts: proposalDraft.concepts.filter(
+      ({ id }) => !ownerGraph.resolveConcept({ kind: 'tenant', id })
+    ),
+    assertions: proposalDraft.assertions.filter(
+      ({ subject, predicate }) => ownerGraph.answer({ subject, predicate }).length === 0
+    ),
   };
   if (evaluateOntologyCandidate(context, draft, fragments).unresolvedAssertions.length)
     throw new Error(
