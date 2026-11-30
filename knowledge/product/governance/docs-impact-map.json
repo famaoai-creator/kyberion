@@ -184,6 +184,11 @@
       "note": "the concierge service catalog emits per-service setup guidance; the connections docs describe the same onboarding flow"
     },
     {
+      "change": "scripts/onboarding/**/*.ts",
+      "docs": ["knowledge/product/governance/onboarding-flow.md"],
+      "note": "onboarding CLI flags/flows are documented in the onboarding flow guide"
+    },
+    {
       "change": "libs/core/**/*.ts",
       "docs": ["docs/COMPONENT_MAP.md"],
       "note": "module additions/moves can shift the layer map"

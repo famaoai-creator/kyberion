@@ -55,12 +55,20 @@ export type NonTenantCustodyOwner = Exclude<CustodyOwner, { kind: 'tenant' }>;
 
 export interface CustodyProviderAttestationEntry {
   training_use: 'none' | 'used' | 'unknown';
+  /**
+   * The custody owner's declared egress class for this provider. `local-only`
+   * asserts the provider never leaves this machine — the strongest claim an
+   * attestation can make, so it needs the same approval basis as `none` and is
+   * refused for person custody (a person's record is consent to SEND, not
+   * installation evidence that nothing is sent).
+   */
+  egress?: 'local-only';
   plan?: string;
   basis?: string;
   attested_by?: string;
   attested_at: string;
   expires_at?: string;
-  /** The human approval a `none` claim was applied under (required for `none`). */
+  /** The human approval a `none` / `local-only` claim was applied under (required for both). */
   approval?: { request_id: string; approved_by: string };
 }
 
@@ -185,13 +193,29 @@ export function validateCustodyProviderAttestationEntry(entry: unknown): string[
       errors.push(`${key} must be a string`);
     }
   }
+  if (record.egress !== undefined && record.egress !== 'local-only') {
+    errors.push("egress must be 'local-only'");
+  }
+  if (record.egress === 'local-only') {
+    // Evidence that nothing leaves the machine (e.g. a loopback probe), plus
+    // who stands behind the claim — a plan is meaningless when nothing is sent.
+    for (const key of ['basis', 'attested_by'] as const) {
+      if (!nonEmpty(record[key])) errors.push(`egress 'local-only' requires ${key}`);
+    }
+  }
   if (record.training_use === 'none') {
     for (const key of ['plan', 'basis', 'attested_by'] as const) {
       if (!nonEmpty(record[key])) errors.push(`training_use 'none' requires ${key}`);
     }
+  }
+  if (record.training_use === 'none' || record.egress === 'local-only') {
     const approval = record.approval as Record<string, unknown> | undefined;
     if (!approval || !nonEmpty(approval.request_id) || !nonEmpty(approval.approved_by)) {
-      errors.push("training_use 'none' requires an approval basis (request_id, approved_by)");
+      errors.push(
+        record.egress === 'local-only'
+          ? "egress 'local-only' requires an approval basis (request_id, approved_by)"
+          : "training_use 'none' requires an approval basis (request_id, approved_by)"
+      );
     }
   }
   return errors;

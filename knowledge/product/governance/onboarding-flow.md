@@ -477,6 +477,14 @@ pnpm onboarding llm attest --custody person --provider claude --training-use non
   `training_use: none` 宣言）が要る。`approved_providers` の例外は学習しないことの証拠にならない。
 - 依頼は system の承認領域に置かれ、tenant に束縛されたプロセスからは依頼も記録もできない。
   `--custody system|person` と `--tenant` は併用できない。
+- `--custody system` では `--egress local-only`（`--training-use none` と併記）で
+  「この provider はこのマシンから出ない」ことを宣言できる（loopback だけで動くランタイムなど）。
+  egress のゲートが policy 宣言の `local-only` と同じ `basis: 'local-only'` で許可する。
+  送出が起きないので `--plan` は不要だが、根拠（loopback 検証結果など `--basis`）と `--attested-by`
+  は必須で、`none` と同じ承認依頼 → 人間の承認 → `--apply --accept --approval-request-id` の流れを取る。
+  person custody では宣言できない（本人の同意は「送らない」というインストールの証拠にはならないため、
+  `--custody system` で宣言する）。person の material でも system の `egress` 宣言は `none` の証明と
+  同じように証拠として読まれる。
 - 記録先は `active/shared/runtime/provider-attestations/` の `system/attestations.json`（system）と
   `personal/shared/<owner>.json`（person）。承認の根拠（request id と承認者）も一緒に保存され、根拠の無い
   `none` は読み込み時に無効として扱われる。shipped の `provider-egress-policy.json` には書かない。
