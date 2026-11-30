@@ -21,8 +21,7 @@
  *   pnpm provider:install --list [--json]
  */
 import { withExecutionContext } from '@agent/core/authority';
-import { cliApprovalRequester } from './lib/cli/cli-approval-requester.js';
-import { captureAttestationInvoker } from '@agent/core/organization/tenant-governance';
+import { captureCliAttestationInvoker } from './lib/cli/cli-attestation-invoker.js';
 import {
   installManagedProvider,
   managedProviderInstallRequestCommand,
@@ -47,18 +46,6 @@ function optionValues(argv: readonly string[], flag: string): string[] {
     if (argv[i] === flag && argv[i + 1] && !argv[i + 1].startsWith('--')) out.push(argv[i + 1]);
   }
   return out;
-}
-
-function captureInvoker() {
-  const invoker = captureAttestationInvoker();
-  try {
-    return { ...invoker, approvalRequester: cliApprovalRequester(invoker.actor) };
-  } catch (error) {
-    return {
-      ...invoker,
-      approvalRequesterError: error instanceof Error ? error.message : String(error),
-    };
-  }
 }
 
 export const providerInstallScript = defineScript({
@@ -108,7 +95,7 @@ export const providerInstallScript = defineScript({
       ...(optionValue(argv, '--approval-request-id')
         ? { approvalRequestId: optionValue(argv, '--approval-request-id') }
         : {}),
-      invoker: captureInvoker(),
+      invoker: captureCliAttestationInvoker(),
     };
 
     const apply = argv.includes('--apply');
