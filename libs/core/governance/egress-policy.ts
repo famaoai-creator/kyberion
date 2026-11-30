@@ -722,7 +722,7 @@ export function evaluateEgressPolicy(
     hostname,
     reason: `Egress host is not allowlisted: ${hostname}. ${
       scopedEnforce
-        ? 'Tenant-scoped egress requires a declared destination — add it to tenant_allowed_domains or the general allowlist.'
+        ? `Tenant-scoped egress (tenant '${context?.tenant_slug}') requires a declared destination — add it to tenant_allowed_domains or the general allowlist.`
         : 'Add it to egress-policy.json or security-policy.json.'
     }`,
     mode: effectiveMode,

@@ -156,6 +156,15 @@ describe('isLiveRuntimeRow', () => {
         { liveDaemons }
       )
     ).toBe(true);
+    // And the reverse direction: a `-daemon`-suffixed sampler name matches a
+    // bare heartbeat id.
+    expect(
+      isLiveRuntimeRow(
+        HEALTH,
+        { ...row, process_name: 'chronos-daemon' },
+        { liveDaemons: new Set(['chronos']) }
+      )
+    ).toBe(true);
     expect(isLiveRuntimeRow(HEALTH, row)).toBe(false);
     expect(
       isLiveRuntimeRow(HEALTH, { ...row, process_name: 'vitest-child' }, { liveDaemons })

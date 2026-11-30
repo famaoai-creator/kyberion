@@ -1,7 +1,7 @@
 {
   "documentation_only": true,
   "version": 1,
-  "note": "Files allowed to call raw fetch() or bind the global fetch — every other outbound call must route through secureFetch/runExternalOperation. reason must be one of: provider-transport, channel-transport, local-runtime, configured-endpoint, operation-target, external-flow, check-probe, boundary-harness.",
+  "note": "Files allowed to call raw fetch() or bind the global fetch — every other outbound call must route through secureFetch/runExternalOperation. reason must be one of: provider-transport, channel-transport, local-runtime, configured-endpoint, operation-target, external-flow, check-probe, boundary-harness, client-surface.",
   "entries": [
     {
       "file": "libs/actuators/browser-actuator/src/browser-automation-runtime-lightpanda.ts",
@@ -119,6 +119,391 @@
       "note": "Voice-hub playback loopback client"
     },
     {
+      "file": "presence/displays/a2ui-host/src/app/main.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the a2ui-host surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/a2ui-host/src/server/routes.ts",
+      "reason": "configured-endpoint",
+      "note": "A2UI host server fetchImpl transport for host-configured upstream endpoints"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/api/voice/listen-once/route.ts",
+      "reason": "local-runtime",
+      "note": "Next route proxying voice calls to the loopback voice-hub daemon (VOICE_HUB_URL/127.0.0.1:3032)"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/api/voice/status/route.ts",
+      "reason": "local-runtime",
+      "note": "Next route proxying voice calls to the loopback voice-hub daemon (VOICE_HUB_URL/127.0.0.1:3032)"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/api/voice/stop/route.ts",
+      "reason": "local-runtime",
+      "note": "Next route proxying voice calls to the loopback voice-hub daemon (VOICE_HUB_URL/127.0.0.1:3032)"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/api/voice/synthesize/route.ts",
+      "reason": "local-runtime",
+      "note": "Next route proxying voice calls to the loopback voice-hub daemon (VOICE_HUB_URL/127.0.0.1:3032)"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/command-palette.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/conversation-dock.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/dock-avatar.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/front-desk-rail.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/help/help-page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/inbox/inbox-advisories.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/join/page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/library/minutes-panel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/ops/automation/automation-client.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/ops/page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/review-checkin.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/operator-services-api.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/AutonomousLoopReadinessCard.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/AvatarGenerationPanel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/CharterPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/CliAccountProbePanel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/EngineConfigPanel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/GovernanceSection.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/InvitesPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/OAuthOperationCard.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/OnboardingAuthorityPanel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/OrgReadinessPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/PasskeyPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/ProviderAttestationSection.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/PushPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/QuietHoursPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/ReasoningSection.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/ServiceCatalogPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/SetupOverview.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/settings-api.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/setup/first-run/page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/setup/identity-link-section.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/setup/sso-settings-form.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/signin/page.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/w/kind-list.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/work/requests-panel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/work/work-inventory-panel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/AgentCollaborationBoard.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/AgentOpsBoards.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/AgentPanel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/ChronosOffice.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/ChronosTenantScope.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/DeliverablesWorkspace.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/DiagnosticsAttentionSummary.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/FocusedOperatorView.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/HeadlessA2UIWorkspace.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/IdentityBadge.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/KnowledgeWorkspace.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/LiveTerminalDrawer.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/MissionIntelligence.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/OrganizationOperatingModel.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/PluginViewFrame.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/SurfaceControlWorkspace.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/ops/TraceViewer.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/components/work-calendar/WorkCalendar.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/front-desk-fetch.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/needs-you-client.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/ops/discussion-client.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/ops/mission-planning.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/setup-checklist-client.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-ingest-flow.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-recording-consent.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-settings-draft.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-training-assignments.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-voice-selection.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/lib/use-voice.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/customer-room/src/app/main.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the customer-room surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/operator-surface/src/lib/selection-client.ts",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the operator-surface surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/presence-studio-runtime-data.ts",
+      "reason": "local-runtime",
+      "note": "Presence-studio runtime data path fetching speech state from the local voice-hub daemon"
+    },
+    {
+      "file": "presence/displays/presence-studio/server.ts",
+      "reason": "local-runtime",
+      "note": "Presence-studio server proxying the local voice-hub daemon (VOICE_HUB_URL validated local service)"
+    },
+    {
       "file": "satellites/discord-bridge/src/index.ts",
       "reason": "channel-transport",
       "note": "Discord platform API client inside the satellite bridge"
@@ -182,6 +567,11 @@
       "file": "scripts/setup/setup_oauth.ts",
       "reason": "external-flow",
       "note": "User-initiated OAuth device/browser flow against the provider"
+    },
+    {
+      "file": "tests/vitest-network-guard.ts",
+      "reason": "boundary-harness",
+      "note": "Vitest network guard — installs the fetch boundary inside tests"
     }
   ]
 }

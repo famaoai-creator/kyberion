@@ -73,7 +73,9 @@ jobs:
               > "$RUNNER_TEMP/triage.json"
             count=1
           fi
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label ci-main-red --state open --limit 200 --json number,body)
+          # Closed issues count too: a recurring signature reopens its
+          # original thread instead of spawning a duplicate.
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label ci-main-red --state all --limit 200 --json number,body,state)
           for index in $(seq 0 $((count - 1))); do
             jq ".failures[$index]" "$RUNNER_TEMP/triage.json" > "$RUNNER_TEMP/failure.json"
             sig=$(jq -r '.signature' "$RUNNER_TEMP/failure.json")
@@ -88,7 +90,13 @@ jobs:
               echo "Pick-up: fix on a branch from \`main\`, open a PR that links this issue, then port the fix to open PRs that hit the same signature (operations-hygiene runbook §1 \"CI failure triage\")."
             } > "$RUNNER_TEMP/issue-body.md"
             number=$(printf '%s' "$existing" | jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))][0].number // empty')
-            if [ -n "$number" ]; then
+            state=$(printf '%s' "$existing" | jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))][0].state // empty')
+            if [ -n "$number" ] && [ "$state" = "CLOSED" ]; then
+              printf 'Failed again: **%s** at `%s` — %s\n' "$WORKFLOW_NAME" "$RUN_SHA" "$RUN_URL" > "$RUNNER_TEMP/comment.md"
+              gh issue reopen "$number" --repo "$GITHUB_REPOSITORY"
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+              echo "reopened #$number ($sig)"
+            elif [ -n "$number" ]; then
               printf 'Still failing: **%s** at `%s` — %s\n' "$WORKFLOW_NAME" "$RUN_SHA" "$RUN_URL" > "$RUNNER_TEMP/comment.md"
               gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
               echo "updated #$number ($sig)"

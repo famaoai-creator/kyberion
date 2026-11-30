@@ -56,7 +56,11 @@ Identical rigor to the custody `none` / `local-only` attestation:
 - A tenant-bound process cannot author, read, or benefit from managed
   declarations. Installation configuration is the installation owner's
   statement, not the tenant's; tenant material is never carried on it.
-- A record that fails validation is ignored by the reader — fail-closed.
+- A record that fails validation is ignored by the reader — fail-closed. A
+  store entry whose map key disagrees with its inner `provider` field reads
+  as invalid: the key is what the gate applies the declaration under, and a
+  hand-edited key would smuggle one approval's claim onto an id nobody
+  approved.
 - Every applied declaration is audited as `provider.managed_install` and
   the apply result is recorded on the approval.
 

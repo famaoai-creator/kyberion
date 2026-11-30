@@ -19,7 +19,39 @@ import { safeExistsSync, safeLstat, safeReaddir } from '@agent/core/secure-io';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import { readSafeJsonFile } from '../lib/json-input.js';
 
-const SCAN_ROOTS = ['libs', 'scripts', 'satellites'];
+/**
+ * The census covers every tracked source tree — new roots inherit the gate
+ * automatically. Excluded are runtime/data locations (gitignored state under
+ * `active/`, `work/`, `customer/`, `projects/`, evidence and test scratch),
+ * dead code (`retired/` — reviving means moving it back into a live root
+ * where the gate applies), and the protected data locations the path guard
+ * would refuse anyway (`vault/`, the confidential/personal knowledge tiers).
+ */
+const EXCLUDED_DIR_NAMES = new Set([
+  'node_modules',
+  'dist',
+  'tmp',
+  'temp_ppt',
+  'cache',
+  'outputs',
+  'archive',
+  '__pycache__',
+  'coverage',
+  'src-tmp',
+]);
+const EXCLUDED_PATHS = new Set([
+  'active',
+  'work',
+  'customer',
+  'projects',
+  'evidence',
+  'retired',
+  'knowledge/personal',
+  'knowledge/confidential',
+  'vault',
+  'tests/_tmp',
+  'tests/_tmp_integration',
+]);
 const ALLOWLIST_PATH = 'knowledge/product/governance/fetch-boundary-allowlist.json';
 
 /**
@@ -53,6 +85,11 @@ const REASON_CLASSES = new Set([
   'check-probe',
   /** Installs/inspects the fetch boundary itself rather than calling through it. */
   'boundary-harness',
+  /**
+   * Browser-executed module on a presence display — fetches target the
+   * surface's own API origin, outside the process egress boundary.
+   */
+  'client-surface',
 ]);
 
 interface AllowlistEntry {
@@ -220,9 +257,14 @@ function collectTypeScriptFiles(root: string, base: string): string[] {
   if (!safeExistsSync(base)) return out;
   for (const name of safeReaddir(base)) {
     const full = path.join(base, name);
+    const rel = path.relative(root, full).split(path.sep).join('/');
+    // Exclusions run before lstat: denied tiers (knowledge/confidential)
+    // and runtime trees must never be touched, let alone scanned.
+    if (name.startsWith('.') || EXCLUDED_DIR_NAMES.has(name) || EXCLUDED_PATHS.has(rel)) {
+      continue;
+    }
     const stat = safeLstat(full);
     if (stat.isDirectory()) {
-      if (['node_modules', 'dist', '.worktrees', 'src-tmp'].includes(name)) continue;
       out.push(...collectTypeScriptFiles(root, full));
     } else if (
       stat.isFile() &&
@@ -249,13 +291,10 @@ export function filesWithRawFetch(
   readFile: (p: string) => string = (p) => readTextFile(p)
 ): string[] {
   const hits: string[] = [];
-  for (const scanRoot of SCAN_ROOTS) {
-    const base = path.join(rootDir, scanRoot);
-    for (const rel of collectTypeScriptFiles(rootDir, base)) {
-      const abs = path.join(rootDir, rel);
-      if (!safeLstat(abs).isFile()) continue;
-      if (hasRawFetchCall(readFile(abs))) hits.push(rel);
-    }
+  for (const rel of collectTypeScriptFiles(rootDir, rootDir)) {
+    const abs = path.join(rootDir, rel);
+    if (!safeLstat(abs).isFile()) continue;
+    if (hasRawFetchCall(readFile(abs))) hits.push(rel);
   }
   return hits.sort();
 }

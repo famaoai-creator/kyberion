@@ -187,6 +187,19 @@ export function loadProviderEgressPolicy(): PolicyLoadResult {
   // ride on them.
   const managed = listManagedProviderDeclarations();
   const declarations = Object.entries(managed.declarations);
+  // An unreadable/corrupt store degrades to shipped-only — fail closed for
+  // callers — but the cause should be discoverable in diagnostics. The
+  // tenant-scope refusal is the designed path, not an anomaly (an
+  // unresolvable identity is treated as bound here).
+  let tenantBound = true;
+  try {
+    tenantBound = Boolean(resolveIdentityContext().tenantSlug?.trim());
+  } catch {
+    tenantBound = true;
+  }
+  if (managed.error && !tenantBound) {
+    logger.debug(`managed provider installs ignored — ${managed.error}`);
+  }
   if (declarations.length === 0) return shipped;
   const providers = { ...shipped.policy.providers };
   for (const [id, declaration] of declarations) {
@@ -477,7 +490,9 @@ function readNonTenantAttestationAsPolicyInput(
         [provider]: {
           training_use,
           attested_at,
-          ...(egress === 'local-only' ? { egress } : {}),
+          // A person's record is consent, never installation evidence — strip
+          // a hand-written egress claim here so no profile can carry it.
+          ...(custody.kind !== 'person' && egress === 'local-only' ? { egress } : {}),
           ...(expires_at ? { expires_at } : {}),
         },
       },

@@ -147,9 +147,12 @@ interface CapabilityCarrier {
 }
 
 /**
- * The effective status of `key` on `adapter`: the declared row when present,
- * otherwise inferred from which optional methods the adapter implements.
- * The three interface-derived keys always reflect the live object; the rest
+ * The effective status of `key` on `adapter`. The three interface-derived
+ * keys are answered by the live object first: an absent optional method is
+ * `unsupported` no matter what the row declares (a `supported` claim without
+ * the method would crash the caller), and a present method with no
+ * declaration reads `supported`; `partial` survives only as a declaration
+ * on top of a real method. Other keys answer from the declared row and
  * default to `unsupported` (fail closed) for an uncatalogued channel.
  */
 export function channelCapabilityStatus(
@@ -157,11 +160,19 @@ export function channelCapabilityStatus(
   key: ChannelCapabilityKey
 ): ChannelCapabilityStatus {
   const declared = adapter.capabilities?.[key];
-  if (declared) return declared;
-  if (key === 'thread-context') return adapter.threadContext ? 'supported' : 'unsupported';
-  if (key === 'typing-indicator') return adapter.typing ? 'supported' : 'unsupported';
-  if (key === 'send-gate') return adapter.shouldSend ? 'supported' : 'unsupported';
-  return 'unsupported';
+  const method =
+    key === 'thread-context'
+      ? adapter.threadContext
+      : key === 'typing-indicator'
+        ? adapter.typing
+        : key === 'send-gate'
+          ? adapter.shouldSend
+          : undefined;
+  if (key === 'thread-context' || key === 'typing-indicator' || key === 'send-gate') {
+    if (!method) return 'unsupported';
+    return declared ?? 'supported';
+  }
+  return declared ?? 'unsupported';
 }
 
 /** Whether `key` is usable on `adapter` (`supported` or `partial`). */

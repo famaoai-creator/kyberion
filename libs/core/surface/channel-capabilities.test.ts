@@ -65,9 +65,23 @@ describe('channelCapabilityStatus', () => {
 
 describe('channelCapabilitySupported', () => {
   it('treats partial as usable and unsupported as a gap', () => {
-    const adapter = { channel: 'slack', capabilities: channelCapabilityRow('slack')?.capabilities };
+    const adapter = {
+      channel: 'slack',
+      capabilities: channelCapabilityRow('slack')?.capabilities,
+      typing: () => undefined,
+    };
     expect(channelCapabilitySupported(adapter, 'typing-indicator')).toBe(true);
     expect(channelCapabilitySupported(adapter, 'attachments-in')).toBe(false);
+  });
+
+  it('does not trust an interface-key declaration without the method', () => {
+    const adapter = {
+      channel: 'slack',
+      capabilities: channelCapabilityRow('slack')?.capabilities,
+    };
+    expect(channelCapabilityStatus(adapter, 'typing-indicator')).toBe('unsupported');
+    expect(channelCapabilityStatus(adapter, 'send-gate')).toBe('unsupported');
+    expect(channelCapabilitySupported(adapter, 'typing-indicator')).toBe(false);
   });
 });
 

@@ -234,10 +234,14 @@ describe('vitest live-state leak guard', () => {
 
       expect(leaks.created).toEqual(['active/shared/logs/audit/audit-2026-11-14.jsonl']);
       expect(leaks.session_hook_appends).toEqual([]);
-      // Named as the likely rollover cause, but still counted as created.
+      // Named as the likely rollover cause, still listed as created — but a
+      // proven-attributed file does not feed the unattributed count that the
+      // headline total and strict mode use.
       expect(leaks.created_session_hook_only).toEqual([
         'active/shared/logs/audit/audit-2026-11-14.jsonl',
       ]);
+      expect(leaks.created_unattributed).toEqual([]);
+      expect(leaks.by_area).toEqual({});
     });
 
     it('names a created tenant audit-mirror file holding only stamped rows as a rollover too', () => {

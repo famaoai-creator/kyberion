@@ -259,6 +259,11 @@
       "note": "fetch-boundary gate declaration surface is the ceremony row in the practices doc; allowlist reason classes ride with that row"
     },
     {
+      "change": "scripts/check/check_channel_adapter_adoption.ts",
+      "docs": ["docs/developer/EXTENSION_POINTS.md"],
+      "note": "the adoption gate enforces the channel-extension contract EXTENSION_POINTS documents (adapter wiring, capability row declaration)"
+    },
+    {
       "change": "libs/core/provider/provider-managed-install*.ts",
       "docs": ["knowledge/product/architecture/provider-managed-install.md"],
       "note": "the managed-install store/governance implement the approval-bound provider declaration model the design doc describes"

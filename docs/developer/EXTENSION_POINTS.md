@@ -74,7 +74,9 @@ the idempotency and closure contract. See
 Per-seam tiers and selection policies: [SEAM_INDEX.md](./SEAM_INDEX.md) (generated — every
 `coreSeamCatalog` seam with its purpose, declaring module and provider-selection policy file).
 Per-channel feature coverage: [CHANNEL_CAPABILITY_MATRIX.md](./CHANNEL_CAPABILITY_MATRIX.md)
-(generated — which surface features each bridge supports, and which it answers `unsupported`).
+(generated — which surface features each bridge supports, and which it answers `unsupported`;
+the `channel-adapter-adoption` gate fails a bridge whose adapter does not wire its declared
+row via `channelCapabilityRow('<channel>')?.capabilities`).
 
 ## 2. Surfaces
 
