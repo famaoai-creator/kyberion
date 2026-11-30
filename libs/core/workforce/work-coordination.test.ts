@@ -554,6 +554,48 @@ describe('work coordination', () => {
     expect(release('blocked').item.status).toBe('blocked');
   });
 
+  it('archives work whose predecessor will never be accepted', () => {
+    const waiting = createWorkItem({
+      title: 'Follow-up',
+      description: 'Waits on abandoned work',
+      dependsOn: [{ predecessor_item_id: 'abandoned-predecessor', condition: 'accepted' }],
+    });
+    expect(updateWorkItem({ itemId: waiting.item_id, status: 'archived' }).status).toBe('archived');
+
+    const running = createWorkItem({ title: 'Running', description: 'Claimed before the edge' });
+    const { lease } = claimWorkItem({
+      itemId: running.item_id,
+      actorPeerId: 'peer-a',
+      purpose: 'work',
+    });
+    updateWorkItem({
+      itemId: running.item_id,
+      dependsOn: [{ predecessor_item_id: 'abandoned-predecessor', condition: 'accepted' }],
+    });
+    const released = releaseWorkItem({
+      itemId: running.item_id,
+      leaseId: lease.lease_id,
+      actorPeerId: 'peer-a',
+      nextStatus: 'archived',
+    });
+    expect(released.item.status).toBe('archived');
+    expect(released.item.lease_id).toBeUndefined();
+  });
+
+  it('judges a status change against the dependencies the same update installs', () => {
+    const item = createWorkItem({
+      title: 'Unblocked',
+      description: 'Its stale edge is removed while it starts',
+      dependsOn: [{ predecessor_item_id: 'stale-predecessor', condition: 'accepted' }],
+    });
+    expect(() => updateWorkItem({ itemId: item.item_id, status: 'in_progress' })).toThrow(
+      /awaiting accepted/
+    );
+    const started = updateWorkItem({ itemId: item.item_id, dependsOn: [], status: 'in_progress' });
+    expect(started.status).toBe('in_progress');
+    expect(started.depends_on ?? []).toEqual([]);
+  });
+
   it('claims, releases, and hands off leases with version checks', () => {
     const item = createWorkItem({
       title: 'Implement claim logic',

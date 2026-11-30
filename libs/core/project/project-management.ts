@@ -1,5 +1,8 @@
 import { resolveLinkedProjectRoot } from './project-linked-repository.js';
-import { reconcileProjectWorkHierarchy, reconcileProjectWorkRoot } from './project-work-root.js';
+import {
+  reconcileCommittedProjectWorkRoot,
+  reconcileProjectWorkHierarchy,
+} from './project-work-root.js';
 import * as path from 'node:path';
 import { executionAgentId } from '../governance/execution-agent-id.js';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
@@ -82,7 +85,10 @@ import {
   loadOrganizationOperationalState,
   saveOrganizationOperationalState,
 } from '../organization/organization-operating-model.js';
-import { readCanonicalProjectWorkItems, readCanonicalWorkGraph } from '../workforce/work-graph-projection.js';
+import {
+  readCanonicalProjectWorkItems,
+  readCanonicalWorkGraph,
+} from '../workforce/work-graph-projection.js';
 import { withProjectDeliveryBudgetPlanChange } from './project-delivery-budget-store.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
 import {
@@ -116,6 +122,7 @@ import {
   sameIds,
   type ManagedProjectCreateInput,
 } from './project-managed-record.js';
+
 export {
   assertManagedProjectId,
   buildManagedProjectRecord,
@@ -563,7 +570,6 @@ function createManagedProjectInternal(
     throw error;
   }
   if (!deferAudit) {
-    reconcileProjectWorkRoot(record, input.rootDir);
     auditChain.record({
       agentId: executionAgentId('project_controller'),
       action: 'project.created',
@@ -575,6 +581,7 @@ function createManagedProjectInternal(
         ...(input.organization_id ? { organization_id: input.organization_id } : {}),
       },
     });
+    reconcileCommittedProjectWorkRoot(record, input.rootDir);
   }
   return record;
 }
@@ -586,17 +593,19 @@ export function updateManagedProject(
   patch: ManagedProjectPatch,
   assetScope?: { tenantSlug: string; organizationId: string }
 ): ProjectRecord {
-  return withEntityLifecycleLock(() => withProjectDeliveryBudgetPlanChange(projectId.trim(), patch, () => {
-    if (patch.asset_ids === undefined) return updateManagedProjectInternal(projectId, patch);
-    assertProjectLifecycleOwner();
-    const project = loadProjectRecord(normalizeId(projectId, 'project_id'));
-    const assetIds = mergeScopedProjectAssetIds(project, assetScope, patch.asset_ids);
-    if (!assetIds && Object.keys(patch).length === 1) return project!;
-    return updateManagedProjectInternal(projectId, {
-      ...patch,
-      asset_ids: assetIds ?? project!.asset_ids,
-    });
-  }));
+  return withEntityLifecycleLock(() =>
+    withProjectDeliveryBudgetPlanChange(projectId.trim(), patch, () => {
+      if (patch.asset_ids === undefined) return updateManagedProjectInternal(projectId, patch);
+      assertProjectLifecycleOwner();
+      const project = loadProjectRecord(normalizeId(projectId, 'project_id'));
+      const assetIds = mergeScopedProjectAssetIds(project, assetScope, patch.asset_ids);
+      if (!assetIds && Object.keys(patch).length === 1) return project!;
+      return updateManagedProjectInternal(projectId, {
+        ...patch,
+        asset_ids: assetIds ?? project!.asset_ids,
+      });
+    })
+  );
 }
 
 function updateManagedProjectInternal(
@@ -677,7 +686,7 @@ function updateManagedProjectInternal(
     }
     throw error;
   }
-  reconcileProjectWorkRoot(next);
+  reconcileCommittedProjectWorkRoot(next);
   return loadProjectRecord(current.project_id)!;
 }
 
@@ -738,10 +747,13 @@ export function getProjectManagementView(
   const tasks = project.bootstrap_work_items || [];
   const workScope = { tenantSlug: project.tenant_slug || null, rootDir };
   const canonical =
-    options.includeDependencyWaits === false || isWorkerProjectContext() || project.status === 'archived'
+    options.includeDependencyWaits === false ||
+    isWorkerProjectContext() ||
+    project.status === 'archived'
       ? undefined
       : readCanonicalWorkGraph(project.project_id, workScope);
-  const workItems = canonical?.items ?? readCanonicalProjectWorkItems(project.project_id, workScope);
+  const workItems =
+    canonical?.items ?? readCanonicalProjectWorkItems(project.project_id, workScope);
   const missions = projectMissions(project.project_id, rootDir).filter((mission) =>
     isMissionInProjectScope(mission, project)
   );

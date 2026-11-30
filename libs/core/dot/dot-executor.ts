@@ -881,7 +881,13 @@ export async function executeDotWorkItem(
       }
       assertVerifiedWorkDependenciesReady(current, getWorkItem);
       if (checkProjectCapacity)
-        assertProjectWorkCapacity(current, listWorkItems, listActiveWorkLeases);
+        assertProjectWorkCapacity(
+          current,
+          listWorkItems,
+          listActiveWorkLeases,
+          undefined,
+          'complete'
+        );
     } catch (error) {
       stopForEligibility(error);
     }
@@ -927,25 +933,25 @@ export async function executeDotWorkItem(
       (controller.signal.aborted
         ? interruption
         : diagnosticRefusal
-        ? Promise.resolve<Outcome>({
-            mode: 'escalated',
-            status: 'blocked',
-            summary: diagnosticRefusal,
-          })
-        : routeItem(
-            c,
-            {
-              ...claimed.item,
-              title: item.title,
-              description: item.description,
-              metadata: { ...claimed.item.metadata, ...item.metadata },
-            },
-            ports,
-            goalMode,
-            controller.signal,
-            accountingId,
-            deps
-          )
+          ? Promise.resolve<Outcome>({
+              mode: 'escalated',
+              status: 'blocked',
+              summary: diagnosticRefusal,
+            })
+          : routeItem(
+              c,
+              {
+                ...claimed.item,
+                title: item.title,
+                description: item.description,
+                metadata: { ...claimed.item.metadata, ...item.metadata },
+              },
+              ports,
+              goalMode,
+              controller.signal,
+              accountingId,
+              deps
+            )
       ).catch((error): Outcome => ({
         mode: failedMode,
         status: 'failed',

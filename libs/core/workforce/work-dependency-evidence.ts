@@ -1,4 +1,5 @@
 import { workItemProjectId } from './work-item-hierarchy.js';
+import { coordinationRootOverride } from './work-coordination-ledger.js';
 import { missionBelongsToPhase } from '../mission/mission-phase-scope.js';
 import { loadProjectRecord } from '../project/project-registry.js';
 import {
@@ -134,7 +135,9 @@ export function assertVerifiedWorkDependenciesReady(
   if (!current.depends_on?.length) return;
   let project: ReturnType<typeof loadProjectRecord> = null;
   try {
-    project = loadProjectRecord(workItemProjectId(current));
+    project = loadProjectRecord(workItemProjectId(current), {
+      rootDir: coordinationRootOverride ?? undefined,
+    });
   } catch {
     // An unavailable Project cannot authorize a receipt from any lane.
   }

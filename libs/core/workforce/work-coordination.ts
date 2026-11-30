@@ -524,15 +524,24 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
     items: currentWorkItems,
   });
   const nextStatus = input.status || current.status;
+  // Archiving (cancelling) never waits on predecessors: successors still verify
+  // this item's own acceptance evidence before treating it as satisfied.
   const advancesExecution =
     nextStatus !== current.status &&
     (nextStatus === 'in_progress' ||
       nextStatus === 'done' ||
-      (nextStatus === 'review' && current.status === 'in_progress') ||
-      (nextStatus === 'archived' && current.status !== 'done'));
-  if (advancesExecution) assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
+      (nextStatus === 'review' && current.status === 'in_progress'));
+  const replacesDependencies = Boolean(input.dependsOn || input.projectId || input.context);
+  if (advancesExecution && !replacesDependencies)
+    assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   if (advancesExecution && nextStatus === 'done')
-    assertProjectWorkCapacity(current, currentWorkItems, currentLeaseRecords);
+    assertProjectWorkCapacity(
+      current,
+      currentWorkItems,
+      currentLeaseRecords,
+      undefined,
+      'complete'
+    );
   const statusOrigin = parentStatus.nextStatusOrigin(parentStatusStore, current, input);
   const shouldClearLease =
     isTerminalStatus(nextStatus) || (input.endAttempt === true && nextStatus === 'blocked');
@@ -558,7 +567,7 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
       })
     : null;
   const contextPatch = workItemContextUpdate(current, input.context, keepOrigins);
-  if (input.dependsOn || input.projectId || input.context) {
+  if (replacesDependencies) {
     const candidate = {
       ...current,
       ...contextPatch,
@@ -980,8 +989,14 @@ function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
 
   const requestedStatus = input.nextStatus || 'ready';
   if (requestedStatus === 'done')
-    assertProjectWorkCapacity(current, currentWorkItems, currentLeaseRecords);
-  if (requestedStatus === 'done' || requestedStatus === 'archived' || requestedStatus === 'review')
+    assertProjectWorkCapacity(
+      current,
+      currentWorkItems,
+      currentLeaseRecords,
+      undefined,
+      'complete'
+    );
+  if (requestedStatus === 'done' || requestedStatus === 'review')
     assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   const now = nowIso();
   const effectOwnership = prepareEffectSettlement(current, input, now);

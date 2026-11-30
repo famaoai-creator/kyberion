@@ -12,7 +12,9 @@ export function assertProjectWorkCapacity(
   item: WorkItem,
   items: () => readonly WorkItem[],
   readLeases: () => WorkLease[],
-  handoffRecipient?: string
+  handoffRecipient?: string,
+  /** `complete` settles work already in flight: it frees a slot, so parallelism is not re-checked. */
+  purpose: 'acquire' | 'complete' = 'acquire'
 ): void {
   if (
     item.context?.work_shape === 'service_operation' ||
@@ -47,6 +49,7 @@ export function assertProjectWorkCapacity(
       { item_id: item.item_id, project_work_constraint: 'schedule' }
     );
   assertProjectWorkResource(item, project.plan.resources, handoffRecipient);
+  if (purpose === 'complete') return;
   const active = new Set(
     readLeases()
       .filter((lease) => isWorkLeaseLive(lease, now))

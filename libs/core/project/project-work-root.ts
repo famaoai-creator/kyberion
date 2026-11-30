@@ -6,6 +6,7 @@ import {
   updateWorkItem,
 } from '../workforce/work-coordination.js';
 import type { ProjectRecord } from './project-registry.js';
+import { createLogger } from '../logger.js';
 import { listProjectTracksForProject, type ProjectTrackRecord } from './project-track-registry.js';
 
 import {
@@ -38,6 +39,22 @@ export function reconcileProjectWorkHierarchy(project: ProjectRecord, rootDir?: 
 }
 
 /** Reconcile the WorkItem that anchors a bounded project's hierarchy. */
+const logger = createLogger('project-work-root');
+
+/**
+ * The root WorkItem is a projection of an already committed Project record:
+ * a projection failure is reported for repair, never as a failed Project change.
+ */
+export function reconcileCommittedProjectWorkRoot(project: ProjectRecord, rootDir?: string): void {
+  try {
+    reconcileProjectWorkRoot(project, rootDir);
+  } catch (error) {
+    logger.warn(
+      `Project WorkItem root not reconciled for ${project.project_id} — ${error instanceof Error ? error.message : String(error)} | next: the Project change is saved; resolve the conflicting root WorkItem, then run 'pnpm project reconcile ${project.project_id} --apply' | evidence: project-root:${project.project_id}`
+    );
+  }
+}
+
 export function reconcileProjectWorkRoot(
   project: ProjectRecord,
   rootDir?: string,
@@ -54,19 +71,22 @@ export function reconcileProjectWorkRoot(
   };
   const existing = getWorkItem(itemId, { rootDir });
   if (!existing) {
-    createWorkItemIfAbsent({
-      ...projection,
-      itemId,
-      rootDir,
-      projectId: project.project_id,
-      sourceRef: itemId,
-      context: {
-        project_id: project.project_id,
-        tenant_slug: project.tenant_slug,
-        organization_id: project.organization_id,
-        work_shape: 'solution_project',
+    createWorkItemIfAbsent(
+      {
+        ...projection,
+        itemId,
+        rootDir,
+        projectId: project.project_id,
+        sourceRef: itemId,
+        context: {
+          project_id: project.project_id,
+          tenant_slug: project.tenant_slug,
+          organization_id: project.organization_id,
+          work_shape: 'solution_project',
+        },
       },
-    }, registration);
+      registration
+    );
     return;
   }
   if (

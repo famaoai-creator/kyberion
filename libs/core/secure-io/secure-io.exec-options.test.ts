@@ -266,35 +266,71 @@ describe('safeExecResultAsync forceKillOnAbort', () => {
   );
 });
 
-it.runIf(platformFacts.family === 'posix')('cancels the isolated POSIX process group and waits for child closure', async () => {
-  const child = Object.assign(new EventEmitter(), {
-    pid: 12_345,
-    kill: vi.fn(),
-    stdin: null,
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-  });
-  childProcessSpies.spawn.mockClear();
-  childProcessSpies.spawn.mockReturnValueOnce(child);
-  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
-  const controller = new AbortController();
-  const reason = new Error('execution revoked');
-  try {
-    const pending = safeExecResultAsync('echo', [], { signal: controller.signal });
-    expect(childProcessSpies.spawn.mock.calls[0][2]).toMatchObject({ detached: true });
-    const settled = vi.fn();
-    void pending.then(settled);
-    controller.abort(reason);
-    expect(kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
-    expect(child.stdout.destroyed && child.stderr.destroyed).toBe(true);
-    await Promise.resolve();
-    expect(settled).not.toHaveBeenCalled();
-    child.emit('close', null);
-    expect(await pending).toMatchObject({ status: 1, error: reason });
-  } finally {
-    kill.mockRestore();
+it.runIf(platformFacts.family === 'posix')(
+  'cancels the isolated POSIX process group and waits for child closure',
+  async () => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 12_345,
+      kill: vi.fn(),
+      stdin: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+    childProcessSpies.spawn.mockClear();
+    childProcessSpies.spawn.mockReturnValueOnce(child);
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const controller = new AbortController();
+    const reason = new Error('execution revoked');
+    try {
+      const pending = safeExecResultAsync('echo', [], { signal: controller.signal });
+      expect(childProcessSpies.spawn.mock.calls[0][2]).toMatchObject({ detached: true });
+      const settled = vi.fn();
+      void pending.then(settled);
+      controller.abort(reason);
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
+      expect(child.stdout.destroyed && child.stderr.destroyed).toBe(true);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      child.emit('close', null);
+      expect(await pending).toMatchObject({ status: 1, error: reason });
+    } finally {
+      kill.mockRestore();
+    }
   }
-});
+);
+
+it.runIf(platformFacts.family === 'posix')(
+  'kills a running isolated process group when the parent exits',
+  async () => {
+    vi.resetModules();
+    const on = vi.spyOn(process, 'on');
+    const { safeExecResultAsync: run } = await import('../secure-io.js');
+    const child = Object.assign(new EventEmitter(), {
+      pid: 23_456,
+      kill: vi.fn(),
+      stdin: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+    childProcessSpies.spawn.mockReturnValueOnce(child);
+    const controller = new AbortController();
+    const pending = run('echo', [], { signal: controller.signal });
+    const exitHook = on.mock.calls.find(([event]) => event === 'exit')?.[1] as
+      (() => void) | undefined;
+    on.mockRestore();
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      expect(exitHook).toBeTypeOf('function');
+      exitHook!();
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
+    } finally {
+      kill.mockRestore();
+      if (exitHook) process.removeListener('exit', exitHook);
+      child.emit('close', 0);
+      await pending;
+    }
+  }
+);
 
 it.runIf(platformFacts.family === 'posix')('stops a real descendant on cancellation', async () => {
   childProcessSpies.spawn.mockClear();

@@ -35,7 +35,12 @@ import {
   updateManagedProject,
   updateManagedProjectTrack,
 } from './project-management.js';
-import { loadProjectRecord, projectRecordPath, saveProjectRecord, type ProjectRecord } from './project-registry.js';
+import {
+  loadProjectRecord,
+  projectRecordPath,
+  saveProjectRecord,
+  type ProjectRecord,
+} from './project-registry.js';
 import { saveProjectOperationalState } from './project-operational-state-registry.js';
 import { loadProjectTrackRecord, saveProjectTrackRecord } from './project-track-registry.js';
 import { saveState } from '../mission/mission-state.js';
@@ -227,15 +232,22 @@ describe('project-management facade', () => {
       organization_id: 'ORG-PMC-DELIVERABLE',
       deliverables,
     };
-    expect(() => previewManagedProjectCreation({
-      ...input,
-      deliverables: [...deliverables, ...deliverables],
-    })).toThrow('Duplicate project deliverable ID.');
-    expect(() => previewManagedProjectCreation({
-      ...input,
-      deliverables: [{ ...deliverables[0]!, accepting_actor_id: ' user:owner ' }],
-    })).toThrow('exact nonblank accepting actor ID');
-    expect(previewManagedProjectCreation(input)).toMatchObject({ project_id: projectId, deliverables });
+    expect(() =>
+      previewManagedProjectCreation({
+        ...input,
+        deliverables: [...deliverables, ...deliverables],
+      })
+    ).toThrow('Duplicate project deliverable ID.');
+    expect(() =>
+      previewManagedProjectCreation({
+        ...input,
+        deliverables: [{ ...deliverables[0]!, accepting_actor_id: ' user:owner ' }],
+      })
+    ).toThrow('exact nonblank accepting actor ID');
+    expect(previewManagedProjectCreation(input)).toMatchObject({
+      project_id: projectId,
+      deliverables,
+    });
     expect(loadProjectRecord(projectId)).toBeNull();
     try {
       createManagedProject(input);
@@ -584,15 +596,46 @@ describe('project-management facade', () => {
     const lastLease = claim(first.item_id).lease;
     vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
     expect(() => claim(work('Late work').item_id)).toThrow(/approved schedule/);
-    expect(() => renewWorkItemLease({ leaseId: lastLease.lease_id, actorPeerId: 'agent:test' }))
-      .toThrow(/approved schedule/);
-    expect(() => releaseWorkItem({
-      itemId: first.item_id, leaseId: lastLease.lease_id, actorPeerId: 'agent:test', nextStatus: 'done',
-    })).toThrow(/approved schedule/);
-    expect(() => updateWorkItem({ itemId: first.item_id, status: 'done' }))
-      .toThrow(/approved schedule/);
+    expect(() =>
+      renewWorkItemLease({ leaseId: lastLease.lease_id, actorPeerId: 'agent:test' })
+    ).toThrow(/approved schedule/);
+    expect(() =>
+      releaseWorkItem({
+        itemId: first.item_id,
+        leaseId: lastLease.lease_id,
+        actorPeerId: 'agent:test',
+        nextStatus: 'done',
+      })
+    ).toThrow(/approved schedule/);
+    expect(() => updateWorkItem({ itemId: first.item_id, status: 'done' })).toThrow(
+      /approved schedule/
+    );
     expect(getWorkItem(first.item_id)?.status).toBe('in_progress');
     expect(release(lastLease.lease_id).lease.status).toBe('released');
+  });
+
+  it('keeps a committed Project update when the root WorkItem projection conflicts', () => {
+    const project = lifecycleProject();
+    saveProjectRecord({
+      ...project,
+      plan: {
+        start_date: '2026-11-01',
+        end_date: '2026-11-30',
+        milestones: [],
+        budget: { currency: 'JPY', amount_minor: 100 },
+        resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+      },
+    });
+    createWorkItem({
+      itemId: `project-root:${project.project_id}`,
+      title: 'Foreign root',
+      description: 'Occupies the root id without the root source binding',
+      projectId: project.project_id,
+      sourceRef: 'imported:not-a-root',
+      context: { project_id: project.project_id, tenant_slug: project.tenant_slug },
+    });
+    expect(updateManagedProject(project.project_id, { name: 'Renamed' }).name).toBe('Renamed');
+    expect(loadProjectRecord(project.project_id)?.name).toBe('Renamed');
   });
 
   it('persists a bounded plan and rejects dates outside the declared schedule', () => {
@@ -671,15 +714,18 @@ describe('project-management facade', () => {
       name: 'Release phase',
       summary: 'Validate the release.',
     });
-    expect(() => updateManagedProjectTrack(phase.track_id, { status: 'completed' }))
-      .toThrow(/Phase gate .* waiting for evidence/);
-    expect(() => createManagedProjectTrack({
-      track_id: 'TRK-PMC-PLAN-PREMATURE',
-      project_id: legacy.project_id,
-      name: 'Premature phase',
-      summary: 'Missing release evidence.',
-      status: 'completed',
-    })).toThrow(/Phase gate .* waiting for evidence/);
+    expect(() => updateManagedProjectTrack(phase.track_id, { status: 'completed' })).toThrow(
+      /Phase gate .* waiting for evidence/
+    );
+    expect(() =>
+      createManagedProjectTrack({
+        track_id: 'TRK-PMC-PLAN-PREMATURE',
+        project_id: legacy.project_id,
+        name: 'Premature phase',
+        summary: 'Missing release evidence.',
+        status: 'completed',
+      })
+    ).toThrow(/Phase gate .* waiting for evidence/);
     const phaseId = projectPhaseWorkItemId(legacy.project_id, phase.track_id);
     const phaseItem = getWorkItem(phaseId);
     expect(phaseItem).toMatchObject({ title: phase.name, parent_item_id: rootId });
@@ -759,9 +805,21 @@ describe('project-management facade', () => {
       track: { ...phase, required_deliverable_ids: undefined },
       artifacts: [
         scopedArtifact,
-        { ...scopedArtifact, kind: 'requirements-traceability-matrix', tenant_slug: 'other-tenant' },
-        { ...scopedArtifact, kind: 'requirements-traceability-matrix', organization_id: 'ORG-FOREIGN' },
-        { ...scopedArtifact, kind: 'requirements-traceability-matrix', metadata: { tier: 'personal' } },
+        {
+          ...scopedArtifact,
+          kind: 'requirements-traceability-matrix',
+          tenant_slug: 'other-tenant',
+        },
+        {
+          ...scopedArtifact,
+          kind: 'requirements-traceability-matrix',
+          organization_id: 'ORG-FOREIGN',
+        },
+        {
+          ...scopedArtifact,
+          kind: 'requirements-traceability-matrix',
+          metadata: { tier: 'personal' },
+        },
         { ...scopedArtifact, kind: 'requirements-traceability-matrix', storage_class: 'tmp' },
       ],
     });
@@ -807,9 +865,12 @@ describe('project-management facade', () => {
         artifactIds: [artifactId],
         evidence: { 'Report complete': [receiptProofId] },
       };
-      expect(() => submitProjectDeliverable({
-        ...submissionInput, missionId: 'MSN-PHASE-MISMATCH',
-      })).toThrow(/Mission must belong to the selected Phase/);
+      expect(() =>
+        submitProjectDeliverable({
+          ...submissionInput,
+          missionId: 'MSN-PHASE-MISMATCH',
+        })
+      ).toThrow(/Mission must belong to the selected Phase/);
       expect(() => submitProjectDeliverable(submissionInput)).toThrow(/selected Phase/);
       const proof = JSON.parse(String(safeReadFile(artifactPaths[1]!, { encoding: 'utf8' })));
       safeWriteFile(artifactPaths[1]!, JSON.stringify({ ...proof, track_id: phase.track_id }));
@@ -838,8 +899,9 @@ describe('project-management facade', () => {
       expect(readiness().missing_deliverable_ids).toBeUndefined();
       expect(readiness().gates.at(-1)?.ready).toBe(true);
       expect(readiness().ready).toBe(false);
-      expect(() => updateManagedProjectTrack(track.track_id, { status: 'completed' }))
-        .toThrow(/Phase gate gate-requirements-baseline is waiting for evidence/);
+      expect(() => updateManagedProjectTrack(track.track_id, { status: 'completed' })).toThrow(
+        /Phase gate gate-requirements-baseline is waiting for evidence/
+      );
       const summary = buildTrackGateReadinessSummaries({
         tracks: [
           phase,
@@ -849,39 +911,50 @@ describe('project-management facade', () => {
         artifacts: [],
       });
       expect(summary.map((entry) => entry.missing_deliverable_ids)).toEqual([
-        undefined, ['DEL-REPORT'], ['DEL-REPORT'],
+        undefined,
+        ['DEL-REPORT'],
+        ['DEL-REPORT'],
       ]);
       const sibling = createManagedProjectTrack({
         ...track,
         track_id: 'TRK-PMC-DELIVERABLE-SIBLING',
         required_deliverable_ids: ['DEL-REPORT'],
       });
-      expect(() => updateManagedProjectTrack(sibling.track_id, { status: 'completed' }))
-        .toThrow(/requires accepted deliverables: DEL-REPORT/);
-      expect(() => updateManagedProjectTrack(track.track_id, {
-        status: 'completed', gate_profile_id: 'unregistered-profile',
-      })).toThrow(/gate profile is unavailable/);
+      expect(() => updateManagedProjectTrack(sibling.track_id, { status: 'completed' })).toThrow(
+        /requires accepted deliverables: DEL-REPORT/
+      );
+      expect(() =>
+        updateManagedProjectTrack(track.track_id, {
+          status: 'completed',
+          gate_profile_id: 'unregistered-profile',
+        })
+      ).toThrow(/gate profile is unavailable/);
       const required = new Set(readiness().gates.flatMap((gate) => gate.required_artifacts));
       const ownershipRows = [];
       for (const evidence of required) {
         const artifact_id = `ART-PMC-PHASE-${evidence}`;
         const file = path.join(artifactDir, `${artifact_id}.json`);
         artifactPaths.push(file);
-        ownershipRows.push(artifactOwnership.createArtifactOwnershipRecord({
-          artifact_id,
-          tenant_slug: project.tenant_slug,
-          organization_id: project.organization_id,
-          project_id: project.project_id,
-          kind: 'report',
-          storage_class: 'repo',
-          path: `active/shared/artifacts/${evidence}.md`,
-        }));
-        safeWriteFile(file, JSON.stringify({
-          ...scopedArtifact,
-          artifact_id,
-          kind: 'report',
-          path: `active/shared/artifacts/${evidence}.md`,
-        }));
+        ownershipRows.push(
+          artifactOwnership.createArtifactOwnershipRecord({
+            artifact_id,
+            tenant_slug: project.tenant_slug,
+            organization_id: project.organization_id,
+            project_id: project.project_id,
+            kind: 'report',
+            storage_class: 'repo',
+            path: `active/shared/artifacts/${evidence}.md`,
+          })
+        );
+        safeWriteFile(
+          file,
+          JSON.stringify({
+            ...scopedArtifact,
+            artifact_id,
+            kind: 'report',
+            path: `active/shared/artifacts/${evidence}.md`,
+          })
+        );
       }
       const unrelated = path.join(artifactDir, 'ART-PMC-PHASE-UNRELATED.json');
       artifactPaths.push(unrelated);
@@ -889,11 +962,13 @@ describe('project-management facade', () => {
       const owners = vi.spyOn(artifactOwnership, 'listArtifactOwnershipRecordsByQuery');
       owners.mockReturnValue(ownershipRows.slice(1));
       try {
-        expect(() => updateManagedProjectTrack(track.track_id, { status: 'completed' }))
-          .toThrow(/waiting for evidence/);
+        expect(() => updateManagedProjectTrack(track.track_id, { status: 'completed' })).toThrow(
+          /waiting for evidence/
+        );
         owners.mockReturnValue(ownershipRows);
-        expect(updateManagedProjectTrack(track.track_id, { status: 'completed' }).status)
-          .toBe('completed');
+        expect(updateManagedProjectTrack(track.track_id, { status: 'completed' }).status).toBe(
+          'completed'
+        );
         expect(owners).toHaveBeenCalledWith({
           projectId: project.project_id,
           tenantSlug: project.tenant_slug,
