@@ -508,10 +508,7 @@ export default function setup(): () => void {
     // Headline/strict counts name test leaks only: created files that are
     // provably pure hook or pure live-runtime rows are reported under their
     // named lists but are not counted here.
-    const total =
-      (leaks.created_unattributed?.length ?? leaks.created.length) +
-      leaks.grown.length +
-      leaks.removed.length;
+    const total = leaks.created_unattributed.length + leaks.grown.length + leaks.removed.length;
     try {
       fs.mkdirSync(path.dirname(REPORT), { recursive: true });
       fs.writeFileSync(REPORT, JSON.stringify(leaks, null, 2));
@@ -553,7 +550,7 @@ export default function setup(): () => void {
       : '';
     process.stderr.write(
       `\n[vitest-active-leak-guard] tests wrote ${total} file(s) into live state (${LIVE_STATE_ROOTS.join('/, ')}/) ` +
-        `(created ${leaks.created_unattributed?.length ?? leaks.created.length}, grown ${leaks.grown.length}, removed ${leaks.removed.length}) — ` +
+        `(created ${leaks.created_unattributed.length}, grown ${leaks.grown.length}, removed ${leaks.removed.length}) — ` +
         `redirect them to active/shared/tmp/, a vitest-* root or a fixture root | evidence: ${path.relative(ROOT, REPORT)}\n${areas}\n${details ? `${details}\n` : ''}${removedList}${rollover}${runtimeNote}`
     );
     if (process.env.KYBERION_TEST_LEAK_STRICT === '1') {
