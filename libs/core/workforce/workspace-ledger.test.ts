@@ -109,6 +109,16 @@ describe('workspace-ledger', () => {
           return promoteScratchArtifact(workspace.id, 'result.txt', output);
         });
         expect(String(safeReadFile(artifact.absolute_path))).toBe('verified result');
+        // A failed store write closes the allowed promotion with a denial.
+        safeWriteFile(path.join(workspace.path, 'result.txt'), 'different bytes');
+        expect(() => promoteScratchArtifact(workspace.id, 'result.txt', output)).toThrow();
+        expect(audit).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            action: 'sandbox:publish',
+            operation: workspace.id,
+            result: 'denied',
+          })
+        );
         discardScratchWorkspace(workspace.id);
         expect(() => promoteScratchArtifact(workspace.id, 'result.txt', output)).toThrow(
           /SCRATCH_WORKSPACE_DENIED/

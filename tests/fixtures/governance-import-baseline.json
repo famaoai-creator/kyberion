@@ -31,6 +31,7 @@
     "libs/core/governance/owner-scope.test.ts",
     "libs/core/governance/policy-engine.test.ts",
     "libs/core/governance/trust-engine.test.ts",
+    "libs/core/harnessing/recursive-session.test.ts",
     "libs/core/intent/intent-handoff.test.ts",
     "libs/core/intent/intent-reconciliation.test.ts",
     "libs/core/intent/intent-track-resolver.test.ts",

@@ -988,14 +988,22 @@ export function foldPersistedState(
   }
 }
 
+/** How the files of a mission checkpoint relate to the current mission HEAD. */
+export type SandboxCheckpointFiles = 'retained' | 'reverted' | 'unchanged' | 'unknown';
+
 export function assertSandboxEffectSettled(
   effect: { id?: unknown; status?: unknown; applyClaim?: unknown; appliedAt?: unknown },
-  files: 'retained' | 'reverted' | 'unknown'
+  files: SandboxCheckpointFiles
 ): void {
   if (
     (files === 'retained' && effect.status === 'applied') ||
+    // A checkpoint without file changes settles with any terminal effect.
+    (files === 'unchanged' &&
+      ['applied', 'rejected', 'cancelled', 'failed'].includes(String(effect.status))) ||
+    // A failed apply ran no effect to keep, so it settles once the files are reverted.
     (files === 'reverted' &&
       (effect.status === 'rejected' ||
+        effect.status === 'failed' ||
         (effect.status === 'cancelled' && (!effect.applyClaim || effect.appliedAt))))
   )
     return;

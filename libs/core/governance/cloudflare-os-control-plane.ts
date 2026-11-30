@@ -7,7 +7,10 @@ import { computeApprovalPayloadHash, decideApprovalRequest } from './approval-st
 import { recordSandboxSubstrate } from './sandbox-enforcement.js';
 import { currentScopeEnvelope, getMintedEnvelope } from '../scope-envelope.js';
 import { assertCurrentMissionCheckpoint } from '../mission/mission-sandbox-settlement.js';
-import { assertSandboxEffectSettled } from './cloudflare-os-control-plane-state.js';
+import {
+  assertSandboxEffectSettled,
+  type SandboxCheckpointFiles,
+} from './cloudflare-os-control-plane-state.js';
 import { heldApprovalRefusal } from './approval-linked-usability.js';
 import {
   collectCascadeCancellations,
@@ -623,7 +626,12 @@ export class CloudflareOsControlPlane {
     if (dependencies === 'wait') return this.deferApply(record, 'dependency_pending');
     const readiness = bindRestoredExecutor(record);
     if (readiness !== 'ready') return this.deferApply(record, readiness);
-    assertCurrentMissionCheckpoint(record);
+    // An unavailable checkpoint defers this effect without stopping the mission's other effects.
+    try {
+      assertCurrentMissionCheckpoint(record);
+    } catch {
+      return this.deferApply(record, 'checkpoint_unavailable');
+    }
     // Exactly-once: claim under the journal lock; a claim is never retried.
     if (this.journalMode) {
       if (!this.journalStore.claimHeldApply(id, `${process.pid}:${this.instanceId}`)) {
@@ -761,7 +769,7 @@ export class CloudflareOsControlPlane {
     missionId: string,
     sandbox?: {
       tenantSlug?: string;
-      checkpointState: (hash: string) => 'retained' | 'reverted' | 'unknown';
+      checkpointState: (hash: string) => SandboxCheckpointFiles;
     }
   ): void {
     const actions = this.listHeldActions(missionId);
@@ -770,7 +778,6 @@ export class CloudflareOsControlPlane {
         if (!entry.sandboxCheckpoint || entry.tenantSlug !== sandbox.tenantSlug) continue;
         assertSandboxEffectSettled(entry, sandbox.checkpointState(entry.sandboxCheckpoint));
       }
-      return;
     }
     const unresolved = actions.filter(
       (entry) => entry.simulation?.provisionalRefs.length && entry.status !== 'applied'

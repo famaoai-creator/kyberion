@@ -50,7 +50,9 @@ Tenant and tier identify data scope. Lease governs ownership lifetime. A mission
 
 ## Mission settlement
 
-A held effect can bind to a recorded mission Git checkpoint with `sandboxCheckpoint`. At mission finish, the held-effect journal and the affected Git paths must agree. Retained checkpoint files require an applied effect. Reverted checkpoint files require an effect that was rejected, cancelled before apply, or successfully reverted. A partial or uncommitted rollback, or an unregistered checkpoint, blocks finish.
+A held effect can bind to a recorded mission Git checkpoint with `sandboxCheckpoint`. At mission finish, the held-effect journal and the affected Git paths must agree. The checkpoint stays retained while it is in the mission history and none of its paths has returned to the pre-checkpoint content; later commits may keep editing those paths. Retained checkpoint files require an applied effect. Reverted checkpoint files, where every path is back at the pre-checkpoint content, require an effect that was rejected, failed, cancelled before apply, or successfully reverted. A checkpoint that changed no files settles with any terminal effect. A partial or uncommitted rollback, or an unregistered checkpoint, blocks finish. The finish check reads the mission tenant's journal regardless of the caller's ambient envelope.
+
+Apply defers a coupled effect whose checkpoint is not currently retained and continues with the mission's other approved effects.
 
 A mission gadget invocation can supply this binding in its trusted invocation context. The boundary verifies that the active minted Envelope matches the mission, tenant, and task. Held-effect approval includes the checkpoint in its payload fingerprint.
 
@@ -62,7 +64,7 @@ The audit chain validates the caller and serializes the record before entering i
 
 ## Scratch promotion
 
-Work entered through `withScratchWorkspace` uses the live workspace's owner and a minted scope envelope. Governed file writes and copies must stay inside that workspace. Call `promoteScratchArtifact` to route a file through the scoped artifact store. Promotion reads one regular file from the workspace and derives the artifact destination from the owner and tier. `discardScratchWorkspace` releases the workspace for ledger reclamation. Both actions record the workspace ID in the audit chain.
+Work entered through `withScratchWorkspace` uses the live workspace's owner and a minted scope envelope. Governed file writes and copies must stay inside that workspace. Call `promoteScratchArtifact` to route a file through the scoped artifact store. Promotion reads one regular file of at most 1024 MB from the workspace and derives the artifact destination from the owner and tier. A failed store write records a denied promotion. `discardScratchWorkspace` releases the workspace for ledger reclamation. Both actions record the workspace ID in the audit chain.
 
 Video recut uses this boundary for the automatically allocated workspace of a public mission. Its renderer verifies the MP4 before promotion and returns the scoped artifact path. Explicit scratch bundle destinations and runs outside a public mission retain the local scratch workflow.
 

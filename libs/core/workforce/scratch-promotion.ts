@@ -7,6 +7,12 @@ import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { releaseWorkspace, withLiveScratchWorkspace } from './workspace-ledger.js';
 
+/**
+ * Promotion buffers one file for the scoped artifact store. Rendered media
+ * routinely exceeds the generic 100 MB read limit, so promotion sets its own.
+ */
+export const SCRATCH_PROMOTION_MAX_SIZE_MB = 1024;
+
 function requirePromotionEnvelope() {
   const envelope = currentScopeEnvelope();
   if (
@@ -80,9 +86,18 @@ export function withPromotedScratchFile<T>(
       assertSafeRepositoryPath(file);
       if (!safeLstat(file).isFile())
         throw new Error('[SCRATCH_PROMOTION_DENIED] Source must be a regular file');
-      const content = safeReadFile(file, { encoding: null });
+      const content = safeReadFile(file, {
+        encoding: null,
+        maxSizeMB: SCRATCH_PROMOTION_MAX_SIZE_MB,
+        label: 'scratch promotion source',
+      });
       auditScratchOperation(workspaceId, 'publish', 'allowed', identity);
-      return write(content as Buffer, identity);
+      try {
+        return write(content as Buffer, identity);
+      } catch (error) {
+        auditScratchOperation(workspaceId, 'publish', 'denied', identity);
+        throw error;
+      }
     })
   );
   auditScratchOperation(workspaceId, 'publish', 'completed', identity);

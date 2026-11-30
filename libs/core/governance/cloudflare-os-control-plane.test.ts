@@ -235,9 +235,8 @@ describe('Cloudflare OS adoption control plane', () => {
       });
     expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
     plane.decideHeldAction(record.id, 'approved', approval(record));
-    await expect(plane.applyHeldAction(record.id)).rejects.toThrow(
-      /SANDBOX_CHECKPOINT_UNAVAILABLE/
-    );
+    // An unavailable checkpoint defers the effect instead of failing the apply call.
+    await expect(plane.applyHeldAction(record.id)).resolves.toMatchObject({ status: 'approved' });
     expect(plane.getHeldAction(record.id)?.status).toBe('approved');
     expect(plane.getHeldAction(record.id)?.applyClaim).toBeUndefined();
     using checkpointValidation = vi
@@ -251,6 +250,58 @@ describe('Cloudflare OS adoption control plane', () => {
     expect(assert).not.toThrow();
     files = 'retained';
     expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
+  });
+
+  it('keeps draining other effects while a checkpoint is unavailable', async () => {
+    const plane = createPlane();
+    const coupled = plane.submitHeldAction(action({ sandboxCheckpoint: 'c'.repeat(40) }));
+    const independent = plane.submitHeldAction(action({ params: { value: 'other' } }));
+    plane.decideHeldAction(coupled.id, 'approved', approval(coupled));
+    plane.decideHeldAction(independent.id, 'approved', approval(independent));
+    const applied = await plane.drainHeldActions(coupled.missionId);
+    expect(applied.map((entry) => entry.id)).toEqual([independent.id]);
+    expect(plane.getHeldAction(coupled.id)?.status).toBe('approved');
+    expect(plane.getHeldAction(independent.id)?.status).toBe('applied');
+  });
+
+  it('settles a failed coupled effect once its checkpoint files are reverted', async () => {
+    const plane = createPlane();
+    const checkpoint = 'd'.repeat(40);
+    const record = plane.submitHeldAction(
+      action({
+        sandboxCheckpoint: checkpoint,
+        apply: () => {
+          throw new Error('remote refused');
+        },
+      })
+    );
+    let files: 'retained' | 'reverted' = 'retained';
+    const assert = () =>
+      plane.assertMissionFinishable(record.missionId, {
+        tenantSlug: record.tenantSlug,
+        checkpointState: () => files,
+      });
+    plane.decideHeldAction(record.id, 'approved', approval(record));
+    using checkpointValidation = vi
+      .spyOn(missionSandboxSettlement, 'assertCurrentMissionCheckpoint')
+      .mockImplementation(() => undefined);
+    expect((await plane.applyHeldAction(record.id)).status).toBe('failed');
+    expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
+    files = 'reverted';
+    expect(assert).not.toThrow();
+  });
+
+  it('keeps the provisional-result check when checkpoint settlement is requested', () => {
+    const plane = createPlane();
+    plane.submitHeldAction(
+      action({
+        simulatable: true,
+        simulate: () => ({ provisionalRefs: ['~1'], value: { id: '~1' }, simulated: true }),
+      })
+    );
+    expect(() =>
+      plane.assertMissionFinishable('mission-os-test', { checkpointState: () => 'retained' })
+    ).toThrow('unresolved provisional');
   });
 
   it('OS-03 enforces introductions with expiry and approval flow', async () => {
