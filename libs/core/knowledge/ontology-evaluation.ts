@@ -65,6 +65,7 @@ import {
   type OntologySubject,
   type OntologyFragment,
   type OntologyConceptDefinition,
+  type OntologyProvenance,
   type OntologyRelationDefinition,
   subjectKey,
   ontologyInstant,
@@ -92,6 +93,23 @@ const target = z.discriminatedUnion('kind', [
 const predicate = z.strictObject({ kind: z.literal('tenant'), id: tenantKey });
 const instant = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u);
 const query = z.strictObject({ subject: target, predicate, as_of: instant.optional() });
+const provenance = z
+  .array(
+    z.strictObject({
+      asset_ref: text,
+      evidence_id: text,
+      source_revision: text,
+      excerpt_ref: z.strictObject({
+        offset: z.number().int().min(0).max(128000),
+        length: z.number().int().min(1).max(500),
+      }),
+      extracted_by: text,
+      recorded_at: instant,
+      confidence: z.number().min(0).max(1).optional(),
+    })
+  )
+  .min(1)
+  .max(16);
 const answer = z.strictObject({ object: target, sourceRef: text, revision: text });
 
 const language = z
@@ -104,6 +122,7 @@ const conceptDefinition = z.strictObject({
   broader: ref.optional(),
   related: z.array(ref).max(32).optional(),
   status: z.enum(['candidate', 'deprecated']).optional(),
+  provenance: provenance.optional(),
   pref_label: z
     .record(language, text)
     .refine((labels) => Object.keys(labels).length <= 16)
@@ -139,6 +158,7 @@ const bundle = z.strictObject({
         subject: target,
         predicate,
         object: target,
+        provenance: provenance.optional(),
         valid_from: instant.optional(),
         valid_to: instant.optional(),
         evidenceId: text,
@@ -183,6 +203,7 @@ export interface OntologyCandidateBundle {
     subject: OntologySubject;
     predicate: Extract<ConceptRef, { kind: 'tenant' }>;
     object: OntologySubject;
+    provenance?: OntologyProvenance[];
     valid_from?: string;
     valid_to?: string;
     evidenceId: string;
@@ -337,6 +358,8 @@ export function evaluateOntologyCandidate(
   );
 
   for (const concept of draft.concepts) {
+    if (!graph.availableProvenance(concept.provenance))
+      throw new Error('[ONTOLOGY_EVIDENCE] Candidate concept provenance is unavailable');
     if (!graph.resolveConcept({ kind: 'tenant', id: concept.id }))
       throw new Error(
         '[ONTOLOGY_REFERENCE] Candidate concept is ambiguous or its upper type is unavailable'
@@ -480,7 +503,11 @@ function sameAnswers(
   actual: readonly CompetencyAnswer[],
   expected: readonly CompetencyAnswer[]
 ): boolean {
-  const pending = [...actual];
+  const pending = actual.map(({ object, sourceRef, revision }) => ({
+    object,
+    sourceRef,
+    revision,
+  }));
   for (const answer of expected) {
     const index = pending.findIndex((candidate) => isDeepStrictEqual(candidate, answer));
     if (index < 0) return false;
@@ -529,7 +556,13 @@ function draftName(revision: string): string {
 }
 
 const extractionProposal = z.strictObject({
-  concepts: bundle.shape.concepts.max(50),
+  concepts: z
+    .array(
+      conceptDefinition.omit({ provenance: true, status: true }).extend({
+        quote: z.string().min(8).max(500).optional(),
+      })
+    )
+    .max(50),
   assertions: z
     .array(
       z.strictObject({
@@ -587,11 +620,12 @@ export async function extractOntologyDraft(
   );
   const values = [
     JSON.stringify(proposal),
-    ...proposal.concepts.flatMap(({ label, pref_label, alt_labels, definition }) => [
+    ...proposal.concepts.flatMap(({ label, pref_label, alt_labels, definition, quote }) => [
       label,
       ...Object.values(pref_label ?? {}),
       ...Object.values(alt_labels ?? {}).flat(),
       ...(definition ? [definition] : []),
+      ...(quote ? [quote] : []),
     ]),
     ...proposal.assertions.flatMap(({ subject, object, quote }) => [
       quote,
@@ -607,20 +641,47 @@ export async function extractOntologyDraft(
   )
     throw new Error('[ONTOLOGY_PII] Proposal failed the PII gate');
   const { revision } = source.content;
+  const recordedAt = new Date().toISOString();
+  const cite = (quote: string): OntologyProvenance => {
+    const offset = cleaned.scrubbed_text.indexOf(quote);
+    if (offset < 0)
+      throw new Error('[ONTOLOGY_EVIDENCE] A proposed concept or relation lacks a source excerpt');
+    return {
+      asset_ref: source.source_ref,
+      evidence_id: evidenceId,
+      source_revision: revision,
+      excerpt_ref: { offset, length: quote.length },
+      extracted_by: 'wisdom:ontology_candidate_extract',
+      recorded_at: recordedAt,
+    };
+  };
+  const citations = new Map<string, OntologyProvenance>();
   const assertions = proposal.assertions.map(({ quote, ...assertion }) => {
-    if (!cleaned.scrubbed_text.includes(quote))
-      throw new Error('[ONTOLOGY_EVIDENCE] A proposed relation lacks a source excerpt');
+    const citation = cite(quote);
+    for (const id of [
+      assertion.subject.concept.id,
+      assertion.predicate.id,
+      assertion.object.concept.id,
+    ]) {
+      if (!citations.has(id)) citations.set(id, citation);
+    }
     return {
       ...assertion,
       evidenceId,
       evidenceRevision: revision,
       evidenceSourceRef: source.source_ref,
+      provenance: [citation],
     };
+  });
+  const concepts = proposal.concepts.map(({ quote, ...concept }) => {
+    const citation = quote ? cite(quote) : citations.get(concept.id);
+    if (!citation) throw new Error('[ONTOLOGY_EVIDENCE] A proposed concept lacks a source excerpt');
+    return { ...concept, provenance: [citation] };
   });
   const proposalDraft = validateOntologyCandidate(context, {
     version: 1,
     tenant: context.tenant_slug,
-    concepts: proposal.concepts,
+    concepts,
     assertions,
     questions: [],
     shapes: [],
@@ -886,12 +947,19 @@ async function refreshOntologyIngestEvidence(
   binding: ReturnType<typeof ontologyRatificationBinding>,
   ownerFragments: readonly OntologyFragment[]
 ): Promise<OntologyFragment[]> {
-  const assertions = binding.draft.assertions.filter(({ evidenceSourceRef }) =>
-    evidenceSourceRef.startsWith('asset:ing-')
-  );
-  if (!assertions.length) return [...ownerFragments];
+  const citations = [
+    ...binding.draft.assertions,
+    ...[...binding.draft.concepts, ...binding.draft.assertions].flatMap(({ provenance }) =>
+      (provenance ?? []).map(({ evidence_id, asset_ref, source_revision }) => ({
+        evidenceId: evidence_id,
+        evidenceSourceRef: asset_ref,
+        evidenceRevision: source_revision,
+      }))
+    ),
+  ].filter(({ evidenceSourceRef }) => evidenceSourceRef.startsWith('asset:ing-'));
+  if (!citations.length) return [...ownerFragments];
   const evidence = new Map<string, OntologyFragment>();
-  for (const { evidenceId, evidenceSourceRef, evidenceRevision } of assertions) {
+  for (const { evidenceId, evidenceSourceRef, evidenceRevision } of citations) {
     const match = /^asset:(ing-[a-f0-9]{16})@v([1-9][0-9]*)$/u.exec(evidenceSourceRef);
     if (!match || evidenceId !== evidenceSourceRef)
       throw new Error('[ONTOLOGY_EVIDENCE] Invalid ingest provenance binding');

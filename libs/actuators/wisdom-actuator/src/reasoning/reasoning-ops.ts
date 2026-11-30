@@ -307,7 +307,7 @@ const proposeOntologyCandidate: Parameters<typeof extractOntologyDraft>[1] = ({
         },
         'Propose ontology concepts and relations using tenant namespace ' +
           tenant +
-          '. Cite each relation with an exact quotation from the source. Use supported concept or record endpoints.',
+          '. Cite each concept and relation with an exact quotation from the source. Use supported concept or record endpoints.',
         schema,
         { maxRetries: 0 }
       )

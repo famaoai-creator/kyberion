@@ -19,6 +19,16 @@ export type OntologySubject =
   | { kind: 'concept'; concept: ConceptRef }
   | { kind: 'record'; concept: ConceptRef; recordRef: string };
 
+export interface OntologyProvenance {
+  asset_ref: string;
+  evidence_id: string;
+  source_revision: string;
+  excerpt_ref: { offset: number; length: number };
+  extracted_by: string;
+  recorded_at: string;
+  confidence?: number;
+}
+
 export interface OntologyConceptDefinition {
   id: string;
   label: string;
@@ -28,6 +38,7 @@ export interface OntologyConceptDefinition {
   broader?: ConceptRef;
   related?: ConceptRef[];
   status?: 'candidate' | 'ratified' | 'deprecated';
+  provenance?: OntologyProvenance[];
 }
 
 export interface OntologyRelationDefinition {
@@ -51,6 +62,7 @@ type OntologyEntry =
       object: OntologySubject;
       valid_from?: string;
       valid_to?: string;
+      provenance?: OntologyProvenance[];
       evidenceId: string;
       evidenceRevision: string;
       evidenceSourceRef: string;
@@ -68,6 +80,7 @@ export interface CompetencyAnswer {
   object: OntologySubject;
   sourceRef: string;
   revision: string;
+  provenance?: OntologyProvenance[];
 }
 
 export interface OntologyRelationStep extends CompetencyAnswer {
@@ -111,6 +124,22 @@ export function openDomainOntology(
   const tenant = scope.tenant_slug;
   const productReadable = scope.read_tiers.includes('public');
 
+  function hasEvidence(id: string, source: string, revision: string): boolean {
+    const evidence = indexed.get(id);
+    return (
+      evidence?.content.kind === 'evidence' &&
+      evidence.source_ref === source &&
+      Boolean(revision) &&
+      evidence.content.revision === revision
+    );
+  }
+
+  function availableProvenance(entries: OntologyProvenance[] | undefined): boolean {
+    return (entries ?? []).every(({ evidence_id, asset_ref, source_revision }) =>
+      hasEvidence(evidence_id, asset_ref, source_revision)
+    );
+  }
+
   function resolveConceptDefinition(
     ref: ConceptRef
   ): (Omit<OntologyConceptDefinition, 'id'> & { sourceRef: string }) | undefined {
@@ -121,7 +150,8 @@ export function openDomainOntology(
     if (!tenant || !ref.id.startsWith(tenant + ':')) return undefined;
     const fragment = indexed.get(ref.id);
     if (fragment?.content.kind !== 'concept' || fragment.content.id !== ref.id) return undefined;
-    const { broader, pref_label, alt_labels, definition, status } = fragment.content;
+    const { broader, pref_label, alt_labels, definition, status, provenance } = fragment.content;
+    if (!availableProvenance(provenance)) return undefined;
     if (status === 'candidate' && !options.includeCandidates) return undefined;
     if (broader && (broader.kind !== 'product' || !resolveConceptDefinition(broader)))
       return undefined;
@@ -133,6 +163,7 @@ export function openDomainOntology(
       ...(definition ? { definition } : {}),
       ...(broader ? { broader: { ...broader } } : {}),
       ...(status ? { status } : {}),
+      ...(provenance ? { provenance: structuredClone(provenance) } : {}),
     };
   }
 
@@ -190,12 +221,9 @@ export function openDomainOntology(
         : !resolveConcept(content.predicate))
     )
       return [];
-    const evidence = indexed.get(content.evidenceId);
     if (
-      evidence?.content.kind !== 'evidence' ||
-      evidence.source_ref !== content.evidenceSourceRef ||
-      !evidence.content.revision ||
-      evidence.content.revision !== content.evidenceRevision
+      !hasEvidence(content.evidenceId, content.evidenceSourceRef, content.evidenceRevision) ||
+      !availableProvenance(content.provenance)
     )
       return [];
     const start =
@@ -203,7 +231,13 @@ export function openDomainOntology(
     const end = content.valid_to === undefined ? Infinity : ontologyInstant(content.valid_to);
     if (!(start < end)) return [];
     return [
-      { fragmentId: fragment_id, assertion: content, sourceRef: evidence.source_ref, start, end },
+      {
+        fragmentId: fragment_id,
+        assertion: content,
+        sourceRef: content.evidenceSourceRef,
+        start,
+        end,
+      },
     ];
   });
 
@@ -215,6 +249,7 @@ export function openDomainOntology(
 
   return {
     resolveConcept,
+    availableProvenance,
     resolveRelation,
     canResolveSubject,
     canLinkTenantConcept(ref: ConceptRef): boolean {
@@ -272,6 +307,7 @@ export function openDomainOntology(
           object: assertion.object,
           sourceRef,
           revision: assertion.evidenceRevision,
+          ...(assertion.provenance ? { provenance: structuredClone(assertion.provenance) } : {}),
         });
         outgoing.set(key, steps);
       }
@@ -305,6 +341,7 @@ export function openDomainOntology(
           object: structuredClone(assertion.object),
           sourceRef,
           revision: assertion.evidenceRevision,
+          ...(assertion.provenance ? { provenance: structuredClone(assertion.provenance) } : {}),
         }));
     },
   };

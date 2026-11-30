@@ -362,7 +362,17 @@ describe('ontology draft artifacts', () => {
         assertions: [],
       });
 
-      expect(evaluation.loadOntologyDraft(saved.revision)?.assertions[0]).toMatchObject({
+      const extracted = evaluation.loadOntologyDraft(saved.revision);
+      expect(extracted?.concepts[0].provenance).toMatchObject([
+        {
+          asset_ref: 'owner:note',
+          source_revision: revision,
+          excerpt_ref: { offset: 0, length: sourceText.length },
+          extracted_by: 'wisdom:ontology_candidate_extract',
+        },
+      ]);
+      expect(extracted?.assertions[0]).toMatchObject({
+        provenance: extracted?.concepts[0].provenance,
         evidenceId: 'owner-note',
         evidenceRevision: revision,
         evidenceSourceRef: 'owner:note',
@@ -469,10 +479,20 @@ describe('ontology draft artifacts', () => {
         id: tenant + ':' + sourceKind + '-' + term,
         label: term,
       }));
+      const provenance = [
+        {
+          asset_ref: evidenceSource,
+          evidence_id: evidenceId,
+          source_revision: evidenceVersion,
+          excerpt_ref: { offset: 0, length: 8 },
+          extracted_by: 'fixture',
+          recorded_at: '2026-10-20T00:00:00.000Z',
+        },
+      ];
       const draft = {
         ...candidate,
         concepts: [
-          { ...terms[0], related: [{ kind: 'tenant', id: terms[2].id }] },
+          { ...terms[0], provenance, related: [{ kind: 'tenant', id: terms[2].id }] },
           terms[1],
           { ...terms[2], status: 'deprecated' },
         ],
@@ -482,6 +502,7 @@ describe('ontology draft artifacts', () => {
             subject: { kind: 'concept', concept: { kind: 'tenant', id: terms[0].id } },
             predicate: { kind: 'tenant', id: terms[1].id },
             object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
+            provenance,
             evidenceId,
             evidenceRevision: evidenceVersion,
             evidenceSourceRef: evidenceSource,
@@ -588,10 +609,12 @@ describe('ontology draft artifacts', () => {
             object: { kind: 'concept', concept: { kind: 'tenant', id: terms[2].id } },
             sourceRef: evidenceSource,
             revision: evidenceVersion,
+            provenance,
           },
         ]);
         expect(graph.resolveConcept(query.subject.concept)).toMatchObject({
           status: 'ratified',
+          provenance,
           related: [{ kind: 'tenant', id: terms[2].id }],
         });
         const deprecated = { kind: 'tenant' as const, id: terms[2].id };
