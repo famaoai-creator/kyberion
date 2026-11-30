@@ -6,7 +6,7 @@ import {
 } from '@agent/core/surface/channel-capabilities';
 import { pathResolver } from '@agent/core/path-resolver';
 import { defineGenerator, isDirectScript } from '../lib/harness.js';
-import { normalizeGeneratedDocument } from './generate_capability_seams.js';
+import { normalizeGeneratedDocument } from '../lib/generated-markdown.js';
 
 const OUTPUT_PATH = pathResolver.rootResolve('docs/developer/CHANNEL_CAPABILITY_MATRIX.md');
 

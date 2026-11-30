@@ -85,6 +85,7 @@ export const RESOLVE_GENERATED_GATE_IDS: readonly string[] = [
   'contract-types',
   'cli-reference',
   'capability-seams',
+  'channel-capability-matrix',
   'package-dependency-graph',
   'subagent-definitions',
   'provider-hooks',

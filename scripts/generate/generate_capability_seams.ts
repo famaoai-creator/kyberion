@@ -4,6 +4,7 @@ import { readTextFile } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeLstat } from '@agent/core/secure-io';
 import { defineGenerator, isDirectScript } from '../lib/harness.js';
+import { normalizeGeneratedDocument } from '../lib/generated-markdown.js';
 
 /** Stability vocabulary from docs/developer/EXTENSION_POINTS.md §1. */
 type SeamStability = 'stable' | 'beta' | 'internal';
@@ -567,27 +568,6 @@ function renderIndex(bindings: ReturnType<typeof loadCoreSeamBindings>): string 
     ''
   );
   return lines.join('\n');
-}
-
-export function normalizeGeneratedDocument(document: string): string {
-  return document
-    .split('\n')
-    .map((line) => {
-      if (!line.trimStart().startsWith('|')) return line;
-      const cells = line
-        .trim()
-        .split('|')
-        .map((cell) => cell.trim());
-      if (cells.length < 3) return line.trimEnd();
-      if (cells.slice(1, -1).every((cell) => /^-+$/u.test(cell))) {
-        return `| ${cells
-          .slice(1, -1)
-          .map(() => '---')
-          .join(' | ')} |`;
-      }
-      return `| ${cells.slice(1, -1).join(' | ')} |`;
-    })
-    .join('\n');
 }
 
 export const main = defineGenerator({
