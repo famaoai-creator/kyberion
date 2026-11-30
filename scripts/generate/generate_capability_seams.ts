@@ -5,15 +5,32 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeLstat } from '@agent/core/secure-io';
 import { defineGenerator, isDirectScript } from '../lib/harness.js';
 
+/** Stability vocabulary from docs/developer/EXTENSION_POINTS.md §1. */
+type SeamStability = 'stable' | 'beta' | 'internal';
+
 interface SeamRoleEntry {
   declaration: string;
   consumers: string[];
+  /**
+   * One-line purpose for the generated seam index. When omitted, the first
+   * sentence of the declaration file's leading doc comment is used — the
+   * completeness rule fails when neither yields a line, so a new seam must
+   * carry a purpose from the start.
+   */
+  purpose?: string;
+  /**
+   * Extension-point stability tier. Defaults to `internal`; mark `beta` for
+   * seams that are intended provider-facing extension points (named seams an
+   * outside implementation may register into).
+   */
+  stability?: SeamStability;
 }
 
 const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'screen.capture-backend': {
     declaration: 'libs/core/virtual/screen-capture-bridge.ts',
     consumers: ['libs/core/virtual/screen-capture-bridge.ts'],
+    purpose: 'Screen-capture backends for the virtual perception surface.',
   },
   'virtual-device-inventory': {
     declaration: 'libs/core/virtual/virtual-device-inventory-bridge.ts',
@@ -30,10 +47,12 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'surface-task-reply-section': {
     declaration: 'libs/core/surface/surface-runtime-helpers.ts',
     consumers: ['libs/core/surface/surface-runtime-helpers.ts'],
+    purpose: 'Renders the task-reply section of a surface response.',
   },
   'a2a-route': {
     declaration: 'libs/core/mesh/a2a-route-port.ts',
     consumers: ['libs/core/mesh/a2a-bridge.ts'],
+    purpose: 'A2A message-envelope routing between agent peers.',
   },
   'camera-output-bridge': {
     declaration: 'libs/core/media/camera-output-bridge.ts',
@@ -68,18 +87,23 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'actuator.capability-probe': {
     declaration: 'libs/core/actuator/actuator-capability.ts',
     consumers: ['libs/core/actuator/actuator-capability.ts'],
+    purpose:
+      'Runtime capability probes that turn actuator manifest declarations into live usability detection.',
   },
   'actuator-forwarding-port': {
     declaration: 'libs/core/actuator/actuator-forwarding-port.ts',
     consumers: ['libs/actuators/wisdom-actuator/src/compatibility/cross-actuator-forwarders.ts'],
+    purpose: 'Cross-actuator task forwarding behind a receipt contract.',
   },
   'agent-execution-port': {
     declaration: 'libs/core/agent/agent-execution-port.ts',
     consumers: ['libs/actuators/agent-actuator/src/agent-actuator-helpers.ts'],
+    purpose: 'Spawns and supervises agent executions behind the agent-execution port.',
   },
   'agent-runtime-ensurer': {
     declaration: 'libs/core/agent/agent-runtime-port.ts',
     consumers: ['libs/core/agent/agent-runtime-supervisor.ts'],
+    purpose: 'Ensures an agent runtime process exists and returns its handle.',
   },
   'agent-pane-runtime-bridge': {
     declaration: 'libs/core/agent/agent-pane-runtime-bridge.ts',
@@ -115,6 +139,7 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'ocr-provider': {
     declaration: 'libs/core/ocr/provider-registry.ts',
     consumers: ['libs/core/ocr/router.ts', 'libs/core/ocr-bridge.ts'],
+    purpose: 'OCR backends (text extraction from images and scans).',
   },
   'public-ingress-provider': {
     declaration: 'libs/core/ingress/public-ingress-seam.ts',
@@ -129,6 +154,7 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
       'libs/shared-media/src/image-generation/router.ts',
       'libs/shared-media/src/image-generation-bridge.ts',
     ],
+    purpose: 'Image-generation backends behind a provider registry (local and cloud).',
   },
   'music-generation-provider': {
     declaration: 'libs/shared-media/src/music-generation/provider-registry.ts',
@@ -136,6 +162,7 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
       'libs/shared-media/src/music-generation/router.ts',
       'libs/shared-media/src/music-generation-bridge.ts',
     ],
+    purpose: 'Music-generation backends behind a provider registry.',
   },
   'video-generation-provider-adapter': {
     declaration: 'libs/shared-media/src/video-generation/provider-registry.ts',
@@ -191,6 +218,7 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'identity-context-resolver': {
     declaration: 'libs/core/identity-context-bridge.ts',
     consumers: ['libs/core/authority.ts', 'libs/core/tier-guard.ts'],
+    purpose: 'Resolves the acting identity / viewer context for authority checks.',
   },
   'email-account-provider': {
     declaration: 'libs/core/integrations/email-account-catalog.ts',
@@ -286,6 +314,7 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
   'super-nerve-executor': {
     declaration: 'libs/core/pipeline/super-nerve-execution-port.ts',
     consumers: ['libs/actuators/orchestrator-actuator/src/super-nerve/index.ts'],
+    purpose: 'Executes super-nerve orchestration plans (the pipeline executor port).',
   },
   'surface-provider': {
     declaration: 'libs/core/surface/surface-interaction-model.ts',
@@ -332,6 +361,50 @@ const SEAM_ROLES: Record<string, SeamRoleEntry> = {
 };
 
 const OUTPUT_PATH = pathResolver.rootResolve('docs/developer/CAPABILITY_SEAMS.md');
+const INDEX_OUTPUT_PATH = pathResolver.rootResolve('docs/developer/SEAM_INDEX.md');
+const SELECTION_POLICY_DIR = 'knowledge/product/governance/seam-provider-selection';
+
+/**
+ * The first sentence of a declaration file's first doc comment — the seam's
+ * purpose when no explicit `purpose` overrides it. Module docs usually lead
+ * the file or follow its imports, so the first `/** ... *\/` block is the
+ * module description. Returns undefined for a file with no doc comment, so
+ * the completeness rule can demand one.
+ */
+function leadingDocFirstSentence(relativePath: string): string | undefined {
+  const text = source(relativePath);
+  const match = text.match(/\/\*\*([\s\S]*?)\*\//u);
+  if (!match) return undefined;
+  const body = match[1]
+    .split('\n')
+    .map((line) => line.replace(/^\s*\*\s?/u, '').trim())
+    .join(' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const sentenceEnd = body.search(/[.!?]\s/u);
+  const first = (sentenceEnd >= 0 ? body.slice(0, sentenceEnd + 1) : body).trim();
+  return first.length > 0 ? first : undefined;
+}
+
+/** Provider-selection policy file governing a seam's choice, when declared. */
+function selectionPolicyPath(seamKey: string): string | undefined {
+  const rel = `${SELECTION_POLICY_DIR}/${seamKey}.json`;
+  return safeExistsSync(pathResolver.rootResolve(rel)) ? rel : undefined;
+}
+
+/**
+ * Extension-point stability for the index: explicit when declared, `beta`
+ * for named seams (multi-provider extension points by definition), else
+ * `internal`.
+ */
+function seamStability(role: SeamRoleEntry, multiplicity: string): SeamStability {
+  return role.stability ?? (multiplicity === 'named' ? 'beta' : 'internal');
+}
+
+/** Purpose line for the index: explicit override, else the declaration's doc. */
+function seamPurpose(role: SeamRoleEntry): string | undefined {
+  return role.purpose ?? leadingDocFirstSentence(role.declaration);
+}
 
 export function readCapabilitySeamsTextFile(filePath: string): string {
   if (!safeExistsSync(filePath) || !safeLstat(filePath).isFile()) {
@@ -366,6 +439,14 @@ function validateRoles(bindings: ReturnType<typeof loadCoreSeamBindings>): strin
       if (!safeExistsSync(pathResolver.rootResolve(consumer))) {
         findings.push(`${binding.key}: consumer file is missing (${consumer})`);
       }
+    }
+    if (!seamPurpose(role)) {
+      findings.push(
+        `${binding.key}: no purpose — add purpose: to its SEAM_ROLES entry or a leading doc comment to ${role.declaration}`
+      );
+    }
+    if (role.stability && !['stable', 'beta', 'internal'].includes(role.stability)) {
+      findings.push(`${binding.key}: stability must be stable | beta | internal`);
     }
   }
   for (const key of Object.keys(SEAM_ROLES)) {
@@ -442,7 +523,53 @@ function hash(value: string): number {
   return result;
 }
 
-function normalizeGeneratedDocument(document: string): string {
+/**
+ * The human-facing seam index — the selection guide the binding graph is
+ * not. One row per seam: what it is for, its stability tier, where it is
+ * declared, and which governance file selects a provider when selection is
+ * policy-driven rather than first-available.
+ */
+function renderIndex(bindings: ReturnType<typeof loadCoreSeamBindings>): string {
+  const lines = [
+    '# Seam index',
+    '',
+    '> Generated by `pnpm kyberion generate capability-seams`. Do not edit manually —',
+    '> update `SEAM_ROLES` in scripts/generate/generate_capability_seams.ts instead.',
+    '',
+    'The extension-point guide for "which seam carries this": every catalog seam',
+    'with its purpose, stability tier, declaring module, and the governance file',
+    'that selects a provider when choice is policy-driven. Stability vocabulary',
+    'follows docs/developer/EXTENSION_POINTS.md §1 — `stable` needs a major bump',
+    'to break, `beta` may change in a minor with a note, `internal` has no',
+    'guarantee. A named seam defaults to `beta`; a sole seam to `internal`.',
+    '',
+    '| Seam | Stability | Purpose | Declaration | Selection policy |',
+    '| --- | --- | --- | --- | --- |',
+  ];
+  for (const binding of bindings) {
+    const role = SEAM_ROLES[binding.key];
+    const purpose = seamPurpose(role) ?? '(no purpose declared)';
+    const policy = selectionPolicyPath(binding.key) ?? '—';
+    lines.push(
+      `| ${esc(binding.key)} | ${seamStability(role, binding.multiplicity)} | ${esc(purpose)} | ${role.declaration} | ${policy} |`
+    );
+  }
+  lines.push(
+    '',
+    '## How a seam gets here',
+    '',
+    'A new `createSeam` declaration lands in `coreSeamCatalog`; the completeness',
+    'rule in the generator then requires a `SEAM_ROLES` entry naming its',
+    'declaration, at least one consumer, and a purpose (explicit or the',
+    "declaration file's leading doc comment). Provider selection policy lives",
+    'in `knowledge/product/governance/seam-provider-selection/<seam-key>.json`',
+    'and is linked automatically when the file exists.',
+    ''
+  );
+  return lines.join('\n');
+}
+
+export function normalizeGeneratedDocument(document: string): string {
   return document
     .split('\n')
     .map((line) => {
@@ -465,7 +592,7 @@ function normalizeGeneratedDocument(document: string): string {
 
 export const main = defineGenerator({
   id: 'capability-seams',
-  outputs: [OUTPUT_PATH],
+  outputs: [OUTPUT_PATH, INDEX_OUTPUT_PATH],
   normalize: normalizeGeneratedDocument,
   render() {
     const bindings = loadCoreSeamBindings();
@@ -473,7 +600,10 @@ export const main = defineGenerator({
     if (findings.length > 0) {
       throw new Error(`FAILED\n${findings.map((finding) => `- ${finding}`).join('\n')}`);
     }
-    return [{ path: OUTPUT_PATH, content: render(bindings) }];
+    return [
+      { path: OUTPUT_PATH, content: render(bindings) },
+      { path: INDEX_OUTPUT_PATH, content: renderIndex(bindings) },
+    ];
   },
 });
 

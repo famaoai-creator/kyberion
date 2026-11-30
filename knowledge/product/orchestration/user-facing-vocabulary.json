@@ -9790,6 +9790,11 @@
         "ja": "ケイパビリティのシームグラフを再生成",
         "qps-ploc": "⟦Řėɠėñėřȧŧė ŧħė ƈȧṗȧƀïŀïŧẏ şėȧɱ ɠřȧṗħ ŀőřėɱ ïṗşůɱ ⟧"
       },
+      "cli_cmd_script_generate_channel_capability_matrix": {
+        "en": "Regenerate the channel capability matrix",
+        "ja": "チャネル機能マトリクスを再生成",
+        "qps-ploc": "⟦Řėɠėñėřȧŧė ŧħė ƈħȧññėŀ ƈȧṗȧƀïŀïŧẏ ɱȧŧřïẋ ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
       "cli_cmd_script_check": {
         "en": "Run repository checks (pnpm check -- --changed before a PR)",
         "ja": "リポジトリのチェックを実行 (PR 前は --changed)",

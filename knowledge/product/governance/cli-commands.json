@@ -773,7 +773,12 @@
       "description": "cli_cmd_operator_cli_browser",
       "group": "operate",
       "effect": "connection",
-      "prerequisites": [{ "kind": "service_setup", "via": "browser profiles" }]
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
     },
     {
       "id": "operator-cli.browser.control",
@@ -785,7 +790,12 @@
       "description": "cli_cmd_operator_cli_browser_control",
       "group": "operate",
       "effect": "connection",
-      "prerequisites": [{ "kind": "service_setup", "via": "browser profiles" }]
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
     },
     {
       "id": "operator-cli.grants",
@@ -2743,6 +2753,16 @@
       "verb": "capability-seams",
       "audience": "dev",
       "description": "cli_cmd_script_generate_capability_seams",
+      "group": "dev"
+    },
+    {
+      "id": "script.generate.channel-capability-matrix",
+      "module": "scripts/generate/generate_channel_capability_matrix.ts",
+      "command": "generate channel-capability-matrix",
+      "noun": "generate",
+      "verb": "channel-capability-matrix",
+      "audience": "dev",
+      "description": "cli_cmd_script_generate_channel_capability_matrix",
       "group": "dev"
     },
     {
