@@ -1,6 +1,7 @@
 ---
 title: Provider managed-install declarations
 tags: [provider, egress, governance, approval, installation]
+concepts: [credential-custody]
 last_updated: 2026-11-30
 ---
 
