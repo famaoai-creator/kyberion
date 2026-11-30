@@ -924,6 +924,20 @@ export async function finishMission(
   });
 
   const exitGate = evaluateMissionFinishExitGate(missionDir, preState, upperId);
+  if (exitGate.ok) {
+    try {
+      const { assertMissionSandboxSettled } = await import('./mission-sandbox-settlement.js');
+      assertMissionSandboxSettled(
+        upperId,
+        missionDir,
+        preState.tenant_slug,
+        preState.git?.checkpoints ?? []
+      );
+    } catch (error) {
+      exitGate.ok = false;
+      exitGate.reason = error instanceof Error ? error.message : String(error);
+    }
+  }
   if (!exitGate.ok) {
     logger.error(`❌ [EXIT_GATE] Mission ${upperId} blocked: ${exitGate.reason}`);
     const state = loadState(upperId);

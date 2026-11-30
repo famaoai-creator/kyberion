@@ -3,11 +3,18 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as pathResolver from '../path-resolver.js';
 import { clearOwnerScopeCache } from '../governance/owner-scope.js';
+import * as workspaceLedger from './workspace-ledger.js';
 import { withExecutionContextAsync } from '../authority.js';
+import { mintScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
+import { auditChain } from '../governance/audit-chain.js';
+import { discardScratchWorkspace, withScratchWorkspace } from './scratch-promotion.js';
+import { promoteScratchArtifact, writeScopedArtifact } from './artifact-store.js';
 import {
+  safeCopyFileSync,
   safeExecResult,
   safeExistsSync,
   safeMkdir,
+  safeReadFile,
   safeRmSync,
   safeSymlinkSync,
   safeWriteFile,
@@ -54,6 +61,71 @@ afterEach(() => {
 });
 
 describe('workspace-ledger', () => {
+  it('promotes and discards only for the live scratch owner', () => {
+    const audit = vi.spyOn(auditChain, 'recordDurable').mockImplementation(() => ({}) as never);
+    const lookup = workspaceLedger.withLiveScratchWorkspace;
+    const release = workspaceLedger.releaseWorkspace;
+    using lookupFixture = vi
+      .spyOn(workspaceLedger, 'withLiveScratchWorkspace')
+      .mockImplementation((id, owner, operate) => lookup(id, owner, operate, options));
+    using releaseFixture = vi
+      .spyOn(workspaceLedger, 'releaseWorkspace')
+      .mockImplementation((id, _options, update) => release(id, options, update));
+    const session = `scratch-${randomUUID()}`;
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: { session_id: session, tier: 'public' },
+      policy: { purpose: 'test scratch promotion' },
+    });
+    const workspace = createScratchWorkspace(
+      { session_id: session },
+      { ...options, root: path.join(base, 'workspaces') }
+    );
+    safeWriteFile(path.join(workspace.path, 'result.txt'), 'verified result');
+    const output = { name: 'result.txt', artifact_class: 'report' } as const;
+    const artifactDir = pathResolver.volatile('session', session);
+    try {
+      expect(() => promoteScratchArtifact(workspace.id, 'result.txt', output)).toThrow(
+        /SCRATCH_PROMOTION_DENIED/
+      );
+      withScopeEnvelope(envelope, () => {
+        expect(() => promoteScratchArtifact(workspace.id, '../outside.txt', output)).toThrow(
+          /SCRATCH_PROMOTION_DENIED/
+        );
+        const artifact = withScratchWorkspace(workspace.id, () => {
+          const copy = path.join(base, 'outside.txt');
+          expect(() => safeCopyFileSync(path.join(workspace.path, 'result.txt'), copy)).toThrow(
+            /SCRATCH_PROMOTION_REQUIRED/
+          );
+          expect(safeExistsSync(copy)).toBe(false);
+          expect(() =>
+            writeScopedArtifact({
+              ...output,
+              scope: { session },
+              tier: 'public',
+              content: 'unverified bytes',
+            })
+          ).toThrow(/SCRATCH_PROMOTION_REQUIRED/);
+          return promoteScratchArtifact(workspace.id, 'result.txt', output);
+        });
+        expect(String(safeReadFile(artifact.absolute_path))).toBe('verified result');
+        discardScratchWorkspace(workspace.id);
+        expect(() => promoteScratchArtifact(workspace.id, 'result.txt', output)).toThrow(
+          /SCRATCH_WORKSPACE_DENIED/
+        );
+      });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'sandbox:publish',
+          operation: workspace.id,
+          result: 'completed',
+        })
+      );
+    } finally {
+      audit.mockRestore();
+      safeRmSync(artifactDir, { recursive: true, force: true });
+    }
+  });
   it('registers a workspace under its canonical absolute path', () => {
     const dir = path.join(base, 'workspaces', 'a');
     safeMkdir(dir, { recursive: true });

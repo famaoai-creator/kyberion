@@ -70,6 +70,7 @@ startup cwd contract above applies to it as the repository root. Until the
 worktree is bootstrapped, Node resolves packages upward into the parent
 checkout's `node_modules/`, so run the bootstrap before trusting its runtime.
 Details: [workspace-isolation](../architecture/workspace-isolation.md#m2--agent-worktrees-one-worktree-per-agent).
+See the [Sandbox model](../architecture/sandbox-model.md) for execution restrictions and how results cross the boundary.
 
 ## Shared-checkout live verification
 

@@ -4,6 +4,10 @@ import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { auditChain } from './audit-chain.js';
 import { computeApprovalPayloadHash, decideApprovalRequest } from './approval-store.js';
+import { recordSandboxSubstrate } from './sandbox-enforcement.js';
+import { currentScopeEnvelope, getMintedEnvelope } from '../scope-envelope.js';
+import { assertCurrentMissionCheckpoint } from '../mission/mission-sandbox-settlement.js';
+import { assertSandboxEffectSettled } from './cloudflare-os-control-plane-state.js';
 import { heldApprovalRefusal } from './approval-linked-usability.js';
 import {
   collectCascadeCancellations,
@@ -120,6 +124,8 @@ export interface HeldActionInput<T = unknown, R = unknown> extends HeldActionCon
   effectBinding?: string;
   payloadHash?: string;
   dependsOn?: string[];
+  /** Mission checkpoint whose file changes must settle with this effect. */
+  sandboxCheckpoint?: string;
   /**
    * SC-04: when set, submitHeldAction files an approval request steering
    * `kind: 'held_effect'` — the shared store becomes the decision of record.
@@ -300,6 +306,8 @@ export interface GadgetOperationInvocationContext {
   submittedBy: string;
   tenantSlug: string;
   taskId?: string;
+  /** Checkpoint supplied by the trusted mission caller for a coupled held effect. */
+  sandboxCheckpoint?: string;
 }
 
 export interface GadgetOperationDiscoveryContext {
@@ -426,7 +434,20 @@ export class CloudflareOsControlPlane {
   }
 
   submitHeldAction<T, R>(input: HeldActionInput<T, R>): HeldActionRecord<T, R> {
+    if (
+      input.sandboxCheckpoint !== undefined &&
+      !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.sandboxCheckpoint)
+    ) {
+      throw new Error('[POLICY_VIOLATION] Invalid sandbox checkpoint identifier');
+    }
     if (input.persistParams) assertPersistableParams(input.params);
+    const originalPayloadHash =
+      input.payloadHash ||
+      computeApprovalPayloadHash(
+        input.params && typeof input.params === 'object'
+          ? (input.params as Record<string, unknown>)
+          : { value: input.params }
+      );
     const record = {
       ...input,
       id: input.id || randomUUID(),
@@ -435,13 +456,12 @@ export class CloudflareOsControlPlane {
       autoApproved: false,
       ...(input.simulatable && input.simulate ? { simulation: input.simulate(input.params) } : {}),
       effectBinding: input.effectBinding || input.op,
-      payloadHash:
-        input.payloadHash ||
-        computeApprovalPayloadHash(
-          input.params && typeof input.params === 'object'
-            ? (input.params as Record<string, unknown>)
-            : { value: input.params }
-        ),
+      payloadHash: input.sandboxCheckpoint
+        ? computeApprovalPayloadHash({
+            payload_hash: originalPayloadHash,
+            checkpoint: input.sandboxCheckpoint,
+          })
+        : originalPayloadHash,
       dependsOn: [...new Set(input.dependsOn || [])],
     } as HeldActionRecord<T, R>;
     if (input.steeringApproval) {
@@ -603,6 +623,7 @@ export class CloudflareOsControlPlane {
     if (dependencies === 'wait') return this.deferApply(record, 'dependency_pending');
     const readiness = bindRestoredExecutor(record);
     if (readiness !== 'ready') return this.deferApply(record, readiness);
+    assertCurrentMissionCheckpoint(record);
     // Exactly-once: claim under the journal lock; a claim is never retried.
     if (this.journalMode) {
       if (!this.journalStore.claimHeldApply(id, `${process.pid}:${this.instanceId}`)) {
@@ -736,8 +757,22 @@ export class CloudflareOsControlPlane {
     return record;
   }
 
-  assertMissionFinishable(missionId: string): void {
-    const unresolved = this.listHeldActions(missionId).filter(
+  assertMissionFinishable(
+    missionId: string,
+    sandbox?: {
+      tenantSlug?: string;
+      checkpointState: (hash: string) => 'retained' | 'reverted' | 'unknown';
+    }
+  ): void {
+    const actions = this.listHeldActions(missionId);
+    if (sandbox) {
+      for (const entry of actions) {
+        if (!entry.sandboxCheckpoint || entry.tenantSlug !== sandbox.tenantSlug) continue;
+        assertSandboxEffectSettled(entry, sandbox.checkpointState(entry.sandboxCheckpoint));
+      }
+      return;
+    }
+    const unresolved = actions.filter(
       (entry) => entry.simulation?.provisionalRefs.length && entry.status !== 'applied'
     );
     if (unresolved.length > 0)
@@ -906,6 +941,11 @@ export class CloudflareOsControlPlane {
   runGovernedCode<T>(code: string, bindings: Record<string, unknown>, timeoutMs = 1000): T {
     if (code.length > 80_000)
       throw new Error('[POLICY_VIOLATION] Governed Code Mode input is too large');
+    recordSandboxSubstrate({
+      kind: 'child-process',
+      enforcement: 'process',
+      mechanism: 'node-permission',
+    });
     const script = [
       "'use strict';",
       'process.env = Object.create(null);',
@@ -1234,11 +1274,26 @@ export class CloudflareOsControlPlane {
       return { effect: 'read', value: value as TOutput };
     }
 
+    if (context.sandboxCheckpoint !== undefined) {
+      const envelope = currentScopeEnvelope();
+      if (
+        !envelope ||
+        getMintedEnvelope(envelope.mint_ref) !== envelope ||
+        envelope.identity.mission_id !== missionId ||
+        envelope.identity.tenant_slug !== tenantSlug ||
+        envelope.identity.task_id !== context.taskId
+      ) {
+        throw new Error(
+          '[POLICY_VIOLATION] Sandbox checkpoint requires the matching mission scope'
+        );
+      }
+    }
     const record = this.submitHeldAction({
       missionId,
       taskId: context.taskId,
       tenantSlug,
       submittedBy,
+      ...(context.sandboxCheckpoint ? { sandboxCheckpoint: context.sandboxCheckpoint } : {}),
       op: `gadget:${gadgetId}:${operationName}`,
       params: parsed.data,
       effectBinding: `${capability}:${operationName}`,

@@ -192,7 +192,7 @@ describe('pipeline approval resume', () => {
     expect(mocks.spawnManagedProcess).not.toHaveBeenCalled();
   });
 
-  it('transports the original egress and reasoning ceilings to the child wrapper', () => {
+  it('transports the original egress, execution and reasoning ceilings to the child wrapper', () => {
     const state = mocks.loadPipelineRunJournal();
     state.started.execution_authority.scope_policy = {
       read_tiers: ['confidential'],
@@ -200,6 +200,7 @@ describe('pipeline approval resume', () => {
       purpose: 'original source',
       external_egress: 'deny',
       allowed_reasoning_backends: ['local-model'],
+      execution: { mode: 'read-only', networkAccess: false },
     };
     expect(resumePipelineRunAfterApproval(record).status).toBe('started');
     const args = mocks.spawnManagedProcess.mock.calls[0][0].args;

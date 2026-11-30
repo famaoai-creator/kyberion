@@ -200,6 +200,7 @@ function parsePersistedHeldAction(value: unknown, index: number): PersistedRecor
       'effectBinding',
       'payloadHash',
       'dependsOn',
+      'sandboxCheckpoint',
     ],
     label
   );
@@ -222,6 +223,12 @@ function parsePersistedHeldAction(value: unknown, index: number): PersistedRecor
     ...(record.params !== undefined ? { params: record.params } : {}),
     ...(record.persistParams === true ? { persistParams: true } : {}),
   };
+  if (record.sandboxCheckpoint !== undefined) {
+    const checkpoint = persistedString(record, 'sandboxCheckpoint', label);
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(checkpoint))
+      throw new Error(`${label}.sandboxCheckpoint is invalid`);
+    normalized.sandboxCheckpoint = checkpoint;
+  }
   if (record.applyClaim !== undefined) {
     const claim = persistedRecord(record.applyClaim, `${label}.applyClaim`);
     assertPersistedFields(claim, ['by', 'at'], `${label}.applyClaim`);
@@ -979,4 +986,20 @@ export function foldPersistedState(
   for (const [kind, records] of batches) {
     if (records.length > 0) applyControlPlaneJournalEvent(collections, { kind, records });
   }
+}
+
+export function assertSandboxEffectSettled(
+  effect: { id?: unknown; status?: unknown; applyClaim?: unknown; appliedAt?: unknown },
+  files: 'retained' | 'reverted' | 'unknown'
+): void {
+  if (
+    (files === 'retained' && effect.status === 'applied') ||
+    (files === 'reverted' &&
+      (effect.status === 'rejected' ||
+        (effect.status === 'cancelled' && (!effect.applyClaim || effect.appliedAt))))
+  )
+    return;
+  throw new Error(
+    `[SANDBOX_SETTLEMENT_PENDING] Held effect ${String(effect.id)} is ${String(effect.status)}; checkpoint files are ${files}`
+  );
 }

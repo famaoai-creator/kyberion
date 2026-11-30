@@ -5,6 +5,16 @@
   "purpose": "One registered definition, canonical document, glossary entry and owner per high-confusion Kyberion term. A term or alias may belong to exactly one entry; a homonym is declared through `senses`. The concept-registry gate (scripts/check/check_concept_registry.ts) enforces this file against docs/GLOSSARY.md, docs/documentation-source-map.json and doc_status frontmatter. Workflow: knowledge/product/governance/concept-registry-workflow.md.",
   "terms": [
     {
+      "id": "sandbox",
+      "term": "Sandbox",
+      "category": "scope",
+      "definition": "A principal-bound execution unit with an authority envelope, an execution substrate, and a governed promotion boundary.",
+      "glossary_anchor": "sandbox",
+      "canonical_doc": "knowledge/product/architecture/sandbox-model.md",
+      "owner_modules": ["libs/core/scope-envelope.ts", "libs/core/shell/sandbox-policy.ts"],
+      "not_to_confuse_with": ["grant", "tenant", "tier", "lease"]
+    },
+    {
       "id": "mission",
       "term": "Mission",
       "category": "unit_of_work",

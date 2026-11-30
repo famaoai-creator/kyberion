@@ -1,0 +1,21 @@
+{
+  "$schema": "../schemas/sandbox-enforcement-policy.schema.json",
+  "version": 1,
+  "minimum": {
+    "execution_shape": {
+      "direct_reply": "cooperative",
+      "actuator_action": "cooperative",
+      "browser_session": "process",
+      "task_session": "cooperative",
+      "pipeline": "cooperative",
+      "mission": "cooperative",
+      "project_bootstrap": "cooperative"
+    },
+    "risk": {
+      "low": "cooperative",
+      "medium": "process",
+      "high": "os",
+      "critical": "os"
+    }
+  }
+}

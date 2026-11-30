@@ -26,6 +26,8 @@ import { logger } from '../core.js';
 import { isValidRelPath } from './surface-spec.js';
 import { scanOverlayForMarkers } from './leak-tripwire.js';
 import { nowIso } from '../foundation/time.js';
+import { admitSandbox } from '../governance/sandbox-enforcement.js';
+import { currentScopeEnvelope, narrowScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
 
 export interface ProbeSpec {
   /** Candidate label, e.g. 'base', 'inv1', 'dom1'. */
@@ -34,7 +36,7 @@ export interface ProbeSpec {
   scenarioDir: string;
   /** Optional overlay: files copied over the base copy. Absent = unmodified base. */
   overlayDir?: string;
-  /** Scenario command: argv form, executed with cwd = run dir. shell:false. */
+  /** Scenario argv. Trusted pilots use ['node', '--permission', 'probe.mjs']. */
   command: string[];
   /** Relative paths that must exist after the command for `delivered`. */
   expectOutputs?: string[];
@@ -48,6 +50,8 @@ export interface ProbeSpec {
 }
 
 export interface RunOutcome {
+  sandbox_id?: string;
+  sandbox_enforcement?: 'process';
   label: string;
   run_dir: string;
   /** The probe itself ran to completion (command invoked, run dir produced). */
@@ -67,9 +71,7 @@ export interface RunOutcome {
    *  the probe had no overlay (base run) or failed before staging. */
   staged_snapshot?: string;
   /** sha256 manifest of the snapshot bytes AS READ into the run dir — i.e.
-   *  the exact probed bytes. The snapshot dir is reachable by the scenario
-   *  (sibling of run dir, no fs sandbox), so adoption must re-verify this
-   *  manifest before trusting the bytes. */
+   *  the exact probed bytes. Adoption always re-verifies this manifest. */
   snapshot_manifest?: Record<string, string>;
   /** Set when the probe refused to run the command at stage time
    *  (marker hit or scan failure on the staged snapshot). */
@@ -160,7 +162,13 @@ export function validateProbeSpec(spec: Pick<ProbeSpec, 'command' | 'expectOutpu
     throw new Error('[PROBE_SPEC] command must be a non-empty argv array');
   }
   // Command policy violations are spec errors, not rollout evidence.
-  assertGovernedExec(spec.command[0], spec.command.slice(1));
+  if (isRestrictedNodeProbe(spec.command)) {
+    if (spec.command.length !== 3 || !isValidRelPath(spec.command[2])) {
+      throw new Error('[PROBE_SPEC] restricted Node probe requires one relative script path');
+    }
+  } else {
+    assertGovernedExec(spec.command[0], spec.command.slice(1));
+  }
   // expectOutputs paths are checked INSIDE the run dir — a traversal entry
   // like '../../x' would escape it and let an unrelated file fake delivered.
   for (const rel of spec.expectOutputs ?? []) {
@@ -170,11 +178,16 @@ export function validateProbeSpec(spec: Pick<ProbeSpec, 'command' | 'expectOutpu
   }
 }
 
+function isRestrictedNodeProbe(command: readonly string[]): boolean {
+  return command[0] === 'node' && command[1] === '--permission';
+}
+
 export function runProbe(spec: ProbeSpec): RunOutcome {
   assertLabelSafe(spec.label);
   const runRoot = assertSafeRepositoryPath(spec.runRoot, { allowMissingLeaf: true });
   const scenarioDir = assertSafeRepositoryPath(spec.scenarioDir);
   validateProbeSpec(spec);
+  const restricted = isRestrictedNodeProbe(spec.command);
   const scen = path.resolve(spec.scenarioDir);
   const resolvedRoot = path.resolve(runRoot);
   if (resolvedRoot === scen || resolvedRoot.startsWith(`${scen}${path.sep}`)) {
@@ -201,6 +214,7 @@ export function runProbe(spec: ProbeSpec): RunOutcome {
   let overlay: string | null = null;
   let snapshotDir: string | null = null;
   let snapshotManifest: Record<string, string> | null = null;
+  let sandboxId: string | undefined;
   const fail = (error: string, refused?: RunOutcome['probe_refused']): RunOutcome => ({
     label: spec.label,
     run_dir: runDir,
@@ -212,6 +226,7 @@ export function runProbe(spec: ProbeSpec): RunOutcome {
     produced_files: [],
     ...(snapshotDir ? { staged_snapshot: snapshotDir } : {}),
     ...(snapshotManifest ? { snapshot_manifest: snapshotManifest } : {}),
+    ...(sandboxId ? { sandbox_id: sandboxId, sandbox_enforcement: 'process' as const } : {}),
     ...(refused ? { probe_refused: refused } : {}),
     error,
     recorded_at,
@@ -314,10 +329,41 @@ export function runProbe(spec: ProbeSpec): RunOutcome {
   const started = Date.now();
   let result;
   try {
-    result = safeExecResult(spec.command[0], spec.command.slice(1), {
-      cwd: runDir,
-      timeoutMs: spec.timeoutMs ?? 120_000,
-    });
+    const parent = restricted ? currentScopeEnvelope() : undefined;
+    const envelope = parent
+      ? narrowScopeEnvelope(parent, {
+          policy: {
+            execution: { mode: 'workspace-write', writableRoots: [runDir], networkAccess: false },
+          },
+        })
+      : undefined;
+    if (restricted) {
+      const [major, minor] = process.versions.node.split('.').map(Number);
+      sandboxId = admitSandbox(
+        { id: 'trusted_evaluation_probe', executionShape: 'task_session', risk: 'medium' },
+        'process',
+        major < 24 || (major === 24 && minor < 12)
+          ? 'unsupported_runtime'
+          : runDir.includes('*')
+            ? 'invalid_workspace'
+            : undefined
+      );
+    }
+    const args = restricted
+      ? [
+          '--permission',
+          `--allow-fs-read=${runDir}`,
+          `--allow-fs-write=${runDir}`,
+          path.join(runDir, spec.command[2]),
+        ]
+      : spec.command.slice(1);
+    const execute = () =>
+      safeExecResult(restricted ? process.execPath : spec.command[0], args, {
+        cwd: runDir,
+        timeoutMs: spec.timeoutMs ?? 120_000,
+        inheritEnv: !restricted,
+      });
+    result = envelope ? withScopeEnvelope(envelope, execute) : execute();
   } catch (error) {
     return fail(`command failed to start: ${error instanceof Error ? error.message : error}`);
   }
@@ -352,6 +398,7 @@ export function runProbe(spec: ProbeSpec): RunOutcome {
     delivered,
     exit_code,
     wall_ms,
+    ...(sandboxId ? { sandbox_id: sandboxId, sandbox_enforcement: 'process' as const } : {}),
     produced_files: after.filter((f) => !stagedBefore.has(f)),
     staged_expected,
     ...(snapshotDir ? { staged_snapshot: snapshotDir } : {}),

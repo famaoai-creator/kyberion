@@ -492,6 +492,10 @@ The cleanup and learning phase. A finished mission is _distilled_ into memory ca
 
 ## Architecture terms
 
+### Sandbox
+
+A principal-bound execution unit with an authority envelope, an execution substrate, and a governed promotion boundary. See the [Sandbox model](../knowledge/product/architecture/sandbox-model.md).
+
 ### Brain
 
 The reasoning/planning layer that interprets intent, chooses procedures, and shapes execution.

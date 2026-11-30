@@ -164,6 +164,7 @@
 - [Runtime Storage Layout](./product/architecture/runtime-storage-layout.md) (public | Unknown)
 - [RustXNG as a Local Search Runtime — Integration](./product/architecture/rustxng-search-runtime.md) (public | ecosystem_architect)
 - [SDLC Gating Model](./product/architecture/sdlc-gating-model.md) (public | Kyberion)
+- [Sandbox model](./product/architecture/sandbox-model.md) (public | Unknown)
 - [Satellite Architecture Model (Hybrid-C)](./product/architecture/satellite-model.md) (public | Unknown)
 - [Scope Governance Plane](./product/architecture/scope-governance-plane.md) (public | Unknown)
 - [Scope-aware continuous workplaces](./product/architecture/scope-aware-workplaces.md) (public | Unknown)

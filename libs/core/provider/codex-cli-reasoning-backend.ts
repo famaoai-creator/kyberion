@@ -59,6 +59,7 @@ import {
 } from './provider-output-redaction.js';
 import { resolveRuntimeModelId } from '../tool/runtime-model-defaults.js';
 import { resolveSandboxPolicy, toCodexSandboxPolicy } from '../shell/sandbox-policy.js';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
 import type { NativeSubagentAdopter } from '../media/native-subagent-adopter.js';
 import {
   markDelegationExecutionStarted,
@@ -247,6 +248,11 @@ export class CodexCliReasoningBackend implements ReasoningBackend {
       // R5: the prompt reaches the shared app-server session here.
       markDelegationExecutionStarted();
       const ask = session.askNativeSubagent?.bind(session) || session.ask.bind(session);
+      recordSandboxSubstrate({
+        kind: 'provider-sandbox',
+        enforcement: 'cooperative',
+        mechanism: 'codex-app-server-sandbox-request',
+      });
       const response = await ask(
         [
           profile.systemPromptPrefix,

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { auditChain } from './audit-chain.js';
+import { mintScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
+import * as missionSandboxSettlement from '../mission/mission-sandbox-settlement.js';
 import {
   CloudflareOsControlPlane,
   assertImmutableAuthConfig,
@@ -219,6 +221,38 @@ describe('Cloudflare OS adoption control plane', () => {
     expect(() => plane.assertMissionFinishable('mission-os-test')).not.toThrow();
   });
 
+  it('requires checkpoint files and a linked effect to settle together', async () => {
+    const plane = createPlane();
+    const checkpoint = 'a'.repeat(40);
+    const record = plane.submitHeldAction(
+      action({ sandboxCheckpoint: checkpoint, revert: () => undefined })
+    );
+    let files: 'retained' | 'reverted' = 'retained';
+    const assert = () =>
+      plane.assertMissionFinishable(record.missionId, {
+        tenantSlug: record.tenantSlug,
+        checkpointState: (hash) => (hash === checkpoint ? files : 'unknown'),
+      });
+    expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
+    plane.decideHeldAction(record.id, 'approved', approval(record));
+    await expect(plane.applyHeldAction(record.id)).rejects.toThrow(
+      /SANDBOX_CHECKPOINT_UNAVAILABLE/
+    );
+    expect(plane.getHeldAction(record.id)?.status).toBe('approved');
+    expect(plane.getHeldAction(record.id)?.applyClaim).toBeUndefined();
+    using checkpointValidation = vi
+      .spyOn(missionSandboxSettlement, 'assertCurrentMissionCheckpoint')
+      .mockImplementation(() => undefined);
+    await plane.drainHeldActions(record.missionId);
+    expect(assert).not.toThrow();
+    files = 'reverted';
+    expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
+    await plane.revertHeldAction(record.id);
+    expect(assert).not.toThrow();
+    files = 'retained';
+    expect(assert).toThrow(/SANDBOX_SETTLEMENT_PENDING/);
+  });
+
   it('OS-03 enforces introductions with expiry and approval flow', async () => {
     const plane = createPlane();
     const request = plane.requestResourceIntroduction({
@@ -320,7 +354,15 @@ describe('Cloudflare OS adoption control plane', () => {
         {}
       )
     ).toThrow();
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     expect(plane.runGovernedCode<number>('1 + 2', {})).toBe(3);
+    expect(auditChain.loadAll()).toContainEqual(
+      expect.objectContaining({
+        id: sandboxAudit.mock.results[0].value.id,
+        action: 'sandbox:substrate',
+        metadata: expect.objectContaining({ kind: 'child-process', enforcement: 'process' }),
+      })
+    );
   });
 
   it('OS-09 bounds catalog text, OS-10 isolates threads, and OS-11 validates bindings', () => {
@@ -461,17 +503,37 @@ describe('Cloudflare OS adoption control plane', () => {
         }
       )
     ).rejects.toThrow('Invalid input');
-    const invocation = await plane.invokeGadgetOperation(
-      'g1',
-      'send_message',
-      { message: 'hello' },
-      { missionId: 'mission-os-test', submittedBy: 'operator', tenantSlug: 'tenant-a' }
+    const sandboxCheckpoint = 'b'.repeat(40);
+    const context = {
+      missionId: 'mission-os-test',
+      submittedBy: 'operator',
+      tenantSlug: 'tenant-a',
+      sandboxCheckpoint,
+    };
+    const invoke = () =>
+      plane.invokeGadgetOperation('g1', 'send_message', { message: 'hello' }, context);
+    await expect(invoke()).rejects.toThrow(
+      'Sandbox checkpoint requires the matching mission scope'
     );
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: {
+        mission_id: context.missionId,
+        tenant_slug: context.tenantSlug,
+        tier: 'confidential',
+      },
+      policy: { purpose: 'coupled gadget effect' },
+    });
+    const invocation = await withScopeEnvelope(envelope, invoke);
     expect(invocation.effect).toBe('held');
     if (invocation.effect !== 'held') throw new Error('Expected held gadget operation');
     const held = plane.getHeldAction(invocation.heldActionId);
     expect(held?.op).toBe('gadget:g1:send_message');
+    expect(held?.sandboxCheckpoint).toBe(sandboxCheckpoint);
     plane.decideHeldAction(invocation.heldActionId, 'approved', approval(held!));
+    using checkpointValidation = vi
+      .spyOn(missionSandboxSettlement, 'assertCurrentMissionCheckpoint')
+      .mockImplementation(() => undefined);
     const applied = await plane.applyHeldAction(invocation.heldActionId);
     expect(applied.status).toBe('applied');
     expect(applied.result).toEqual({ accepted: 'hello' });

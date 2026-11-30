@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
 import * as path from 'node:path';
 import {
   credentialExecutionIdentity,
@@ -266,6 +267,12 @@ export function prepareClaudeBoundLaunch(args: readonly string[]): ClaudeBoundLa
   const kind = resolveClaudeBoundCredentialKind();
   if (!kind) return null;
   const workspace = openClaudeTenantWorkspace();
+  recordSandboxSubstrate({
+    kind: 'provider-home',
+    enforcement: 'cooperative',
+    mechanism: 'claude-tenant-home',
+    tenantSlug: credentialExecutionIdentity().tenantSlug,
+  });
   const launchId = randomUUID();
   const secret = boundClaudeSecret(kind);
   if (typeof secret === 'string' && secret.length > 8) launchRedactions.set(launchId, [secret]);
