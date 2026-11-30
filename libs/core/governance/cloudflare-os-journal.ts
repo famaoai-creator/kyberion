@@ -127,9 +127,10 @@ function textOf(record: Record<string, unknown>, ...keys: string[]): string | un
 export function controlPlaneNamespaceFor(
   kind: ControlPlaneCollection,
   record: Record<string, unknown>,
-  envelope?: ScopeEnvelope
+  /** `null` resolves from the record alone, ignoring the ambient envelope. */
+  envelope?: ScopeEnvelope | null
 ): ControlPlaneNamespace {
-  const activeEnvelope = envelope ?? currentScopeEnvelope();
+  const activeEnvelope = envelope === null ? undefined : (envelope ?? currentScopeEnvelope());
   const recordTenant = textOf(record, 'tenantSlug', 'tenant_slug');
   const envelopeTenant = activeEnvelope?.identity.tenant_slug;
   const recordTier = tierOf(record.tier, activeEnvelope?.identity.tier ?? 'confidential');

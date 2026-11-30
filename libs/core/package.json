@@ -2008,6 +2008,10 @@
       "types": "./dist/governance/pr-shadow.d.ts",
       "default": "./dist/governance/pr-shadow.js"
     },
+    "./governance/sandbox-enforcement": {
+      "types": "./dist/governance/sandbox-enforcement.d.ts",
+      "default": "./dist/governance/sandbox-enforcement.js"
+    },
     "./governance/work-effect-release-request": {
       "types": "./dist/governance/work-effect-release-request.d.ts",
       "default": "./dist/governance/work-effect-release-request.js"

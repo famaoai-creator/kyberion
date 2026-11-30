@@ -1,3 +1,4 @@
+import { auditChain } from '../governance/audit-chain.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -128,6 +129,7 @@ describe('codex-cli-query', () => {
         })
       )
     );
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     const result = await runCodexCliQuery({
       systemPrompt: 'sys',
       userPrompt: 'usr',
@@ -135,6 +137,20 @@ describe('codex-cli-query', () => {
       options: { bin: 'codex' },
     });
     expect(result).toEqual({ ok: true });
+    const entries = sandboxAudit.mock.results.map((result) => result.value);
+    expect(entries).toHaveLength(1);
+    for (const entry of entries) {
+      expect(auditChain.loadAll()).toContainEqual(
+        expect.objectContaining({
+          id: entry.id,
+          action: 'sandbox:substrate',
+          metadata: expect.objectContaining({
+            mechanism: 'codex-cli-sandbox-request',
+            enforcement: 'cooperative',
+          }),
+        })
+      );
+    }
     expect(mocks.spawnMock.mock.calls[0][1]).toContain('--json');
     expect(metrics.record).toHaveBeenCalledTimes(1);
     expect(vi.mocked(metrics.record).mock.calls[0][3]).toMatchObject({

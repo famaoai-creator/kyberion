@@ -2,6 +2,7 @@ import { aroundEach, beforeEach, afterEach, describe, expect, it, vi } from 'vit
 import { randomUUID } from 'node:crypto';
 import type { CredentialIdentity } from '@agent/core/foundation/credential-binding';
 import { resetOpPreflight } from '@agent/core/pipeline/op-preflight';
+import { mintScopeEnvelope, withScopeEnvelope } from '@agent/core/scope-envelope';
 import type { ExternalOperationAuthority } from '@agent/core/governance/external-operation';
 import {
   withExternalOperationPipelineRun,
@@ -170,6 +171,24 @@ describe('service shared external admission', () => {
       expect.objectContaining({ agentId: 'external-actuator', hasHuman: false })
     );
     expect(mocks.gate.mock.calls.every(([input]) => !input.charter)).toBe(true);
+  });
+
+  it('blocks a direct API destination before grant or approval consumption', async () => {
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: { tier: 'public', session_id: 'service-api-denial' },
+      policy: {
+        purpose: 'service egress test',
+        execution: { mode: 'read-only', networkAccess: false },
+      },
+    });
+    await expect(
+      withScopeEnvelope(envelope, () =>
+        handleAction({ ...action('repos/test/example/issues'), mode: 'API', method: 'POST' })
+      )
+    ).rejects.toThrow(/SANDBOX_NETWORK_DENIED.*api\.github\.com/);
+    expect(mocks.gate).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
   });
 
   it('forwards trusted tenant-bound charter authority', async () => {

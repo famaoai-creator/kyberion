@@ -612,6 +612,8 @@ Legacy or conceptual capability names are intentionally excluded here. If a comp
 | `setup_passkey_authenticator`  | browser                                                |
 | `while`                        | browser, code, file, modeling, network, system, wisdom |
 
+For governed service and network calls, the active Sandbox scope constrains network access before execution. Charter and approval checks still apply to operations that require them. See the [Sandbox model](knowledge/product/architecture/sandbox-model.md).
+
 ## Capability Boundaries
 
 Several use cases map to more than one actuator by name alone. This table is the tie-breaker (AC-06).

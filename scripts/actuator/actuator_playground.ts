@@ -33,6 +33,7 @@ import {
   type ActuatorOpDiscoveryOperation,
 } from '@agent/core/actuator/actuator-op-discovery';
 import { resolveScopeContext } from '@agent/core/scope-context';
+import { recordSandboxSubstrate } from '@agent/core/governance/sandbox-enforcement';
 import * as readline from 'node:readline';
 import chalk from 'chalk';
 import * as path from 'node:path';
@@ -896,6 +897,15 @@ export async function runPlayground(
     print(PLAYGROUND_USAGE);
     return { ok: true, mode: 'help' };
   }
+  // A playground run is a cooperative substrate — in-process governed call
+  // sites with authority narrowed by the active scope and, on protected
+  // tiers, the tenant-bound worker role. Observe the launch under the
+  // sandbox model; admission behavior is unchanged by this record.
+  recordSandboxSubstrate({
+    kind: 'in-process',
+    enforcement: 'cooperative',
+    mechanism: 'actuator-playground tenant-scoped scratch',
+  });
   const emit = (...values: unknown[]): void => values.forEach((value) => print(value));
   const log = (...values: unknown[]) => {
     if (!machineOutput && !options.quiet) emit(...values);

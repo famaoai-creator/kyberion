@@ -252,7 +252,7 @@ Distilled operational knowledge or reusable method stored in the knowledge tier,
 
 A declarative, per-mission-class process definition in the mission workflow catalog (`knowledge/product/governance/mission-workflow-catalog.json`): an ordered phase list where each phase may declare default tasks, entry/exit gates, and the pipeline that executes it. At mission creation (or via `mission_controller plan-tasks`), phases expand deterministically into `NEXT_TASKS.json` tasks and gate definitions, so the process (e.g. audience → story → content → design → review → production for presentation decks) is executable rather than a label. See MO-01.
 
-### Mission Process Registry (three layers)
+### Mission Process Registry
 
 The manifest at `knowledge/product/governance/mission-process-registry.json` declares the boundary between **Runtime (R)** definitions, **Verification (V)** golden/controlled-failure packs, and **Knowledge (K)** human-facing playbooks and lifecycle runbooks. R is consumed by runtime code, V executes R to detect drift, and K is retrieved for people/context packs without being parsed as executable workflow logic.
 
@@ -491,6 +491,10 @@ The phase where actual changes are made and validated.
 The cleanup and learning phase. A finished mission is _distilled_ into memory candidates, and approved candidates are _promoted_ into knowledge (see [Memory Candidate](#memory-candidate)).
 
 ## Architecture terms
+
+### Sandbox
+
+A principal-bound execution unit with an authority envelope, an execution substrate, and a governed promotion boundary. See the [Sandbox model](../knowledge/product/architecture/sandbox-model.md).
 
 ### Brain
 
@@ -940,6 +944,22 @@ The combined protection model around tier isolation, operational governance, and
 
 The requirement for explicit sovereign approval before riskier or architectural actions are taken.
 
+## Promotion
+
+_Promotion_ is a homonym — name the sense: [memory](#promotion-memory), [scratch](#promotion-scratch), or [pipeline](#promotion-pipeline).
+
+### Promotion (Memory)
+
+Turning an approved [Memory Candidate](#memory-candidate) into knowledge: _promote_ = candidate → knowledge (the record lands under `knowledge/` and the candidate receipt records `promoted_ref`). Capturing a candidate is not promotion: nominating a volatile face only enqueues a candidate (the face's sidecar records `promotion_candidate_id`; its legacy `status: promoted` value means "nominated"). _Distill_ = mission → candidate; _wisdom_ names only the `wisdom-actuator`.
+
+### Promotion (Scratch)
+
+Routing a file out of a scratch workspace into the governed artifact store via `withPromotedScratchFile`, under a minted same-tier [Scope Envelope](#scope-envelope) — a tenant-bound destination also needs the mission binding. A denied store write records a denied promotion; `discardScratchWorkspace` releases the workspace instead. → [Sandbox model](../knowledge/product/architecture/sandbox-model.md)
+
+### Promotion (Pipeline)
+
+`pipeline:promote` — advancing a validated ADF draft into a registered pipeline after the required trust approval and a verified engine run, as with the playground's `--emit-adf` → approval → promote path.
+
 ## Volatile Knowledge Layer
 
 ### Volatile Knowledge / Working Memory
@@ -965,10 +985,6 @@ Moving unfinished items (e.g. incomplete TODOs) from the current face to the nex
 ### Rollup
 
 Aggregating a lower-cadence face into a higher-cadence face at period-end (daily × 7 → weekly, weekly → distill candidate). Recorded in the sidecar as `rollup_to`.
-
-### Promotion (Memory)
-
-Turning an approved [Memory Candidate](#memory-candidate) into knowledge: _promote_ = candidate → knowledge (the record lands under `knowledge/` and the candidate receipt records `promoted_ref`). Capturing a candidate is not promotion: nominating a volatile face only enqueues a candidate (the face's sidecar records `promotion_candidate_id`; its legacy `status: promoted` value means "nominated"). _Distill_ = mission → candidate; _wisdom_ names only the `wisdom-actuator`.
 
 ### Memory Candidate
 

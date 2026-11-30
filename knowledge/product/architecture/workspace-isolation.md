@@ -280,5 +280,7 @@ directories under the roots are reported, never deleted.
 
 ## Related
 
+- [Sandbox model](./sandbox-model.md) describes how workspace ownership and lifetime fit into a governed execution.
+
 - [Multi-provider co-execution contract](../governance/multi-provider-coexecution-contract.md)
 - [Co-session coordination](./co-session-coordination.md)

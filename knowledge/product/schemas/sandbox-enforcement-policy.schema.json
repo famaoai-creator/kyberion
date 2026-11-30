@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "minimum"],
+  "definitions": {
+    "level": { "enum": ["cooperative", "process", "os", "remote"] }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "minimum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_shape", "risk"],
+      "properties": {
+        "execution_shape": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "direct_reply",
+              "actuator_action",
+              "browser_session",
+              "task_session",
+              "pipeline",
+              "mission",
+              "project_bootstrap"
+            ]
+          },
+          "required": [
+            "direct_reply",
+            "actuator_action",
+            "browser_session",
+            "task_session",
+            "pipeline",
+            "mission",
+            "project_bootstrap"
+          ],
+          "additionalProperties": { "$ref": "#/definitions/level" }
+        },
+        "risk": {
+          "type": "object",
+          "propertyNames": { "enum": ["low", "medium", "high", "critical"] },
+          "required": ["low", "medium", "high", "critical"],
+          "additionalProperties": { "$ref": "#/definitions/level" }
+        }
+      }
+    }
+  }
+}

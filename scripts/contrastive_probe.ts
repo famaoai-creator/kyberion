@@ -12,6 +12,7 @@ import {
   resumeRecursiveSession,
   runRecursiveSession,
 } from '@agent/core/harnessing/recursive-session';
+import type { RunOutcome } from '@agent/core/harnessing/probe-runner';
 import type { MetricSpec } from '@agent/core/harnessing/decision-axis';
 import { assertSafeRepositoryPath, loadJson } from '@agent/core/secure-io';
 import { loadSurfaceSpec } from '@agent/core/harnessing/surface-spec';
@@ -64,6 +65,19 @@ function parseSeed(raw: string): number {
     throw new ScriptExitError(2, `--seed expects a non-negative integer, got ${raw}`);
   }
   return n;
+}
+
+function sandboxSummary(outcomes: Array<RunOutcome | undefined>) {
+  const sandbox = outcomes
+    .filter((outcome): outcome is RunOutcome => Boolean(outcome?.sandbox_id))
+    .map(({ label, sandbox_id, sandbox_enforcement, delivered, exit_code }) => ({
+      label,
+      sandbox_id,
+      sandbox_enforcement,
+      delivered,
+      exit_code,
+    }));
+  return sandbox.length ? { sandbox } : {};
 }
 
 export const runContrastiveProbe = defineScript({
@@ -259,6 +273,7 @@ export const runContrastiveProbe = defineScript({
         },
         { fromReport: resumeReport, adopt: adoptLabel! }
       );
+      const lastRound = rec.rounds.at(-1);
       context.print(
         JSON.stringify(
           {
@@ -266,6 +281,7 @@ export const runContrastiveProbe = defineScript({
             halted_by: rec.halted_by,
             budget: rec.budget,
             adopted: rec.adopted_overlays,
+            ...sandboxSummary([lastRound?.base, ...(lastRound?.outcomes ?? [])]),
             resume: rec.resume ?? null,
           },
           null,
@@ -300,6 +316,7 @@ export const runContrastiveProbe = defineScript({
         runRoot,
         work_shape: args['work-shape']?.[0],
       });
+      const lastRound = rec.rounds.at(-1);
       context.print(
         JSON.stringify(
           {
@@ -307,6 +324,7 @@ export const runContrastiveProbe = defineScript({
             halted_by: rec.halted_by,
             budget: rec.budget,
             adopted: rec.adopted_overlays,
+            ...sandboxSummary([lastRound?.base, ...(lastRound?.outcomes ?? [])]),
           },
           null,
           2
@@ -340,7 +358,11 @@ export const runContrastiveProbe = defineScript({
     });
     context.print(
       JSON.stringify(
-        { decision: result.decision, selection: result.selection?.recommended_winner ?? null },
+        {
+          decision: result.decision,
+          selection: result.selection?.recommended_winner ?? null,
+          ...sandboxSummary([result.base, ...result.outcomes]),
+        },
         null,
         2
       )
