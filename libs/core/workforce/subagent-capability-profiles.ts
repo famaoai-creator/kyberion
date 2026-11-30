@@ -121,6 +121,31 @@ export const SUBAGENT_CAPABILITY_PROFILES: readonly SubagentCapabilityProfile[] 
       'You are a delegated planner sub-agent. Do not call any file, search, or execution tool — respond with reasoning and text only.',
     cliTools: [],
   },
+  {
+    name: 'analyst',
+    description:
+      'Read-only, offline advisory tier: sandboxed local reads and read-only commands, no writes, no network.',
+    whenToUse:
+      'The delegated task is advisory judgment or analysis that may inspect repository state through read-only commands — it must never write files or reach the network.',
+    allowedOps: [
+      'file:read',
+      'file:read_file',
+      'file:read_json',
+      'file:list',
+      'file:search',
+      'file:exists',
+      'file:stat',
+      'file:tail',
+      'wisdom:knowledge_search',
+      'wisdom:history_search',
+      'wisdom:query',
+      'wisdom:read_file',
+      'wisdom:glob_files',
+    ],
+    systemPromptPrefix:
+      'You are a delegated analyst sub-agent. You are read-only and offline: you may inspect files and run read-only local commands inside the provider sandbox, but you must never write files or access the network.',
+    cliTools: ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead'],
+  },
 ] as const;
 
 /**
@@ -204,8 +229,12 @@ export function resolveCapabilityProfileForTeamRole(teamRole: string): string {
  */
 const CAPABILITY_TIER_RANK: Readonly<Record<string, number>> = {
   planner: 0,
-  explorer: 1,
-  implementer: 2,
+  // Analyst sits between planner and explorer: it permits sandboxed local exec
+  // (broader than planner's no-exec) but no network ops (narrower than
+  // explorer's WebFetch/WebSearch + network:fetch).
+  analyst: 1,
+  explorer: 2,
+  implementer: 3,
 };
 
 /**

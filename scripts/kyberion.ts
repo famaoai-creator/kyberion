@@ -257,11 +257,19 @@ export function pnpmExecutable(platform: NodeJS.Platform = process.platform): st
  * must reach a streamed child like any `pnpm run` invocation; everything else
  * is dropped by the secure-io env allowlist.
  */
+// Operator diagnostic controls are not KYBERION_*-prefixed but are equally
+// operator intent: without them `LOG_LEVEL=debug pnpm kyberion …` reaches the
+// buffered/streamed child with the default info threshold and every adapter's
+// debug line silently dies (warns still pass, which hides the drop).
+const OPERATOR_DIAGNOSTIC_ENV = ['LOG_LEVEL', 'LOG_FORMAT'] as const;
+
 function kyberionConfigEnv(): Record<string, string> {
   return Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
-        entry[0].startsWith('KYBERION_') && entry[1] !== undefined
+        (entry[0].startsWith('KYBERION_') ||
+          (OPERATOR_DIAGNOSTIC_ENV as readonly string[]).includes(entry[0])) &&
+        entry[1] !== undefined
     )
   );
 }

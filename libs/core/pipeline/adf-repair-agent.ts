@@ -43,7 +43,11 @@ import { isBuiltinPipelineResource } from '../governance/trust-requiring-resourc
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { isRecord } from '../foundation/primitives.js';
 import type { ValidationResult } from '../types.js';
-import { assertAdvisoryBackendPermission } from '../provider/provider-permission-profiles.js';
+import {
+  ADVISORY_PERMISSION_PROFILES,
+  advisoryCandidateIdentifiers,
+  anyCandidateAdmitsAdvisoryProfile,
+} from '../provider/provider-permission-profiles.js';
 import { withMeasuredAdfRepair, type AssuredRepairResult } from './repair-assurance.js';
 
 export type AdfRepairResult = AssuredRepairResult;
@@ -425,14 +429,25 @@ async function attemptSubagentRepair(
   const { installReasoningBackends } = await import('../reasoning/reasoning-bootstrap.js');
   installReasoningBackends();
   const backend = getReasoningBackend();
+  // Strictest advisory tier some failover candidate can honestly serve — a
+  // planner-refused chain head (e.g. codex has no no-exec mode) must not kill
+  // the repair delegation; it falls through to the honest analyst grant.
+  const identifiers = advisoryCandidateIdentifiers(backend);
+  const profile = ADVISORY_PERMISSION_PROFILES.find(
+    (candidate) => !identifiers.length || anyCandidateAdmitsAdvisoryProfile(identifiers, candidate)
+  );
+  if (!profile) {
+    throw new Error(
+      `[ADVISORY_BACKEND_DENIED] no failover candidate can project any advisory profile: ${identifiers.join(', ')}`
+    );
+  }
   const advisoryOptions: ReasoningCallOptions = {
     ...options.delegationOptions,
-    profile: 'planner',
+    profile,
     capability_profile: 'planner',
     permission_mode: 'readonly',
     advisory: true,
   };
-  assertAdvisoryBackendPermission(backend.name, advisoryOptions);
   const errorSummary = parseError || validationErrors.join('; ');
   const originalContent = readTextFile(adfPath);
 

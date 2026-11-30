@@ -57,6 +57,107 @@ import {
 export type ProviderId =
   'claude' | 'codex' | 'agy' | 'grok' | 'gemini' | 'cursor' | 'opencode' | 'devin';
 
+/**
+ * Advisory permission tiers in strictest-first order. `planner` is the
+ * no-exec/no-read invariant; `analyst` is the honest weaker tier for CLI
+ * backends that cannot guarantee no-exec but can enforce read-only +
+ * no-network (verified: codex `--sandbox read-only` blocks writes and DNS
+ * egress for model-spawned commands). Callers try profiles in this order so
+ * the strictest tier any failover candidate can honestly serve wins.
+ */
+export const ADVISORY_PERMISSION_PROFILES = ['planner', 'analyst'] as const;
+export type AdvisoryPermissionProfile = (typeof ADVISORY_PERMISSION_PROFILES)[number];
+
+export function isAdvisoryPermissionProfile(name: unknown): name is AdvisoryPermissionProfile {
+  return name === 'planner' || name === 'analyst';
+}
+
+/** An advisory-permission refusal worth trying a weaker advisory tier for. */
+export function isAdvisoryDenialError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    error.message.includes('[ADVISORY_BACKEND_DENIED]') ||
+    /permission profile "(?:planner|analyst)" refused/i.test(error.message)
+  );
+}
+
+/**
+ * Governed adapter identifiers an advisory caller must evaluate, in the order
+ * a failover chain would try them. A failover backend exposes every candidate
+ * through `advisoryCandidateNames`; a plain backend contributes its own name;
+ * an unnamed injected port (explicit host / test seam) contributes nothing —
+ * nothing governed to check.
+ */
+export function advisoryCandidateIdentifiers(backend: {
+  name?: string;
+  advisoryCandidateNames?: () => string[];
+}): string[] {
+  const names = backend.advisoryCandidateNames?.();
+  if (names?.length) return names;
+  return backend.name ? [backend.name] : [];
+}
+
+/** Deduped union of {@link advisoryCandidateIdentifiers} across routed backends. */
+export function unionAdvisoryCandidateIdentifiers(
+  backends: readonly { name?: string; advisoryCandidateNames?: () => string[] }[]
+): string[] {
+  return [...new Set(backends.flatMap((backend) => advisoryCandidateIdentifiers(backend)))];
+}
+
+/**
+ * Whether at least one candidate identifier can honestly project `profile`.
+ * Evaluated per profile so the strictest advisory tier any candidate serves
+ * wins — a planner-refused primary never masks a planner-capable secondary.
+ *
+ * Unknown or non-CLI identifiers count as admitted (same lenient stance as
+ * {@link providerCanProjectProfile}: selection-time filtering must not drop
+ * a candidate over a registry gap — delegation-time adapter enforcement is
+ * authoritative anyway). Only an explicit governed cell (refused or missing)
+ * excludes a candidate here.
+ */
+export function anyCandidateAdmitsAdvisoryProfile(
+  identifiers: readonly string[],
+  profile: AdvisoryPermissionProfile
+): boolean {
+  return identifiers.some((identifier) => {
+    const descriptor = resolveCliProviderDescriptorOrNull(identifier);
+    if (!descriptor) return true;
+    try {
+      assertAdvisoryBackendPermission(identifier, { advisory: true, profile });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Backend-object variant of {@link assertAdvisoryBackendPermission}: evaluates
+ * every candidate the backend could serve (failover-aware) instead of only the
+ * exposed head name. Throws only when no candidate can honestly project the
+ * requested advisory tier — callers may then try a weaker advisory profile.
+ */
+export function assertAdvisoryBackendPermissionForBackend(
+  backend: { name?: string; advisoryCandidateNames?: () => string[] },
+  options?: { advisory?: boolean; profile?: string }
+): void {
+  if (!options?.advisory) return;
+  const identifiers = advisoryCandidateIdentifiers(backend);
+  if (!identifiers.length) return;
+  if (!isAdvisoryPermissionProfile(options.profile)) {
+    throw new Error(
+      `[ADVISORY_BACKEND_DENIED] advisory call requires an explicit advisory profile ` +
+        `(${ADVISORY_PERMISSION_PROFILES.join(' or ')}), got '${options.profile}'`
+    );
+  }
+  if (!anyCandidateAdmitsAdvisoryProfile(identifiers, options.profile)) {
+    throw new Error(
+      `[ADVISORY_BACKEND_DENIED] no failover candidate can project advisory profile ` +
+        `"${options.profile}": ${identifiers.join(', ')}`
+    );
+  }
+}
+
 /** Evaluate the ACTUAL serving adapter, including every failover candidate. */
 export function assertAdvisoryBackendPermission(
   identifier: string,
@@ -66,11 +167,17 @@ export function assertAdvisoryBackendPermission(
   const descriptor = resolveReasoningProviderDescriptor(identifier);
   if (!descriptor) throw new Error(`[ADVISORY_BACKEND_DENIED] unknown adapter '${identifier}'`);
   if (!descriptor.cli) return; // API adapters return text/tool requests; they do not execute tools.
-  const permission = resolveProviderPermissionArgs('planner', descriptor.provider as ProviderId);
+  if (!isAdvisoryPermissionProfile(options.profile))
+    throw new Error(
+      `[ADVISORY_BACKEND_DENIED] ${identifier} requires an explicit advisory profile ` +
+        `(${ADVISORY_PERMISSION_PROFILES.join(' or ')}), got '${options.profile}'`
+    );
+  const permission = resolveProviderPermissionArgs(
+    options.profile,
+    descriptor.provider as ProviderId
+  );
   if (permission.kind === 'refused')
     throw new Error(`[ADVISORY_BACKEND_DENIED] ${identifier}: ${permission.reason}`);
-  if (options.profile !== 'planner')
-    throw new Error(`[ADVISORY_BACKEND_DENIED] ${identifier} requires an explicit planner profile`);
 }
 
 export const PROVIDER_IDS: readonly ProviderId[] = [
@@ -113,10 +220,11 @@ export function resolveEffectiveProviderPermissionProfile(
   requireSandboxEnforcement(policy);
 
   if (policy.mode === 'read-only') {
-    // Planner is stricter than explorer and must remain planner. Otherwise
-    // force the read-only projection even when the caller omitted a profile
-    // or requested implementer.
-    return requested === 'planner' ? 'planner' : 'explorer';
+    // Planner and analyst are stricter than explorer and must keep their own
+    // projection. Otherwise force the read-only projection even when the
+    // caller omitted a profile or requested implementer.
+    if (requested === 'planner' || requested === 'analyst') return requested;
+    return 'explorer';
   }
   if (policy.mode === 'workspace-write') return requested ?? 'implementer';
   // `requireSandboxEnforcement` rejects danger-full-access above. Keep an
@@ -158,7 +266,7 @@ export function resolveReadOnlyProviderPermissionArgs(provider: ProviderId): rea
 }
 
 /** KD-05 tier names this module has a permission projection for. */
-export type ProviderPermissionProfileName = 'implementer' | 'explorer' | 'planner';
+export type ProviderPermissionProfileName = 'implementer' | 'explorer' | 'planner' | 'analyst';
 
 export interface ProviderPermissionGrant {
   readonly kind: 'ok';
@@ -202,7 +310,7 @@ export function loadProviderPermissionMatrix(): Readonly<
   const matrix: Record<
     ProviderPermissionProfileName,
     Partial<Record<string, ProviderPermissionResolution>>
-  > = { implementer: {}, explorer: {}, planner: {} };
+  > = { implementer: {}, explorer: {}, planner: {}, analyst: {} };
   for (const { provider, cli } of listCliReasoningProviderDescriptors()) {
     for (const [tier, projection] of Object.entries(cli.permission_profiles ?? {})) {
       const row = matrix[tier as ProviderPermissionProfileName];
