@@ -10,7 +10,7 @@ import {
   writeLinkedCardFrontmatter,
 } from '@agent/core/knowledge';
 import { pathResolver } from '@agent/core/path-resolver';
-import { safeMkdir, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
+import { loadJson, safeMkdir, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 
 const questions = [
   {
@@ -207,23 +207,9 @@ export async function measureKnowledgeCardSearch() {
 
 /** Compare the two existing retrieval paths on public product cards shipped with Kyberion. */
 export async function measurePublicProductCardSearch() {
-  const cases = [
-    {
-      phrase: '社内で使われている未登録の外部サービスを洗い出すには',
-      id: 'asset',
-      expected: 'public/procedures/system/external-asset-inventory.md',
-    },
-    {
-      phrase: '設計と試験の実施結果を検収用にまとめるには',
-      id: 'evidence',
-      expected: 'public/procedures/service/deliver-design-spec-and-test-pack.md',
-    },
-    {
-      phrase: '端末を切り替えても同じ画面の状態を引き継ぐには',
-      id: 'surface',
-      expected: 'public/procedures/system/cross-device-handoff-operations.md',
-    },
-  ];
+  const publicCardQuestions = loadJson<Array<{ phrase: string; id: string; expected: string }>>(
+    pathResolver.rootResolve('scripts/eval/domain-ontology/public-card-questions.json')
+  );
   return withExecutionContextAsync('knowledge_steward', async () => {
     const scope = { tiers: ['public' as const] };
     const options = { maxResults: 3, scopeContext: { tier: 'public' as const } };
@@ -233,7 +219,7 @@ export async function measurePublicProductCardSearch() {
       const index = sources.indexOf(expected);
       return index < 0 ? null : index + 1;
     };
-    const results = cases.map(({ phrase, id, expected }) => ({
+    const results = publicCardQuestions.map(({ phrase, id, expected }) => ({
       phrase,
       id,
       expected,
