@@ -67,6 +67,7 @@ import {
   type OntologyConceptDefinition,
   type OntologyRelationDefinition,
   subjectKey,
+  ontologyInstant,
 } from './domain-ontology.js';
 
 const slug = z
@@ -89,7 +90,8 @@ const target = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('record'), concept: ref, recordRef: text }),
 ]);
 const predicate = z.strictObject({ kind: z.literal('tenant'), id: tenantKey });
-const query = z.strictObject({ subject: target, predicate });
+const instant = z.iso.datetime().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u);
+const query = z.strictObject({ subject: target, predicate, as_of: instant.optional() });
 const answer = z.strictObject({ object: target, sourceRef: text, revision: text });
 
 const language = z
@@ -135,6 +137,8 @@ const bundle = z.strictObject({
         subject: target,
         predicate,
         object: target,
+        valid_from: instant.optional(),
+        valid_to: instant.optional(),
         evidenceId: text,
         evidenceRevision: text,
         evidenceSourceRef: text,
@@ -175,6 +179,8 @@ export interface OntologyCandidateBundle {
     subject: OntologySubject;
     predicate: Extract<ConceptRef, { kind: 'tenant' }>;
     object: OntologySubject;
+    valid_from?: string;
+    valid_to?: string;
     evidenceId: string;
     evidenceRevision: string;
     evidenceSourceRef: string;
@@ -249,6 +255,12 @@ export function validateOntologyCandidate(scope: ContextSecurityScope, input: un
       throw new Error('[ONTOLOGY_DUPLICATE] Duplicate candidate entry ID');
   }
   for (const assertion of draft.assertions) {
+    const { valid_from, valid_to } = assertion;
+    const start = valid_from === undefined ? -Infinity : ontologyInstant(valid_from);
+    const end = valid_to === undefined ? Infinity : ontologyInstant(valid_to);
+    if (end <= ontologyInstant('0000-01-01T00:00:00Z'))
+      throw new Error('[ONTOLOGY_TIME] Validity window must include a supported instant');
+    if (!(start < end)) throw new Error('[ONTOLOGY_TIME] Expected valid_from before valid_to');
     assertLocal(assertion.subject.concept);
     assertLocal(assertion.predicate);
     assertLocal(assertion.object.concept);
@@ -411,9 +423,13 @@ export function evaluateOntologyCandidate(
       )
     )
       report('relation domain or range mismatch');
-    const subjects = new Map<string, OntologySubject>();
+    const checks = new Map<string, CompetencyQuery>();
     for (const query of [
-      ...assertions,
+      ...assertions.map(({ subject, predicate, valid_from, valid_to }) => ({
+        subject,
+        predicate,
+        as_of: valid_from ?? (valid_to ? '0000-01-01T00:00:00Z' : undefined),
+      })),
       ...draft.questions.map(({ query }) => query),
       ...draft.shapes.map(({ query }) => query),
     ]) {
@@ -421,10 +437,10 @@ export function evaluateOntologyCandidate(
         query.predicate.id === relation.id &&
         isDeepStrictEqual(query.subject.concept, relation.domain)
       )
-        subjects.set(subjectKey(query.subject), query.subject);
+        checks.set(JSON.stringify([subjectKey(query.subject), query.as_of]), query);
     }
-    for (const subject of subjects.values()) {
-      const matches = graph.answer({ subject, predicate });
+    for (const query of checks.values()) {
+      const matches = graph.answer(query);
       const count = new Set(matches.map(({ object }) => subjectKey(object))).size;
       const min = relation.cardinality.startsWith('0') ? 0 : 1;
       const max = relation.cardinality.endsWith('n') ? null : 1;

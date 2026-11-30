@@ -47,6 +47,8 @@ type OntologyEntry =
       subject: OntologySubject;
       predicate: ConceptRef;
       object: OntologySubject;
+      valid_from?: string;
+      valid_to?: string;
       evidenceId: string;
       evidenceRevision: string;
       evidenceSourceRef: string;
@@ -57,6 +59,7 @@ export type OntologyFragment = GovernedContextFragment<OntologyEntry>;
 export interface CompetencyQuery {
   subject: OntologySubject;
   predicate: ConceptRef;
+  as_of?: string;
 }
 
 export interface CompetencyAnswer {
@@ -72,6 +75,14 @@ export interface OntologyRelationStep extends CompetencyAnswer {
 export interface OntologyNeighborhoodHit {
   object: OntologySubject;
   path: OntologyRelationStep[];
+}
+
+/** Parse UTC ISO timestamps without accepting normalized invalid dates. */
+export function ontologyInstant(value: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u.test(value)) return NaN;
+  const millis = Date.parse(value);
+  const canonical = value.includes('.') ? value : value.replace(/Z$/u, '.000Z');
+  return Number.isFinite(millis) && new Date(millis).toISOString() === canonical ? millis : NaN;
 }
 
 /** Build a read-only projection from fragments supplied by trusted record owners. */
@@ -145,6 +156,7 @@ export function openDomainOntology(
     );
   }
 
+  const openedAt = Date.now();
   const assertions = [...indexed.values()].flatMap(({ fragment_id, content }) => {
     if (
       content.kind !== 'assertion' ||
@@ -169,8 +181,20 @@ export function openDomainOntology(
       evidence.content.revision !== content.evidenceRevision
     )
       return [];
-    return [{ fragmentId: fragment_id, assertion: content, sourceRef: evidence.source_ref }];
+    const start =
+      content.valid_from === undefined ? -Infinity : ontologyInstant(content.valid_from);
+    const end = content.valid_to === undefined ? Infinity : ontologyInstant(content.valid_to);
+    if (!(start < end)) return [];
+    return [
+      { fragmentId: fragment_id, assertion: content, sourceRef: evidence.source_ref, start, end },
+    ];
   });
+
+  const asOf = (value: string | undefined) => {
+    const instant = value === undefined ? openedAt : ontologyInstant(value);
+    if (!Number.isFinite(instant)) throw new Error('[ONTOLOGY_TIME] Expected a UTC ISO timestamp');
+    return instant;
+  };
 
   return {
     resolveConcept,
@@ -197,7 +221,11 @@ export function openDomainOntology(
     },
     neighborhood(
       subject: OntologySubject,
-      { maxDepth = 2, limit = 25 }: { maxDepth?: number; limit?: number } = {}
+      {
+        maxDepth = 2,
+        limit = 25,
+        as_of,
+      }: { maxDepth?: number; limit?: number; as_of?: string } = {}
     ): OntologyNeighborhoodHit[] {
       if (
         !Number.isInteger(maxDepth) ||
@@ -209,9 +237,13 @@ export function openDomainOntology(
       )
         throw new Error('[ONTOLOGY_NEIGHBORHOOD] Expected depth 1–4 and limit 1–100');
 
+      const instant = asOf(as_of);
       const outgoing = new Map<string, OntologyRelationStep[]>();
       const ordered = assertions
-        .filter(({ assertion }) => assertion.state === 'ratified')
+        .filter(
+          ({ assertion, start, end }) =>
+            assertion.state === 'ratified' && start <= instant && instant < end
+        )
         .sort((a, b) => (a.fragmentId < b.fragmentId ? -1 : a.fragmentId > b.fragmentId ? 1 : 0));
       for (const { assertion, sourceRef } of ordered) {
         const key = subjectKey(assertion.subject);
@@ -241,9 +273,12 @@ export function openDomainOntology(
       return structuredClone(queue.slice(1));
     },
     answer(query: CompetencyQuery): CompetencyAnswer[] {
+      const instant = asOf(query.as_of);
       return assertions
         .filter(
-          ({ assertion }) =>
+          ({ assertion, start, end }) =>
+            start <= instant &&
+            instant < end &&
             sameSubject(assertion.subject, query.subject) &&
             sameConcept(assertion.predicate, query.predicate)
         )

@@ -85,7 +85,7 @@ relation_type:
 assertion:                                        関係 1 本
   subject / object: { kind: concept | record, concept_ref, record_ref? }
   predicate:       relation_type id
-  valid_from / valid_to                           任意。時間で変わる事実のため
+  valid_from / valid_to                           任意の UTC ISO 日時。開始を含み終了を含まない
   provenance:    上と同じ形
 
 shape:                                            制約
@@ -93,7 +93,7 @@ shape:                                            制約
   rules:         [{ path: relation_type id, min, max, datatype }] # datatype: concept | record
 
 competency_question:
-  id, question, structured_query, fixture_revision
+  id, question, structured_query, fixture_revision  # 問い合わせに as_of を指定可能
   expected: [{ answer_id, source_ref, source_revision }] # [] は該当なしまたは保留
   covers: [concept / relation_type id]
 ```
@@ -156,7 +156,7 @@ relations:
 
 [ADR と再現手順](../../../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md)に、共通概念参照・可視性・履歴・出典の契約を記録した。現行 Ledger を使った Decision と、現行契約の合成 Approval で 12/12、発注の合成データで 8/8 の CQ が期待どおり。権限外の断片を追加しても各ケースで結果は同じだった。Decision・Approval の出典を求める 7 問では、現行検索の先頭出典は 6/7 一致した。構造化照会の結果と文書順位は別の指標として扱う。
 
-ON-01〜03 と ON-06 のうち、候補 JSON の厳格な検証、認可済みスコープ内での手入力候補の試算、CQ の完全一致と未使用語彙の報告、関係の最小・最大多重度と型の診断を実装した。JSON Schema は検証と同じ定義から出力できる。候補は認可済みの作業スコープ内で不変の版として保存・再読込できる。shape の任意の `datatype` では端点の種類（`concept` / `record`）を検証する。 `relation_types` を宣言すると、始点と終点の概念を検証し、候補のアサーション・CQ・shape が参照する始点ごとに異なる終点の数を数える。逆関係の定義は始点と終点が逆であることを検証する。逆向きの事実を登録する場合も出典を持つアサーションが必要になる。承認済みの版は、承認者の現行権限と出典を再検証して作業範囲内に保存し、承認記録に使用済みの効果を記録する。
+ON-01〜03 と ON-06 のうち、候補 JSON の厳格な検証、認可済みスコープ内での手入力候補の試算、CQ の完全一致と未使用語彙の報告、関係の最小・最大多重度と型の診断を実装した。JSON Schema は検証と同じ定義から出力できる。候補は認可済みの作業スコープ内で不変の版として保存・再読込できる。shape の任意の `datatype` では端点の種類（`concept` / `record`）を検証する。 `relation_types` を宣言すると、始点と終点の概念を検証し、候補のアサーション・CQ・shape が参照する始点ごとに異なる終点の数を数える。逆関係の定義は始点と終点が逆であることを検証する。逆向きの事実を登録する場合も出典を持つアサーションが必要になる。日時のある事実は、問い合わせと近傍探索の `as_of` 時点で有効なものを返す。省略時はグラフを開いた時点を使う。承認済みの版は、承認者の現行権限と出典を再検証して作業範囲内に保存し、承認記録に使用済みの効果を記録する。
 
 ### 候補抽出の接続
 

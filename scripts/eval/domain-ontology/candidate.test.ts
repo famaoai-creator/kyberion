@@ -111,6 +111,40 @@ describe('ontology candidate preview', () => {
     expect(invalid.unresolvedAssertions).toHaveLength(1);
   });
 
+  it('uses inclusive starts and exclusive ends in candidate and ratified queries', () => {
+    const draft = structuredClone(candidateBundle);
+    const [edge] = draft.assertions;
+    const question = draft.questions[1];
+    edge.valid_from = '2026-11-01T00:00:00Z';
+    edge.valid_to = '2026-12-01T00:00:00Z';
+    question.query.as_of = edge.valid_from;
+    expect(evaluateProcurementCandidate(draft).questions[1].passed).toBe(true);
+    expect(evaluateProcurementCandidate(draft).unresolvedAssertions).toEqual([]);
+
+    const { id, ...content } = edge;
+    const graph = openDomainOntology(pilotScope, [
+      ...pilotFragments,
+      {
+        fragment_id: id,
+        source_ref: 'fixture:' + id,
+        tenant_slug: draft.tenant,
+        source_tier: 'confidential',
+        content: { ...content, kind: 'assertion', state: 'ratified' },
+      },
+    ]);
+    expect(graph.answer(question.query)).toHaveLength(1);
+    expect(graph.neighborhood(edge.subject, { as_of: edge.valid_from })).toHaveLength(1);
+    question.query.as_of = edge.valid_to;
+    expect(graph.answer(question.query)).toEqual([]);
+    expect(graph.neighborhood(edge.subject, { as_of: edge.valid_to })).toEqual([]);
+    expect(evaluateProcurementCandidate(draft).questions[1].answerCount).toBe(0);
+    expect(() => graph.answer({ ...question.query, as_of: '2026-02-30T00:00:00Z' })).toThrow(
+      '[ONTOLOGY_TIME]'
+    );
+    edge.valid_from = edge.valid_to;
+    expect(() => evaluateProcurementCandidate(draft)).toThrow('[ONTOLOGY_TIME]');
+  });
+
   it('does not change preview results when inaccessible records are added', () => {
     expect(
       evaluateOntologyCandidate(pilotScope, candidateBundle, [
