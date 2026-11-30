@@ -11481,9 +11481,9 @@
         "qps-ploc": "⟦Ŀïşŧ řėşïḓėñŧ-ȧɠėñŧ (ḓőŧ) ƈħȧřŧėřş ȧñḓ ŧħėïř şŧȧŧůş ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
       },
       "cli_cmd_script_dot_status": {
-        "en": "Show wake/heartbeat/token status for dot charters",
-        "ja": "dot の wake・ハートビート・トークン使用状況を表示",
-        "qps-ploc": "⟦Şħőẇ ẇȧķė/ħėȧřŧƀėȧŧ/ŧőķėñ şŧȧŧůş ƒőř ḓőŧ ƈħȧřŧėřş ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+        "en": "Show wake/circuit/heartbeat/token status for dot charters",
+        "ja": "dot の wake・回路・ハートビート・トークン使用状況を表示",
+        "qps-ploc": "⟦Şħőẇ ẇȧķė/ƈïřƈůïŧ/ħėȧřŧƀėȧŧ/ŧőķėñ şŧȧŧůş ƒőř ḓőŧ ƈħȧřŧėřş ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
       },
       "cli_cmd_script_dot_validate": {
         "en": "Validate dot charters against schema and the activation gate",

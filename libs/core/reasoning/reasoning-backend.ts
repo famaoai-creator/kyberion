@@ -51,7 +51,11 @@ import {
   assertReasoningEgressAllowed,
   assertReasoningEgressAllowedAtEndpoint,
 } from './reasoning-egress-scope.js';
-import { classifyReasoningFailure, reasoningFailureMessage } from './reasoning-failure-taxonomy.js';
+import {
+  buildFailoverExhaustedError,
+  classifyReasoningFailure,
+  reasoningFailureMessage,
+} from './reasoning-failure-taxonomy.js';
 import { appendReasoningFailoverEvent, markReasoningFailover } from './reasoning-failover.js';
 import {
   candidateLabel,
@@ -136,7 +140,11 @@ import {
   type ReasoningLiveCapabilities,
 } from './reasoning-live-capabilities.js';
 export * from './reasoning-live-capabilities.js';
-import { assertAdvisoryBackendPermission } from '../provider/provider-permission-profiles.js';
+import {
+  assertAdvisoryBackendPermission,
+  assertAdvisoryBackendPermissionForBackend,
+  unionAdvisoryCandidateIdentifiers,
+} from '../provider/provider-permission-profiles.js';
 
 /**
  * Exact model ids belong to the provider that resolved the primary route.
@@ -419,6 +427,15 @@ export class FailoverReasoningBackend implements ReasoningBackend {
     return matches[0] || peers[0] || null;
   }
 
+  /**
+   * Every candidate's governed adapter identifier in try order, so advisory
+   * callers can evaluate the permission contract per candidate instead of
+   * trusting the chain head's name alone.
+   */
+  advisoryCandidateNames(): string[] {
+    return unionAdvisoryCandidateIdentifiers(this.candidates.map((c) => c.backend));
+  }
+
   /** Expose the primary provider's native subagent surface to the dispatcher. */
   getNativeSubagentAdopter(): NativeSubagentAdopter | null {
     return this.candidates[0]?.backend.getNativeSubagentAdopter?.() ?? null;
@@ -493,6 +510,7 @@ export class FailoverReasoningBackend implements ReasoningBackend {
     }
     const skippedProviders = new Set(listDemotedProviders());
     const errors: string[] = [];
+    let stoppedAtLabel: string | undefined;
 
     for (const candidate of this.candidates.slice(0, this.failoverPolicy.max_attempts)) {
       const provider = normalizeProviderName(candidate.provider);
@@ -511,7 +529,10 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       );
       if (attempt.ok === false) {
         errors.push(`${label}: ${attempt.message}`);
-        if (attempt.stop) break;
+        if (attempt.stop) {
+          stoppedAtLabel = label;
+          break;
+        }
         continue;
       }
       if (this.candidates[0])
@@ -523,9 +544,7 @@ export class FailoverReasoningBackend implements ReasoningBackend {
       return attempt.result;
     }
 
-    throw new Error(
-      `[reasoning-backend:failover] ${operation} failed across ${errors.length} candidate(s): ${errors.join(' | ')}`
-    );
+    throw buildFailoverExhaustedError(operation, errors, stoppedAtLabel);
   }
 
   /**
@@ -1122,6 +1141,20 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
     return { tools: Boolean(backend.generateWithTools), candidates: [backend.name] };
   }
 
+  /**
+   * Union of every routed sub-backend's governed identifiers. Advisory tier
+   * checks must over-admit rather than skip a profile some routed chain could
+   * serve — the per-candidate adapter check inside delegation remains
+   * authoritative.
+   */
+  advisoryCandidateNames(): string[] {
+    return unionAdvisoryCandidateIdentifiers([
+      this.defaultBackend,
+      ...this.roleBackends.values(),
+      ...this.profileBackends.values(),
+    ]);
+  }
+
   getRuntimeInstructions(options?: ReasoningCallOptions): string[] {
     return this.pick(options).getRuntimeInstructions?.(options) || [];
   }
@@ -1181,14 +1214,17 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
   }
   delegateTask(instruction: string, context?: string, options?: ReasoningCallOptions) {
     const backend = this.pick(options);
-    assertAdvisoryBackendPermission(backend.name, options);
+    // Failover-aware: evaluate every candidate the picked backend could serve,
+    // not just the chain head's name — a planner-refused head must not mask a
+    // planner-capable secondary.
+    assertAdvisoryBackendPermissionForBackend(backend, options);
     return dg.withDelegationIdempotency(instruction, context, options, () =>
       backend.delegateTask(instruction, context, options)
     );
   }
   delegateTaskHandle(instruction: string, context?: string, options?: ReasoningCallOptions) {
     const backend = this.pick(options);
-    assertAdvisoryBackendPermission(backend.name, options);
+    assertAdvisoryBackendPermissionForBackend(backend, options);
     return backend.delegateTaskHandle
       ? backend.delegateTaskHandle(instruction, context, options)
       : createDelegationHandle({

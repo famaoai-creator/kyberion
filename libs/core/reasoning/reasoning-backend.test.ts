@@ -631,6 +631,69 @@ describe('reasoning-backend', () => {
     expect(calls).toEqual(['primary', 'primary', 'primary', 'fallback']);
   });
 
+  it('echoes the first failure at the tail so tail-truncated views keep the root cause', async () => {
+    const backend = buildFailoverReasoningBackend([
+      {
+        label: 'first-candidate',
+        provider: 'codex',
+        backend: {
+          ...stubReasoningBackend,
+          prompt: async () => {
+            throw new Error('ROOT_CAUSE_MARKER: sandbox write denied');
+          },
+        },
+      },
+      {
+        label: 'last-candidate',
+        provider: 'gemini',
+        backend: {
+          ...stubReasoningBackend,
+          prompt: async () => {
+            throw new Error('authentication failed: no permission cell');
+          },
+        },
+      },
+    ]);
+    const error = await backend.prompt('hello').catch((e: unknown) => e as Error);
+    expect(error.message).toContain('first: first-candidate:');
+    expect(error.message).toContain('ROOT_CAUSE_MARKER');
+    expect(error.message.lastIndexOf('first:')).toBeGreaterThan(
+      error.message.lastIndexOf('no permission cell')
+    );
+  });
+
+  it('annotates when a stopped candidate left remaining candidates unattempted', async () => {
+    const calls: string[] = [];
+    const backend = buildFailoverReasoningBackend([
+      {
+        label: 'stopper',
+        provider: 'codex',
+        backend: {
+          ...stubReasoningBackend,
+          prompt: async () => {
+            calls.push('stopper');
+            throw new Error('denied by tenant policy');
+          },
+        },
+      },
+      {
+        label: 'never-tried',
+        provider: 'gemini',
+        backend: {
+          ...stubReasoningBackend,
+          prompt: async () => {
+            calls.push('never-tried');
+            throw new Error('should not run');
+          },
+        },
+      },
+    ]);
+    const error = await backend.prompt('hello').catch((e: unknown) => e as Error);
+    expect(error.message).toContain('stopped at stopper');
+    expect(error.message).toContain('further candidates not attempted');
+    expect(calls).toEqual(['stopper']);
+  });
+
   it('fails over after a provider-local authentication failure', async () => {
     const calls: string[] = [];
     const backend = buildFailoverReasoningBackend([

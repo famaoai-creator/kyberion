@@ -22,7 +22,12 @@ import {
 import type { ReasoningBackend } from '../reasoning/reasoning-backend-contracts.js';
 import { isReasoningRole } from '../reasoning/reasoning-route-resolver.js';
 import type { DotCharter } from './dot-charter.js';
-import { assertAdvisoryBackendPermission } from '../provider/provider-permission-profiles.js';
+import {
+  ADVISORY_PERMISSION_PROFILES,
+  advisoryCandidateIdentifiers,
+  anyCandidateAdmitsAdvisoryProfile,
+  isAdvisoryDenialError,
+} from '../provider/provider-permission-profiles.js';
 import { resolveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
 
 export type DotWakeBackend = Pick<
@@ -113,50 +118,67 @@ export async function runDelegatedWake(
   signal?: AbortSignal
 ): Promise<string> {
   signal?.throwIfAborted();
-  // Route on the same reasoning role resolveDotWakeBackend checked for a live
-  // candidate (dotReasoningRole), so the call cannot fall to a different chain.
-  const options = {
-    advisory: true,
-    profile: 'planner',
-    role: dotReasoningRole(charter),
-  } as const;
-  // Unnamed injected ports are explicit hosts/test seams. Every production
-  // backend has a governed identity, rechecked per candidate by failover.
-  if (backend.name) assertAdvisoryBackendPermission(backend.name, options);
-  return withSandboxPolicy(
-    resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
-    async () => {
-      signal?.throwIfAborted();
-      const handle = backend.delegateTaskHandle?.(prompt, undefined, options);
-      const controller = new AbortController();
-      const abort = (reason: Error) => {
-        controller.abort(reason);
-        if (handle) void handle.cancel(reason.message).catch(() => {});
-      };
-      const onAbort = () => abort(
-        signal?.reason instanceof Error ? signal.reason : new Error('delegated wake cancelled')
+  const role = dotReasoningRole(charter);
+  const identifiers = advisoryCandidateIdentifiers(backend);
+  const deadline = Date.now() + timeoutMs;
+  const budgetError = () => new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`);
+  let lastError: unknown;
+  // Keep the upstream advisory fallback, bounded by one deadline and the caller's lease.
+  for (const profile of ADVISORY_PERMISSION_PROFILES) {
+    signal?.throwIfAborted();
+    if (identifiers.length && !anyCandidateAdmitsAdvisoryProfile(identifiers, profile)) {
+      lastError = new Error(
+        `[ADVISORY_BACKEND_DENIED] no failover candidate can project advisory profile "${profile}": ${identifiers.join(', ')}`
       );
-      const interrupted = new Promise<never>((_resolve, reject) => {
-        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
-      });
-      const timer = setTimeout(
-        () => abort(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
-        timeoutMs
-      );
-      timer.unref?.();
-      try {
-        signal?.addEventListener('abort', onAbort, { once: true });
-        if (signal?.aborted) onAbort();
-        return await Promise.race([
-          interrupted,
-          handle?.join() ?? (controller.signal.aborted
-            ? interrupted
-            : backend.delegateTask(prompt, undefined, { ...options, signal: controller.signal })),
-        ]);
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-      }
+      continue;
     }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw budgetError();
+    try {
+      return await withSandboxPolicy(
+        resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
+        async () => {
+          signal?.throwIfAborted();
+          const controller = new AbortController();
+          const options = { advisory: true, profile, role, signal: controller.signal } as const;
+          const handle = backend.delegateTaskHandle?.(prompt, undefined, options);
+          const abort = (reason: Error) => {
+            controller.abort(reason);
+            if (handle) void handle.cancel(reason.message).catch(() => {});
+          };
+          const onAbort = () => abort(
+            signal?.reason instanceof Error ? signal.reason : new Error('delegated wake cancelled')
+          );
+          const interrupted = new Promise<never>((_resolve, reject) => {
+            controller.signal.addEventListener(
+              'abort', () => reject(controller.signal.reason), { once: true }
+            );
+          });
+          const timer = setTimeout(() => abort(budgetError()), remaining);
+          timer.unref?.();
+          try {
+            signal?.addEventListener('abort', onAbort, { once: true });
+            if (signal?.aborted) onAbort();
+            return await Promise.race([
+              interrupted,
+              handle?.join() ?? (controller.signal.aborted
+                ? interrupted
+                : backend.delegateTask(prompt, undefined, options)),
+            ]);
+          } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
+          }
+        }
+      );
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!isAdvisoryDenialError(error)) throw error;
+      lastError = error;
+    }
+  }
+  throw (
+    lastError ??
+    new Error('[ADVISORY_BACKEND_DENIED] no advisory permission profile could be attempted')
   );
 }

@@ -465,7 +465,7 @@ describe('buildDotExecutorPorts', () => {
   it('requests advisory + planner behavior on delegateTask and delegateTaskHandle', async () => {
     const delegateTask = vi.fn(async () => 'ok');
     await delegateDotText({ ...textBackend, delegateTask }, 'p', 5_000);
-    expect(DOT_EXECUTOR_DELEGATE_OPTIONS).toEqual({ advisory: true, profile: 'planner' });
+    expect(DOT_EXECUTOR_DELEGATE_OPTIONS).toEqual({ advisory: true });
     expect(delegateTask).toHaveBeenCalledWith(
       'p',
       undefined,
@@ -481,10 +481,24 @@ describe('buildDotExecutorPorts', () => {
     );
   });
 
-  it('refuses a native provider without planner enforcement before invocation', async () => {
-    const delegateTask = vi.fn(async () => 'must not execute');
+  it('falls back to the analyst tier for a planner-refused provider (codex)', async () => {
+    const delegateTask = vi.fn(async () => 'ok under analyst');
     await expect(
       delegateDotText({ ...textBackend, name: 'codex-cli', delegateTask }, 'p', 5000)
+    ).resolves.toBe('ok under analyst');
+    expect(delegateTask).toHaveBeenCalledWith(
+      'p',
+      undefined,
+      expect.objectContaining({ advisory: true, profile: 'analyst' })
+    );
+    // planner was never invoked — codex honestly cannot project no-exec.
+    expect(delegateTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a provider with no advisory projection at all before invocation', async () => {
+    const delegateTask = vi.fn(async () => 'must not execute');
+    await expect(
+      delegateDotText({ ...textBackend, name: 'agy', delegateTask }, 'p', 5000)
     ).rejects.toThrow('ADVISORY_BACKEND_DENIED');
     expect(delegateTask).not.toHaveBeenCalled();
   });

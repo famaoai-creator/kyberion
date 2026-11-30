@@ -495,7 +495,7 @@ for the state of a specific resource.
 - `email deliver --dry-run` shows the requested reply mode and inputs without resolving the account or recipients. Live sending still requires approval.
 - After an interrupted `pipeline accept`, add `--status` to inspect the binding and approval receipt. If it reports `receipt_pending`, retry with the same inputs and approval ID, omitting `--status`. The matching binding is reused and its approval receipt is recorded.
 - To continue a suspended run after its approval is settled, use `pnpm pipeline --resume RUN_ID` from the original authorized scope. Keep that scope even when the approved payload has a lower tier. Standalone library runs with a source-bound approval step can resume from their protected journal when they recorded a continuation snapshot. Older runs without a snapshot and runs with caller-supplied context require explicit recovery.
-- Use `dot status <id> --json` to copy `transition_expectations` into an activate, pause, or retire call. They require the reviewed status and scope to match at apply time.
+- Use `dot status <id> --json` to copy `transition_expectations` into an activate, pause, or retire call. They require the reviewed status and scope to match at apply time. The same view shows the wake circuit (open, consecutive failures, reopen time) when a charter's wakes are paused by repeated failures.
 - Use `grants revoke <id> --dry-run` to inspect the grant and its scope. Apply with `--reason <text>`.
 
 - `pnpm onboarding nhi-session revoke` reports the released admission identifiers. It leaves process status unchecked.

@@ -129,7 +129,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion dot list`                     |                                   | List resident-agent (dot) charters and their status                                                                |
 | `pnpm kyberion dot memory`                   |                                   | Show a resident dot's working memory (notes, open items, hypotheses)                                               |
 | `pnpm kyberion dot outcomes`                 |                                   | Show the recorded outcome evaluations of a resident dot's actions                                                  |
-| `pnpm kyberion dot status`                   |                                   | Show wake/heartbeat/token status for dot charters — **[readiness]**                                                |
+| `pnpm kyberion dot status`                   |                                   | Show wake/circuit/heartbeat/token status for dot charters — **[readiness]**                                        |
 | `pnpm kyberion dot validate`                 |                                   | Validate dot charters against schema and the activation gate                                                       |
 | `pnpm kyberion dot work`                     |                                   | Show recent delegated-work results executed for a resident dot                                                     |
 | `pnpm kyberion egress report`                | `pnpm egress:report`              | Report egress warnings                                                                                             |

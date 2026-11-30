@@ -531,6 +531,13 @@ export interface ReasoningBackend {
   resetSession?(): Promise<void> | void;
   /** Optional adopter for a provider-native subagent surface. */
   getNativeSubagentAdopter?(): NativeSubagentAdopter | null;
+  /**
+   * Governed adapter identifiers of every candidate that could serve a call,
+   * in try order — failover chains list all candidates; single adapters omit
+   * it (callers fall back to `name`). Advisory callers evaluate the tier
+   * contract per identifier rather than trusting the chain head.
+   */
+  advisoryCandidateNames?(): string[];
   /** Whether this backend requires the native adopter when delegation is requested. */
   requiresNativeSubagent?(): boolean;
   /** Start an id-addressable delegation that can be joined or cancelled. */

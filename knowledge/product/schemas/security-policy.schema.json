@@ -106,11 +106,13 @@
             "additionalProperties": false,
             "properties": {
               "path": { "type": "string", "minLength": 1 },
+              "pattern": { "type": "string", "minLength": 1 },
               "kind": { "const": "append_only_jsonl" },
               "id_field": { "type": "string", "minLength": 1 },
               "refusal_prefix": { "type": "string", "minLength": 1 }
             },
-            "required": ["path", "kind", "id_field"]
+            "required": ["kind", "id_field"],
+            "anyOf": [{ "required": ["path"] }, { "required": ["pattern"] }]
           },
           "minItems": 1
         },

@@ -12,6 +12,8 @@ export interface GovernanceControlSummary {
   policy_engine_declared: number;
   anomaly_agents: Array<{ agentId: string; anomalies: string[] }>;
   pending_approvals: number;
+  /** Days since the oldest still-pending request; 0 when nothing is pending. */
+  oldest_pending_approval_days: number;
   approval_rules: number;
   shell_allow_rules: number;
   shell_deny_rules: number;
@@ -23,7 +25,13 @@ export function getGovernanceControlSummary(): GovernanceControlSummary {
   const approvalPolicy = loadApprovalPolicy();
   const shellPolicy = loadShellCommandPolicy();
   const egressPolicy = loadEgressPolicy();
-  const pendingApprovals = listApprovalRequests({ status: 'pending' }).length;
+  const pendingRequests = listApprovalRequests({ status: 'pending' });
+  const pendingApprovals = pendingRequests.length;
+  const oldestRequestedAtMs = Math.min(
+    ...pendingRequests.map((request) => Date.parse(request.requestedAt ?? '') || Date.now())
+  );
+  const oldestPendingApprovalDays =
+    pendingApprovals > 0 ? Math.max(0, (Date.now() - oldestRequestedAtMs) / 86_400_000) : 0;
   const approvalRules = approvalPolicy.rules?.length ?? 0;
   const shellAllowRules = shellPolicy.allowlist?.length ?? 0;
   const shellDenyRules = shellPolicy.denylist?.length ?? 0;
@@ -36,6 +44,7 @@ export function getGovernanceControlSummary(): GovernanceControlSummary {
     policy_engine_declared: policyCounts.declared,
     anomaly_agents: killSwitch.detectAnomalies(),
     pending_approvals: pendingApprovals,
+    oldest_pending_approval_days: oldestPendingApprovalDays,
     approval_rules: approvalRules,
     shell_allow_rules: shellAllowRules,
     shell_deny_rules: shellDenyRules,
