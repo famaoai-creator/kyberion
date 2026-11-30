@@ -20,6 +20,9 @@ applies_to:
   ]
 owner: cyber_security
 status: active
+about:
+  - kind: product
+    id: asset
 ---
 
 # Procedure: External Asset Inventory (外部公開資産・外部サービス棚卸し)

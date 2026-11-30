@@ -4,6 +4,9 @@ category: Procedure
 tags: [handoff, browser, ios, android, runbook, security]
 importance: 7
 last_updated: 2026-08-12
+about:
+  - kind: product
+    id: surface
 ---
 
 # Cross-Device Handoff Operations
