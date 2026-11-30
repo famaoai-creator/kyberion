@@ -21,9 +21,11 @@ import {
   type ApprovalRequesterInput,
 } from '../governance/approval-requester.js';
 import {
+  assertQueueWriteCapability,
   createMemoryPromotionCandidate,
   enqueueMemoryPromotionCandidate,
   loadMemoryPromotionCandidate,
+  updateMemoryPromotionCandidateStatus,
   type MemoryWriteCapability,
 } from './memory-promotion-queue.js';
 import { createHash } from 'node:crypto';
@@ -602,13 +604,11 @@ function ontologyRatificationBinding(revision: string, write = true) {
   return { draft, effect, destination, approvalScope, context };
 }
 
-/** Open a review for the exact immutable candidate and its eventual publication path. */
-export function requestOntologyRatification(
+function ensureOntologyQueueEntry(
   revision: string,
-  requesterInput: ApprovalRequesterInput,
-  options: { capability?: MemoryWriteCapability } = {}
+  binding: ReturnType<typeof ontologyRatificationBinding>,
+  options: { capability?: MemoryWriteCapability }
 ) {
-  const binding = ontologyRatificationBinding(revision);
   const candidateId = 'ontology-' + revision;
   const { scope } = activeDraftScope();
   const { dir } = scopedArtifactDir(scope, artifactClass, tier);
@@ -648,6 +648,17 @@ export function requestOntologyRatification(
       options
     );
   }
+  return loadMemoryPromotionCandidate(candidateId, binding.approvalScope)!;
+}
+
+/** Open a review for the exact immutable candidate and its eventual publication path. */
+export function requestOntologyRatification(
+  revision: string,
+  requesterInput: ApprovalRequesterInput,
+  options: { capability?: MemoryWriteCapability } = {}
+) {
+  const binding = ontologyRatificationBinding(revision);
+  ensureOntologyQueueEntry(revision, binding, options);
   const role = 'infrastructure_sentinel';
   const storageChannel = 'ontology-ratification';
   return withExecutionContext(role, () =>
@@ -735,7 +746,8 @@ function assertOntologyRatificationDecision(
 export function ratifyOntologyDraft(
   revision: string,
   approvalRef: string,
-  ownerFragments: readonly OntologyFragment[]
+  ownerFragments: readonly OntologyFragment[],
+  options: { capability?: MemoryWriteCapability } = {}
 ): { destination: string; revision: string; status: 'ratified' } {
   const binding = ontologyRatificationBinding(revision);
   const [channel, requestId, extra] = approvalRef.split(':');
@@ -743,7 +755,7 @@ export function ratifyOntologyDraft(
     throw new Error('[ONTOLOGY_APPROVAL] Expected a ratification approval reference');
   const role = 'infrastructure_sentinel';
   const consumer = 'ontology-ratification';
-  return withExecutionContext(
+  const publication = withExecutionContext(
     role,
     () =>
       consumeApprovalWithin(
@@ -767,6 +779,10 @@ export function ratifyOntologyDraft(
               '[ONTOLOGY_APPROVAL] The reviewer lacks current tenant approval authority'
             );
 
+          const queued = ensureOntologyQueueEntry(revision, binding, options);
+          assertQueueWriteCapability(options.capability, queued);
+          if (queued.status !== 'queued')
+            throw new Error('[ONTOLOGY_QUEUE] The review is no longer queued');
           const evaluation = evaluateOntologyCandidate(
             binding.context,
             binding.draft,
@@ -809,19 +825,17 @@ export function ratifyOntologyDraft(
             }
           });
           consume();
-          return { destination: binding.destination, revision, status: 'ratified' };
+          return { destination: binding.destination, revision, status: 'ratified' as const };
         }
       ),
     undefined,
     binding.approvalScope.tenant_slug
   );
+  reconcileOntologyPromotionQueue(revision, options);
+  return publication;
 }
 
-/** Open the ordinary graph with an explicitly selected, verified ratified revision. */
-export function openRatifiedDomainOntology(
-  revision: string,
-  ownerFragments: readonly OntologyFragment[]
-) {
+function readRatifiedOntologyProof(revision: string) {
   const binding = ontologyRatificationBinding(revision, false);
   const receipt = withExecutionContext('ecosystem_architect', () => {
     const file = assertSafeRepositoryPath(pathResolver.rootResolve(binding.destination));
@@ -842,7 +856,7 @@ export function openRatifiedDomainOntology(
   )
     throw new Error('[ONTOLOGY_PUBLICATION] Publication differs from its authorized revision');
 
-  withExecutionContext(
+  const approval = withExecutionContext(
     'infrastructure_sentinel',
     () => {
       const record = loadApprovalRequest(channel, id);
@@ -855,11 +869,53 @@ export function openRatifiedDomainOntology(
       )
         throw new Error('[ONTOLOGY_APPROVAL] Publication has no matching consumption receipt');
       assertApprovalUsable(record, { consumer: 'ontology-ratification' });
+      return record;
     },
     undefined,
     binding.approvalScope.tenant_slug
   );
 
+  return { binding, approval, approvalRef: approvalRef as string };
+}
+
+/** Repair or complete queue synchronization from the published proof. */
+export function reconcileOntologyPromotionQueue(
+  revision: string,
+  options: { capability?: MemoryWriteCapability } = {}
+): void {
+  const { binding, approval, approvalRef } = readRatifiedOntologyProof(revision);
+  if (binding.context.write_tier !== tier)
+    throw new Error('[ONTOLOGY_SCOPE] Queue synchronization requires confidential write authority');
+  const candidate = ensureOntologyQueueEntry(revision, binding, options);
+  if (candidate.status === 'promoted') {
+    if (
+      candidate.promoted_ref !== binding.destination ||
+      candidate.origin?.attributes?.approval_ref !== approvalRef
+    )
+      throw new Error('[ONTOLOGY_QUEUE] Published revision differs from the queue entry');
+    return;
+  }
+  if (candidate.status !== 'queued')
+    throw new Error('[ONTOLOGY_QUEUE] The review is no longer queued');
+  const updated = updateMemoryPromotionCandidateStatus({
+    candidateId: candidate.candidate_id,
+    scope: binding.approvalScope,
+    expectedStatus: 'queued',
+    status: 'promoted',
+    promotedRef: binding.destination,
+    decidedBy: { kind: 'human', id: approval.decidedBy! },
+    originAttributes: { approval_ref: approvalRef },
+    capability: options.capability,
+  });
+  if (!updated) throw new Error('[ONTOLOGY_QUEUE] Published revision disappeared from the queue');
+}
+
+/** Open the ordinary graph with an explicitly selected, verified ratified revision. */
+export function openRatifiedDomainOntology(
+  revision: string,
+  ownerFragments: readonly OntologyFragment[]
+) {
+  const { binding } = readRatifiedOntologyProof(revision);
   const evaluated = evaluateOntologyCandidate(binding.context, binding.draft, ownerFragments);
   if (
     evaluated.unresolvedAssertions.length ||

@@ -420,6 +420,7 @@ describe('ontology draft artifacts', () => {
   it('publishes only after authenticated approval and consumes the exact effect', async () => {
     const { loadApprovalRequest, decideApprovalRequest, computeApprovalPresentedDigest } =
       await import('../governance/approval-store.js');
+    const { loadMemoryPromotionCandidate } = await import('./memory-promotion-queue.js');
     const { writeMemberProfile } = await import('../organization/member-registry.js');
     const requester = { requestedBy: 'agent:fixture' };
     const terms = ['ratification', 'cites', 'evidence'].map((term) => ({
@@ -485,6 +486,20 @@ describe('ontology draft artifacts', () => {
       expect(loadApprovalRequest(channel, requestId)?.consumption).toBeUndefined();
       const published = evaluation.ratifyOntologyDraft(revision, ref, [evidence]);
       expect(published.status).toBe('ratified');
+      evaluation.reconcileOntologyPromotionQueue(revision);
+      expect(
+        loadMemoryPromotionCandidate('ontology-' + revision, {
+          tier: 'confidential',
+          tenant_slug: tenant,
+          mission_id: mission,
+        })
+      ).toMatchObject({
+        status: 'promoted',
+        promoted_ref: published.destination,
+        decided_by: { kind: 'human', id: 'user:' + member },
+        origin: { attributes: { approval_ref: ref } },
+      });
+
       const graph = evaluation.openRatifiedDomainOntology(revision, [evidence]);
       const query = {
         subject: {
