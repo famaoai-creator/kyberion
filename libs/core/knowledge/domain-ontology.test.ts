@@ -6,7 +6,7 @@ import {
   pilotFragments,
   pilotScope,
 } from '../../../scripts/eval/domain-ontology/procurement.js';
-import { ontologyConcepts, openDomainOntology } from './domain-ontology.js';
+import { ontologyConcepts, openDomainOntology, type OntologyFragment } from './domain-ontology.js';
 
 describe('tenant domain ontology pilot', () => {
   it('resolves a tenant concept and its upper type through the current product registry', () => {
@@ -70,6 +70,51 @@ describe('tenant domain ontology pilot', () => {
     expect(
       openDomainOntology(pilotScope, [...pilotFragments, evidence]).answer(standard.query)
     ).toEqual([]);
+  });
+
+  it('traverses only ratified visible paths with evidence on each step', () => {
+    const first = pilotFragments.find(({ fragment_id }) => fragment_id === 'actual-123')!;
+    const quote = pilotFragments.find(({ fragment_id }) => fragment_id === 'quote-123')!;
+    if (first.content.kind !== 'assertion' || quote.content.kind !== 'assertion')
+      throw new Error('Fixture assertions missing');
+    const next = {
+      ...quote,
+      fragment_id: 'follow-on',
+      content: { ...quote.content, subject: first.content.object, object: quote.content.object },
+    } satisfies OntologyFragment;
+    const start = first.content.subject;
+    const neighborhood = (fragments: OntologyFragment[]) =>
+      openDomainOntology(pilotScope, fragments, { includeCandidates: true }).neighborhood(start);
+    const visible = pilotFragments.filter(({ fragment_id }) => fragment_id !== quote.fragment_id);
+    const results = neighborhood([...visible, next]);
+    expect(results.map(({ path }) => path.length)).toEqual([1, 2]);
+    expect(results[1].path.map(({ sourceRef, revision }) => [sourceRef, revision])).toEqual([
+      [first.content.evidenceSourceRef, first.content.evidenceRevision],
+      [quote.content.evidenceSourceRef, quote.content.evidenceRevision],
+    ]);
+    expect(neighborhood([...visible, ...hiddenFragments, next])).toEqual(results);
+    expect(neighborhood([...visible, { ...next, tenant_slug: 'neighbor-pilot' }])).toEqual(
+      results.slice(0, 1)
+    );
+    expect(
+      neighborhood([...visible, { ...next, content: { ...next.content, state: 'candidate' } }])
+    ).toEqual(results.slice(0, 1));
+    expect(
+      neighborhood([
+        ...visible,
+        { ...next, content: { ...next.content, evidenceRevision: 'stale' } },
+      ])
+    ).toEqual(results.slice(0, 1));
+    const cycle: OntologyFragment = {
+      ...next,
+      fragment_id: 'return-edge',
+      content: { ...next.content, subject: next.content.object, object: start },
+    };
+    expect(neighborhood([...visible, next, cycle])).toEqual(results);
+    const graph = openDomainOntology(pilotScope, [...visible, next]);
+    expect(graph.neighborhood(start, { maxDepth: 1 })).toEqual(results.slice(0, 1));
+    expect(graph.neighborhood(start, { limit: 1 })).toEqual(results.slice(0, 1));
+    expect(() => graph.neighborhood(start, { maxDepth: 5 })).toThrow('[ONTOLOGY_NEIGHBORHOOD]');
   });
 
   it('does not expose tenant records to another tenant or a public-only reader', () => {

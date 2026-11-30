@@ -47,6 +47,15 @@ export interface CompetencyAnswer {
   revision: string;
 }
 
+export interface OntologyRelationStep extends CompetencyAnswer {
+  predicate: ConceptRef;
+}
+
+export interface OntologyNeighborhoodHit {
+  object: OntologySubject;
+  path: OntologyRelationStep[];
+}
+
 /** Build a read-only projection from fragments supplied by trusted record owners. */
 export function openDomainOntology(
   scope: ContextSecurityScope,
@@ -146,6 +155,51 @@ export function openDomainOntology(
     hasAssertion(fragmentId: string) {
       return assertions.some((entry) => entry.fragmentId === fragmentId);
     },
+    neighborhood(
+      subject: OntologySubject,
+      { maxDepth = 2, limit = 25 }: { maxDepth?: number; limit?: number } = {}
+    ): OntologyNeighborhoodHit[] {
+      if (
+        !Number.isInteger(maxDepth) ||
+        maxDepth < 1 ||
+        maxDepth > 4 ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 100
+      )
+        throw new Error('[ONTOLOGY_NEIGHBORHOOD] Expected depth 1–4 and limit 1–100');
+
+      const outgoing = new Map<string, OntologyRelationStep[]>();
+      const ordered = assertions
+        .filter(({ assertion }) => assertion.state === 'ratified')
+        .sort((a, b) => (a.fragmentId < b.fragmentId ? -1 : a.fragmentId > b.fragmentId ? 1 : 0));
+      for (const { assertion, sourceRef } of ordered) {
+        const key = subjectKey(assertion.subject);
+        const steps = outgoing.get(key) ?? [];
+        steps.push({
+          predicate: assertion.predicate,
+          object: assertion.object,
+          sourceRef,
+          revision: assertion.evidenceRevision,
+        });
+        outgoing.set(key, steps);
+      }
+
+      const visited = new Set([subjectKey(subject)]);
+      const queue: OntologyNeighborhoodHit[] = [{ object: subject, path: [] }];
+      for (let cursor = 0; cursor < queue.length && queue.length <= limit; cursor++) {
+        const entry = queue[cursor];
+        if (entry.path.length >= maxDepth) continue;
+        for (const step of outgoing.get(subjectKey(entry.object)) ?? []) {
+          const key = subjectKey(step.object);
+          if (visited.has(key)) continue;
+          visited.add(key);
+          queue.push({ object: step.object, path: [...entry.path, step] });
+          if (queue.length > limit) break;
+        }
+      }
+      return structuredClone(queue.slice(1));
+    },
     answer(query: CompetencyQuery): CompetencyAnswer[] {
       return assertions
         .filter(
@@ -171,4 +225,13 @@ function sameSubject(left: OntologySubject, right: OntologySubject): boolean {
   return left.kind === 'concept'
     ? right.kind === 'concept'
     : right.kind === 'record' && left.recordRef === right.recordRef;
+}
+
+function subjectKey(subject: OntologySubject): string {
+  return JSON.stringify([
+    subject.kind,
+    subject.concept.kind,
+    subject.concept.id,
+    subject.kind === 'record' ? subject.recordRef : null,
+  ]);
 }
