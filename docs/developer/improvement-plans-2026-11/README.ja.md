@@ -32,6 +32,10 @@ status: active
 
 - [Concept Model v3 の移行計画](./CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md) — active
 
+## 実行の隔離
+
+- [Sandbox 概念の統一計画（Envelope・Substrate・Promotion）](./SANDBOX_UNIFICATION_PLAN_2026-11-30.ja.md) — active
+
 ## 外部パターンの選択的採択
 
 - [PiBot 選択的採択計画 (PB-00〜06)](./PIBOT_SELECTIVE_ADOPTION_PLAN_2026-11-22.ja.md) — active（#1563 Owner Grant continuity 上に実装。効果分析: [EFFECT_ANALYSIS](./PIBOT_SELECTIVE_ADOPTION_EFFECT_ANALYSIS_2026-11-22.ja.md)）
