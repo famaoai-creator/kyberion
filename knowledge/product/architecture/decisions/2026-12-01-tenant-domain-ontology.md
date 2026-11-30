@@ -124,3 +124,16 @@ Use `openRatifiedDomainOntology(revision, ownerFragments)` in the owning work sc
 An approved public brokerage mission with purpose `ontology-alignment` can call `brokerOntologyAlignment(proposal, approvals)`. Pass the two review references in the canonical order returned by `describeOntologyAlignment` (tenant slug ascending). The broker checks each tenant's distinct authenticated approval and current approver membership. It records the proposal digest in the durable audit chain before returning the approved mapping metadata and audit event ID. Mapping verification does not open any concept source file or grant permission to read one.
 
 Candidate and ratified concept records support optional language-keyed `pref_label` and `alt_labels`, plus a short `definition`. The existing `label` remains the fallback for callers using a single display string. A scoped concept lookup returns the multilingual fields only when the concept itself is visible.
+
+### Decision and Approval pilot CLI
+
+Run after building the core package.
+
+```sh
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --decision-question 'service release channel current'
+node --import ./scripts/ts-loader.mjs scripts/eval/domain-ontology/run.ts --decision-question 'External release pending-retry'
+```
+
+The synthetic fixture uses the current Decision Ledger implementation and Approval contract. The result includes the structured answer and its evidence, or `null` when the question should be held, alongside the top document returned by the lexical baseline. The reported medians cover five in-process lookups after one warmup per question. They exclude opening a document and operator review.
+
+In the 12-question run, structured lookup matched all expected outcomes and held all five cases that required it. Lexical lookup ranked the expected source first for six of seven positive cases and returned a document for all five hold cases. The per-question medians in this run ranged from 0.0002 to 0.011 ms for structured lookup and 0.24 to 0.83 ms for lexical lookup.

@@ -78,6 +78,17 @@ function approval(id: string, status: ApprovalRequestRecord['status']): Approval
   return { ...record, verifiedPresentedDigest: computeApprovalPresentedDigest(record) };
 }
 
+function measureLookup<T>(lookup: () => T): { result: T; medianMs: number } {
+  const result = lookup();
+  const durations = Array.from({ length: 5 }, () => {
+    const started = performance.now();
+    lookup();
+    return performance.now() - started;
+  });
+  durations.sort((a, b) => a - b);
+  return { result, medianMs: durations[2] };
+}
+
 export function measureDecisionKnowledge() {
   const dir = pathResolver.sharedTmp('decision-knowledge-' + randomUUID());
   try {
@@ -248,12 +259,16 @@ export function measureDecisionKnowledge() {
       'knowledge_steward',
       () =>
         questions.map((cq) => {
-          const answer = probe.answer(cq.query);
-          const lexical =
-            queryKnowledge(index, cq.question, {
-              scopeContext: { tier: 'confidential', tenant_slug: tenant },
-              maxResults: 1,
-            })[0]?.source ?? null;
+          const structured = measureLookup(() => probe.answer(cq.query));
+          const answer = structured.result;
+          const baseline = measureLookup(
+            () =>
+              queryKnowledge(index, cq.question, {
+                scopeContext: { tier: 'confidential', tenant_slug: tenant },
+                maxResults: 1,
+              })[0]?.source ?? null
+          );
+          const lexical = baseline.result;
           deepStrictEqual(withHidden.answer(cq.query), answer);
           deepStrictEqual(answer?.id, cq.id);
           deepStrictEqual(answer?.state, cq.state);
@@ -292,12 +307,15 @@ export function measureDecisionKnowledge() {
             expected: cq.id ? source(cq.id) : null,
             lexical,
             answer: answer ?? null,
+            medianMs: { structured: structured.medianMs, lexical: baseline.medianMs },
           };
         }),
       'ecosystem_architect',
       tenant
     );
     return {
+      corpus: 'synthetic' as const,
+      timing: { kind: 'lookup-only' as const, warmups: 1, samplesPerQuestion: 5 },
       totals: {
         questions: results.length,
         exact: results.length,

@@ -44,12 +44,23 @@ export const runDomainOntologyEval = defineScript({
     ])
       .option('candidate-schema', {
         type: 'boolean',
-        default: false,
         describe: 'Print the ontology candidate JSON Schema and exit',
       })
+      .option('decision-question', {
+        type: 'string',
+        describe: 'Look up one question in the synthetic Decision and Approval pilot',
+      })
+      .conflicts('decision-question', 'candidate-schema')
       .parseSync();
     if (options['candidate-schema']) {
       process.stdout.write(JSON.stringify(ontologyCandidateJsonSchema(), null, 2) + '\n');
+      return;
+    }
+    if (options['decision-question'] !== undefined) {
+      const { corpus, timing, results } = measureDecisionKnowledge();
+      const result = results.find(({ question }) => question === options['decision-question']);
+      if (!result) throw new Error('[ONTOLOGY_PILOT] Unknown Decision or Approval pilot question');
+      process.stdout.write(JSON.stringify({ corpus, timing, ...result }, null, 2) + '\n');
       return;
     }
     await run();
