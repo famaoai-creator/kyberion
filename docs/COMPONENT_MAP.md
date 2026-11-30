@@ -372,6 +372,7 @@ The kernel of the ecosystem. Important responsibilities:
 - resource locks, leases, and concurrency guards: one lease primitive in `lease/` — `lease-backend.ts` (exclusion, fenced records, `resource_kind`), `lease-terms.ts` (holder, expiry, fence), `resource-lease.ts` / `device-lease.ts` (held leases on the backend), `lease-audit.ts` (one audit shape); WorkItem claims (`workforce/work-item-lease.ts`), Co-Session path leases, Mission Lease and device leases are adapters
 - CLI utilities and common runtime helpers
 - runtime supervision for agent, PTY, and service ownership
+- live-state write provenance for the Vitest leak guard: `provider/session-hook-provenance.ts` (agent-session hook rows) and `provider/live-runtime-attribution.ts` (hosted-daemon rows and re-saved runtime stores, pid-liveness and delivery-correlation checked)
 - control-plane helpers for channel routing, feedback, and session-scoped artifacts
 - mission orchestration worker and event contracts
 - agent collaboration observability: worker-event + mission-control JSONL projected into a nodes/edges/attention graph (`agent/agent-collaboration-projection.ts`, `agent/agent-collaboration-events.ts`) and folded into a `mission -> task -> agent -> child agent` wait-tree (`agent/agent-collaboration-tree.ts`, `composeCollaborationTree`)
