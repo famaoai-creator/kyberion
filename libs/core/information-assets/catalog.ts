@@ -43,11 +43,7 @@ import type {
   InformationAssetCoverage,
   ManagedInformationAsset,
 } from './types.js';
-import {
-  loadProjectRecord,
-  projectRecordPath,
-  type ProjectRecord,
-} from '../project/project-registry.js';
+import { loadProjectRecord, projectRecordPath } from '../project/project-registry.js';
 
 import {
   assetsFromProjectReferences,
@@ -156,14 +152,25 @@ function datasetVersionPath(
   options: InformationAssetOptions,
   artifactRef?: string
 ): string {
-  const key = createHash('sha256').update(JSON.stringify(artifactRef ? [assetId, receiptId, artifactRef] : [assetId, receiptId])).digest('hex');
-  return path.join(path.dirname(informationAssetCatalogPath(scope, options)), 'asset-versions', key + '.bin');
+  const key = createHash('sha256')
+    .update(JSON.stringify(artifactRef ? [assetId, receiptId, artifactRef] : [assetId, receiptId]))
+    .digest('hex');
+  return path.join(
+    path.dirname(informationAssetCatalogPath(scope, options)),
+    'asset-versions',
+    key + '.bin'
+  );
 }
 
 /** Read an adopted Dataset version in its organization or linked Project scope. */
 export async function readManagedDatasetVersion(
   auth: SurfaceManagementAuthorization,
-  input: { scope: InformationAssetScope; assetId: string; receiptId?: string; artifactRef?: string },
+  input: {
+    scope: InformationAssetScope;
+    assetId: string;
+    receiptId?: string;
+    artifactRef?: string;
+  },
   options: InformationAssetOptions = {}
 ) {
   const { scope } = input;
@@ -174,20 +181,43 @@ export async function readManagedDatasetVersion(
     : asset?.current_delivery;
   const artifactRef = input.artifactRef ?? delivery?.dataset_artifact_ref;
   const primary = artifactRef === delivery?.dataset_artifact_ref;
-  const adopted = primary || delivery?.additional_dataset_artifact_refs?.includes(artifactRef ?? '');
+  const adopted =
+    primary || delivery?.additional_dataset_artifact_refs?.includes(artifactRef ?? '');
   const version = delivery?.artifact_versions?.find((entry) => entry.artifact_ref === artifactRef);
-  if (asset?.kind !== 'dataset' || !delivery || !artifactRef || !adopted || !version?.content_sha256)
+  if (
+    asset?.kind !== 'dataset' ||
+    !delivery ||
+    !artifactRef ||
+    !adopted ||
+    !version?.content_sha256
+  )
     fail('invalid_asset', 404, 'The adopted Dataset version is unavailable.');
-  const file = datasetVersionPath(scope, asset.asset_id, delivery.delivery_receipt_id, options, primary ? undefined : artifactRef);
+  const file = datasetVersionPath(
+    scope,
+    asset.asset_id,
+    delivery.delivery_receipt_id,
+    options,
+    primary ? undefined : artifactRef
+  );
   const bytes = withInformationAssetResources(auth, scope, [file], false, () => {
     assertInformationAssetRegularPath(file);
-    if (!safeExistsSync(file)) fail('invalid_asset', 404, 'The adopted Dataset content is missing.');
+    if (!safeExistsSync(file))
+      fail('invalid_asset', 404, 'The adopted Dataset content is missing.');
     const content = safeReadFileSnapshot(file, DATASET_VERSION_MAX_BYTES);
     if (createHash('sha256').update(content).digest('hex') !== version.content_sha256)
-      fail('conflict', 409, 'The stored Dataset content does not match the accepted Artifact version.');
+      fail(
+        'conflict',
+        409,
+        'The stored Dataset content does not match the accepted Artifact version.'
+      );
     return content;
   });
-  return { asset_id: asset.asset_id, delivery_receipt_id: delivery.delivery_receipt_id, version, bytes };
+  return {
+    asset_id: asset.asset_id,
+    delivery_receipt_id: delivery.delivery_receipt_id,
+    version,
+    bytes,
+  };
 }
 
 export async function recordManagedAssetDelivery(
@@ -257,12 +287,18 @@ export async function recordManagedAssetDelivery(
         (entry) => entry.delivery_receipt_id === delivery.delivery_receipt_id
       );
       if (prior) {
-        const { dataset_artifact_ref: _primary, additional_dataset_artifact_refs: _additional, repository_proofs: _proofs, ...priorReceipt } = prior;
+        const {
+          dataset_artifact_ref: _primary,
+          additional_dataset_artifact_refs: _additional,
+          repository_proofs: _proofs,
+          ...priorReceipt
+        } = prior;
         if (!isDeepStrictEqual(priorReceipt, delivery))
           fail('conflict', 409, 'Asset delivery receipt conflicts.');
       }
-      const isAdditional = Boolean(prior?.dataset_artifact_ref &&
-        prior.dataset_artifact_ref !== dataset?.artifactRef);
+      const isAdditional = Boolean(
+        prior?.dataset_artifact_ref && prior.dataset_artifact_ref !== dataset?.artifactRef
+      );
       const versionFile = isAdditional ? additionalFile : primaryFile;
       if (dataset && bytes && versionFile) {
         const contentDigest = createHash('sha256').update(bytes).digest('hex');
@@ -280,14 +316,23 @@ export async function recordManagedAssetDelivery(
         if (safeExistsSync(versionFile)) {
           const current = safeReadFileSnapshot(versionFile, DATASET_VERSION_MAX_BYTES);
           if (!current.equals(bytes))
-            fail('conflict', 409, 'An immutable Dataset version already exists with different bytes.');
+            fail(
+              'conflict',
+              409,
+              'An immutable Dataset version already exists with different bytes.'
+            );
         } else if (!input.dryRun) {
           safeMkdir(path.dirname(versionFile), { recursive: true });
           safeWriteFile(versionFile, bytes);
         }
       }
-      if (prior && (!dataset || prior.dataset_artifact_ref === dataset.artifactRef ||
-        prior.additional_dataset_artifact_refs?.includes(dataset.artifactRef))) return false;
+      if (
+        prior &&
+        (!dataset ||
+          prior.dataset_artifact_ref === dataset.artifactRef ||
+          prior.additional_dataset_artifact_refs?.includes(dataset.artifactRef))
+      )
+        return false;
       const adopted = !dataset
         ? delivery
         : isAdditional && prior
@@ -300,7 +345,7 @@ export async function recordManagedAssetDelivery(
             }
           : { ...delivery, dataset_artifact_ref: dataset.artifactRef };
       asset.deliveries = prior
-        ? asset.deliveries!.map((entry) => entry === prior ? adopted : entry)
+        ? asset.deliveries!.map((entry) => (entry === prior ? adopted : entry))
         : [...(asset.deliveries ?? []), adopted];
     },
     [projectRecordPath(input.projectId, options.rootDir), scopedDeliveryReceiptPath(receiptScope)],
@@ -329,49 +374,56 @@ export async function migrateManagedProjectAssetReferences(
   }
   const projectPath = projectRecordPath(input.projectId, options.rootDir);
   const assetIds = new Set<string>();
-  const applyMigration = () => mutate(
-    auth,
-    input.scope,
-    input.expectedVersion,
-    options,
-    (current, resolved) => {
-      if (resolved.allowedProjectIds !== 'all') {
-        fail('forbidden', 403, 'Asset migration requires organization-wide access.');
-      }
-      const project = loadProjectRecord(input.projectId, options);
-      if (
-        !project ||
-        project.project_id !== input.projectId ||
-        project.tier !== 'confidential' ||
-        project.organization_id !== input.scope.organization_id ||
-        project.tenant_slug !== input.scope.tenant_slug
-      ) {
-        fail('invalid_scope', 403, 'Project is outside the asset catalog scope.');
-      }
-      const assets = new Map(current.assets?.map((asset) => [asset.asset_id, asset]));
-      if (input.cutover) {
-        for (const id of cutoverProjectAssetReferences(input.projectId, {
-          tenantSlug: input.scope.tenant_slug,
-          organizationId: input.scope.organization_id,
-        }, current.assets ?? [], options)) assetIds.add(id);
-        return false;
-      }
-      const initialSize = assets.size;
-      for (const asset of assetsFromProjectReferences(project)) {
-        const existing = assets.get(asset.asset_id);
-        if (existing && !isDeepStrictEqual(existing.resource_refs, asset.resource_refs)) {
-          fail('conflict', 409, 'An existing Asset has different resource references.');
+  const applyMigration = () =>
+    mutate(
+      auth,
+      input.scope,
+      input.expectedVersion,
+      options,
+      (current, resolved) => {
+        if (resolved.allowedProjectIds !== 'all') {
+          fail('forbidden', 403, 'Asset migration requires organization-wide access.');
         }
-        assetIds.add(asset.asset_id);
-        if (!existing) assets.set(asset.asset_id, asset);
-      }
-      if (assets.size === initialSize) return false;
-      current.assets = [...assets.values()];
-    },
-    [projectPath],
-    input.dryRun,
-    input.cutover ? [projectPath] : []
-  );
+        const project = loadProjectRecord(input.projectId, options);
+        if (
+          !project ||
+          project.project_id !== input.projectId ||
+          project.tier !== 'confidential' ||
+          project.organization_id !== input.scope.organization_id ||
+          project.tenant_slug !== input.scope.tenant_slug
+        ) {
+          fail('invalid_scope', 403, 'Project is outside the asset catalog scope.');
+        }
+        const assets = new Map(current.assets?.map((asset) => [asset.asset_id, asset]));
+        if (input.cutover) {
+          for (const id of cutoverProjectAssetReferences(
+            input.projectId,
+            {
+              tenantSlug: input.scope.tenant_slug,
+              organizationId: input.scope.organization_id,
+            },
+            current.assets ?? [],
+            options
+          ))
+            assetIds.add(id);
+          return false;
+        }
+        const initialSize = assets.size;
+        for (const asset of assetsFromProjectReferences(project)) {
+          const existing = assets.get(asset.asset_id);
+          if (existing && !isDeepStrictEqual(existing.resource_refs, asset.resource_refs)) {
+            fail('conflict', 409, 'An existing Asset has different resource references.');
+          }
+          assetIds.add(asset.asset_id);
+          if (!existing) assets.set(asset.asset_id, asset);
+        }
+        if (assets.size === initialSize) return false;
+        current.assets = [...assets.values()];
+      },
+      [projectPath],
+      input.dryRun,
+      input.cutover ? [projectPath] : []
+    );
   const catalog = input.cutover
     ? await withEntityLifecycleLockAsync(applyMigration, () =>
         fail('busy', 409, 'Project management is busy. Refresh and retry.')

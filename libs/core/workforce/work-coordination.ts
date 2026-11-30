@@ -90,11 +90,7 @@ import type {
   WorkItem,
   WorkItemAttempt,
   WorkItemAttemptStatus,
-  WorkItemContext,
   WorkItemFilter,
-  WorkItemPriority,
-  WorkItemSource,
-  WorkItemStatus,
   WorkBoardType,
   WorkLease,
 } from './work-coordination-types.js';
@@ -392,7 +388,11 @@ export function createWorkItemIfAbsent(
   registration?: WorkItemTenantRegistration
 ): WorkItem {
   return withCoordinationRoot(input.rootDir, () => {
-    const proof = assertWorkItemTenantRegistered(input, coordinationRootOverride || undefined, registration);
+    const proof = assertWorkItemTenantRegistered(
+      input,
+      coordinationRootOverride || undefined,
+      registration
+    );
     return withCoordinationMutation(() => {
       if (!input.itemId?.trim())
         throw new WorkCoordinationError('validation_error', 'itemId is required');
@@ -566,7 +566,8 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
       depends_on: input.dependsOn ?? current.depends_on,
     };
     assertWorkDependencyTopology(candidate, dependencyWorkItemLookup());
-    if (advancesExecution) assertVerifiedWorkDependenciesReady(candidate, dependencyWorkItemLookup());
+    if (advancesExecution)
+      assertVerifiedWorkDependenciesReady(candidate, dependencyWorkItemLookup());
   }
   const next = updateItemSnapshot(
     current,
@@ -978,7 +979,8 @@ function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
   }
 
   const requestedStatus = input.nextStatus || 'ready';
-  if (requestedStatus === 'done') assertProjectWorkCapacity(current, currentWorkItems, currentLeaseRecords);
+  if (requestedStatus === 'done')
+    assertProjectWorkCapacity(current, currentWorkItems, currentLeaseRecords);
   if (requestedStatus === 'done' || requestedStatus === 'archived' || requestedStatus === 'review')
     assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   const now = nowIso();
