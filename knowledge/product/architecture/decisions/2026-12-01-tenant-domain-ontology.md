@@ -110,3 +110,7 @@ A confidential ADF can run `wisdom:ontology_candidate_extract` after a successfu
   }
 }
 ```
+
+### Ratification review requests
+
+An authorized caller can use `requestOntologyRatification(revision, requester)` to open a human review in the canonical approval store. The request presents the stored candidate and its citations and binds the immutable revision to the full work scope and exact confidential destination. Repeated requests for the same revision reuse the existing decision record. This step opens the review. Publication is a separate operation that consumes a verified decision and revalidates the sources.

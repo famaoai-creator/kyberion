@@ -28,6 +28,32 @@ beforeAll(async () => {
   bootstrap = await import('../secure-io.js');
   for (const file of [
     'knowledge/product/governance/security-policy.json',
+    'knowledge/product/governance/standard-intents.json',
+    'knowledge/product/schemas/standard-intents.schema.json',
+    'knowledge/product/schemas/work-scope-policy.schema.json',
+    'knowledge/product/governance/work-scope-policy.json',
+    'knowledge/product/governance/work-policy.json',
+    'knowledge/product/governance/runtime-design-profiles.json',
+    'knowledge/product/governance/execution-boundary-profiles.json',
+    'knowledge/product/schemas/execution-boundary-profiles.schema.json',
+    'knowledge/product/schemas/runtime-design-profiles.schema.json',
+    'knowledge/product/governance/outcome-catalog.json',
+    'knowledge/product/schemas/outcome-catalog.schema.json',
+    'knowledge/product/schemas/artifact-kind.schema.json',
+    'knowledge/product/orchestration/specialist-catalog.json',
+    'knowledge/product/schemas/specialist-catalog.schema.json',
+    'knowledge/product/governance/mission-classification-policy.json',
+    'knowledge/product/governance/mission-workflow-catalog.json',
+    'knowledge/product/governance/mission-review-gate-registry.json',
+    'knowledge/product/schemas/mission-review-gate-registry.schema.json',
+    'knowledge/product/schemas/mission-workflow-catalog.schema.json',
+    'knowledge/product/governance/intent-domain-ontology.json',
+    'knowledge/product/schemas/intent-domain-ontology.schema.json',
+    'knowledge/product/governance/approval-policy.json',
+    'knowledge/product/schemas/approval-policy.schema.json',
+    'knowledge/product/schemas/mission-classification-policy.schema.json',
+    'knowledge/product/schemas/mission-classification.schema.json',
+    'knowledge/product/schemas/work-policy.schema.json',
     'knowledge/product/governance/agent-policies.yaml',
     'knowledge/product/governance/knowledge-sync-rules.json',
     'knowledge/product/schemas/knowledge-sync-rules.schema.json',
@@ -283,5 +309,48 @@ describe('ontology draft artifacts', () => {
         evidenceSourceRef: 'owner:note',
       });
     });
+  });
+
+  it('requests one review for the exact draft revision and work destination', async () => {
+    const { loadApprovalRequest } = await import('../governance/approval-store-reader.js');
+    const requester = { requestedBy: 'agent:fixture' };
+    const revision = run(() => evaluation.saveOntologyDraft(candidate)).revision;
+    expect(() => evaluation.requestOntologyRatification(revision, requester)).toThrow(
+      '[ONTOLOGY_SCOPE]'
+    );
+    const first = run(() => evaluation.requestOntologyRatification(revision, requester));
+    expect(first).toMatchObject({
+      status: 'pending',
+      ref: expect.stringMatching(/^ontology-ratification:/u),
+    });
+    const [channel, id] = first.ref.split(':');
+    const stored = run(() => loadApprovalRequest(channel, id));
+    expect(stored).toMatchObject({
+      scope: { tenant_slug: tenant, mission_id: mission },
+      accountability: {
+        finalDecision: 'human_only',
+        payloadHash: revision,
+        effectBinding:
+          'ontology-ratification:' +
+          revision +
+          ':knowledge/confidential/' +
+          tenant +
+          '/missions/' +
+          mission +
+          '/ontology/' +
+          revision +
+          '.json',
+      },
+    });
+    expect(
+      run(() =>
+        evaluation.requestOntologyRatification(revision, () => {
+          throw new Error('Existing review must be reused');
+        })
+      )
+    ).toEqual(first);
+    expect(() =>
+      run(() => evaluation.requestOntologyRatification(revision, requester), { task: 'sibling' })
+    ).toThrow('[ONTOLOGY_DRAFT]');
   });
 });

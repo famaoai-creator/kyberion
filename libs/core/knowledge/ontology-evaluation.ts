@@ -1,4 +1,13 @@
 import { readIngestedCardRevision } from '../information-assets/ingest-asset-ledger.js';
+import { withExecutionContext } from '../authority.js';
+import { withLockSync } from '../foundation/lock-utils.js';
+import { createApprovalRequest } from '../governance/approval-request-create.js';
+import { listApprovalRequests } from '../governance/approval-store-reader.js';
+import {
+  resolveApprovalRequesterInput,
+  approvalRequesterActorId,
+  type ApprovalRequesterInput,
+} from '../governance/approval-requester.js';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
@@ -526,4 +535,97 @@ export function loadOntologyDraft(revision: string): OntologyCandidateBundle | n
   if (draftRevision(scope, draft) !== revision)
     throw new Error('[ONTOLOGY_DRAFT] Stored draft differs from its revision');
   return draft;
+}
+
+function ontologyRatificationBinding(revision: string) {
+  const { context, scope } = activeDraftScope();
+  if (context.write_tier !== tier)
+    throw new Error('[ONTOLOGY_SCOPE] Ratification requires confidential write authority');
+  const draft = loadOntologyDraft(revision);
+  if (!draft) throw new Error('[ONTOLOGY_DRAFT] Candidate revision is unavailable');
+  const destination = path.posix.join(
+    'knowledge/confidential',
+    scope.tenant!,
+    ...(scope.organization ? ['organizations', scope.organization] : []),
+    ...(scope.project ? ['projects', scope.project] : []),
+    ...(scope.mission ? ['missions', scope.mission] : []),
+    ...(scope.task ? ['tasks', scope.task] : []),
+    ...(scope.session ? ['sessions', scope.session] : []),
+    'ontology',
+    revision + '.json'
+  );
+  const approvalScope = {
+    tier,
+    tenant_slug: scope.tenant,
+    organization_id: scope.organization,
+    project_id: scope.project,
+    mission_id: scope.mission,
+    task_id: scope.task,
+    session_id: scope.session,
+  } as const;
+  const effect = 'ontology-ratification:' + revision + ':' + destination;
+  return { draft, effect, destination, approvalScope };
+}
+
+/** Open a review for the exact immutable candidate and its eventual publication path. */
+export function requestOntologyRatification(
+  revision: string,
+  requesterInput: ApprovalRequesterInput
+) {
+  const binding = ontologyRatificationBinding(revision);
+  const role = 'infrastructure_sentinel';
+  const storageChannel = 'ontology-ratification';
+  return withExecutionContext(role, () =>
+    withLockSync(binding.effect, () => {
+      const existing = listApprovalRequests({
+        storageChannels: [storageChannel],
+        scope: binding.approvalScope,
+        kind: 'mission_gate',
+      }).filter(({ correlationId }) => correlationId === binding.effect);
+      if (existing.length > 1) throw new Error('[ONTOLOGY_APPROVAL] Ambiguous ratification review');
+      if (existing[0]) {
+        const approval = existing[0];
+        if (
+          approval.accountability?.payloadHash !== revision ||
+          approval.accountability.effectBinding !== binding.effect
+        )
+          throw new Error('[ONTOLOGY_APPROVAL] Existing review binds another candidate');
+        return { ref: approval.storageChannel + ':' + approval.id, status: approval.status };
+      }
+      const requester = resolveApprovalRequesterInput(requesterInput);
+      const approval = createApprovalRequest(role, {
+        channel: 'terminal',
+        storageChannel,
+        threadTs: binding.effect,
+        correlationId: binding.effect,
+        requestedBy: requester.requestedBy,
+        kind: 'mission_gate',
+        expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(),
+        scope: binding.approvalScope,
+        requestedByContext: {
+          surface: 'terminal',
+          actorId: approvalRequesterActorId(requester),
+          actorRole: 'ontology_reviewer',
+        },
+        draft: {
+          title: 'Review ontology candidate revision',
+          summary: 'Review this exact candidate, its citations and its publication destination.',
+          details:
+            'Destination: ' + binding.destination + '\n\n' + JSON.stringify(binding.draft, null, 2),
+          severity: 'medium',
+        },
+        justification: {
+          reason: 'Human review of a scoped ontology candidate',
+          impactSummary: 'Ratifies the displayed candidate in the named knowledge destination',
+          requestedEffects: [binding.effect],
+        },
+        accountability: {
+          finalDecision: 'human_only',
+          payloadHash: revision,
+          effectBinding: binding.effect,
+        },
+      });
+      return { ref: approval.storageChannel + ':' + approval.id, status: approval.status };
+    })
+  );
 }
