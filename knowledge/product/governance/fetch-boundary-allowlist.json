@@ -129,6 +129,11 @@
       "note": "A2UI host server fetchImpl transport for host-configured upstream endpoints"
     },
     {
+      "file": "presence/displays/concierge/public/sw.js",
+      "reason": "client-surface",
+      "note": "Service worker for the concierge display — intercepts/forwards same-origin requests in the browser"
+    },
+    {
       "file": "presence/displays/concierge/src/app/api/voice/listen-once/route.ts",
       "reason": "local-runtime",
       "note": "Next route proxying voice calls to the loopback voice-hub daemon (VOICE_HUB_URL/127.0.0.1:3032)"
@@ -504,6 +509,41 @@
       "note": "Presence-studio server proxying the local voice-hub daemon (VOICE_HUB_URL validated local service)"
     },
     {
+      "file": "presence/displays/presence-studio/static/ask-hearing-recovery.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/ask-read-recovery.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/ask.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/flow.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/front-desk-rail.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/home.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
+      "file": "presence/displays/presence-studio/static/ui-gallery.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
       "file": "satellites/discord-bridge/src/index.ts",
       "reason": "channel-transport",
       "note": "Discord platform API client inside the satellite bridge"
@@ -544,9 +584,44 @@
       "note": "E2E probe against the local plugin view surface"
     },
     {
+      "file": "scripts/clipboard-inbox/inbox-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the clipboard-inbox pad — fetches target the pad's own routes"
+    },
+    {
+      "file": "scripts/daily-desk/desk-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the daily-desk pad — fetches target the pad's own routes"
+    },
+    {
+      "file": "scripts/doc-drop/drop-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the doc-drop pad — fetches target the pad's own routes"
+    },
+    {
       "file": "scripts/inspect_browser_page.ts",
       "reason": "operation-target",
       "note": "kyberion browser inspect --mode fetch — the declared operation’s purpose is the request itself"
+    },
+    {
+      "file": "scripts/meeting-notepad/notepad-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the meeting-notepad pad — fetches target the pad's own routes"
+    },
+    {
+      "file": "scripts/memory-capture/capture-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the memory-capture pad — fetches target the pad's own routes"
+    },
+    {
+      "file": "scripts/personal-pads/client/app.js",
+      "reason": "client-surface",
+      "note": "Browser module of the personal-pads pad — fetches target the pad's own routes"
+    },
+    {
+      "file": "scripts/personal-workbench/workbench-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the personal-workbench pad — fetches target the pad's own routes"
     },
     {
       "file": "scripts/presence/demo_presence_timeline.ts",
@@ -559,9 +634,19 @@
       "note": "Demo ingest against the local voice hub"
     },
     {
+      "file": "scripts/report-review/review-layer-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the report-review pad — fetches target the pad's own routes"
+    },
+    {
       "file": "scripts/run_realtime_voice_conversation.ts",
       "reason": "local-runtime",
       "note": "Realtime voice loop on loopback"
+    },
+    {
+      "file": "scripts/screenshot-annotate/annotate-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the screenshot-annotate pad, inlined into the page by page.ts — fetches target the pad's own routes"
     },
     {
       "file": "scripts/setup/setup_oauth.ts",
@@ -569,9 +654,19 @@
       "note": "User-initiated OAuth device/browser flow against the provider"
     },
     {
+      "file": "scripts/sketch-input/sketch-client.js",
+      "reason": "client-surface",
+      "note": "Browser module of the sketch-input pad, inlined into the page by sketch-page.ts — fetches target the pad's own routes"
+    },
+    {
       "file": "tests/vitest-network-guard.ts",
       "reason": "boundary-harness",
       "note": "Vitest network guard — installs the fetch boundary inside tests"
+    },
+    {
+      "file": "tools/adf-replay-extension/content.js",
+      "reason": "client-surface",
+      "note": "Browser extension content script — fetches target the page's own origin with its credentials"
     }
   ]
 }

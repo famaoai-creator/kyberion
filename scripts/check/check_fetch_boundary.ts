@@ -268,10 +268,9 @@ function collectTypeScriptFiles(root: string, base: string): string[] {
       out.push(...collectTypeScriptFiles(root, full));
     } else if (
       stat.isFile() &&
-      /\.tsx?$/u.test(name) &&
-      !name.endsWith('.d.ts') &&
-      !name.endsWith('.test.ts') &&
-      !name.endsWith('.test.tsx')
+      /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(name) &&
+      !/\.d\.[cm]?ts$/u.test(name) &&
+      !/\.test\.[cm]?[jt]sx?$/u.test(name)
     ) {
       out.push(path.relative(root, full).split(path.sep).join('/'));
     }
