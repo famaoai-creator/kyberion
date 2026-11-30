@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -16,9 +15,10 @@ vi.mock('@agent/core/path-resolver', () => ({
 vi.mock('./scoped-completion-feedback.js', () => ({ scopedCompletionFeedback: mocks.submit }));
 
 import { scopedArtifactFeedback } from './scoped-artifact-feedback.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const bytes = Buffer.from('published draft');
-const revision = createHash('sha256').update(bytes).digest('hex');
+const revision = sha256Hex(bytes);
 const scope = { tier: 'confidential', tenant_slug: 'fixture-a', organization_id: 'org-a' };
 
 beforeEach(() => {

@@ -7,7 +7,6 @@
  * share one implementation. Execution of a single operation (pipeline
  * invocation) is injected: libs must not import scripts.
  */
-import { createHash } from 'node:crypto';
 import { nowIso } from '../foundation/time.js';
 import { withLock } from '../foundation/lock-utils.js';
 import { createOrganizationIncident } from './organization-interventions.js';
@@ -23,6 +22,7 @@ import {
 } from './organization-operating-model-operations.js';
 import { organizationOperationDueProjection } from './organization-operation-runtime.js';
 import type { OrganizationTier } from './organization-operating-model.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface OrganizationScopeRef {
   organizationId: string;
@@ -84,14 +84,13 @@ export function operationLockId(
   operationId: string,
   tenantSlug?: string
 ): string {
-  return `organization-operation-${createHash('sha256')
-    .update(`${tenantSlug || 'shared'}:${organizationId}:${operationId}`)
-    .digest('hex')
-    .slice(0, 32)}`;
+  return `organization-operation-${sha256Hex(
+    `${tenantSlug || 'shared'}:${organizationId}:${operationId}`
+  ).slice(0, 32)}`;
 }
 
 export function operationIncidentId(organizationId: string, runId: string): string {
-  return `operation-${createHash('sha256').update(`${organizationId}:${runId}`).digest('hex').slice(0, 32)}`;
+  return `operation-${sha256Hex(`${organizationId}:${runId}`).slice(0, 32)}`;
 }
 
 async function recoverIncompleteRuns(
@@ -199,10 +198,9 @@ async function tickOrganization(
         now
       );
       if (!projection.next_due_at || !['due', 'overdue'].includes(projection.due_status)) return [];
-      const hash = createHash('sha256')
-        .update(`${organizationId}:${operation.operation_id}:${projection.next_due_at}`)
-        .digest('hex')
-        .slice(0, 24);
+      const hash = sha256Hex(
+        `${organizationId}:${operation.operation_id}:${projection.next_due_at}`
+      ).slice(0, 24);
       const runId = `scheduled-${hash}`;
       return existingRuns.has(runId) ? [] : [{ operation, runId, dueAt: projection.next_due_at }];
     });

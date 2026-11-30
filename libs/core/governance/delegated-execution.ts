@@ -2,7 +2,7 @@ import { credentialExecutionIdentity } from '../foundation/credential-binding.js
 import { assertNoHumanClaim, withExecutionIdentityLock } from './execution-claim-fence.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentOperationInterface, operationInterfaceResolver } from './operation-protection.js';
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { resolveAuditChainKey } from './chain-integrity.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { pathResolver } from '../path-resolver.js';
@@ -42,6 +42,7 @@ import {
   type CharterPathOptions,
   type LedgerEntry,
 } from './accountability-charter-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DelegatedOperationMapping {
   operation_id: string;
@@ -200,7 +201,7 @@ function id(target: DelegatedExecutionTarget): string {
     stepId: target.stepId,
     correlationId: target.correlationId,
   };
-  return `delegated:${createHash('sha256').update(canonical(identity)).digest('hex')}`;
+  return `delegated:${sha256Hex(canonical(identity))}`;
 }
 /** Stable effect slot, independent of mutable payload/actor and of pipeline run IDs. */
 export function delegatedExecutionIdentity(target: DelegatedExecutionTarget): string {

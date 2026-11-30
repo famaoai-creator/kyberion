@@ -1,8 +1,9 @@
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seedFirstJobTestRoot } from '../../../scripts/fixtures/first-job-approval-fixture.js';
 import { safeWriteFile, safeReadFile, safeExecResult, safeRmSync } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const original = process.cwd();
 const root = path.join(original, 'active/shared/tmp', `offline-clone-${randomUUID()}`);
@@ -76,11 +77,7 @@ describe('reviewed offline source clone', () => {
       for (const [index, baseline] of ['main', 'a'.repeat(40), offMain].entries()) {
         const state = { mission_id: `MSN-INVALID-BASELINE-${index}`, tier: 'public' as const };
         const name =
-          'development-' +
-          createHash('sha256')
-            .update(JSON.stringify([state.mission_id, 'implement']))
-            .digest('hex')
-            .slice(0, 16);
+          'development-' + sha256Hex(JSON.stringify([state.mission_id, 'implement'])).slice(0, 16);
         const target = path.join(
           root,
           'active/shared/runtime/workspaces/public/shared/development',

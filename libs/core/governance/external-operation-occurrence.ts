@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ExternalOperationReservation {
   tenantSlug?: string;
@@ -22,14 +22,12 @@ export function currentExternalOperationOccurrence(): readonly string[] {
 
 /** Opaque correlation key a provider adapter may attach to its request. */
 export function externalOperationProviderReference(input: ExternalOperationReservation): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        input.tenantSlug ?? '',
-        input.operationId,
-        input.invocationId,
-        input.effectHash,
-      ])
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([
+      input.tenantSlug ?? '',
+      input.operationId,
+      input.invocationId,
+      input.effectHash,
+    ])
+  );
 }

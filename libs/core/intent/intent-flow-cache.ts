@@ -1,6 +1,6 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import type { ValidateFunction } from 'ajv';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -172,8 +172,8 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(canonicalize(value));
 }
 
-function sha256Hex(value: unknown): string {
-  return `sha256:${createHash('sha256').update(stableStringify(value)).digest('hex')}`;
+function cacheDigest(value: unknown): string {
+  return `sha256:${sha256Hex(stableStringify(value))}`;
 }
 
 function cacheExpiry(ttlMs: number): string {
@@ -322,7 +322,7 @@ export function buildIntentFlowCacheEligibility(input: {
     eligible: true,
     reason: 'cacheable low-risk reaction-fast request',
     cacheKey,
-    cacheKeyHash: sha256Hex(cacheKey),
+    cacheKeyHash: cacheDigest(cacheKey),
     ttlMs,
   };
 }

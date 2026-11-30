@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 
 const auditRecords = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock('../governance/audit-chain.js', () => ({
@@ -24,6 +23,7 @@ import { LeaseTermsError } from './lease-terms.js';
 import { DeviceLeaseManager } from './device-lease.js';
 import * as pathResolver from '../path-resolver.js';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function codeOf(fn: () => unknown): string | undefined {
   try {
@@ -122,7 +122,7 @@ describe('DeviceLeaseManager (video/audio adapter)', () => {
   afterEach(() => safeRmSync(leaseDir, { recursive: true, force: true }));
 
   function lockPath(uid: string): string {
-    return `${leaseDir}/${createHash('sha256').update(uid).digest('hex').slice(0, 32)}.json`;
+    return `${leaseDir}/${sha256Hex(uid).slice(0, 32)}.json`;
   }
 
   it('honours a live pre-W3 record at the same path, then fences across sessions', () => {

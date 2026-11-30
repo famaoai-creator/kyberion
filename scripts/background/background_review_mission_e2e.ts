@@ -8,7 +8,6 @@
  * finally block; the mission itself is never mutated by this harness.
  */
 
-import { createHash } from 'node:crypto';
 import {
   applyBackgroundReviewPipelinePatch,
   inspectBackgroundReviewProposal,
@@ -49,6 +48,7 @@ import { loadPipelineAdfAtPath } from '@agent/core/pipeline/pipeline-contract';
 import type { EventScope } from '@agent/core/event-scope';
 import * as path from 'node:path';
 import { defineScript, isDirectScript } from '../lib/harness.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function flag(argv: string[], name: string): string {
   const index = argv.indexOf(name);
@@ -112,7 +112,7 @@ async function main(argv: string[]): Promise<void> {
   const channel = `ha01-e2e-${runKey}`;
   const threadTs = `thread-${runKey}`;
   const sessionKey = [surface, channel, threadTs].join(':');
-  const sessionId = `surface-${createHash('sha256').update(sessionKey).digest('hex').slice(0, 32)}`;
+  const sessionId = `surface-${sha256Hex(sessionKey).slice(0, 32)}`;
   const targetRef = `pipelines/background-review-mission-e2e-${runKey}.json`;
   const targetPath = pathResolver.rootResolve(targetRef);
   const candidateIds: string[] = [];

@@ -1,6 +1,6 @@
 /** PI-03: bind project-local pipeline execution to a durable human approval. */
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 
 import {
@@ -97,7 +97,7 @@ function normalizeRelativePath(inputPath: string): { absolute: string; relative:
 }
 
 function contentHash(absolutePath: string): string {
-  return createHash('sha256').update(readTrustedResource(absolutePath)).digest('hex');
+  return sha256Hex(readTrustedResource(absolutePath));
 }
 
 function readTrustedResource(absolutePath: string): string {
@@ -113,7 +113,7 @@ function readTrustedResource(absolutePath: string): string {
 }
 
 function hashContent(raw: string): string {
-  return createHash('sha256').update(raw).digest('hex');
+  return sha256Hex(raw);
 }
 
 interface ApprovalCardText {

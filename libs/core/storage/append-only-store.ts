@@ -71,6 +71,7 @@ import {
   DEFAULT_ROTATE_MIN_BYTES,
   repoRelativePosix,
 } from './storage-retention-expiry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Merge rounds before a rewrite gives up and restores the raw union. */
 export const COMPACT_MAX_PARK_ATTEMPTS = 5;
@@ -894,10 +895,7 @@ function policyThreshold(policy: AppendOnlyStorePolicy): number {
  * see compaction-copy-recovery.ts WRITER_COMPACTION_LOCKS.
  */
 export function appendOnlyStoreLockId(filePath: string): string {
-  return `append-only-store-${createHash('sha256')
-    .update(nodePath.resolve(filePath))
-    .digest('hex')
-    .slice(0, 32)}`;
+  return `append-only-store-${sha256Hex(nodePath.resolve(filePath)).slice(0, 32)}`;
 }
 
 /**

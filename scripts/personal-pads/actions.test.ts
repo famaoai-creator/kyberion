@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeWriteFile } from '@agent/core/secure-io';
 import { createLocalPadContext } from '../lib/local-artifact-pad.js';
 import { executePadAction, getPadActionAvailability, getPadActionDescriptors } from './actions.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const context = createLocalPadContext({
   serviceId: 'personal-pads',
@@ -56,7 +56,7 @@ describe('personal pad action seam', () => {
 
   it('binds working-memory reads to the viewer principal inside a tenant', async () => {
     const root = pathResolver.sharedTmp(`personal-pads-working-memory-${Date.now()}`);
-    const owner = createHash('sha256').update('human:alice').digest('hex').slice(0, 24);
+    const owner = sha256Hex('human:alice').slice(0, 24);
     safeWriteFile(
       path.join(root, 'tenant-a', 'owners', owner, 'journal.md'),
       'Alice private journal',
@@ -99,7 +99,7 @@ describe('personal pad action seam', () => {
 
   it('reads an explicitly requested historical period without falling back to another day', async () => {
     const root = pathResolver.sharedTmp(`personal-pads-working-memory-period-${Date.now()}`);
-    const owner = createHash('sha256').update('human:alice').digest('hex').slice(0, 24);
+    const owner = sha256Hex('human:alice').slice(0, 24);
     safeWriteFile(
       path.join(root, 'tenant-a', 'owners', owner, 'daily', '2026-09-01', 'journal.md'),
       'September first',

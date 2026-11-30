@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { syntheticLatencyMeasurementContract } from './judgment-latency-fixture.js';
 import { judgmentCanonicalHash } from './judgment-precedents.js';
@@ -7,10 +6,11 @@ import {
   verifySyntheticLatencyArtifact,
   type SyntheticLatencyExecutionProof,
 } from './judgment-latency-verification.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const repair = { kind: 'synthetic-latency-configuration-v1', variant: 'bounded_parallel_v1' };
 const baseline = { ...repair, variant: 'serial_v1' };
-const digest = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+const digest = (bytes: string) => sha256Hex(bytes);
 function proof(id: string): SyntheticLatencyExecutionProof {
   return {
     work_ref: 'incident-1',

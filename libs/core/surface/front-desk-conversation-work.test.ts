@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   FrontDeskExecutionBinding,
@@ -128,6 +127,7 @@ import {
   frontDeskExecutionExpectedContent,
 } from './front-desk-execution-contract.js';
 import { frontDeskExecutionArtifactPath } from './front-desk-execution-artifact.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const viewer: FrontDeskConversationViewer = {
   principalId: 'human:alice',
@@ -178,7 +178,7 @@ function materialize(n = 1, status: WorkItem['status'] = 'done') {
     state.mappings[0],
     conversationRef(viewer).sessionId
   );
-  const sha256 = createHash('sha256').update(content).digest('hex');
+  const sha256 = sha256Hex(content);
   state.artifactBytes.set(path, content);
   state.results.push({
     dot_id: 'receipt-dot',

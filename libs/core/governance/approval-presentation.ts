@@ -19,8 +19,8 @@
  * (`resolveCompactPresentedDigest`); the store and every other surface accept
  * only the full digest.
  */
-import { createHash } from 'node:crypto';
 import type { ApprovalRequestRecord } from './approval-store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Stable SHA-256 fingerprint for binding an approval to its exact effect payload. */
 export function computeApprovalPayloadHash(payload: Record<string, unknown> | undefined): string {
@@ -35,9 +35,7 @@ export function computeApprovalPayloadHash(payload: Record<string, unknown> | un
     }
     return value;
   };
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalize(payload || {})))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(canonicalize(payload || {})));
 }
 
 /** Hex length of the digest prefix chat bridges embed in card action ids. */

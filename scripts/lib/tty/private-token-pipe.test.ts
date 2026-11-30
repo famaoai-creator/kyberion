@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { PassThrough, type Writable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '@agent/core/authority';
 import { safeCloseFd, safeOpenAppendFile, safeSpawn, safeUnlinkSync } from '@agent/core/secure-io';
 import { PRIVATE_TOKEN_PIPE_MAX_BYTES, readPrivateTokenPipe } from './private-token-pipe.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const TOKEN = 'kya1.c3ludGhldGlj.c2lnbmF0dXJl';
 function fixture(input = new PassThrough()) {
@@ -165,13 +166,12 @@ async function childPipe(mode: 'pipe' | 'file' | 'cancel' | 'missing') {
       ? withExecutionContext('sovereign_concierge', () => safeOpenAppendFile(target))
       : undefined;
   const source = `
-    import { createHash } from 'node:crypto';
-    import { readPrivateTokenPipe } from ${JSON.stringify(new URL('./private-token-pipe.ts', import.meta.url).href)};
+        import { readPrivateTokenPipe } from ${JSON.stringify(new URL('./private-token-pipe.ts', import.meta.url).href)};
     import { safeCloseFd } from '@agent/core/secure-io';
     const pending = readPrivateTokenPipe({ timeoutMs: 2000 });
     ${mode === 'cancel' ? "setImmediate(() => process.emit('SIGTERM'));" : ''}
     let result;
-    try { const token = await pending; result = { hash: createHash('sha256').update(token).digest('hex') }; }
+    try { const token = await pending; result = { hash: sha256Hex(token) }; }
     catch (error) { result = { error: error.message }; }
     await new Promise(resolve => setImmediate(resolve));
     let closed;
@@ -234,7 +234,7 @@ async function childPipe(mode: 'pipe' | 'file' | 'cancel' | 'missing') {
 describe('actual inherited private FD 3', () => {
   it('reads an inherited OS pipe to EOF and closes it without printing the token', async () => {
     expect(await childPipe('pipe')).toEqual({
-      hash: createHash('sha256').update(TOKEN).digest('hex'),
+      hash: sha256Hex(TOKEN),
       closed: true,
     });
   }, 20000);

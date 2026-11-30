@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { getActuatorForwardingPort } from '@agent/core/actuator/actuator-forwarding-port';
 import type { ContextSecurityScope } from '@agent/core/context-security-scope';
 import { assignWisdomContextValue } from '../contracts/wisdom-context.js';
 import type { WisdomContext } from '../contracts/wisdom-context.js';
 import { getWisdomOperationSpec } from '../op-catalog.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface WisdomBoundaryForwardOptions {
   compatibilityMode?: boolean;
@@ -60,9 +60,6 @@ function resolveForwardIdempotencyKey(
 ): string {
   const explicit = params.idempotency_key || context.idempotency_key;
   if (explicit) return String(explicit);
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ op, params }))
-    .digest('hex')
-    .slice(0, 24);
+  const fingerprint = sha256Hex(JSON.stringify({ op, params })).slice(0, 24);
   return `wisdom:${op}:${fingerprint}`;
 }

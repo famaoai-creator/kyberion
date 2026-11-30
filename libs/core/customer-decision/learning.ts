@@ -23,9 +23,9 @@
  * Suggestions name the template and entry and the suggested change; nothing
  * here rewrites a product template.
  */
-import { createHash } from 'node:crypto';
 import { canonicalJson } from '../decision-ledger/model.js';
 import type { AgendaEntry, DecisionAgenda, DecisionReceipt, DecisionSwitch } from './model.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface LearningCaseInput {
   case_id: string;
@@ -634,10 +634,7 @@ export function learningCandidateId(
   suggestionKey: string,
   reportDate: string
 ): string {
-  const digest = createHash('sha256')
-    .update([tenantSlug, suggestionKey, reportDate].join('\u0000'))
-    .digest('hex')
-    .slice(0, 16);
+  const digest = sha256Hex([tenantSlug, suggestionKey, reportDate].join('\u0000')).slice(0, 16);
   return `cdl-${digest}`;
 }
 

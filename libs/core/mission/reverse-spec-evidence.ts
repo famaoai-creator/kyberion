@@ -7,7 +7,7 @@
  * independent verifier, and a source-intact fingerprint. Completion is decided
  * by these checks, never by an agent's own "done".
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 import { isRecord } from '../foundation/primitives.js';
@@ -226,10 +226,6 @@ function ledgerTaskActors(missionDir: string, suffix: string): Set<string> {
       actors.add(entry.actor_id.trim());
   }
   return actors;
-}
-
-function sha256Hex(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
 }
 
 /** JSON with object keys sorted, so formatting and key order do not change a hash. */

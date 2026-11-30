@@ -339,7 +339,7 @@ function plainObject(raw: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function readJsonlWindow(
+function readUsageRows(
   filePath: string,
   window: UsageWeekWindow,
   timestampOf: (row: Record<string, unknown>) => unknown,
@@ -360,7 +360,7 @@ export function readExecutionMetricsForWindow(
   file: string = defaultExecutionMetricsFile()
 ): ExecutionMetricRecord[] {
   const rows: Record<string, unknown>[] = [];
-  readJsonlWindow(file, window, (r) => r.timestamp, rows);
+  readUsageRows(file, window, (r) => r.timestamp, rows);
   return rows as ExecutionMetricRecord[];
 }
 
@@ -371,7 +371,7 @@ export function readSupervisorEventsForWindow(
 ): SupervisorEventRecord[] {
   const rows: Record<string, unknown>[] = [];
   for (const date of auditFileDatesForWindow(window)) {
-    readJsonlWindow(
+    readUsageRows(
       path.join(dir, `agent-runtime-supervisor-events-${date}.jsonl`),
       window,
       (r) => r.ts ?? r.timestamp,

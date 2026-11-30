@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { MissionEvidenceDoc } from './mission-evidence-doc.js';
 import { loadStateAtPath, loadState } from './mission-state.js';
@@ -9,6 +8,7 @@ import { projectOperationalStateDir } from '../project/project-operational-state
 import * as path from 'node:path';
 import type { MissionState } from './mission-types.js';
 import type { WorkItem } from '../workforce/work-coordination-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 interface ConvergenceReceipt {
   version: 1;
@@ -120,24 +120,22 @@ function readArchivedRevocation(file: string): PublishedRevocation {
 }
 
 function convergenceRef(receipt: ConvergenceReceipt): string {
-  return `convergence:${createHash('sha256')
-    .update(
-      JSON.stringify([
-        receipt.version,
-        receipt.mission_id,
-        receipt.task_id,
-        receipt.work_item_id,
-        receipt.tier,
-        receipt.tenant_slug,
-        receipt.organization_id,
-        receipt.project_id,
-        receipt.repository_url,
-        receipt.pr_number,
-        receipt.merge_commit,
-        receipt.ci_policy_digest,
-      ])
-    )
-    .digest('hex')}`;
+  return `convergence:${sha256Hex(
+    JSON.stringify([
+      receipt.version,
+      receipt.mission_id,
+      receipt.task_id,
+      receipt.work_item_id,
+      receipt.tier,
+      receipt.tenant_slug,
+      receipt.organization_id,
+      receipt.project_id,
+      receipt.repository_url,
+      receipt.pr_number,
+      receipt.merge_commit,
+      receipt.ci_policy_digest,
+    ])
+  )}`;
 }
 
 export function recordProjectDevelopmentConvergence(input: {
@@ -193,7 +191,8 @@ export function recordProjectDevelopmentConvergence(input: {
       if (convergenceRef(prior) !== ref)
         throw new Error('Project development convergence receipt conflicts.');
     } else {
-      if (archived) throw new Error('Archived Project development has no readable convergence receipt.');
+      if (archived)
+        throw new Error('Archived Project development has no readable convergence receipt.');
       if (doc.exists()) throw new Error('Project development convergence receipt is unreadable.');
       doc.write(receipt);
     }

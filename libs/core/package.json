@@ -1604,6 +1604,10 @@
       "types": "./dist/foundation/governed-catalog.d.ts",
       "default": "./dist/foundation/governed-catalog.js"
     },
+    "./foundation/hash": {
+      "types": "./dist/foundation/hash.d.ts",
+      "default": "./dist/foundation/hash.js"
+    },
     "./foundation/html-sanitize": {
       "types": "./dist/foundation/html-sanitize.d.ts",
       "default": "./dist/foundation/html-sanitize.js"

@@ -1,5 +1,4 @@
 /** Offline snapshot boundary. Readers and exact case/scope bindings belong to the caller. */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { activeDecided } from '../decision-ledger/conformance.js';
 import {
@@ -22,6 +21,7 @@ import {
   type JudgmentUnavailableReason,
   type LatencyGoalConstraints,
 } from './judgment-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const text = z
   .string()
@@ -138,7 +138,7 @@ function assertJson(value: unknown, ancestors = new Set<object>(), depth = 0): v
 /** Uses the existing decision-ledger canonical JSON convention; contains no I/O. */
 export function judgmentCanonicalHash(value: unknown): string {
   assertJson(value);
-  return createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+  return sha256Hex(canonicalJson(value));
 }
 
 export interface TrustedJudgmentCaseBinding {

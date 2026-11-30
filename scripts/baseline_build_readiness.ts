@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync } from '@agent/core/secure-io';
 import { tryInspectCompilerOutputs } from '@agent/core/build-coordination';
@@ -11,6 +10,7 @@ import {
 import { readBuildGenerationIdentity } from '@agent/core/build-generation';
 import type { LayerObservation } from '@agent/core/pfc/PfcController';
 import type { StaleDistScan, StaleDistTarget } from './check/check_stale_dist.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface BuildReadiness extends LayerObservation {
   import_violations: string[];
@@ -169,9 +169,9 @@ export async function inspectBaselineBuildReadiness(
   return {
     passed,
     reason: passed ? 'compiler_outputs_ready' : 'compiler_outputs_invalid',
-    fingerprint: createHash('sha256')
-      .update(JSON.stringify({ import_violations: importViolations, stale_targets: staleTargets }))
-      .digest('hex'),
+    fingerprint: sha256Hex(
+      JSON.stringify({ import_violations: importViolations, stale_targets: staleTargets })
+    ),
     evidence,
     import_violations: importViolations,
     stale_targets: staleTargets,

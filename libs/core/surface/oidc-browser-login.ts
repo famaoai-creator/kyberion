@@ -62,6 +62,7 @@ import {
   loadStoredOidcLoginSettings,
   type StoredOidcLoginSettings,
 } from './oidc-login-settings.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const DEFAULT_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const TX_TTL_SECONDS = 10 * 60;
@@ -674,7 +675,7 @@ export async function completeOidcLogin(
   // Mint, then prove the session resolves to a bound ACTIVE member. Going
   // through the resolver (not a private lookup) keeps this on exactly the
   // path every later request takes.
-  const subjectDigest = createHash('sha256').update(`${iss}#${subject}`).digest('hex').slice(0, 12);
+  const subjectDigest = sha256Hex(`${iss}#${subject}`).slice(0, 12);
   let minted;
   try {
     minted = mintBrowserSessionToken(

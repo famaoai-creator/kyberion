@@ -29,12 +29,13 @@ import {
   type EventIntakePolicy,
 } from '@agent/core/dot/dot-event-intake';
 import { defineScript, isDirectScript, ScriptExitError } from './lib/harness.js';
+import { SEGMENT_ID_PATTERN } from '@agent/core/foundation/scope';
 
 export const EVENT_INTAKE_DEFAULT_HOST = '127.0.0.1';
 export const EVENT_INTAKE_DEFAULT_PORT = 8791;
 /** Hard ceiling on any body, before the per-source limit is known. */
 const ABSOLUTE_MAX_BODY_BYTES = 1024 * 1024;
-const SOURCE_SEGMENT = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SOURCE_SEGMENT = SEGMENT_ID_PATTERN;
 
 export interface EventIntakeServerOptions {
   /** Policy loader; defaults to the governed policy (re-read per request, cached by content). */

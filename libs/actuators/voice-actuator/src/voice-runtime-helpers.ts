@@ -40,13 +40,14 @@ import type {
   SpeechToTextCapabilities,
   TranscriptSegment,
 } from '@agent/core/voice/speech-to-text-bridge';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import {
   runExternalOperation,
   assertExternalOperationBatchResumable,
 } from '@agent/core/governance/external-operation';
 import { isDelegableExternalOperation } from '@agent/core/governance/external-operation-target';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const VOICE_MANIFEST_PATH = pathResolver.rootResolve('libs/actuators/voice-actuator/manifest.json');
 const DEFAULT_VOICE_RETRY = getRetryDefaults('voice-actuator:defaults');
@@ -258,10 +259,7 @@ async function runPythonTtsBridge(
   const refAudio = resolveProfileRefAudio(profile);
   const refText = refAudio ? resolveRefTranscript(refAudio) : undefined;
   const localBridge = LOCAL_TTS_BRIDGES.has(bridgeScript);
-  const digestFile = (file: string) =>
-    createHash('sha256')
-      .update(safeReadFile(file) as Buffer)
-      .digest('hex');
+  const digestFile = (file: string) => sha256Hex(safeReadFile(file) as Buffer);
   const referenceAudioHash = !localBridge && refAudio ? digestFile(refAudio) : undefined;
   const bridgeHash = !localBridge ? digestFile(bridgeScript) : undefined;
 
@@ -301,9 +299,7 @@ async function runPythonTtsBridge(
               bridgeScript,
               bridge_hash: bridgeHash,
               reference_audio_hash: referenceAudioHash,
-              reference_text_hash: refText
-                ? createHash('sha256').update(refText).digest('hex')
-                : undefined,
+              reference_text_hash: refText ? sha256Hex(refText) : undefined,
               text,
               outputPath: safeOutputPath,
               language,
@@ -669,9 +665,7 @@ export function registerVoicePlaybackPlatformAdapter(
           '[VOICE_ARTIFACT_FORMAT] OS playback requires a supported audio file extension'
         );
       }
-      const contentHash = createHash('sha256')
-        .update(safeReadFile(checked) as Buffer)
-        .digest('hex');
+      const contentHash = sha256Hex(safeReadFile(checked) as Buffer);
       return runExternalOperation(
         {
           operationId: 'voice:playback',
@@ -680,11 +674,7 @@ export function registerVoicePlaybackPlatformAdapter(
           delegable: isDelegableExternalOperation('voice:playback'),
         },
         async () => {
-          if (
-            createHash('sha256')
-              .update(safeReadFile(checked) as Buffer)
-              .digest('hex') !== contentHash
-          ) {
+          if (sha256Hex(safeReadFile(checked) as Buffer) !== contentHash) {
             throw new Error('[VOICE_AUDIO_CHANGED] Playback artifact changed after admission');
           }
           return openArtifact(checked);
@@ -713,11 +703,7 @@ export function registerVoicePlaybackPlatformAdapter(
         ? assertSafeRepositoryPath(source, { allowMissingLeaf: false })
         : undefined;
       const digest = () =>
-        checkedSource
-          ? createHash('sha256')
-              .update(safeReadFile(checkedSource) as Buffer)
-              .digest('hex')
-          : undefined;
+        checkedSource ? sha256Hex(safeReadFile(checkedSource) as Buffer) : undefined;
       const sourceHash = digest();
       return runExternalOperation(
         {
@@ -758,11 +744,7 @@ export function registerVoicePlaybackPlatformAdapter(
       const profile = (snapshot as unknown as { profile?: unknown }).profile;
       const reference = resolveProfileRefAudio(profile);
       const digestReference = () =>
-        reference
-          ? createHash('sha256')
-              .update(safeReadFile(reference) as Buffer)
-              .digest('hex')
-          : undefined;
+        reference ? sha256Hex(safeReadFile(reference) as Buffer) : undefined;
       const referenceHash = digestReference();
       const referenceText = reference ? resolveRefTranscript(reference) : undefined;
       return runExternalOperation(
@@ -774,9 +756,7 @@ export function registerVoicePlaybackPlatformAdapter(
               text,
               options: snapshot,
               reference_audio_hash: referenceHash,
-              reference_text_hash: referenceText
-                ? createHash('sha256').update(referenceText).digest('hex')
-                : undefined,
+              reference_text_hash: referenceText ? sha256Hex(referenceText) : undefined,
             },
           },
           requiresApproval: true,

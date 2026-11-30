@@ -14,7 +14,6 @@
  * path and the content digest, so a re-run republishes the same record), and
  * it never accepts a destination — placement is the owner's decision.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as pathResolver from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
@@ -22,6 +21,7 @@ import { isArtifactKind, type ArtifactKind } from '../workforce/artifact-registr
 import { writeScopedArtifact } from '../workforce/artifact-store.js';
 import type { RetentionArtifactClass } from '../storage/storage-retention-catalog.js';
 import { loadState } from './mission-state.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Classes `finish` hands to the project; evidence stays with the mission. */
 export const PUBLISHABLE_ARTIFACT_CLASSES = ['report', 'export'] as const;
@@ -150,14 +150,9 @@ export function publishMissionEvidenceArtifact(
     );
   }
   const content = safeReadFile(source, { encoding: null }) as Buffer;
-  const digest = createHash('sha256').update(content).digest('hex');
+  const digest = sha256Hex(content);
   const artifactId =
-    'ART-PUB-' +
-    createHash('sha256')
-      .update(`${missionId}\0${sourceRelative}\0${digest}`)
-      .digest('hex')
-      .slice(0, 16)
-      .toUpperCase();
+    'ART-PUB-' + sha256Hex(`${missionId}\0${sourceRelative}\0${digest}`).slice(0, 16).toUpperCase();
 
   const written = writeScopedArtifact({
     scope: { mission: missionId },

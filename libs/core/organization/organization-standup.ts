@@ -8,7 +8,6 @@
  * organization's standup as a published report in its own scope and sends one
  * `decision_digest` notification per organization with something to report.
  */
-import { createHash } from 'node:crypto';
 import { calendarDateInZone } from '../temporal/business-calendar.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { createLogger } from '../logger.js';
@@ -43,6 +42,7 @@ import {
   type ObjectiveProgressDeps,
   type ObjectiveProgressScope,
 } from './organization-objective-progress.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('organization-standup');
 
@@ -418,7 +418,7 @@ export function cadenceArtifactId(
   stamp: string
 ): string {
   const scopeKey = `${scope.tier}/${cadenceTenant(scope) || 'shared'}/${scope.organizationId}`;
-  const digest = createHash('sha256').update(scopeKey).digest('hex').slice(0, 20).toUpperCase();
+  const digest = sha256Hex(scopeKey).slice(0, 20).toUpperCase();
   return `${prefix}-${stamp.replace(/-/gu, '')}-${digest}`;
 }
 

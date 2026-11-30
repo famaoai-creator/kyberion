@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { pathResolver } from '../path-resolver.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { safeLstat, safePublishExclusiveFileSync, safeReadFileSnapshot } from '../secure-io.js';
@@ -114,7 +114,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 function digest(value: unknown): string {
-  return createHash('sha256').update(canonical(value), 'utf8').digest('hex');
+  return sha256Hex(canonical(value));
 }
 function text(value: unknown, label: string): string {
   if (

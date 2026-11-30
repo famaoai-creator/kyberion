@@ -1,6 +1,5 @@
 /** Typed completion checks for an owner-bound development plan; never human overrides. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { readJson } from '../foundation/json.js';
 import { currentScopeEnvelope } from '../scope-envelope.js';
 import { resolveScopeContext } from '../scope-context.js';
@@ -15,8 +14,9 @@ import {
 } from './mission-phase-gate-definition-reader.js';
 import { provisionMissionEntry, writeProvisionedJson } from './mission-orchestration-journal.js';
 import type { MissionDevelopmentSpec } from './mission-development-continuation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const digest = (value: unknown) => sha256Hex(JSON.stringify(value));
 export type MissionDevelopmentProofVerifier = (
   missionId: string,
   development: MissionDevelopmentSpec,

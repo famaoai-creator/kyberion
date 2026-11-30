@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../governance/approval-gate.js', () => ({ enforceApprovalGate: vi.fn() }));
@@ -17,6 +16,7 @@ import { sendToCustomer, type SendToCustomerInput } from './customer-conversatio
 import { enforceApprovalGate } from '../governance/approval-gate.js';
 import { charterInputForCustomerOutbound } from '../governance/charter-call-site.js';
 import { renderCustomerRoutineTemplate } from './customer-outbound-templates.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const gate = vi.mocked(enforceApprovalGate);
 const charterFor = vi.mocked(charterInputForCustomerOutbound);
@@ -200,7 +200,7 @@ describe('sendToCustomer × accountability charter', () => {
     expect(draftText).not.toContain('evil.example.net');
     expect(draftText).not.toContain('cto@customer.example');
     expect(params.payload).toEqual({
-      body_sha256: createHash('sha256').update(body, 'utf8').digest('hex'),
+      body_sha256: sha256Hex(body),
       surface: 'email',
       channel_id: 'cto@customer.example',
     });
@@ -219,7 +219,7 @@ describe('sendToCustomer × accountability charter', () => {
     await sendToCustomer({ ...input('Hello there'), approvalSummary: 'Reminder r-1' });
     expect(gate.mock.calls[0][0].draft?.summary).toBe('Reminder r-1');
     expect(gate.mock.calls[0][0].payload).toMatchObject({
-      body_sha256: createHash('sha256').update('Hello there', 'utf8').digest('hex'),
+      body_sha256: sha256Hex('Hello there'),
     });
   });
 

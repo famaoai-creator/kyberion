@@ -2,7 +2,6 @@ export {
   buildReviewThreadsCaptureParams,
   INFORMATION_ASSET_REVIEW_THREADS_QUERY,
 } from '../service/service-capture-admission.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { safeExistsSync } from '../secure-io.js';
 import { readJson, writeJson } from '../foundation/json.js';
@@ -26,6 +25,7 @@ import {
   jiraIssueCollector,
   jiraApprovalCollector,
 } from './provider-code-work.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const collectors: readonly InformationAssetCollector[] = [
   gmailHistoryCollector,
@@ -58,7 +58,7 @@ export function canonicalInformationJson(value: unknown): string {
   );
 }
 function hash(value: unknown): string {
-  return createHash('sha256').update(canonicalInformationJson(value)).digest('hex');
+  return sha256Hex(canonicalInformationJson(value));
 }
 interface PendingPage {
   observations: InformationAssetObservation[];

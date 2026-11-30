@@ -2,12 +2,12 @@
  * The existing outcome ledger is the durable source; no second delivery store.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { readJsonLinesCached } from '../storage/jsonl-tail.js';
 import { pathResolver } from '../path-resolver.js';
 import type { DotCharter } from './dot-charter.js';
 import type { DotPromptSection, DotStatusSection } from './dot-extensions.js';
 import { DOT_OUTCOMES_FILE, dotStatePath, type DotOutcomeRow } from './dot-state-paths.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const DOT_PROGRESS_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export const DOT_REPLAN_STREAK = 2;
@@ -72,18 +72,16 @@ export function dotOutcomeContinuation(
 ): { key: string; detail: string } | undefined {
   const rows = readDotProgressOutcomes(c, deps);
   if (!rows.length) return undefined;
-  const key = createHash('sha256')
-    .update(
-      JSON.stringify([
-        c.scope.tier,
-        c.scope.tenant_slug ?? null,
-        c.scope.organization_id ?? null,
-        c.scope.project_id ?? null,
-        c.dot_id,
-        rows.map((row) => row.action_ref),
-      ])
-    )
-    .digest('hex');
+  const key = sha256Hex(
+    JSON.stringify([
+      c.scope.tier,
+      c.scope.tenant_slug ?? null,
+      c.scope.organization_id ?? null,
+      c.scope.project_id ?? null,
+      c.dot_id,
+      rows.map((row) => row.action_ref),
+    ])
+  );
   return {
     key: `outcome:${key}`,
     detail: 'Settled action outcomes are ready; reassess progress before proposing work.',

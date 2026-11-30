@@ -1,5 +1,4 @@
 /** Content-bound memory lineage. Evidence eligibility never grants execution authority. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { assertStoreGrantIssuanceAllowed, resolveRole } from '../authority.js';
 import { currentExecutionScope, runInExecutionScope } from '../foundation/execution-scope.js';
@@ -24,6 +23,7 @@ import {
   type MemoryScopeEnvelope,
 } from './memory-scope.js';
 import type { ScopeContext } from '../scope-context.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface MemoryOriginRef {
   source_id: string;
@@ -44,7 +44,7 @@ interface MemoryProvenanceState {
   version: 1;
   records: Record<string, MemoryProvenanceRecord>;
 }
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 const isHash = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 function validOrigin(value: unknown): value is MemoryOriginRef {

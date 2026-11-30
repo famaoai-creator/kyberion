@@ -23,12 +23,13 @@
 //     narrow, stable regexes duplicated here for the same boundary reason.
 import type { MemberRole } from '../organization/member-registry.js';
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { pathResolver } from '../path-resolver.js';
 import { t as catalogT, type VocabularyKey } from '../localization/t.js';
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
 import type { HearingRecord } from './hearing.js';
+import { TENANT_SLUG_PATTERN } from '../foundation/scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // -- Mission brief (duplicated shape; see module doc) -----------------------
 
@@ -124,12 +125,9 @@ export function hearingMissionId(
     throw new Error('[HEARING_MISSION_INVALID] invalid mission tenant');
   // Preserve the legacy helper identity for existing callers. New handoffs bind
   // the tenant because the browser reuses its hearing session across selections.
-  const digest = createHash('sha256')
-    .update(
-      tenantSlug ? JSON.stringify([tenantSlug, record.session_id]) : record.session_id,
-      'utf8'
-    )
-    .digest('hex')
+  const digest = sha256Hex(
+    tenantSlug ? JSON.stringify([tenantSlug, record.session_id]) : record.session_id
+  )
     .slice(0, tenantSlug ? 16 : 8)
     .toUpperCase();
   const missionId = `MSN-HEARING-${digest}`;
@@ -138,8 +136,6 @@ export function hearingMissionId(
 }
 
 // -- Brief construction ---------------------------------------------------
-
-const TENANT_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
 
 export interface HearingMissionMember {
   /** `user:<member_id>` — human-only, per FD-10 principle 4. */

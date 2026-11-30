@@ -20,7 +20,7 @@
  * for tenant scopes, `system/` otherwise), written through secure-io.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { logger } from '../core.js';
@@ -44,6 +44,7 @@ import {
   runWithDelegationExecutionTracker,
   type DelegationResult,
 } from './delegation-result.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Reservation store root (repo-relative): a registered tier/tenant-partitioned
@@ -138,7 +139,7 @@ export function computeDelegationPayloadHash(input: {
     context: input.context ? String(input.context) : '',
     options,
   });
-  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+  return sha256Hex(JSON.stringify(normalized));
 }
 
 /**
@@ -215,7 +216,7 @@ function scopePrincipal(): string | undefined {
 }
 
 function keyDigest(value: string): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, 40);
+  return sha256Hex(value).slice(0, 40);
 }
 
 function reservationPath(

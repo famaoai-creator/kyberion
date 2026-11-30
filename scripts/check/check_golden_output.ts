@@ -20,7 +20,6 @@
  * shape is what we promise to maintain across releases for stable pipelines.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
   loadGoldenOutputRegistryAtPath,
@@ -38,6 +37,7 @@ import {
 import { nowIso } from '@agent/core/foundation';
 import { withExecutionContext } from '@agent/core/governance';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const ROOT = pathResolver.rootDir();
 const REGISTRY_PATH = path.join(ROOT, 'tests', 'golden', 'pipelines.json');
@@ -114,7 +114,7 @@ function canonicalize(value: unknown): string {
 }
 
 function hashResult(result: unknown): string {
-  return createHash('sha256').update(canonicalize(result)).digest('hex');
+  return sha256Hex(canonicalize(result));
 }
 
 async function runPipeline(

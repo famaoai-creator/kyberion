@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +32,7 @@ import {
   summarizeRecordingForInventory,
   validateObservationSummary,
 } from './work-inventory-observation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SENTINEL = 'qqsentinelqq';
 const T0 = Date.parse('2026-09-22T08:00:00.000Z');
@@ -42,7 +43,7 @@ const ALICE = { kind: 'human' as const, id: 'alice' };
 const BOB = { kind: 'human' as const, id: 'bob' };
 
 function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 function focused(description: string) {

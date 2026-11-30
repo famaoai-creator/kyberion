@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { InformationAssetObservation } from './types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Commitment Loop — the read-side projection over completed information intake
@@ -288,7 +288,7 @@ function stateOf(side: CommitmentOwnerSide, dueAt: string | null, nowMs: number)
 }
 
 function hashId(...parts: string[]): string {
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
+  return sha256Hex(JSON.stringify(parts)).slice(0, 24);
 }
 
 function time(value: string | undefined): number {

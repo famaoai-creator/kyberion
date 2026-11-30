@@ -16,7 +16,7 @@
  * to a per-tenant ledger and, with every use and rejection, to the audit chain.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as path from 'node:path';
 import * as pathResolver from '../path-resolver.js';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -33,6 +33,7 @@ import {
 } from './member-registry.js';
 import { SCIM_TOKEN_PREFIX } from './scim-protocol.js';
 import { readTenantProfile } from './tenant-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Roles a SCIM-created member may receive. Ownership is never provisioned. */
 export type ScimProvisionedRole = Exclude<MemberRole, 'owner'>;
@@ -187,7 +188,7 @@ function ledger(
 }
 
 function hashSecret(secret: string): string {
-  return createHash('sha256').update(secret, 'utf8').digest('hex');
+  return sha256Hex(secret);
 }
 
 function constantTimeEqualHex(a: string, b: string): boolean {

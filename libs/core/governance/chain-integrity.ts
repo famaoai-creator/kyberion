@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -81,7 +82,7 @@ export function resolveAuditChainKey(options: { createIfMissing?: boolean } = {}
 
 export function getAuditChainKeyId(key = resolveAuditChainKey()): string | undefined {
   if (!key) return undefined;
-  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+  return sha256Hex(key).slice(0, 16);
 }
 
 function digest(payload: string, options: ChainHashOptions): string {
@@ -89,7 +90,7 @@ function digest(payload: string, options: ChainHashOptions): string {
     if (!options.key) throw new Error('missing_audit_chain_key');
     return createHmac('sha256', options.key).update(payload).digest('hex');
   }
-  return createHash('sha256').update(payload).digest('hex');
+  return sha256Hex(payload);
 }
 
 function sameHash(left: string, right: string): boolean {

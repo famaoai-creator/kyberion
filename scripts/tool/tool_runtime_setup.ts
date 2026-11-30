@@ -14,7 +14,6 @@
  * matching artifact.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { getRegisteredEnvText } from '@agent/core/foundation';
 import { isWindows } from '@agent/core/platform';
@@ -53,6 +52,7 @@ import {
 import { resetLocalSttDiscoveryCache } from '@agent/core/local-stt-discovery';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import { previewToolRuntimeRetirement } from './tool_runtime_retirement.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const DEFAULT_TOOLS = ['herdr', 'imagesnap', 'blackhole-2ch'] as const;
 
@@ -380,7 +380,7 @@ export async function installManagedBinary(toolId: string): Promise<SetupRow | n
     timeout: 600_000,
   });
   const data = Buffer.from(payload);
-  const digest = createHash('sha256').update(data).digest('hex');
+  const digest = sha256Hex(data);
   if (digest !== expectedSha256) {
     throw new Error(
       `managed_binary checksum mismatch for ${toolId} ${version}: expected ${expectedSha256}, got ${digest}`

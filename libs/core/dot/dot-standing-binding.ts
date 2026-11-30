@@ -18,7 +18,6 @@
  * actionable reason; there is never an operator-credential fallback.
  * Public / tenantless Dots are untouched.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withExecutionContextAsync } from '../authority.js';
 import { withActorContext } from '../authn/actor-context.js';
@@ -65,6 +64,7 @@ import type { WorkItem, WorkItemContext } from '../workforce/work-coordination-t
 import { normalizeWorkItemContext } from '../workforce/work-coordination-identity.js';
 import { dotAdmissionItemId, dotAdmissionMissionId } from './dot-admission-identity.js';
 import type { DotCharter, LoadedDotCharter } from './dot-charter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-standing-binding');
 
@@ -351,7 +351,7 @@ function stepIdentity(lineage: DotStandingLineage, kind: DotStandingRunKind) {
   const ref = `${lineage.issueItemId}:${kind}`;
   return {
     itemId: dotAdmissionItemId(ref),
-    taskId: `dot-${kind}-${createHash('sha256').update(ref).digest('hex').slice(0, 16)}`,
+    taskId: `dot-${kind}-${sha256Hex(ref).slice(0, 16)}`,
   };
 }
 
@@ -508,10 +508,7 @@ export async function withDotStandingBinding<T>(
     try {
       settle('succeeded');
     } catch (error) {
-      throw new Error(
-        'DOT_STANDING_CLAIM_LOST: could not settle standing run',
-        { cause: error }
-      );
+      throw new Error('DOT_STANDING_CLAIM_LOST: could not settle standing run', { cause: error });
     }
     return result;
   } catch (error) {

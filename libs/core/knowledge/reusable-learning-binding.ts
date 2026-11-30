@@ -1,12 +1,12 @@
 /** Immutable link from a reuse proposal to the existing memory review queue. */
-import { createHash } from 'node:crypto';
 import { assertMemoryScope, type MemoryScopeEnvelope } from './memory-scope.js';
 import { loadDistillCandidateRecord } from './distill-candidate-registry.js';
 import { loadFacadeProposal } from './facade-proposal-rows.js';
 import { assertSafeRepositoryPath, safeReadFileSnapshot } from '../secure-io.js';
 import { pathResolver } from '../path-resolver.js';
+import { sha256Hex } from '../foundation/hash.js';
 
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string) => sha256Hex(value);
 const PREFIX = 'artifact:learning_intake:';
 const SHA256 = /^[a-f0-9]{64}$/u;
 

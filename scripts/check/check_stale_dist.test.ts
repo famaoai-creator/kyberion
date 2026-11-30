@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +11,7 @@ import {
   listRootEmittedPackageTargets,
   type StaleTargetSpec,
 } from './check_stale_dist.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const FIXTURE_ROOT = 'active/shared/tmp/check-stale-dist';
 const FIXTURE_DIR = pathResolver.sharedTmp('check-stale-dist');
@@ -205,7 +205,7 @@ describe('check_stale_dist', () => {
   });
 
   function sha256(contents: string): string {
-    return createHash('sha256').update(contents, 'utf8').digest('hex');
+    return sha256Hex(contents);
   }
 
   it('clears a touched-but-unchanged source via tsbuildinfo content hash (incremental rebuild saw it)', () => {

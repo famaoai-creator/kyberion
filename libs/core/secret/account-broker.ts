@@ -1,5 +1,5 @@
 /** Explicit account provisioning, independent of the resolver's read capability. */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { credentialExecutionIdentity } from '../foundation/credential-binding.js';
 import { getPluginExecutionContext } from '../shell/sandbox-policy.js';
 import { getServiceEndpointRecord } from '../service/service-endpoint-registry.js';
@@ -11,6 +11,7 @@ import {
   assertAccountIntroductionProvisioning,
   withAccountProvisionRequest,
 } from '../foundation/account-provision-admission.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface AccountProvisionRequest {
   version: 1;
@@ -52,9 +53,7 @@ function active() {
   return { resolver, writer, provision: writer.provision, id: writer.id };
 }
 function brokerId(current: ReturnType<typeof active>): string {
-  return createHash('sha256')
-    .update(JSON.stringify([current.resolver.name, current.id]))
-    .digest('hex');
+  return sha256Hex(JSON.stringify([current.resolver.name, current.id]));
 }
 /** Timeout leaves an uncertain external outcome; the durable apply claim forbids retry. */
 async function boundedProvision(run: () => Promise<unknown> | unknown): Promise<unknown> {

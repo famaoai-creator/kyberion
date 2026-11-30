@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { resolveMemberByPrincipal } from '../organization/member-registry.js';
 import { findHearingScenario } from './hearing-scenario-catalog.js';
@@ -11,6 +10,7 @@ import {
   type HearingCompletionOptions,
 } from './hearing-completion.js';
 import type { SurfaceViewerScope } from './surface-viewer-scope-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Used by: Studio, Concierge. */
 export interface HearingHandoffSnapshot {
@@ -51,29 +51,27 @@ export function hearingHandoffSnapshot(
     if (!member) return undefined;
     const kind =
       findHearingScenario(record.scenario)?.handoff === 'work_inventory' ? 'inventory' : 'mission';
-    const token = createHash('sha256')
-      .update(
-        JSON.stringify([
-          1,
-          hearingDecisionScopeKey(viewer),
-          viewer.principalId,
-          viewer.source,
-          member.member_id,
-          record.session_id,
-          record.scenario,
-          kind,
-          hearingRevision(record.requirements_revision),
-          hearingRequirementsKey(record),
-          hearingRevision(record.decision_revision),
-          record.current_decision_operation_id ?? null,
-          record.decided_at,
-          record.decided_by.kind,
-          record.decided_by.id,
-          record.decided_by.role,
-          record.decided_by.display_name ?? null,
-        ])
-      )
-      .digest('hex');
+    const token = sha256Hex(
+      JSON.stringify([
+        1,
+        hearingDecisionScopeKey(viewer),
+        viewer.principalId,
+        viewer.source,
+        member.member_id,
+        record.session_id,
+        record.scenario,
+        kind,
+        hearingRevision(record.requirements_revision),
+        hearingRequirementsKey(record),
+        hearingRevision(record.decision_revision),
+        record.current_decision_operation_id ?? null,
+        record.decided_at,
+        record.decided_by.kind,
+        record.decided_by.id,
+        record.decided_by.role,
+        record.decided_by.display_name ?? null,
+      ])
+    );
     return { version: 1, token };
   } catch {
     // Ordinary reads remain usable when actor/target proof is unavailable.

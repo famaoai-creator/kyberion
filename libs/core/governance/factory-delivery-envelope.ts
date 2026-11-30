@@ -3,7 +3,7 @@ import {
   PROJECT_DELIVERY_GRANT_CAPABILITY,
   type ProjectDeliveryGrantUse,
 } from './project-delivery-grant-scope.js';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { resolveMissionDevelopmentBranch } from '../vcs/development-branch.js';
 import {
@@ -157,9 +157,7 @@ function canonicalPayload(payload: Omit<FactoryDeliveryEnvelope, 'envelope_sha25
 export function computeFactoryEnvelopeHash(
   payload: Omit<FactoryDeliveryEnvelope, 'envelope_sha256'>
 ): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalPayload(payload)), 'utf8')
-    .digest('hex');
+  return sha256Hex(JSON.stringify(canonicalPayload(payload)));
 }
 
 export function createFactoryDeliveryEnvelope(

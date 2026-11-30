@@ -35,7 +35,7 @@ import {
 } from './gate-ai-assessment.js';
 import { safeExistsSync, safeStat } from '../secure-io.js';
 import { readJsonIfPresent } from '../foundation/json.js';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 
 const baseAssessment: GateAiAssessment = {
   kind: 'gate-ai-assessment',
@@ -182,7 +182,7 @@ describe('verifyGateAiAssessmentFreshness', () => {
     );
     vi.mocked(safeExistsSync).mockReturnValue(true);
   });
-  const digest = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
+  const digest = (s: string | Buffer) => sha256Hex(s);
   it('passes when digests match', () => {
     const assessment: GateAiAssessment = {
       ...baseAssessment,

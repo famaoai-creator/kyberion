@@ -40,7 +40,6 @@
  * byte-identical to what it computed before (same input -> same hash).
  */
 
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { readJsonLines } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
@@ -68,6 +67,7 @@ import {
   WorkCoordinationError,
   type WorkLease,
 } from '../workforce/work-coordination.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Session identity — single source of truth for the surface/channel/thread
@@ -87,7 +87,7 @@ export function deriveSurfaceSessionId(
   threadTs?: string | null
 ): string {
   const sessionKey = [surface, channel || 'default', threadTs || 'default'].join(':');
-  return `surface-${createHash('sha256').update(sessionKey).digest('hex').slice(0, 32)}`;
+  return `surface-${sha256Hex(sessionKey).slice(0, 32)}`;
 }
 
 // ---------------------------------------------------------------------------

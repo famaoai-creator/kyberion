@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { promoteBrowserProcedure } from './browser-procedure-promotion.js';
@@ -7,6 +7,7 @@ import * as foundationJson from '@agent/core/foundation/json';
 import { pathResolver } from '@agent/core/path-resolver';
 
 import { getFoundationIo, registerFoundationIo } from '@agent/core/foundation/io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // defineCatalog reads presence through FoundationIo rather than secure-io's
 // exports directly, so spying on secureIo.safeExistsSync alone does not
@@ -30,7 +31,7 @@ const recording = {
   created_at: '2026-06-23T00:00:00.000Z',
   tab: {
     origin: 'https://example.com',
-    origin_hash: createHash('sha256').update('https://example.com').digest('hex'),
+    origin_hash: sha256Hex('https://example.com'),
     title: 'Example',
   },
   extension: { version: '0.1.0' },
@@ -45,7 +46,7 @@ const recording = {
         ref: '@e1',
         role: 'button',
         name: 'Continue',
-        snapshot_hash: createHash('sha256').update('snapshot-1').digest('hex'),
+        snapshot_hash: sha256Hex('snapshot-1'),
       },
     },
   ],

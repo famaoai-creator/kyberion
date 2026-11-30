@@ -17,12 +17,12 @@
  * run journal), keeping this module stateless.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { getZonedDateParts } from './cron-utils.js';
 import { isRecord } from '../foundation/text.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type StateProbeSpec =
   | {
@@ -85,12 +85,12 @@ function stableSerialize(value: unknown): string {
 }
 
 export function probeValueFingerprint(value: unknown): string {
-  return createHash('sha256').update(stableSerialize(value)).digest('hex').slice(0, 24);
+  return sha256Hex(stableSerialize(value)).slice(0, 24);
 }
 
 /** Stable identity of a probe spec — the caller's state-bucket key. */
 export function probeSpecId(spec: StateProbeSpec): string {
-  return createHash('sha256').update(stableSerialize(spec)).digest('hex').slice(0, 16);
+  return sha256Hex(stableSerialize(spec)).slice(0, 16);
 }
 
 function safeResolve(rel: string, rootDir: string | undefined): string {

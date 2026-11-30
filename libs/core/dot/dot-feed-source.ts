@@ -22,7 +22,6 @@
  *   coverage. A feed that silently stops is the failure mode this avoids.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir } from '../secure-io.js';
@@ -51,6 +50,7 @@ import {
   authorizeInformationAssetCapture,
 } from '../information-assets/catalog.js';
 import type { InformationAssetCoverage } from '../information-assets/types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-feed-source');
 
@@ -168,7 +168,7 @@ export function feedSpecId(trigger: DotFeedTrigger): string {
     cursor_path: trigger.cursor_path ?? trigger.item_id_path ?? 'id',
     event_type: trigger.event_type ?? 'feed',
   };
-  return createHash('sha256').update(stableSerialize(identity)).digest('hex').slice(0, 16);
+  return sha256Hex(stableSerialize(identity)).slice(0, 16);
 }
 
 function absolute(rel: string, deps: DotRuntimeDeps): string {

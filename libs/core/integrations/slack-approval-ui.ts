@@ -13,7 +13,7 @@ import type { SupportedLocale } from '../foundation/locale-normalize.js';
 import { resolveApprovalLocale } from '../governance/approval-decision-card.js';
 import { t } from '../localization/t.js';
 import type { RejectionReasonCategory } from '../contracts/rejection-reason.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import {
   applySurfaceApprovalDecision,
   applySurfaceApprovalRejectionReason,
@@ -34,7 +34,7 @@ import {
 } from '../intent/intent-resolution-contract.js';
 
 function emitSlackApprovalEvent(event: Record<string, unknown>): string {
-  return appendGovernedArtifactJsonl('slack_bridge', approvalEventLogicalPath('slack'), {
+  return appendGovernedArtifactRow('slack_bridge', approvalEventLogicalPath('slack'), {
     ts: nowIso(),
     event_id: randomUUID(),
     channel: 'slack',

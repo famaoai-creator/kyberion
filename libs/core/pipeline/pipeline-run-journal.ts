@@ -5,7 +5,7 @@
  * information needed to resume a graph without replaying completed side
  * effects. Output snapshots are limited to declared channels.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { currentScopeEnvelope, type ScopePolicy } from '../scope-envelope.js';
@@ -44,6 +44,7 @@ import {
 } from '../workforce/worker-state-journal.js';
 import { z } from 'zod';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const PIPELINE_RUN_JOURNAL_VERSION = 3;
 
@@ -622,7 +623,7 @@ function stableValue(value: unknown): string {
 }
 
 export function hashPipelineOutput(value: unknown): string {
-  return createHash('sha256').update(stableValue(value)).digest('hex');
+  return sha256Hex(stableValue(value));
 }
 
 /** What a node_completed event records for a step's declared output channel. */

@@ -1,5 +1,4 @@
 /** Read-only publication proof for the existing mission phase gates. */
-import { createHash } from 'node:crypto';
 import { currentScopeEnvelope } from '../scope-envelope.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { listWorkItems } from '../workforce/work-coordination.js';
@@ -15,6 +14,7 @@ import { missionPathOrNull } from './mission-lookup.js';
 import { runPreparedVcsDevelopment } from '../vcs/development-loop.js';
 import { resolveMissionDevelopmentBranch } from '../vcs/development-branch.js';
 import type { MissionDevelopmentSpec } from './mission-development-continuation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export async function verifyMissionDevelopmentPublication(
   missionId: string,
@@ -70,19 +70,17 @@ export async function verifyMissionDevelopmentPublication(
     if (!progress || typeof progress !== 'object' || Array.isArray(progress))
       throw new Error('Development continuation proof missing');
     const stored = progress as Record<string, unknown>;
-    const specification = createHash('sha256')
-      .update(
-        JSON.stringify({
-          mission: state.mission_id,
-          spec: development,
-          scope: {
-            tier: state.tier,
-            tenant: state.tenant_slug,
-            organization: state.organization_id,
-          },
-        })
-      )
-      .digest('hex');
+    const specification = sha256Hex(
+      JSON.stringify({
+        mission: state.mission_id,
+        spec: development,
+        scope: {
+          tier: state.tier,
+          tenant: state.tenant_slug,
+          organization: state.organization_id,
+        },
+      })
+    );
     if (
       stored.version !== 1 ||
       stored.specification !== specification ||

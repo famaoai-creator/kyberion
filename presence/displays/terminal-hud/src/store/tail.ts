@@ -63,7 +63,7 @@ export function tailLines(filePath: string, maxLines: number): string[] {
 
 export type JsonlParser<T> = (value: unknown) => T | null;
 
-export function readTailJsonl<T>(
+export function readTailRows<T>(
   filePath: string,
   maxLines: number,
   parse: JsonlParser<T>
@@ -83,6 +83,6 @@ export function readTailJsonl<T>(
   return { ...read, records, skippedLines };
 }
 
-export function tailJsonl<T>(filePath: string, maxLines: number, parse: JsonlParser<T>): T[] {
-  return readTailJsonl(filePath, maxLines, parse).records;
+export function tailRows<T>(filePath: string, maxLines: number, parse: JsonlParser<T>): T[] {
+  return readTailRows(filePath, maxLines, parse).records;
 }

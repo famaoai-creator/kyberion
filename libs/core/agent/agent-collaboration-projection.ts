@@ -224,7 +224,7 @@ function toRecordOrNull(value: unknown): JsonRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null;
 }
 
-function readJsonl(filePath: string): JsonRecord[] {
+function readProjectionRows(filePath: string): JsonRecord[] {
   const safePath = safeOptionalRepositoryPath(filePath);
   if (!safePath || !safeExistsSync(safePath)) return [];
   if (!safeLstat(safePath).isFile()) return [];
@@ -249,7 +249,7 @@ function readJsonl(filePath: string): JsonRecord[] {
  * `splitCompleteLines`. An untruncated read starts at byte 0, so its first
  * line is whole and is kept.
  */
-function readJsonlBounded(
+function readProjectionRowsBounded(
   filePath: string,
   maxBytesPerFile: number
 ): { records: JsonRecord[]; truncated: boolean } {
@@ -516,8 +516,8 @@ function readWorkerEvents(
   const truncatedSources = new Set<string>();
   const events = files.flatMap((file, fileIndex) => {
     const { records, truncated } = bound
-      ? readJsonlBounded(file, bound.maxBytesPerFile)
-      : { records: readJsonl(file), truncated: false };
+      ? readProjectionRowsBounded(file, bound.maxBytesPerFile)
+      : { records: readProjectionRows(file), truncated: false };
     if (truncated) truncatedSources.add(path.basename(file));
     return records.flatMap((record, index) => {
       if (bound && !bound.includeStepEvents && isCollaborationNoise(record)) return [];
@@ -578,8 +578,8 @@ function readSupervisorSourceEvents(
   });
   for (const file of files) {
     const { records, truncated } = bound
-      ? readJsonlBounded(file.path, bound.maxBytesPerFile)
-      : { records: readJsonl(file.path), truncated: false };
+      ? readProjectionRowsBounded(file.path, bound.maxBytesPerFile)
+      : { records: readProjectionRows(file.path), truncated: false };
     if (truncated) truncatedSources.add(path.basename(file.path));
     for (const record of records) {
       if (bound && !bound.includeStepEvents && isCollaborationNoise(record)) continue;
@@ -669,8 +669,8 @@ function readSourceEvents(
   const events = JSONL_SOURCES.flatMap(({ file, source }) => {
     const filePath = path.join(observabilityDir, file);
     const { records, truncated } = bound
-      ? readJsonlBounded(filePath, bound.maxBytesPerFile)
-      : { records: readJsonl(filePath), truncated: false };
+      ? readProjectionRowsBounded(filePath, bound.maxBytesPerFile)
+      : { records: readProjectionRows(filePath), truncated: false };
     if (truncated) truncatedSources.add(file);
     return records.flatMap((record, index) => {
       if (bound && !bound.includeStepEvents && isCollaborationNoise(record)) return [];

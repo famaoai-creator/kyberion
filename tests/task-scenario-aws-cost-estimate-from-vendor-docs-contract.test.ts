@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import AjvModule from 'ajv';
 import * as addFormatsModule from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { pathResolver, safeReadFile } from '@agent/core';
 import { compileSchemaFromPath } from '../libs/core/schema-loader.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const Ajv = (AjvModule as any).default ?? AjvModule;
 const addFormats = (addFormatsModule as any).default ?? addFormatsModule;
@@ -57,9 +57,7 @@ describe('aws-cost-estimate-from-vendor-docs TaskScenario contract', () => {
     const template = safeReadFile(pathResolver.rootResolve(scenario.repeat_run.pipeline_template), {
       encoding: 'utf8',
     }) as string;
-    expect(createHash('sha256').update(template).digest('hex')).toBe(
-      scenario.repeat_run.reviewed_pipeline_sha256
-    );
+    expect(sha256Hex(template)).toBe(scenario.repeat_run.reviewed_pipeline_sha256);
     expect(JSON.parse(template).steps.map((step: { op: string }) => step.op)).toEqual([
       'media:document_digest',
       'media:document_digest',

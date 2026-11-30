@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.js';
 
 const INSTRUCTION_NAMES = new Set([
   'agents.md',
@@ -10,7 +10,7 @@ const INSTRUCTION_NAMES = new Set([
   '.cursorrules',
   '.clinerules',
 ]);
-const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const digest = (bytes: string | Uint8Array) => sha256Hex(bytes);
 
 /** Classification only. This does not supply an approval, grant, or authority context. */
 export function isPersistentInstructionPath(

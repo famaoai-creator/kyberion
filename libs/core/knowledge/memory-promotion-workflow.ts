@@ -1,6 +1,5 @@
 import { recordScopedLearningPublicationConsumption } from './scoped-learning-approval.js';
 import { withLock } from '../foundation/lock-utils.js';
-import { createHash } from 'node:crypto';
 import {
   createDistillCandidateRecord,
   loadDistillCandidateRecord,
@@ -55,6 +54,7 @@ import {
   checkProviderEgress,
   providerIdForReasoningIdentifier,
 } from '../provider/provider-egress-gate.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 type PromotedMemoryExecutionRole = 'mission_controller' | 'chronos_gateway';
 
@@ -490,9 +490,8 @@ export async function promoteMemoryCandidateToKnowledge(
 ): ReturnType<typeof promoteMemoryCandidateToKnowledgeUnlocked> {
   const candidate = loadMemoryPromotionCandidate(input.candidateId, input.scope);
   if (candidate && isScopedLearningCandidate(candidate))
-    return withLock(
-      'scoped-learning-workflow:' + createHash('sha256').update(input.candidateId).digest('hex'),
-      () => promoteMemoryCandidateToKnowledgeUnlocked(input)
+    return withLock('scoped-learning-workflow:' + sha256Hex(input.candidateId), () =>
+      promoteMemoryCandidateToKnowledgeUnlocked(input)
     );
   return promoteMemoryCandidateToKnowledgeUnlocked(input);
 }

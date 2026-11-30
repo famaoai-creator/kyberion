@@ -7,7 +7,6 @@
  * mission_controller, `pnpm organization`, the dot lifecycle facade), never a
  * new write path. All ports are injectable for hermetic tests.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { readJsonLinesSince } from '../storage/jsonl-read.js';
@@ -38,6 +37,7 @@ import {
   type KrMeasurementRow,
 } from '../dot/dot-state-paths.js';
 import { buildCostReportFromHistory, type CostReport } from '../finance/cost-report.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_DAYS = 7;
@@ -214,10 +214,7 @@ function defaultOperations(scope: ImprovementScanInput, rootDir: string): Record
 }
 
 function candidateId(ruleId: string, ...parts: Array<string | undefined>): string {
-  const hash = createHash('sha256')
-    .update([ruleId, ...parts.map((p) => p ?? '-')].join('|'))
-    .digest('hex')
-    .slice(0, 12);
+  const hash = sha256Hex([ruleId, ...parts.map((p) => p ?? '-')].join('|')).slice(0, 12);
   return `imp-${hash}`;
 }
 

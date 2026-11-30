@@ -15,7 +15,7 @@ import {
   assertSafeRepositoryPath,
 } from '../secure-io.js';
 
-const TENANT_GROUP_ID_RE = /^[a-z][a-z0-9-]{1,30}$/;
+const TENANT_GROUP_ID_RE = TENANT_SLUG_PATTERN;
 const TENANT_GROUP_SCHEMA_PATH = pathResolver.rootResolve(
   'knowledge/product/schemas/tenant-group.schema.json'
 );
@@ -229,6 +229,7 @@ export {
   tenantHomeDir,
   tenantHomePath,
 } from './tenant-home.js';
+import { TENANT_SLUG_PATTERN } from '../foundation/scope.js';
 
 /** Default repo-relative knowledge root for a tenant (DA-01). */
 export function defaultTenantKnowledgeRoot(slug: string): string {

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createDiscussionRequest,
@@ -7,6 +7,7 @@ import {
   type CreateDiscussionRequestInput,
 } from './discussion-create-request.js';
 import type { DiscussionConfig } from './discussion-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const io = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -812,7 +813,7 @@ describe('real child-process reservation and restart boundaries', () => {
               .join(',') +
             '}'
           : JSON.stringify(value);
-      const hash = (value: unknown) => createHash('sha256').update(stable(value)).digest('hex');
+      const hash = (value: unknown) => sha256Hex(stable(value));
       const record = withExecutionContext('ecosystem_architect', () =>
         safeReadFile(
           pathResolver.shared(

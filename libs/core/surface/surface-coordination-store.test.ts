@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +28,7 @@ import {
   safeUnlinkSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const testSurface = 'imessage';
 const testPrefix = `SURFACE-QUARANTINE-${process.pid}-${Date.now()}`;
@@ -52,7 +52,7 @@ const testDeadTargetChannel = `${testPrefix}-dead-target`;
 const malformedDeadTargetChannel = `${testPrefix}-dead-target-malformed`;
 const malformedDeadTargetPath = path.join(
   deadTargetDir,
-  `${createHash('sha256').update(malformedDeadTargetChannel).digest('hex').slice(0, 32)}.json`
+  `${sha256Hex(malformedDeadTargetChannel).slice(0, 32)}.json`
 );
 const createdOutboxFiles: string[] = [];
 

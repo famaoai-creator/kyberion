@@ -31,8 +31,9 @@ import {
 } from './organization-profile.js';
 import { isStanceEntry, stanceDirForSlug } from '../authn/stance-resolver.js';
 import { tenantHomeDir } from './tenant-home.js';
+import { TENANT_SLUG_PATTERN } from '../foundation/scope.js';
 
-const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
+const SLUG_PATTERN = TENANT_SLUG_PATTERN;
 const VERTICAL_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 
 export interface BootstrapCompanyInput {

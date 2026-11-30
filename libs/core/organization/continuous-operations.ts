@@ -2,7 +2,6 @@ import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from './continuous-work-plan.js';
 /** Bounded snapshot-to-work orchestration. Source acquisition belongs to tenant-ingest. */
 import '../dot/dot-extension-bootstrap.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { safeExistsSync, safeReadFileSnapshot, safeWriteFile, safeRealpath } from '../secure-io.js';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -32,6 +31,7 @@ import {
   type ContinuousObservation,
   type ContinuousSourceSnapshot,
 } from './continuous-operations-policy.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 interface RuleState {
   semantic_hash: string;
@@ -95,8 +95,7 @@ export interface ContinuousOperationsDeps {
     operationKey: string
   ) => DotDispatchResult;
 }
-const hash = (value: unknown): string =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown): string => sha256Hex(JSON.stringify(value));
 export const CONTINUOUS_SOURCE_MAX_BYTES = 1_048_576;
 export const CONTINUOUS_STATE_MAX_BYTES = 32 * 1_048_576;
 const readBounded = (file: string, maxBytes: number): unknown =>

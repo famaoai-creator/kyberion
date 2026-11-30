@@ -60,6 +60,7 @@ import {
   parseWisdomReconcileStrategy,
   readWisdomJsonAtPath,
 } from './wisdom-persisted-json.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const KNOWLEDGE_TIER_PATTERN = /^(personal|confidential|public)$/;
 const DEFAULT_WISDOM_RETRY = getRetryDefaults('wisdom-actuator:defaults');
@@ -833,8 +834,7 @@ async function opApply(
           params.source_tier || ctx.knowledge_tier || 'confidential'
         );
         const rawData = safeReadFile(sourceFile, { encoding: 'utf8' }) as string;
-        const { createHash } = await import('node:crypto');
-        const hash = createHash('sha256').update(rawData).digest('hex');
+        const hash = sha256Hex(rawData);
         const packageId = String(params.package_id || `KKP-${hash.slice(0, 16)}`);
         // DA-05: when the exported file was landed by the ingest ceremony,
         // its frontmatter provenance keys resolve to an asset-ledger record —
@@ -896,9 +896,8 @@ async function opApply(
           normalizeKnowledgePackageAgentId(rawPackage.metadata.origin_agent_id);
         }
         const pkg = assertKnowledgePackage(rawPackage);
-        const { createHash: vHash } = await import('node:crypto');
         const rawData = pkg.content.raw_data;
-        const actualHash = vHash('sha256').update(rawData).digest('hex');
+        const actualHash = sha256Hex(rawData);
         const expectedHash = pkg.metadata.content_hash;
 
         if (actualHash !== expectedHash) {

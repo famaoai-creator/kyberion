@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
@@ -8,6 +7,7 @@ import {
   evaluateMissionDevelopmentGate,
   type MissionDevelopmentGateDeps,
 } from './mission-development-gates.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const mocks = vi.hoisted(() => ({
   publication: vi.fn(async () => ({ ok: true })),
@@ -22,7 +22,7 @@ const development = {
   title: 'fix: improve',
   body_file: 'evidence/pr-body.md',
 };
-const hash = createHash('sha256').update(JSON.stringify(development)).digest('hex');
+const hash = sha256Hex(JSON.stringify(development));
 function harness() {
   const directory = pathResolver.rootResolve('active/shared/tmp/vitest-development-gates', id);
   const marker: Record<string, unknown> = {

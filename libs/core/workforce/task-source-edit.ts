@@ -1,6 +1,5 @@
 /** Explicit task source edits: an owner-authored path grant plus content-bound approval. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { createScopedRuntimeApprovalHandler } from '../agent/agent-task-approval.js';
 import { withExecutionContext } from '../authority.js';
 import {
@@ -26,6 +25,7 @@ import {
   validateTaskSourcePaths,
   TASK_SOURCE_ROOTS as SOURCE_ROOTS,
 } from '../foundation/task-tool-grant-validation.js';
+import { sha256Hex } from '../foundation/hash.js';
 export { validateTaskSourcePaths } from '../foundation/task-tool-grant-validation.js';
 
 export interface TaskSourceEditOptions {
@@ -226,7 +226,7 @@ export function createTaskSourceEditTool(
         throw new Error('[TASK_SOURCE_DENIED] Source path/content is outside the task grant');
       const relative = input.path as string;
       const file = assertSafeRepositoryPath(path.join(root, relative), { allowMissingLeaf: true });
-      const lock = 'task-source-edit:' + createHash('sha256').update(file).digest('hex');
+      const lock = 'task-source-edit:' + sha256Hex(file);
       return (options.lock ?? withLock)(lock, async () => {
         options.assertCurrent();
         const previous = read(file);
@@ -234,8 +234,7 @@ export function createTaskSourceEditTool(
           path: relative,
           content: input.content,
           before_content: previous ?? null,
-          before_sha256:
-            previous === undefined ? null : createHash('sha256').update(previous).digest('hex'),
+          before_sha256: previous === undefined ? null : sha256Hex(previous),
           work_item_id: binding.workItemId,
           task_id: binding.taskId,
         };
@@ -251,9 +250,7 @@ export function createTaskSourceEditTool(
         return {
           status: 'written',
           path: relative,
-          sha256: createHash('sha256')
-            .update(input.content as string)
-            .digest('hex'),
+          sha256: sha256Hex(input.content as string),
         };
       });
     },

@@ -123,7 +123,7 @@ export function compactDotWakeLedger(
   });
 }
 
-export function appendJsonlEnsured(rel: string, value: unknown, deps: DotRuntimeDeps): void {
+export function appendWakeRowEnsured(rel: string, value: unknown, deps: DotRuntimeDeps): void {
   const filePath = dotRuntimePath(deps.rootDir, rel);
   safeMkdir(path.dirname(filePath), { recursive: true });
   appendJsonLine(filePath, value);
@@ -188,8 +188,8 @@ export function recordDotWakeOutcome(
     ...(deps.idle_skip && outcome === 'delivered' ? { idle_skip: true as const } : {}),
   };
   const scoped = charter.scope.tier !== 'public' || Boolean(charter.scope.tenant_slug);
-  if (scoped) appendJsonlEnsured(dotStatePath(charter, 'wake-ledger.jsonl'), row, deps);
-  appendJsonlEnsured(
+  if (scoped) appendWakeRowEnsured(dotStatePath(charter, 'wake-ledger.jsonl'), row, deps);
+  appendWakeRowEnsured(
     DOT_WAKE_LEDGER_PATH,
     scoped
       ? {

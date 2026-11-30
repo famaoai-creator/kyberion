@@ -40,6 +40,7 @@ import {
   loadServiceBindingRecord,
 } from './service-binding-registry.js';
 import { resolveTenantServiceEngineAdmission } from './service-engine-admission.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('service-engine');
 
@@ -390,11 +391,7 @@ export async function executeServicePresetCached(
   const admission = tenantBindingCapability
     ? resolveTenantServiceEngineAdmission(tenantBindingCapability)
     : undefined;
-  const { createHash } = await import('node:crypto');
-  const cacheKey = `${action}:${createHash('sha256')
-    .update(JSON.stringify(params ?? {}))
-    .digest('hex')
-    .slice(0, 16)}`;
+  const cacheKey = `${action}:${sha256Hex(JSON.stringify(params ?? {})).slice(0, 16)}`;
   const admittedProjectId = admission?.securityScope.project_id;
   if (admission && cacheOpts.project_id && cacheOpts.project_id !== admittedProjectId) {
     throw new Error(

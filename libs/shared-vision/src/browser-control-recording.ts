@@ -8,7 +8,7 @@
  * the export is deterministic and does not depend on mailbox record
  * retention.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -34,6 +34,7 @@ import {
   type BrowserControlSession,
 } from './browser-control-sessions.js';
 import type { BrowserBridgeControlStep } from './browser-bridge-mailbox.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** Repo-relative recordings store — the allowlisted root promote-procedure accepts. */
 const RECORDINGS_STORE_REL = runtimeStatePath('browser.recordingsStore').physicalPath;
@@ -106,9 +107,7 @@ function readJournalEntries(sessionId: string): JournalEntry[] {
 }
 
 function syntheticSnapshotHash(step: BrowserBridgeControlStep): string {
-  return createHash('sha256')
-    .update(`control-export:${step.ref ?? ''}|${step.role ?? ''}|${step.name ?? ''}`)
-    .digest('hex');
+  return sha256Hex(`control-export:${step.ref ?? ''}|${step.role ?? ''}|${step.name ?? ''}`);
 }
 
 function variableName(step: BrowserBridgeControlStep, index: number): string {
@@ -247,7 +246,7 @@ export function exportBrowserControlRecording(input: {
     created_at: new Date().toISOString(),
     tab: {
       origin: session.origin,
-      origin_hash: createHash('sha256').update(session.origin).digest('hex'),
+      origin_hash: sha256Hex(session.origin),
       title: (input.title ?? session.label ?? session.origin).slice(0, 500),
     },
     extension: { version: 'control-export' },

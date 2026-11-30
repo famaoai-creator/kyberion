@@ -6,7 +6,7 @@
  *
  * @see knowledge/product/architecture/co-session-coordination.md
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import {
   appendJsonLine,
@@ -42,6 +42,7 @@ import {
   safeRmSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const CO_SESSION_HANDOFF_KINDS = [
   'review.request',
@@ -201,7 +202,7 @@ function presenceKey(record: Record<string, unknown>): string | undefined {
  * or malformed lines with one warn per scan, and reading a compaction's parked
  * copies while the live file is moved aside.
  */
-function readCoSessionJsonl<T>(filePath: string): T[] {
+function readCoSessionRows<T>(filePath: string): T[] {
   const safePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
   let malformed = 0;
   const rows: T[] = [];
@@ -310,7 +311,7 @@ export function normalizeCoSessionPath(inputPath: string): string {
 }
 
 export function pathHashForLease(repoRelativePath: string): string {
-  return createHash('sha256').update(repoRelativePath).digest('hex').slice(0, 24);
+  return sha256Hex(repoRelativePath).slice(0, 24);
 }
 
 function withCoSessionWrite<T>(fn: () => T): T {
@@ -324,7 +325,7 @@ function writeCoSessionRecord(filePath: string, value: unknown): void {
   });
 }
 
-function appendJsonl(filePath: string, record: unknown): void {
+function appendSessionRow(filePath: string, record: unknown): void {
   withCoSessionWrite(() => {
     safeMkdir(path.dirname(filePath), { recursive: true });
     appendJsonLine(assertSafeRepositoryPath(filePath, { allowMissingLeaf: true }), record);
@@ -346,7 +347,7 @@ function appendEvent(
     ...(detail ? { detail } : {}),
   };
   const file = eventsFile(sessionId);
-  appendJsonl(file, event);
+  appendSessionRow(file, event);
   withCoSessionWrite(() =>
     maintainStoreAfterAppend(
       file,
@@ -452,7 +453,7 @@ function writePresence(input: {
     ...(input.note?.trim() ? { note: input.note.trim() } : {}),
   };
   const file = presenceFile(input.session_id);
-  appendJsonl(file, presence);
+  appendSessionRow(file, presence);
   withCoSessionWrite(() =>
     maintainStoreAfterAppend(
       file,
@@ -521,7 +522,7 @@ export function listCoSessionPresence(
   const session_id = resolveCoSessionId(sessionId);
   readSession(session_id);
   const staleMs = opts.staleMs ?? DEFAULT_PRESENCE_STALE_MS;
-  const rows = readCoSessionJsonl<CoSessionPresence>(presenceFile(session_id));
+  const rows = readCoSessionRows<CoSessionPresence>(presenceFile(session_id));
   const latest = new Map<string, CoSessionPresence>();
   for (const row of rows) {
     const key = `${row.provider}:${row.participant_id}`;
@@ -1040,7 +1041,7 @@ export function createCoSessionHandoff(input: {
   // Same fence as ack: an unprotected append landing between ack's
   // read and rewrite would be silently deleted.
   withLockSync(handoffsLockId(session_id), () => {
-    appendJsonl(handoffsFile(session_id), handoff);
+    appendSessionRow(handoffsFile(session_id), handoff);
   });
   appendEvent(session_id, 'handoff_created', from_provider, {
     handoff_id: handoff.handoff_id,
@@ -1063,7 +1064,7 @@ export function listCoSessionHandoffs(
   const session_id = resolveCoSessionId(sessionId);
   readSession(session_id);
   // Tolerates a torn tail line (crash mid-append); an ack rewrite drops it.
-  let rows = readCoSessionJsonl<CoSessionHandoff>(handoffsFile(session_id));
+  let rows = readCoSessionRows<CoSessionHandoff>(handoffsFile(session_id));
   if (opts.pendingOnly) rows = rows.filter((row) => !row.acked_at);
   if (opts.to_participant_id?.trim()) {
     const target = opts.to_participant_id.trim();
@@ -1217,7 +1218,7 @@ export function listCoSessionActivity(window?: {
         )
         .sort();
       for (const name of segments) {
-        events.push(...readCoSessionJsonl<CoSessionEvent>(path.join(obsDir, name)));
+        events.push(...readCoSessionRows<CoSessionEvent>(path.join(obsDir, name)));
       }
     }
     out.push({ record, events });
@@ -1262,7 +1263,7 @@ export function takeUnseenCoSessionHandoffs(
 ): CoSessionHandoff[] {
   const session = readSession(sessionId);
   if (session.status !== 'open') return [];
-  const key = createHash('sha256').update(participantId).digest('hex');
+  const key = sha256Hex(participantId);
   const file = path.join(sessionDir(sessionId), 'hook-deliveries', `${key}.json`);
   return withLockSync(`co-session-delivery:${sessionId}:${key}`, () => {
     // Read inside the receipt lock: a stale pre-lock snapshot could erase a

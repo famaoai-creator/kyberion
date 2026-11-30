@@ -27,7 +27,6 @@
  * decisions). Both must be `approved`; for browser recordings only actions
  * whose decision is not `rejected` are counted.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import type { ValidateFunction } from 'ajv';
 import { auditChain } from '../governance/audit-chain.js';
@@ -68,6 +67,7 @@ import {
   type WorkInventoryHumanActor,
   type WorkInventoryObservationKind,
 } from './work-inventory-consent.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -448,7 +448,7 @@ function canonicalJson(value: unknown): string {
 export function inventoryRecordingHash(recording: InventoryRecording): string {
   if (!isBrowserRecording(recording)) return recording.recording_hash;
   const { review: _review, ...body } = recording;
-  return createHash('sha256').update(canonicalJson(body)).digest('hex');
+  return sha256Hex(canonicalJson(body));
 }
 
 // ---------------------------------------------------------------------------
@@ -588,10 +588,7 @@ function summaryIdFor(
   recordedAt: Date
 ) {
   const datePart = recordedAt.toISOString().slice(0, 10).replaceAll('-', '');
-  const digest = createHash('sha256')
-    .update(`${memberId}|${consentId}|${recordingHash}`)
-    .digest('hex')
-    .slice(0, 12);
+  const digest = sha256Hex(`${memberId}|${consentId}|${recordingHash}`).slice(0, 12);
   return `WIO-${datePart}-${digest}`;
 }
 

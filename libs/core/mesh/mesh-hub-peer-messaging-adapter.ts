@@ -1,16 +1,16 @@
 import * as crypto from 'node:crypto';
 import { getRegisteredEnvText } from '../foundation/env.js';
-import { parseSafeJsonInput } from '../foundation/json.js';
+import { readJsonlFile } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
-import { isRecord, readTextFile, sanitizeIdSegment } from '../foundation/text.js';
+import { isRecord, sanitizeIdSegment } from '../foundation/text.js';
 
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import { withExecutionContext } from '../authority.js';
 import { buildPeerMessageEnvelope, type PeerMessageEnvelope } from './peer-messaging.js';
-import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeRmSync } from '../secure-io.js';
+import { assertSafeRepositoryPath, safeExistsSync, safeRmSync } from '../secure-io.js';
 import { withLock } from '../foundation/lock-utils.js';
 import type { A2AMessage } from './a2a-bridge.js';
 import { signA2AMessage } from './a2a-bridge.js';
@@ -134,7 +134,7 @@ function randomId(prefix: string): string {
 }
 
 function appendRecord(role: GovernedArtifactRole, logicalPath: string, record: unknown): string {
-  return appendGovernedArtifactJsonl(role, logicalPath, record);
+  return appendGovernedArtifactRow(role, logicalPath, record);
 }
 
 function persistedString(record: Record<string, unknown>, key: string): string {
@@ -229,24 +229,11 @@ export function parseMeshHubRecipientProposalDecision(
   return value as unknown as MeshHubRecipientProposalDecision;
 }
 
-function readJsonl<T>(logicalPath: string, parse: (value: unknown) => T): T[] {
+function readPeerStoreRows<T>(logicalPath: string, parse: (value: unknown) => T): T[] {
   const safePath = assertSafeRepositoryPath(logicalPath, { allowMissingLeaf: true });
-  if (!safeExistsSync(safePath)) return [];
-  if (!safeLstat(safePath).isFile()) {
-    throw new Error(`mesh-hub persisted JSONL must be a regular file: ${safePath}`);
-  }
-  const raw = readTextFile(safePath);
-  return raw
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .flatMap((line) => {
-      try {
-        return [parse(parseSafeJsonInput(line, 'mesh peer message'))];
-      } catch {
-        return [];
-      }
-    });
+  // Missing → empty, non-regular → throw, malformed lines and mapper failures
+  // skipped — the guarded canonical read contract.
+  return readJsonlFile<T>(safePath, { onMalformed: 'skip', map: parse });
 }
 
 function recordEvent(
@@ -442,11 +429,11 @@ export function listMeshHubRecipientProposals(
   }
 ): MeshHubRecipientProposalView[] {
   const tenantId = normalizeTenantId(options.tenantId);
-  const proposals = readJsonl<MeshHubRecipientProposalRecord>(
+  const proposals = readPeerStoreRows<MeshHubRecipientProposalRecord>(
     proposalsPath(options.namespace, tenantId, peerId),
     parseMeshHubRecipientProposal
   ).filter((proposal) => proposal.tenant_id === tenantId);
-  const decisions = readJsonl<MeshHubRecipientProposalDecision>(
+  const decisions = readPeerStoreRows<MeshHubRecipientProposalDecision>(
     proposalDecisionsPath(options.namespace, tenantId, peerId),
     parseMeshHubRecipientProposalDecision
   ).filter((decision) => decision.tenant_id === tenantId);

@@ -9,7 +9,7 @@
  * on placeholder output. Only hashes and lengths are logged, never text.
  */
 
-import * as crypto from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import type { ReasoningBackend } from '../reasoning/reasoning-backend-contracts.js';
 import {
   registerReasoningBackend,
@@ -33,7 +33,7 @@ interface CompiledReasoningFixture {
 }
 
 function sha256(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex');
+  return sha256Hex(text);
 }
 
 function compileFixtures(def: ScenarioDefinition): CompiledReasoningFixture[] {

@@ -84,7 +84,7 @@ function scopeChangeCatalog(filePath: string) {
   });
 }
 
-function readJsonl<T>(
+function readSnapshotRows<T>(
   filePath: string,
   catalog: GovernedCatalog<T>,
   onMalformed: 'throw' | 'skip' = 'throw'
@@ -99,7 +99,7 @@ function readJsonl<T>(
   });
 }
 
-function appendJsonl<T>(filePath: string, record: T, catalog: GovernedCatalog<T>): void {
+function appendSnapshotRow<T>(filePath: string, record: T, catalog: GovernedCatalog<T>): void {
   safeMkdir(path.dirname(filePath), { recursive: true });
   appendJsonLine(filePath, catalog.validate(record, filePath));
 }
@@ -107,19 +107,19 @@ function appendJsonl<T>(filePath: string, record: T, catalog: GovernedCatalog<T>
 export function listSnapshots(missionId: string): IntentSnapshot[] {
   const file = snapshotPath(missionId);
   if (!file) return [];
-  return readJsonl(file, snapshotCatalog(file));
+  return readSnapshotRows(file, snapshotCatalog(file));
 }
 
 /** Load report-facing snapshots from an explicit evidence path, skipping bad lines. */
 export function loadIntentSnapshotsAtPath(filePath: string): IntentSnapshot[] {
   const safePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
-  return readJsonl(safePath, snapshotCatalog(safePath), 'skip');
+  return readSnapshotRows(safePath, snapshotCatalog(safePath), 'skip');
 }
 
 /** Load report-facing deltas from an explicit evidence path, skipping bad lines. */
 export function loadIntentDeltasAtPath(filePath: string): IntentDelta[] {
   const safePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
-  return readJsonl(safePath, deltaCatalog(safePath), 'skip');
+  return readSnapshotRows(safePath, deltaCatalog(safePath), 'skip');
 }
 
 export function latestSnapshot(missionId: string): IntentSnapshot | null {
@@ -145,7 +145,7 @@ function appendScopeChange(missionId: string, record: ApprovedIntentScopeChange)
       `[intent-snapshot-store] mission evidence dir not found for ${missionId} scope change`
     );
   }
-  appendJsonl(filePath, record, scopeChangeCatalog(filePath));
+  appendSnapshotRow(filePath, record, scopeChangeCatalog(filePath));
 }
 
 /**
@@ -184,7 +184,7 @@ export function emitIntentSnapshot(
   if (previous) {
     delta = computeIntentDelta(previous, validatedSnapshot, thresholds);
     const deltaFile = deltaPath(params.missionId);
-    if (deltaFile) appendJsonl(deltaFile, delta, deltaCatalog(deltaFile));
+    if (deltaFile) appendSnapshotRow(deltaFile, delta, deltaCatalog(deltaFile));
   }
 
   return { snapshot: validatedSnapshot, delta };

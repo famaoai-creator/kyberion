@@ -1,5 +1,5 @@
 /** Transport-independent management commands, versions and errors. */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import type {
   OrganizationOperationalState,
   OrganizationPurposeRecord,
@@ -84,9 +84,7 @@ function canonical(value: unknown): unknown {
   return value;
 }
 export function digest(value: unknown): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonical(value)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(canonical(value)));
 }
 export function organizationManagementVersion(
   state: OrganizationOperationalState,

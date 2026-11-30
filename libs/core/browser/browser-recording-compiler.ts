@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   type BrowserExtensionAction,
   type BrowserExtensionOperation,
@@ -10,6 +9,7 @@ import {
   type ProcedureEntry,
   type ProcedureRiskClass,
 } from '../knowledge/procedure-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -120,7 +120,7 @@ function deriveRiskClass(recording: BrowserExtensionRecording): ProcedureRiskCla
 function deriveProcedureId(recording: BrowserExtensionRecording): string {
   // e.g. "https://s2.kingtime.jp" → "s2.kingtime.jp"
   const host = recording.tab.origin.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '_');
-  const shortHash = createHash('sha256').update(recording.recording_id).digest('hex').slice(0, 8);
+  const shortHash = sha256Hex(recording.recording_id).slice(0, 8);
   return `browser.${host}.${shortHash}`;
 }
 

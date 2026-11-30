@@ -1,6 +1,7 @@
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import { assertModuleInvariant } from '../foundation/invariants.js';
@@ -47,7 +48,7 @@ function required(label: string, value: string): string {
 }
 
 function contentHash(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
+  return sha256Hex(content);
 }
 
 function ledgerFile(input: AppendPromptVisibilityRecordInput): string {

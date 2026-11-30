@@ -1360,6 +1360,75 @@
       "rationale": "CX-08 per-file AST adoption budget; prevent new duplicate mechanisms while preserving domain contracts."
     },
     {
+      "id": "jsonl_helper_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "jsonl_helper_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: file-local *Jsonl* helper functions re-implement the canonical readers/writers in foundation/json.ts and storage/jsonl-*.ts; new ones may not land."
+    },
+    {
+      "id": "sha256_digest_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "sha256_digest_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: one-shot createHash('sha256').update(x).digest('hex') chains route through foundation/hash.ts sha256Hex/sha256FileDigest; multi-update streaming hashers are not counted."
+    },
+    {
+      "id": "slug_pattern_literal_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "slug_pattern_literal_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: tenant-slug regex literals re-declare the governed grammar owned by foundation/scope.ts (TENANT_SLUG_PATTERN, isValidTenantSlug); drifted variants silently accept slugs the registry rejects."
+    },
+    {
       "id": "union-literal-branches",
       "scope": "pr",
       "executable": "node",

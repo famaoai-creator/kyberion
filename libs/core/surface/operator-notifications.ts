@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { parseSafeJsonObjectValue, readJsonIfPresent } from '../foundation/json.js';
@@ -43,6 +42,7 @@ import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import { physicalScopedPath, partitionedScopedPath } from '../storage/physical-namespace.js';
 import { PARTITIONED_RUNTIME_STATE_ROOTS } from '../foundation/runtime-state-roots.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * E2E-04 Task 2: the return path (Kyberion → operator).
@@ -513,11 +513,9 @@ function deliver(
       // onto a single inbox entry — the next stale-daemon alert would
       // silently no-op behind the first. Hashing keeps one entry per alert
       // instance while staying deterministic for retries of the same alert.
-      const entryId = `INBOX-N-${createHash('sha256')
-        .update(
-          deduplicationKey || (scope ? JSON.stringify([scope, correlationId]) : correlationId)
-        )
-        .digest('hex')
+      const entryId = `INBOX-N-${sha256Hex(
+        deduplicationKey || (scope ? JSON.stringify([scope, correlationId]) : correlationId)
+      )
         .slice(-20)
         .toUpperCase()}`;
       withNotificationStorageContext(scope, () => {
@@ -613,7 +611,7 @@ interface NotificationClaim {
   entryId: string;
 }
 
-const digestIdentity = (value: string): string => createHash('sha256').update(value).digest('hex');
+const digestIdentity = (value: string): string => sha256Hex(value);
 
 function withNotificationStorageContext<T>(
   scope: MemoryScopeEnvelope | undefined,

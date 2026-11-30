@@ -13,12 +13,12 @@
  * (`CredentialEligibilityDeps`); `defaultCredentialEligibilityDeps` wires the
  * canonical member registry, tenant registry and provider attestation.
  */
-import { createHash } from 'node:crypto';
 import type { CustodyOwnerKind } from '../contracts/custody-owner.js';
 import { isValidMemberId, isValidTenantSlug } from '../foundation/scope.js';
 import { calendarDateInZone, zonedWallTimeToInstant } from '../temporal/business-calendar.js';
 import { installationTimezone } from '../temporal/temporal-context.js';
 import { CREDENTIAL_SERVICE_BACKENDS } from '../reasoning/reasoning-backend-policy.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Who holds a lendable credential. `system` custody never lends a credential. */
 export type CredentialCustody = Extract<CustodyOwnerKind, 'person' | 'tenant'>;
@@ -233,7 +233,7 @@ export function credentialRecordPath(ref: ParsedCredentialRef): string {
 
 /** sha256 of the credential value: binds approvals to the exact value (never the value itself). */
 export function credentialValueFingerprint(value: string): string {
-  return `sha256:${createHash('sha256').update(value.trim()).digest('hex')}`;
+  return `sha256:${sha256Hex(value.trim())}`;
 }
 const FINGERPRINT_PATTERN = /^sha256:[0-9a-f]{64}$/u;
 

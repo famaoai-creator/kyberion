@@ -22,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { hostNodePlatform } from '../platform-facts.js';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import * as pathResolver from '../path-resolver.js';
@@ -41,6 +41,7 @@ import {
 import { auditChain } from '../governance/audit-chain.js';
 import { withStoreGrant } from '../authority.js';
 import { coreSeamCatalog, createSeam, createSeamLifecycle } from '../seam.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /* ------------------------------------------------------------------ *
  * Types                                                              *
@@ -209,7 +210,7 @@ function stableManifestFingerprint(manifest: EnvironmentManifest): string {
       install: cap.install ?? null,
     })),
   };
-  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+  return sha256Hex(JSON.stringify(normalized));
 }
 
 export function resolveCapabilityInstall(
@@ -226,15 +227,13 @@ export function resolveCapabilityInstall(
 }
 
 function stableHostFingerprint(): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        platform: hostNodePlatform(),
-        arch: process.arch,
-        node: process.versions.node,
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      platform: hostNodePlatform(),
+      arch: process.arch,
+      node: process.versions.node,
+    })
+  );
 }
 
 function addMinutes(isoTimestamp: string, minutes: number): string {

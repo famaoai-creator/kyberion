@@ -16,7 +16,7 @@
  * (e.g. "added required field" vs "added optional field") is a follow-up.
  */
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReaddir, safeStat, safeWriteFile } from '@agent/core/secure-io';
@@ -72,10 +72,6 @@ function readManifest(p: string): Manifest {
   return readSafeJsonFile<Manifest>(p, `actuator manifest ${p}`);
 }
 
-function sha256(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
-}
-
 function canonicalize(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return '[' + value.map(canonicalize).join(',') + ']';
@@ -98,7 +94,7 @@ function fingerprint(manifest: Manifest): ActuatorFingerprint {
       } catch {
         parsed = readTextFile(schemaPath);
       }
-      contractSchemaSha = sha256(canonicalize(parsed));
+      contractSchemaSha = sha256Hex(canonicalize(parsed));
       contractSchema = manifest.contract_schema;
     } else {
       contractSchema = manifest.contract_schema; // referenced but missing

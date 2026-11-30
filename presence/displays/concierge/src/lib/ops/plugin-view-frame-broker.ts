@@ -37,6 +37,7 @@ import {
   PLUGIN_VIEW_ACTION_REQUEST_CAPABILITY,
   PLUGIN_VIEW_FRAME_PROTOCOL,
 } from '@agent/core/plugin/plugin-view-frame';
+import { SEGMENT_ID_PATTERN } from '@agent/core/foundation/scope';
 
 export const PLUGIN_VIEW_FRAME_MAX_MESSAGE_BYTES = 16 * 1024;
 export const PLUGIN_VIEW_FRAME_MAX_REQUESTS_PER_MINUTE = 10;
@@ -46,7 +47,7 @@ const RATE_WINDOW_MS = 60_000;
 const MAX_DEPTH = 16;
 const MAX_NODES = 2048;
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/u;
-const ACTION_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
+const ACTION_ID = SEGMENT_ID_PATTERN;
 
 const MESSAGE_KEYS: Record<string, readonly string[]> = {
   ready: ['protocol', 'type'],

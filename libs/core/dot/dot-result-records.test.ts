@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { DotWorkResultRow } from './dot-state-paths.js';
 import {
@@ -10,6 +9,7 @@ import {
   projectDotResultRecords,
   type DotResultScope,
 } from './dot-result-records.js';
+import { sha256Hex } from '../foundation/hash.js';
 const scope: DotResultScope = {
   tier: 'confidential',
   tenant_slug: 'tenant-a',
@@ -48,20 +48,18 @@ describe('append-only result report projection', () => {
     for (const result of [row(), { ...row(), attempt_id: undefined }]) {
       const expected =
         'dot-executor:' +
-        createHash('sha256')
-          .update(
-            JSON.stringify([
-              result.dot_id,
-              result.report_to_dot_id,
-              result.work_item_id,
-              result.action_ref,
-              result.attempt_id,
-              result.started_at,
-              result.completed_at,
-              result.status,
-            ])
-          )
-          .digest('hex');
+        sha256Hex(
+          JSON.stringify([
+            result.dot_id,
+            result.report_to_dot_id,
+            result.work_item_id,
+            result.action_ref,
+            result.attempt_id,
+            result.started_at,
+            result.completed_at,
+            result.status,
+          ])
+        );
       expect(executorReportKey(result, result.report_to_dot_id!)).toBe(expected);
     }
   });

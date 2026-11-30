@@ -9,6 +9,7 @@ export { currentExecutionScope } from './execution-scope.js';
 // `foundation/io.js`. The `getFoundationIo()` accessor stays package-internal
 // so no caller outside the foundation can read I/O around secure-io.
 export { registerFoundationIo, type FoundationIo } from './io.js';
+export * from './hash.js';
 export * from './json.js';
 export * from './process-env.js';
 export * from './service-endpoints.js';

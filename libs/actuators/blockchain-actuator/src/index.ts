@@ -7,7 +7,6 @@ import { ensureDefaultOpPreflight } from '@agent/core/pipeline/op-preflight-defa
 import { runOpPreflight } from '@agent/core/pipeline/op-preflight';
 import * as path from 'node:path';
 import { isDirectEntry } from '@agent/core/direct-entry';
-import { createHash } from 'node:crypto';
 import {
   currentProcessArgv,
   runActuatorCli,
@@ -17,6 +16,7 @@ import { appendJsonLine, isRecord, nowIso, readJsonLines } from '@agent/core/fou
 import { defineActuatorPipelineBase } from '@agent/core/actuator/actuator-sdk';
 import { defineCatalogBackedActuator } from '@agent/core/actuator/actuator-sdk';
 import { describeOps } from './op-catalog.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /**
  * Blockchain-Actuator v1.0.0 [IMMUTABLE ANCHOR]
@@ -121,7 +121,7 @@ async function anchorMission(params: BlockchainAction['params']) {
 
   const tx: BlockchainTransaction = {
     block_number: Math.floor(Date.now() / 10000),
-    tx_id: createHash('sha256').update(`tx-${Date.now()}-${mission_id}`).digest('hex'),
+    tx_id: sha256Hex(`tx-${Date.now()}-${mission_id}`),
     timestamp: nowIso(),
     type: 'MISSION_ANCHOR',
     mission_id,
@@ -143,7 +143,7 @@ async function anchorTrust(params: BlockchainAction['params']) {
 
   const tx: BlockchainTransaction = {
     block_number: Math.floor(Date.now() / 10000),
-    tx_id: createHash('sha256').update(`tx-trust-${Date.now()}-${agent_id}`).digest('hex'),
+    tx_id: sha256Hex(`tx-trust-${Date.now()}-${agent_id}`),
     timestamp: nowIso(),
     type: 'TRUST_SCORE_ANCHOR',
     agent_id,

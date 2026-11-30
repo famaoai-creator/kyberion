@@ -20,7 +20,6 @@
  */
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { resolveRole } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -72,6 +71,7 @@ import {
   isSystemDerivationCustody,
   isTenantDerivationCustody,
 } from './asset-derivation-custody.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const ASSET_REF_PATTERN = /^asset:([a-z][a-z0-9-]{1,30}):([A-Za-z0-9._-]+)@v(\d+)$/;
 const PATH_REF_PATTERN = /^path:([A-Za-z0-9][A-Za-z0-9._\/-]*)$/;
@@ -712,7 +712,7 @@ function fileDigest(file: string): string {
       continue;
     }
     verifyLeaf();
-    return createHash('sha256').update(bytes).digest('hex');
+    return sha256Hex(bytes);
   }
 }
 

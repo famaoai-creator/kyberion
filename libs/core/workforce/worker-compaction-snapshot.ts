@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { assertSafeRepositoryPath, safeReadFileSnapshot, safeUnlinkSync } from '../secure-io.js';
@@ -21,7 +21,8 @@ export {
   compactionSnapshotReceiptSchema,
   type CompactionSnapshotReceipt,
 } from './worker-compaction-receipt.js';
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+import { sha256Hex } from '../foundation/hash.js';
+const hash = (text: string) => sha256Hex(text);
 function artifactOwner(scope: ScopeContext): ScopedArtifactScope {
   if (!scope.mission_id) throw new Error('[COMPACTION_SCOPE] A mission scope is required');
   return {

@@ -20,7 +20,6 @@ import { withLockSync } from '../foundation/lock-utils.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
 import type { ValidateFunction } from 'ajv';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
 import { compileSchema } from '../foundation/ajv.js';
@@ -59,6 +58,7 @@ import {
 } from './memory-promotion-git.js';
 import { logger } from '../core.js';
 import { registerMemoryProvenance, type MemoryOriginRef } from './memory-provenance.js';
+import { sha256Hex } from '../foundation/hash.js';
 const validatorCache = new Map<string, ValidateFunction>();
 // Test isolation (env override): the distill E2E rewrites HINTS.md, and a
 // parallel catalog-integrity test can observe the mid-test dirty state.
@@ -176,7 +176,7 @@ function logicalDirFor(input: {
   if (input.domain === 'personal') {
     const ownerNhi = input.scope?.owner_nhi?.trim();
     if (!ownerNhi) throw new Error('Personal knowledge requires an explicit owner_nhi.');
-    const ownerKey = createHash('sha256').update(ownerNhi).digest('hex').slice(0, 20);
+    const ownerKey = sha256Hex(ownerNhi).slice(0, 20);
     return `knowledge/personal/owners/${ownerKey}/${kindDir}/generated`;
   }
   const tenantRoot = tenantEvolutionRoot(input.scope);
@@ -800,11 +800,7 @@ export function savePromotedMemoryRecord(
       };
     };
     return candidate.scope && domain === 'organization'
-      ? withLockSync(
-          'scoped-learning-publication:' +
-            createHash('sha256').update(candidate.candidate_id).digest('hex'),
-          publish
-        )
+      ? withLockSync('scoped-learning-publication:' + sha256Hex(candidate.candidate_id), publish)
       : publish();
   });
 }

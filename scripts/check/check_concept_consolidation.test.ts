@@ -22,6 +22,9 @@ describe('concept consolidation regression budgets', () => {
       rate_limiter_impl_budget: 1,
       exported_type_name_duplication_budget: 1,
       bespoke_cli_parser_budget: 1,
+      jsonl_helper_budget: 0,
+      sha256_digest_budget: 0,
+      slug_pattern_literal_budget: 0,
     });
   });
   it('fails every metric independently, including new files; reductions cannot offset increases', () => {
@@ -29,7 +32,7 @@ describe('concept consolidation regression budgets', () => {
     const one = Object.fromEntries(METRICS.map((k) => [k, 1])) as ReturnType<typeof countConcepts>;
     const baseline = { version: 1 as const, files: { 'old.ts': one } };
     const current = { version: 1 as const, files: { 'new.ts': one, 'old.ts': zero } };
-    expect(conceptViolations(current, baseline)).toHaveLength(6);
+    expect(conceptViolations(current, baseline)).toHaveLength(9);
     for (const metric of METRICS)
       expect(conceptViolations(current, baseline, metric)).toHaveLength(1);
     expect(conceptViolations({ version: 1, files: { 'old.ts': zero } }, baseline)).toEqual([]);

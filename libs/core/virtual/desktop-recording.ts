@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ValidateFunction } from 'ajv';
 import type { FocusedInputState } from './apple-event-bridge.js';
 import type { OsAutomationBridge } from './os-automation-bridge.js';
@@ -10,6 +10,7 @@ import { pathResolver } from '../path-resolver.js';
 import { redactSensitiveString } from '../network.js';
 import { scrubContent } from '../governance/pii-scrubber.js';
 import { assertSafeRepositoryPath, safeLstat } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 let desktopRecordingValidator: ValidateFunction | null = null;
 
@@ -429,14 +430,12 @@ export function computeDesktopRecordingHash(
     'schema_version' | 'target' | 'steps' | 'capture' | 'artifacts' | 'intent_hash'
   >
 ): string {
-  return createHash('sha256')
-    .update(JSON.stringify(recordingBody(recording)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(recordingBody(recording)));
 }
 
 function clipboardEvidence(value: string | undefined, knownHash?: string): string[] {
   if (!value) return [];
-  const digest = createHash('sha256').update(value).digest('hex').slice(0, 16);
+  const digest = sha256Hex(value).slice(0, 16);
   return [`clipboard:sha256:${digest}`, 'clipboard:preview:withheld'];
 }
 
@@ -683,7 +682,7 @@ export function sampleDesktopObservation(
     application: focused.application,
     window_title: focused.windowTitle,
     focused_input: focused,
-    clipboard_hash: createHash('sha256').update(clipboard).digest('hex').slice(0, 16),
+    clipboard_hash: sha256Hex(clipboard).slice(0, 16),
     browser_host: tabs[0]?.url
       ? (() => {
           try {
@@ -794,10 +793,7 @@ export class DesktopDemonstrationRecorder {
         ...rawSnapshot,
         ...(rawSnapshot.clipboard_text
           ? {
-              clipboard_hash: createHash('sha256')
-                .update(rawSnapshot.clipboard_text)
-                .digest('hex')
-                .slice(0, 16),
+              clipboard_hash: sha256Hex(rawSnapshot.clipboard_text).slice(0, 16),
             }
           : {}),
         clipboard_text: undefined,

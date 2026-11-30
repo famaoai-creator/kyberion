@@ -3,7 +3,6 @@
  * Adapters are trusted host dependencies, never functions/policy supplied by ADF.
  * An attempted identity is never automatically executed twice, even after a crash.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import { assertSafeRepositoryPath, safeMkdir } from '../secure-io.js';
@@ -17,6 +16,7 @@ import {
   type CharterPathOptions,
 } from './accountability-charter-registry.js';
 import { isOrganizationCharterScope, type CharterScope } from './accountability-charter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface CharterPaymentIntent {
   /** Durable business identity, stable across task/process retries and charter amendments. */
@@ -77,15 +77,13 @@ export interface ExecuteCharterPaymentInput {
 
 function paymentKey(scope: CharterScope, paymentId: string): string {
   if (!paymentId.trim() || paymentId.length > 200) throw new Error('[payment] invalid payment_id');
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        scope.kind,
-        isOrganizationCharterScope(scope) ? scope.tenant_slug : null,
-        paymentId,
-      ])
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([
+      scope.kind,
+      isOrganizationCharterScope(scope) ? scope.tenant_slug : null,
+      paymentId,
+    ])
+  );
 }
 
 function canonicalJson(value: unknown): string {
@@ -282,9 +280,7 @@ export async function executeCharterPayment(
     currency: action.currency,
     idempotency_key: `charter-payment:${paymentKey(scope, intent.payment_id)}`,
   };
-  const hash = createHash('sha256')
-    .update(canonicalJson({ payment, action, adapter: adapter.id }))
-    .digest('hex');
+  const hash = sha256Hex(canonicalJson({ payment, action, adapter: adapter.id }));
   const claimed = withCharterDecisionLock(scope, () => {
     const existing = readCharterPayment(scope, intent.payment_id, options);
     if (existing) {

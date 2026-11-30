@@ -21,7 +21,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import * as pathResolver from '@agent/core/path-resolver';
 import { isValidTenantSlug } from '@agent/core/entity-scope';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
@@ -39,6 +38,7 @@ import {
   safeUnlink,
   safeWriteFile,
 } from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** Default repo-relative base directory for cursor state files. */
 export const DEFAULT_INGEST_CURSORS_DIR = 'active/shared/runtime/ingest-cursors';
@@ -116,7 +116,7 @@ interface SyncBatch {
 }
 
 const BATCH_ID = /^[a-f0-9]{64}$/u;
-const batchDigest = (text: string) => createHash('sha256').update(text).digest('hex');
+const batchDigest = (text: string) => sha256Hex(text);
 
 function syncBatchDir(tenant: string, source: string, options: SyncCursorPathOptions): string {
   assertTenantSlug(tenant);

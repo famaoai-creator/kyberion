@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { baseRoleEnvText } from '@agent/core/foundation';
 import * as path from 'node:path';
 import { GENERATION_QUOTA_COUNTER_REPO_SUBPATH } from '@agent/core/generation-quota';
@@ -82,6 +82,7 @@ import {
   type BackupScope,
   type RestoredBackupManifest,
 } from './lib/backup/backup-manifest.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export { parseRestoredBackupManifest, type BackupScope } from './lib/backup/backup-manifest.js';
 type BackupCommand = 'create' | 'restore' | 'list' | 'prune' | 'drill';
@@ -1390,7 +1391,7 @@ export function runRestoreDrill(options: BackupCliOptions): {
       path.join(scratchRoot, `backup-restore-drill-${stamp()}-${randomUUID().slice(0, 8)}`)
   );
   assertDrillTargetConfined(target, scratchRoot, Boolean(options.force));
-  const key = createHash('sha256').update(safeRealpath(target)).digest('hex');
+  const key = sha256Hex(safeRealpath(target));
   return withLockSync(
     `backup-restore-drill-${key}`,
     () => runRestoreDrillAtTarget(options, archive, target, scratchRoot),

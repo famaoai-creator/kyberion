@@ -1,6 +1,7 @@
 import { pathResolver } from '../path-resolver.js';
 import { readJson } from '../foundation/json.js';
 import { assertSafeRepositoryPath, safeLstat } from '../secure-io.js';
+import { KEBAB_ID_PATTERN } from '../foundation/scope.js';
 
 /**
  * KDS v2 — the extended design foundation.
@@ -117,7 +118,7 @@ export interface DesignFoundation {
 
 const FOUNDATION_PATH = 'public/design-patterns/brand-tokens/kyberion-foundation.json';
 const CSS_VALUE_FORBIDDEN = /[<>{};\u0000\r\n]/u;
-const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const ID_PATTERN = KEBAB_ID_PATTERN;
 const ROLES: ReadonlySet<string> = new Set([
   'title',
   'subtitle',

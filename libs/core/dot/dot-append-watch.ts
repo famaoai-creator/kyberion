@@ -126,7 +126,7 @@ function compactRecord(record: Record<string, unknown>): string {
  * of the appended range. Returns `undefined` when nothing can be summarized
  * (unreadable, shrunk/rotated file, or no wake-worthy record).
  */
-export function summarizeAppendedJsonlRecords(
+export function summarizeAppendedStoreRows(
   rel: string,
   fromSize: number,
   toSize: number,

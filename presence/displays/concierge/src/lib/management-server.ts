@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import type { NextRequest } from 'next/server';
 import { humanActor } from '@agent/core/actor';
@@ -16,6 +15,7 @@ import {
   type SurfaceManagementAuthorization,
 } from '@agent/core/surface/surface-management-mutations';
 import { conciergeCredential, resolveConciergeViewer } from './viewer-context';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const ORGANIZATION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const PROJECT_ID = /^PRJ-[A-Z0-9][A-Z0-9._-]*$/u;
@@ -84,17 +84,15 @@ export function managementAuthorization(
 export function managementContextId(auth: SurfaceManagementAuthorization): string {
   const grants = (value: readonly string[] | 'all') =>
     value === 'all' ? value : [...value].sort();
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        auth.actorId,
-        auth.memberId,
-        auth.tenantSlug,
-        grants(auth.allowedOrganizationIds),
-        grants(auth.allowedProjectIds),
-      ])
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([
+      auth.actorId,
+      auth.memberId,
+      auth.tenantSlug,
+      grants(auth.allowedOrganizationIds),
+      grants(auth.allowedProjectIds),
+    ])
+  );
 }
 async function readExact<T>(
   auth: SurfaceManagementAuthorization,

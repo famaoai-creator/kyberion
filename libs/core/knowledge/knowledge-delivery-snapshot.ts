@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import type { ScopeContext } from '../scope-context.js';
 import type { ScopedLearningPublicationIdentity } from './scoped-learning-publication.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Exact model-visible hint bytes, not a later read of its mutable source. */
 export interface KnowledgeDeliverySnapshot {
@@ -15,7 +15,7 @@ export interface KnowledgeDeliverySnapshot {
 }
 
 export function knowledgeTextSha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return sha256Hex(text);
 }
 
 export function createKnowledgeDeliverySnapshot(

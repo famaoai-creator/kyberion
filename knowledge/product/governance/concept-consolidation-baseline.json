@@ -42,9 +42,16 @@
       "json_state_write_budget": 2
     },
     "libs/actuators/ingest-actuator/src/commit.ts": {
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 1
     },
     "libs/actuators/ingest-actuator/src/dedup.ts": {
+      "runtime_path_literal_budget": 1
+    },
+    "libs/actuators/ingest-actuator/src/ingest-quota.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 1
+    },
+    "libs/actuators/ingest-actuator/src/ingest-sync-cursors.ts": {
       "runtime_path_literal_budget": 1
     },
     "libs/actuators/ingest-actuator/src/meeting-digest.ts": {
@@ -61,7 +68,7 @@
       "json_state_write_budget": 1
     },
     "libs/actuators/media-actuator/src/media-design-protocol.ts": {
-      "runtime_path_literal_budget": 2
+      "runtime_path_literal_budget": 1
     },
     "libs/actuators/media-actuator/src/media-pipeline-helpers.ts": {
       "json_state_write_budget": 1
@@ -112,12 +119,6 @@
       "json_state_write_budget": 3,
       "exported_type_name_duplication_budget": 1
     },
-    "libs/actuators/orchestrator-actuator/src/super-nerve/index.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/actuators/orchestrator-actuator/src/task-plan-ops.ts": {
-      "json_state_write_budget": 1
-    },
     "libs/actuators/scheduler-actuator/src/scheduler-helpers.ts": {
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
@@ -151,6 +152,9 @@
     },
     "libs/actuators/video-composition-actuator/src/video-composition-action-helpers.ts": {
       "json_state_write_budget": 2
+    },
+    "libs/actuators/vision-actuator/src/dirty-tile-describer.ts": {
+      "json_state_write_budget": 1
     },
     "libs/actuators/voice-actuator/src/index.ts": {
       "json_state_write_budget": 2
@@ -186,117 +190,71 @@
     "libs/core/agent/agent-runtime-supervisor.ts": {
       "json_state_write_budget": 2
     },
-    "libs/core/mission/aidlc-phase-state.ts": {
-      "json_state_write_budget": 1
+    "libs/core/analysis/metrics.ts": {
+      "env_direct_read_budget": 2
     },
     "libs/core/analysis/trace.ts": {
       "env_direct_read_budget": 1
     },
-    "libs/core/provider/apple-intelligence-bridge.ts": {
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/intent/assistant-compiler-request.ts": {
-      "json_state_write_budget": 2
-    },
     "libs/core/authn/passkey-credential-store.ts": {
       "json_state_write_budget": 1
     },
+    "libs/core/authn/personal-identity-state.ts": {
+      "json_state_write_budget": 2
+    },
     "libs/core/authority.ts": {
-      "env_direct_read_budget": 5
-    },
-    "libs/core/daemon/baseline-check-cache.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-interaction/src/bridge-error-reply.ts": {
-      "rate_limiter_impl_budget": 1
-    },
-    "libs/shared-vision/src/browser-conversation-session.ts": {
-      "json_state_write_budget": 4
+      "env_direct_read_budget": 3
     },
     "libs/core/browser/browser-extension-bridge.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-vision/src/browser-golden-evidence.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-vision/src/browser-onboarding-state.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-vision/src/browser-procedure-promotion.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/browser/chrome-extension-meeting-driver.ts": {
       "json_state_write_budget": 2
     },
-    "libs/core/provider/capability-broker.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/core/provider/cli-usage-metering.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/core/governance/cloudflare-os-control-plane.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/cloudflare-os-journal-store.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/cloudflare-os-journal.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/cloudflare-os-shared.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/core/workforce/co-session.ts": {
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/governance/config-fallback-registry.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/intent/contextual-intent-memory.ts": {
-      "json_state_write_budget": 1
-    },
     "libs/core/core.ts": {
       "env_direct_read_budget": 3,
       "bespoke_cli_parser_budget": 1
     },
-    "libs/shared-network/src/cowork-health-check.ts": {
-      "runtime_path_literal_budget": 1
-    },
-    "libs/shared-network/src/cowork-knowledge-bridge.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/organization/customer-conversation-modes.ts": {
+    "libs/core/daemon/baseline-check-cache.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/daemon/daemon-heartbeat.ts": {
       "json_state_write_budget": 1
     },
+    "libs/core/daemon/environment-capability.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/daemon/generation-scheduler.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 2
+    },
+    "libs/core/daemon/ops-health-probe.ts": {
+      "runtime_path_literal_budget": 1
+    },
+    "libs/core/daemon/process-logger.ts": {
+      "env_direct_read_budget": 1
+    },
+    "libs/core/daemon/reconcile-ops.ts": {
+      "json_state_write_budget": 4
+    },
+    "libs/core/daemon/report-ops.ts": {
+      "json_state_write_budget": 1
+    },
     "libs/core/daemon/specs.ts": {
       "runtime_path_literal_budget": 3
     },
-    "libs/core/storage/service-preset-cache.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/organization/deal-documents.ts": {
-      "json_state_write_budget": 2
-    },
-    "libs/core/organization/deal-store.ts": {
-      "json_state_write_budget": 2
-    },
-    "libs/core/workforce/delegated-task-observability.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/core/task/deliverable-inbox.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/dependency-vulnerability-ledger.ts": {
+    "libs/core/daemon/trigger-runner.ts": {
+      "env_direct_read_budget": 1,
       "runtime_path_literal_budget": 1
     },
-    "libs/actuators/vision-actuator/src/dirty-tile-describer.ts": {
+    "libs/core/daemon/unclassified-error-registry.ts": {
       "json_state_write_budget": 1
+    },
+    "libs/core/design/presentation-preference-registry.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/design/semantic-design-tokens.ts": {
+      "env_direct_read_budget": 1
     },
     "libs/core/discussion/discussion-readiness.ts": {
       "runtime_path_literal_budget": 2
@@ -330,28 +288,19 @@
       "runtime_path_literal_budget": 1
     },
     "libs/core/dot/dot-runtime.ts": {
-      "json_state_write_budget": 2,
       "runtime_path_literal_budget": 3
     },
-    "libs/core/dot/dot-state-paths.ts": {
+    "libs/core/dot/dot-token-usage.ts": {
       "runtime_path_literal_budget": 1
     },
-    "libs/core/governance/egress-policy.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/core/daemon/environment-capability.ts": {
+    "libs/core/finance/generation-cost-settlement.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/knowledge/execution-feedback-candidates.ts": {
-      "json_state_write_budget": 1
+    "libs/core/finance/generation-quota.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 1
     },
-    "libs/core/knowledge/execution-feedback.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/service/external-service-registry.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/foundation/execution-scope.ts": {
+    "libs/core/finance/spend-guard.ts": {
       "env_direct_read_budget": 1
     },
     "libs/core/foundation/governed-catalog.ts": {
@@ -364,22 +313,7 @@
       "runtime_path_literal_budget": 1
     },
     "libs/core/foundation/project-scope-env.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/core/surface/front-desk-identity.ts": {
       "env_direct_read_budget": 1
-    },
-    "libs/core/finance/generation-cost-settlement.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/finance/generation-quota.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/daemon/generation-scheduler.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 2
     },
     "libs/core/governance/__tests__/sod-overlay.ts": {
       "json_state_write_budget": 1
@@ -400,8 +334,36 @@
     "libs/core/governance/charter-proposal.ts": {
       "json_state_write_budget": 1
     },
+    "libs/core/governance/cloudflare-os-control-plane.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/cloudflare-os-journal-store.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/cloudflare-os-journal.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/cloudflare-os-shared.ts": {
+      "env_direct_read_budget": 1
+    },
+    "libs/core/governance/config-fallback-registry.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/dependency-vulnerability-ledger.ts": {
+      "runtime_path_literal_budget": 1
+    },
+    "libs/core/governance/egress-policy.ts": {
+      "env_direct_read_budget": 1
+    },
     "libs/core/governance/external-operation-store.ts": {
       "json_state_write_budget": 1
+    },
+    "libs/core/governance/injection-signal.ts": {
+      "env_direct_read_budget": 2,
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/operation-policy-gate.ts": {
+      "env_direct_read_budget": 1
     },
     "libs/core/governance/org-budget-governor.ts": {
       "env_direct_read_budget": 1,
@@ -410,7 +372,14 @@
     "libs/core/governance/policy-engine.ts": {
       "rate_limiter_impl_budget": 1
     },
-    "libs/core/pipeline/graph-run-artifact.ts": {
+    "libs/core/governance/share-grant-live-sessions.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/trust-engine.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/governance/untrusted-content.ts": {
+      "env_direct_read_budget": 1,
       "json_state_write_budget": 1
     },
     "libs/core/harnessing/contrastive-session.ts": {
@@ -419,38 +388,20 @@
     "libs/core/harnessing/recursive-session.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/knowledge/heuristic-feedback.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/search/history-search-index.ts": {
+    "libs/core/ingress/nerve-bridge.ts": {
       "env_direct_read_budget": 1
-    },
-    "libs/core/localization/i18n-coverage-history.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/localization/i18n-hardcoding-baseline.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/foundation/identity-context.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/actuators/ingest-actuator/src/ingest-quota.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/actuators/ingest-actuator/src/ingest-sync-cursors.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/governance/injection-signal.ts": {
-      "env_direct_read_budget": 2,
-      "json_state_write_budget": 1
     },
     "libs/core/integrations/email-workflow.ts": {
       "json_state_write_budget": 4
     },
     "libs/core/integrations/slack-onboarding.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/intent/assistant-compiler-request.ts": {
       "json_state_write_budget": 2
+    },
+    "libs/core/intent/contextual-intent-memory.ts": {
+      "json_state_write_budget": 1
     },
     "libs/core/intent/intent-contract-learning.ts": {
       "json_state_write_budget": 1
@@ -467,17 +418,28 @@
     "libs/core/intent/intent-resolution.ts": {
       "env_direct_read_budget": 1
     },
+    "libs/core/intent/pending-intent-store.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/intent/unhandled-intent-registry.ts": {
+      "json_state_write_budget": 1
+    },
     "libs/core/knowledge/distill-candidate-registry.ts": {
       "json_state_write_budget": 1
     },
+    "libs/core/knowledge/execution-feedback.ts": {
+      "json_state_write_budget": 1
+    },
     "libs/core/knowledge/feedback-loop.ts": {
-      "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
     "libs/core/knowledge/golden-scenario-maintenance.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/knowledge/golden-scenario-verdict.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/knowledge/heuristic-feedback.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/knowledge/knowledge-curation-report.ts": {
@@ -512,38 +474,26 @@
     "libs/core/knowledge/procedure-self-repair.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/reasoning/llm-selection-preferences.ts": {
+    "libs/core/knowledge/promoted-memory.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/knowledge/volatile-knowledge.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/lease/writer-lease.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/localization/i18n-coverage-history.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/localization/i18n-hardcoding-baseline.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/logger.ts": {
       "bespoke_cli_parser_budget": 2
     },
-    "libs/core/organization/marketing-workload.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
-    "libs/shared-media/src/image-generation/provider-support.ts": {
-      "rate_limiter_impl_budget": 1
-    },
-    "libs/shared-media/src/image-generation/providers/host-bridge.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-media/src/image-generation/providers/llm-api.ts": {
-      "json_state_write_budget": 2
-    },
-    "libs/shared-media/src/image-generation/providers/local-flux.ts": {
-      "bespoke_cli_parser_budget": 2
-    },
-    "libs/shared-media/src/music-generation/providers/musicgen-mlx.ts": {
-      "bespoke_cli_parser_budget": 1
-    },
-    "libs/shared-voice/src/native-tts.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
     "libs/core/mesh/a2a-envelope-signature.ts": {
       "runtime_path_literal_budget": 1
-    },
-    "libs/core/mesh/acp-mediator.ts": {
-      "env_direct_read_budget": 1
     },
     "libs/core/mesh/mesh-hub-inspection.ts": {
       "runtime_path_literal_budget": 1
@@ -565,10 +515,7 @@
     "libs/core/mesh/peer-runtime-recovery.ts": {
       "runtime_path_literal_budget": 1
     },
-    "libs/core/analysis/metrics.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/core/storage/migration-state.ts": {
+    "libs/core/mission/aidlc-phase-state.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/mission/delegation-child-registry.ts": {
@@ -589,6 +536,9 @@
     "libs/core/mission/mission-creation.ts": {
       "json_state_write_budget": 1
     },
+    "libs/core/mission/mission-dispatch-io.ts": {
+      "jsonl_helper_budget": 1
+    },
     "libs/core/mission/mission-gate-engine.ts": {
       "json_state_write_budget": 1
     },
@@ -596,10 +546,9 @@
       "json_state_write_budget": 1
     },
     "libs/core/mission/mission-lifecycle-service.ts": {
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 1
     },
     "libs/core/mission/mission-maintenance.ts": {
-      "env_direct_read_budget": 2,
       "json_state_write_budget": 1
     },
     "libs/core/mission/mission-orchestration-events.ts": {
@@ -612,10 +561,7 @@
       "exported_type_name_duplication_budget": 1
     },
     "libs/core/mission/mission-retrospective.ts": {
-      "json_state_write_budget": 3
-    },
-    "libs/core/mission/mission-scope-approval.ts": {
-      "env_direct_read_budget": 1
+      "json_state_write_budget": 2
     },
     "libs/core/mission/mission-seal.ts": {
       "json_state_write_budget": 1
@@ -632,7 +578,6 @@
       "json_state_write_budget": 1
     },
     "libs/core/mission/mission-work-reconciliation.ts": {
-      "env_direct_read_budget": 3,
       "json_state_write_budget": 1
     },
     "libs/core/mission/mission-workflow-reuse.ts": {
@@ -641,17 +586,13 @@
     "libs/core/mission/mission-working-memory.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/ingress/nerve-bridge.ts": {
-      "env_direct_read_budget": 1
+    "libs/core/mission/requirements-draft-store.ts": {
+      "json_state_write_budget": 1,
+      "exported_type_name_duplication_budget": 1
     },
-    "libs/core/network.ts": {
-      "env_direct_read_budget": 5
-    },
-    "libs/core/authn/oauth-session-store.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/operation-policy-gate.ts": {
-      "env_direct_read_budget": 1
+    "libs/core/mission/sdlc-artifact-store.ts": {
+      "json_state_write_budget": 2,
+      "exported_type_name_duplication_budget": 1
     },
     "libs/core/organization/company-bootstrap.ts": {
       "json_state_write_budget": 1
@@ -663,6 +604,18 @@
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
+    "libs/core/organization/customer-conversation-modes.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/organization/deal-documents.ts": {
+      "json_state_write_budget": 2
+    },
+    "libs/core/organization/deal-store.ts": {
+      "json_state_write_budget": 2
+    },
+    "libs/core/organization/marketing-workload.ts": {
+      "exported_type_name_duplication_budget": 1
+    },
     "libs/core/organization/member-invite.ts": {
       "json_state_write_budget": 1
     },
@@ -672,24 +625,15 @@
     "libs/core/organization/onboarding-context.ts": {
       "json_state_write_budget": 4
     },
-    "libs/core/organization/organization-cadence.ts": {
-      "env_direct_read_budget": 1
-    },
-    "libs/core/organization/organization-digest.ts": {
-      "env_direct_read_budget": 1
-    },
     "libs/core/organization/organization-operating-model-management.ts": {
       "env_direct_read_budget": 1
     },
     "libs/core/organization/organization-operating-model-persistence.ts": {
-      "env_direct_read_budget": 3,
+      "env_direct_read_budget": 1,
       "json_state_write_budget": 1
     },
-    "libs/core/organization/organization-operating-model.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/core/organization/organization-operation-run-recording.ts": {
-      "env_direct_read_budget": 1
+    "libs/core/organization/relationship-graph-store.ts": {
+      "json_state_write_budget": 1
     },
     "libs/core/organization/role-assumption-trace.ts": {
       "runtime_path_literal_budget": 1
@@ -700,28 +644,22 @@
     "libs/core/organization/tenant-activation.ts": {
       "json_state_write_budget": 2
     },
-    "libs/core/organization/tenant-governance.ts": {
-      "env_direct_read_budget": 5
-    },
     "libs/core/organization/tenant-rate-limiter.ts": {
       "rate_limiter_impl_budget": 6
     },
     "libs/core/organization/tenant-registry.ts": {
       "json_state_write_budget": 3
     },
-    "libs/core/path-resolver.ts": {
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/intent/pending-intent-store.ts": {
+    "libs/core/organization/training-catalog.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/authn/personal-identity-state.ts": {
-      "json_state_write_budget": 2
+    "libs/core/path-resolver.ts": {
+      "runtime_path_literal_budget": 1
     },
     "libs/core/pfc/PfcController.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/pipeline/adf-repair-agent.ts": {
+    "libs/core/pipeline/graph-run-artifact.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/pipeline/pipeline-run-journal.ts": {
@@ -729,7 +667,11 @@
     },
     "libs/core/pipeline/pipeline-scheduler.ts": {
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 2
+      "runtime_path_literal_budget": 1
+    },
+    "libs/core/pipeline/promotion-candidates.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 1
     },
     "libs/core/plugin/plugin-managed-install.ts": {
       "json_state_write_budget": 1
@@ -740,15 +682,6 @@
     "libs/core/plugin/skill-wrapper.ts": {
       "json_state_write_budget": 1,
       "bespoke_cli_parser_budget": 1
-    },
-    "libs/core/surface/presence-avatar.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/design/presentation-preference-registry.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/daemon/process-logger.ts": {
-      "env_direct_read_budget": 1
     },
     "libs/core/project/project-management.ts": {
       "json_state_write_budget": 1
@@ -770,18 +703,18 @@
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
-    "libs/core/knowledge/promoted-memory.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/pipeline/promotion-candidates.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
     "libs/core/provider/anthropic-reasoning-backend.ts": {
       "env_direct_read_budget": 1
     },
-    "libs/core/provider/claude-agent-governance.ts": {
-      "env_direct_read_budget": 2
+    "libs/core/provider/apple-intelligence-bridge.ts": {
+      "runtime_path_literal_budget": 1,
+      "jsonl_helper_budget": 1
+    },
+    "libs/core/provider/capability-broker.ts": {
+      "env_direct_read_budget": 1
+    },
+    "libs/core/provider/cli-usage-metering.ts": {
+      "env_direct_read_budget": 1
     },
     "libs/core/provider/codex-cli-query.ts": {
       "json_state_write_budget": 1
@@ -790,7 +723,8 @@
       "bespoke_cli_parser_budget": 1
     },
     "libs/core/provider/codex-isolated-query.ts": {
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "jsonl_helper_budget": 1
     },
     "libs/core/provider/provider-capability-registry.ts": {
       "json_state_write_budget": 1
@@ -803,12 +737,24 @@
       "json_state_write_budget": 1,
       "rate_limiter_impl_budget": 1
     },
-    "libs/core/provider/provider-managed-env.ts": {
+    "libs/core/provider/provider-pins-store.ts": {
+      "env_direct_read_budget": 3,
+      "runtime_path_literal_budget": 2
+    },
+    "libs/core/provider/seam-calibration.ts": {
+      "env_direct_read_budget": 1,
+      "json_state_write_budget": 1
+    },
+    "libs/core/provider/seam-provider-selection.ts": {
+      "env_direct_read_budget": 2
+    },
+    "libs/core/provider/seam-selection-rules.ts": {
+      "env_direct_read_budget": 1,
+      "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
-    "libs/core/provider/provider-pins-store.ts": {
-      "env_direct_read_budget": 4,
-      "runtime_path_literal_budget": 2
+    "libs/core/reasoning/llm-selection-preferences.ts": {
+      "json_state_write_budget": 1
     },
     "libs/core/reasoning/model-performance-index.ts": {
       "json_state_write_budget": 1
@@ -830,21 +776,9 @@
     "libs/core/reasoning/reasoning-route-resolver.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/daemon/reconcile-ops.ts": {
-      "json_state_write_budget": 4
-    },
-    "libs/core/shell/reflex-terminal.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/organization/relationship-graph-store.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/daemon/report-ops.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/mission/requirements-draft-store.ts": {
+    "libs/core/reasoning/semantic-degradation-log.ts": {
       "json_state_write_budget": 1,
-      "exported_type_name_duplication_budget": 1
+      "runtime_path_literal_budget": 1
     },
     "libs/core/scenario/scenario-executor.ts": {
       "json_state_write_budget": 1
@@ -852,31 +786,14 @@
     "libs/core/scope-context.ts": {
       "json_state_write_budget": 2
     },
-    "libs/core/storage/scope-offboarding.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 7
-    },
-    "libs/core/mission/sdlc-artifact-store.ts": {
-      "json_state_write_budget": 2,
-      "exported_type_name_duplication_budget": 1
-    },
-    "libs/core/provider/seam-calibration.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "libs/core/provider/seam-provider-selection.ts": {
-      "env_direct_read_budget": 3
-    },
-    "libs/core/provider/seam-selection-rules.ts": {
-      "env_direct_read_budget": 2,
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
+    "libs/core/search/history-search-index.ts": {
+      "env_direct_read_budget": 1
     },
     "libs/core/secret/secret-bridge.ts": {
       "json_state_write_budget": 2
     },
     "libs/core/secret/secret-guard.ts": {
-      "env_direct_read_budget": 3,
+      "env_direct_read_budget": 2,
       "json_state_write_budget": 2
     },
     "libs/core/secret/secret-introduction.ts": {
@@ -885,12 +802,8 @@
     "libs/core/secure-io-path-guard.ts": {
       "runtime_path_literal_budget": 1
     },
-    "libs/core/reasoning/semantic-degradation-log.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/design/semantic-design-tokens.ts": {
-      "env_direct_read_budget": 1
+    "libs/core/service/external-service-registry.ts": {
+      "json_state_write_budget": 1
     },
     "libs/core/service/service-binding-registry.ts": {
       "env_direct_read_budget": 1,
@@ -911,23 +824,24 @@
     "libs/core/service/service-runtime-registry.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/governance/share-grant-live-sessions.ts": {
+    "libs/core/shell/reflex-terminal.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/shell/terminal-bridge.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/testing/soak-evidence-manifest.ts": {
+    "libs/core/storage/migration-state.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/testing/soak-restart-state.ts": {
-      "json_state_write_budget": 1
+    "libs/core/storage/scope-offboarding.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 7
     },
-    "libs/core/finance/spend-guard.ts": {
-      "env_direct_read_budget": 3
+    "libs/core/storage/service-preset-cache.ts": {
+      "json_state_write_budget": 1
     },
     "libs/core/storage/storage-janitor.ts": {
-      "json_state_write_budget": 5
+      "json_state_write_budget": 2
     },
     "libs/core/storage/storage-retention-catalog.ts": {
       "runtime_path_literal_budget": 4
@@ -945,7 +859,17 @@
     "libs/core/surface/front-desk-execution.ts": {
       "runtime_path_literal_budget": 1
     },
+    "libs/core/surface/front-desk-identity.ts": {
+      "env_direct_read_budget": 1
+    },
     "libs/core/surface/front-desk-recovery-evidence.ts": {
+      "runtime_path_literal_budget": 1
+    },
+    "libs/core/surface/hearing-mission-service.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/surface/hearing-runtime.ts": {
+      "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
     "libs/core/surface/operator-notifications.ts": {
@@ -953,6 +877,9 @@
       "rate_limiter_impl_budget": 1
     },
     "libs/core/surface/operator-provider-preferences.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/surface/presence-avatar.ts": {
       "json_state_write_budget": 1
     },
     "libs/core/surface/surface-auth-routes.ts": {
@@ -980,6 +907,12 @@
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
+    "libs/core/testing/soak-evidence-manifest.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/core/testing/soak-restart-state.ts": {
+      "json_state_write_budget": 1
+    },
     "libs/core/tier-guard.ts": {
       "env_direct_read_budget": 1,
       "runtime_path_literal_budget": 1
@@ -993,36 +926,6 @@
     "libs/core/tool/tool-runtime-registry.ts": {
       "json_state_write_budget": 1
     },
-    "libs/core/organization/training-catalog.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/daemon/trigger-runner.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/governance/trust-engine.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/daemon/unclassified-error-registry.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/intent/unhandled-intent-registry.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/governance/untrusted-content.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "libs/shared-video/src/ingest/video-brief.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-video/src/video-composition-compiler.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-video/src/video-recut.ts": {
-      "json_state_write_budget": 1
-    },
     "libs/core/virtual/computer-surface.ts": {
       "json_state_write_budget": 1
     },
@@ -1032,35 +935,17 @@
     "libs/core/virtual/desktop-recording-compiler.ts": {
       "json_state_write_budget": 2
     },
-    "libs/shared-voice/src/realtime-voice-conversation.ts": {
-      "json_state_write_budget": 1
+    "libs/core/virtual/os-accessibility-detector.ts": {
+      "jsonl_helper_budget": 1
     },
-    "libs/shared-voice/src/realtime-voice-preferences.ts": {
-      "json_state_write_budget": 2
+    "libs/core/virtual/windows-os-automation.ts": {
+      "jsonl_helper_budget": 1
     },
     "libs/core/voice/speech-to-text-bridge.ts": {
       "json_state_write_budget": 2
     },
-    "libs/shared-voice/src/tts-loopback-verifier.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-voice/src/voice-first-phrase-cache.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-voice/src/voice-profile-promotion.ts": {
-      "json_state_write_budget": 1
-    },
     "libs/core/voice/voice-profile-registry.ts": {
       "json_state_write_budget": 2
-    },
-    "libs/shared-voice/src/voice-sample-collection.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/shared-voice/src/voice-selection-preferences.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/knowledge/volatile-knowledge.ts": {
-      "json_state_write_budget": 1
     },
     "libs/core/workforce/agent-worktree.ts": {
       "json_state_write_budget": 1
@@ -1087,12 +972,11 @@
     "libs/core/workforce/background-review-patch.ts": {
       "json_state_write_budget": 4
     },
-    "libs/core/workforce/work-coordination.ts": {
-      "env_direct_read_budget": 1,
+    "libs/core/workforce/co-session.ts": {
       "runtime_path_literal_budget": 1
     },
-    "libs/core/workforce/work-graph-projection.ts": {
-      "json_state_write_budget": 1
+    "libs/core/workforce/delegated-task-observability.ts": {
+      "env_direct_read_budget": 1
     },
     "libs/core/workforce/work-inventory-consent.ts": {
       "json_state_write_budget": 1
@@ -1122,22 +1006,98 @@
     "libs/core/workforce/workspace-sweep.ts": {
       "env_direct_read_budget": 1
     },
-    "libs/core/lease/writer-lease.ts": {
+    "libs/shared-interaction/src/bridge-error-reply.ts": {
+      "rate_limiter_impl_budget": 1
+    },
+    "libs/shared-media/src/image-generation/provider-support.ts": {
+      "rate_limiter_impl_budget": 1
+    },
+    "libs/shared-media/src/image-generation/providers/host-bridge.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-media/src/image-generation/providers/llm-api.ts": {
       "json_state_write_budget": 2
+    },
+    "libs/shared-media/src/image-generation/providers/local-flux.ts": {
+      "bespoke_cli_parser_budget": 2
+    },
+    "libs/shared-media/src/music-generation/providers/musicgen-mlx.ts": {
+      "bespoke_cli_parser_budget": 1
+    },
+    "libs/shared-mobile/src/mirror-daemon.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-network/src/cowork-health-check.ts": {
+      "runtime_path_literal_budget": 1
+    },
+    "libs/shared-network/src/cowork-knowledge-bridge.ts": {
+      "json_state_write_budget": 1,
+      "runtime_path_literal_budget": 1
     },
     "libs/shared-network/src/mcp-actuator-invoke.ts": {
       "json_state_write_budget": 1
     },
-    "libs/shared-network/src/mcp-server-engine.ts": {
-      "env_direct_read_budget": 1
+    "libs/shared-video/src/ingest/video-brief.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-video/src/video-composition-compiler.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-video/src/video-recut.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-vision/src/browser-conversation-session.ts": {
+      "json_state_write_budget": 4
+    },
+    "libs/shared-vision/src/browser-golden-evidence.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-vision/src/browser-onboarding-state.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-vision/src/browser-procedure-promotion.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/apple-speech-file-stt-bridge.ts": {
+      "jsonl_helper_budget": 1
+    },
+    "libs/shared-voice/src/native-tts.ts": {
+      "exported_type_name_duplication_budget": 1
+    },
+    "libs/shared-voice/src/realtime-voice-conversation.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/realtime-voice-preferences.ts": {
+      "json_state_write_budget": 2
+    },
+    "libs/shared-voice/src/tts-loopback-verifier.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/voice-first-phrase-cache.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/voice-profile-promotion.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/voice-sample-collection.ts": {
+      "json_state_write_budget": 1
+    },
+    "libs/shared-voice/src/voice-selection-preferences.ts": {
+      "json_state_write_budget": 1
     },
     "presence/bridge/nexus-daemon.ts": {
-      "json_state_write_budget": 3,
+      "json_state_write_budget": 2,
       "runtime_path_literal_budget": 1
     },
     "presence/bridge/terminal/server.ts": {
       "json_state_write_budget": 4,
       "runtime_path_literal_budget": 1
+    },
+    "presence/displays/computer-surface/auth.ts": {
+      "env_direct_read_budget": 1
+    },
+    "presence/displays/computer-surface/os-control-plane.ts": {
+      "env_direct_read_budget": 1
     },
     "presence/displays/concierge/src/app/api/ops/agent/route.ts": {
       "json_state_write_budget": 1
@@ -1148,39 +1108,20 @@
     "presence/displays/concierge/src/app/api/ops/mission-asset/route.ts": {
       "runtime_path_literal_budget": 1
     },
+    "presence/displays/concierge/src/app/api/setup/avatar-actions.ts": {
+      "json_state_write_budget": 1
+    },
+    "presence/displays/concierge/src/app/api/setup/route.ts": {
+      "json_state_write_budget": 3
+    },
     "presence/displays/concierge/src/components/ops/MissionIntelligenceTypes.ts": {
       "exported_type_name_duplication_budget": 1
-    },
-    "presence/displays/concierge/src/lib/ops/ops-request-guard.ts": {
-      "rate_limiter_impl_budget": 2
     },
     "presence/displays/concierge/src/lib/ops/browser-session-control.ts": {
       "json_state_write_budget": 1
     },
     "presence/displays/concierge/src/lib/ops/computer-sessions.ts": {
       "runtime_path_literal_budget": 2
-    },
-    "presence/displays/concierge/src/lib/ops/customer-decision-parse.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
-    "presence/displays/concierge/src/lib/ops/json-record.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
-    "presence/displays/concierge/src/lib/ops/ops-viewer.ts": {
-      "env_direct_read_budget": 1
-    },
-    "presence/displays/computer-surface/auth.ts": {
-      "env_direct_read_budget": 1
-    },
-    "presence/displays/computer-surface/os-control-plane.ts": {
-      "env_direct_read_budget": 1
-    },
-    "presence/displays/concierge/src/app/api/setup/avatar-actions.ts": {
-      "json_state_write_budget": 1
-    },
-    "presence/displays/concierge/src/app/api/setup/route.ts": {
-      "env_direct_read_budget": 3,
-      "json_state_write_budget": 3
     },
     "presence/displays/concierge/src/lib/passkey-server.ts": {
       "rate_limiter_impl_budget": 1
@@ -1209,13 +1150,6 @@
       "runtime_path_literal_budget": 1,
       "bespoke_cli_parser_budget": 1
     },
-    "libs/core/surface/hearing-mission-service.ts": {
-      "json_state_write_budget": 1
-    },
-    "libs/core/surface/hearing-runtime.ts": {
-      "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
-    },
     "presence/displays/presence-studio/presence-studio-runtime-data.ts": {
       "env_direct_read_budget": 1,
       "json_state_write_budget": 1
@@ -1242,9 +1176,6 @@
     "scripts/actuator/actuator_playground.ts": {
       "json_state_write_budget": 1
     },
-    "scripts/agent/agent_runtime_manager.ts": {
-      "env_direct_read_budget": 3
-    },
     "scripts/agent/agent_runtime_supervisor_daemon.ts": {
       "env_direct_read_budget": 1
     },
@@ -1260,9 +1191,6 @@
     "scripts/approval/approval_inbox.ts": {
       "bespoke_cli_parser_budget": 2
     },
-    "scripts/approval/approval_store_hygiene.ts": {
-      "bespoke_cli_parser_budget": 2
-    },
     "scripts/audit/audit_mirror_reconcile.ts": {
       "json_state_write_budget": 3,
       "bespoke_cli_parser_budget": 6
@@ -1271,7 +1199,6 @@
       "json_state_write_budget": 1
     },
     "scripts/backup.ts": {
-      "env_direct_read_budget": 2,
       "json_state_write_budget": 2,
       "runtime_path_literal_budget": 14
     },
@@ -1309,14 +1236,14 @@
       "json_state_write_budget": 1,
       "bespoke_cli_parser_budget": 1
     },
+    "scripts/check/check_contract_schemas.ts": {
+      "runtime_path_literal_budget": 3
+    },
     "scripts/check/check_contract_schemas_checks_1.ts": {
       "runtime_path_literal_budget": 1
     },
     "scripts/check/check_contract_schemas_policy_checks.ts": {
       "runtime_path_literal_budget": 2
-    },
-    "scripts/check/check_contract_schemas.ts": {
-      "runtime_path_literal_budget": 3
     },
     "scripts/check/check_contract_semver.ts": {
       "json_state_write_budget": 1,
@@ -1378,6 +1305,11 @@
     "scripts/ci_failure_triage.ts": {
       "bespoke_cli_parser_budget": 1
     },
+    "scripts/cli.ts": {
+      "env_direct_read_budget": 1,
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
+    },
     "scripts/cli/cli-capture.ts": {
       "runtime_path_literal_budget": 1
     },
@@ -1394,32 +1326,23 @@
       "json_state_write_budget": 2,
       "runtime_path_literal_budget": 2
     },
-    "scripts/cli.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 1,
-      "bespoke_cli_parser_budget": 1
-    },
     "scripts/clipboard-inbox/server.ts": {
       "env_direct_read_budget": 1,
       "json_state_write_budget": 4
     },
     "scripts/company/company_bootstrap.ts": {
-      "env_direct_read_budget": 2,
+      "env_direct_read_budget": 1,
       "bespoke_cli_parser_budget": 2
     },
     "scripts/company/company_onboarding.ts": {
       "bespoke_cli_parser_budget": 3
     },
     "scripts/compose_mission_team.ts": {
-      "env_direct_read_budget": 4,
+      "env_direct_read_budget": 2,
       "bespoke_cli_parser_budget": 1
     },
     "scripts/config/config_mission.ts": {
-      "env_direct_read_budget": 4,
       "json_state_write_budget": 5
-    },
-    "scripts/context/context_ranker.ts": {
-      "bespoke_cli_parser_budget": 12
     },
     "scripts/continuous/continuous_work_owner.ts": {
       "json_state_write_budget": 1
@@ -1430,15 +1353,12 @@
     "scripts/cowork_knowledge_bridge.ts": {
       "bespoke_cli_parser_budget": 1
     },
-    "scripts/stance/stance_migrate_from_personal.ts": {
-      "json_state_write_budget": 1
-    },
     "scripts/daily-desk/server.ts": {
       "env_direct_read_budget": 1,
       "json_state_write_budget": 3
     },
     "scripts/demos/demo_telegram_flow.ts": {
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 1
     },
     "scripts/dependency_resolver.ts": {
       "bespoke_cli_parser_budget": 2
@@ -1452,7 +1372,8 @@
     },
     "scripts/doc-templates/register.mjs": {
       "json_state_write_budget": 1,
-      "bespoke_cli_parser_budget": 1
+      "bespoke_cli_parser_budget": 1,
+      "sha256_digest_budget": 1
     },
     "scripts/dot/dot_charters.ts": {
       "bespoke_cli_parser_budget": 3
@@ -1496,9 +1417,6 @@
     "scripts/find_dead_code.ts": {
       "json_state_write_budget": 1
     },
-    "scripts/onboarding/first_win_lifecycle_smoke.ts": {
-      "bespoke_cli_parser_budget": 5
-    },
     "scripts/generate/generate_avatar.ts": {
       "json_state_write_budget": 2
     },
@@ -1506,34 +1424,28 @@
       "json_state_write_budget": 1
     },
     "scripts/ingest.ts": {
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 1
     },
     "scripts/install_git_merge_driver.mjs": {
       "bespoke_cli_parser_budget": 1
     },
+    "scripts/intent.ts": {
+      "bespoke_cli_parser_budget": 1,
+      "jsonl_helper_budget": 1
+    },
     "scripts/intent/intent_smoke.ts": {
       "json_state_write_budget": 1
     },
-    "scripts/intent.ts": {
-      "bespoke_cli_parser_budget": 1
-    },
-    "scripts/knowledge_feedback.ts": {
-      "env_direct_read_budget": 1
-    },
     "scripts/knowledge.ts": {
-      "env_direct_read_budget": 1,
       "bespoke_cli_parser_budget": 3
+    },
+    "scripts/kyberion.ts": {
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/kyberion_home.ts": {
       "env_direct_read_budget": 2,
       "json_state_write_budget": 4,
       "bespoke_cli_parser_budget": 1
-    },
-    "scripts/kyberion.ts": {
-      "bespoke_cli_parser_budget": 1
-    },
-    "scripts/lib/cli/cli-approval-requester.ts": {
-      "env_direct_read_budget": 1
     },
     "scripts/lib/local-artifact-pad.ts": {
       "exported_type_name_duplication_budget": 1
@@ -1560,6 +1472,10 @@
     "scripts/marketing/marketing_video_dry_run.ts": {
       "json_state_write_budget": 4
     },
+    "scripts/meeting-notepad/server.ts": {
+      "env_direct_read_budget": 1,
+      "json_state_write_budget": 4
+    },
     "scripts/meeting/meeting_orchestrator.ts": {
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
@@ -1569,10 +1485,6 @@
     },
     "scripts/meeting/meeting_readiness_check.ts": {
       "bespoke_cli_parser_budget": 1
-    },
-    "scripts/meeting-notepad/server.ts": {
-      "env_direct_read_budget": 1,
-      "json_state_write_budget": 4
     },
     "scripts/memory-capture/server.ts": {
       "env_direct_read_budget": 1,
@@ -1595,14 +1507,13 @@
       "env_direct_read_budget": 1
     },
     "scripts/mission_controller.ts": {
-      "env_direct_read_budget": 1,
-      "bespoke_cli_parser_budget": 3
-    },
-    "scripts/mission/mission_journal.ts": {
-      "bespoke_cli_parser_budget": 1
+      "env_direct_read_budget": 1
     },
     "scripts/oauth/oauth_callback_surface.ts": {
       "json_state_write_budget": 2
+    },
+    "scripts/onboarding/first_win_lifecycle_smoke.ts": {
+      "bespoke_cli_parser_budget": 5
     },
     "scripts/onboarding/onboarding_apply.ts": {
       "json_state_write_budget": 1
@@ -1610,13 +1521,13 @@
     "scripts/onboarding/onboarding_context.ts": {
       "bespoke_cli_parser_budget": 4
     },
-    "scripts/onboarding/onboarding_first_job_status.ts": {
-      "env_direct_read_budget": 3
-    },
     "scripts/onboarding/onboarding_first_job.ts": {
       "env_direct_read_budget": 2,
       "json_state_write_budget": 1,
       "bespoke_cli_parser_budget": 3
+    },
+    "scripts/onboarding/onboarding_first_job_status.ts": {
+      "env_direct_read_budget": 3
     },
     "scripts/onboarding/onboarding_llm.ts": {
       "bespoke_cli_parser_budget": 8
@@ -1640,14 +1551,11 @@
     "scripts/ops_alerts.ts": {
       "bespoke_cli_parser_budget": 1
     },
-    "scripts/organization/organization_member.ts": {
-      "env_direct_read_budget": 2
-    },
     "scripts/organization/organization_objective_measure.ts": {
       "bespoke_cli_parser_budget": 9
     },
     "scripts/organization/organization_operating_model.ts": {
-      "env_direct_read_budget": 3
+      "env_direct_read_budget": 2
     },
     "scripts/personal-pads/migrate.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1669,15 +1577,11 @@
       "env_direct_read_budget": 1,
       "json_state_write_budget": 4
     },
-    "scripts/pipeline/pipeline_promote.ts": {
-      "json_state_write_budget": 1,
-      "bespoke_cli_parser_budget": 3
-    },
     "scripts/pipeline/pipeline-execution-part-bootstrap.ts": {
       "json_state_write_budget": 1
     },
     "scripts/pipeline/pipeline-execution-part-results.ts": {
-      "env_direct_read_budget": 7
+      "env_direct_read_budget": 5
     },
     "scripts/pipeline/pipeline-reasoning-visibility.ts": {
       "env_direct_read_budget": 1
@@ -1712,18 +1616,11 @@
     "scripts/refactor/ephemeral-actuator-call.ts": {
       "json_state_write_budget": 1
     },
-    "scripts/refactor/mission-controller-args.ts": {
-      "bespoke_cli_parser_budget": 2
-    },
-    "scripts/refactor/mission-controller-router.ts": {
-      "env_direct_read_budget": 2,
-      "bespoke_cli_parser_budget": 35
-    },
     "scripts/refactor/mission-organization-commands.ts": {
       "bespoke_cli_parser_budget": 9
     },
     "scripts/refactor/mission-queue.ts": {
-      "json_state_write_budget": 2
+      "json_state_write_budget": 1
     },
     "scripts/register/register_avatar.ts": {
       "json_state_write_budget": 2
@@ -1734,18 +1631,18 @@
     "scripts/registry_manager.ts": {
       "json_state_write_budget": 2
     },
-    "scripts/report/report_i18n_translation_coverage.ts": {
-      "runtime_path_literal_budget": 1,
-      "bespoke_cli_parser_budget": 1
-    },
-    "scripts/report/report_team_decision_support.ts": {
-      "bespoke_cli_parser_budget": 1
-    },
     "scripts/report-review/server.ts": {
       "env_direct_read_budget": 1,
       "json_state_write_budget": 1
     },
     "scripts/report-review/stamp.ts": {
+      "bespoke_cli_parser_budget": 1
+    },
+    "scripts/report/report_i18n_translation_coverage.ts": {
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 1
+    },
+    "scripts/report/report_team_decision_support.ts": {
       "bespoke_cli_parser_budget": 1
     },
     "scripts/resolve_generated.ts": {
@@ -1764,10 +1661,9 @@
       "bespoke_cli_parser_budget": 8
     },
     "scripts/run_doctor.ts": {
-      "env_direct_read_budget": 4
+      "env_direct_read_budget": 3
     },
     "scripts/run_intent.ts": {
-      "env_direct_read_budget": 1,
       "bespoke_cli_parser_budget": 1
     },
     "scripts/run_service_procedure.ts": {
@@ -1786,7 +1682,7 @@
       "json_state_write_budget": 3
     },
     "scripts/security-ledger.ts": {
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 1
     },
     "scripts/service/service_binding_controller.ts": {
       "bespoke_cli_parser_budget": 2
@@ -1831,15 +1727,15 @@
       "json_state_write_budget": 1,
       "runtime_path_literal_budget": 1
     },
+    "scripts/stance/stance_migrate_from_personal.ts": {
+      "json_state_write_budget": 1
+    },
     "scripts/summarize/summarize_memory_promotion_queue.ts": {
       "json_state_write_budget": 1,
       "bespoke_cli_parser_budget": 4
     },
-    "scripts/summarize/summarize_task_model_routing.ts": {
-      "bespoke_cli_parser_budget": 2
-    },
     "scripts/surface/surface_runtime.ts": {
-      "env_direct_read_budget": 4
+      "env_direct_read_budget": 1
     },
     "scripts/sync/sync_intent_contract_memory.ts": {
       "json_state_write_budget": 3
@@ -1858,6 +1754,9 @@
     },
     "scripts/terminal/terminal_session_cli.ts": {
       "runtime_path_literal_budget": 1
+    },
+    "scripts/ts-loader-cache.mjs": {
+      "sha256_digest_budget": 1
     },
     "scripts/tui.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1885,25 +1784,6 @@
     "scripts/write_core_dist_scope.mjs": {
       "json_state_write_budget": 1,
       "bespoke_cli_parser_budget": 2
-    },
-    "libs/shared-mobile/src/mirror-daemon.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "libs/shared-mobile/src/mirror-session.ts": {
-      "json_state_write_budget": 0
-    },
-    "libs/core/foundation/credential-binding.ts": {
-      "env_direct_read_budget": 2
-    },
-    "libs/core/plugin/plugin-publication.ts": {
-      "json_state_write_budget": 2
-    },
-    "libs/core/dot/dot-token-usage.ts": {
-      "runtime_path_literal_budget": 1
-    },
-    "libs/core/daemon/ops-health-probe.ts": {
-      "runtime_path_literal_budget": 1
     }
   },
   "exported_types": {
@@ -1913,9 +1793,9 @@
       "libs/actuators/terminal-actuator/src/terminal-actuator-helpers.ts"
     ],
     "GateResult": [
-      "libs/core/organization/marketing-workload.ts",
       "libs/core/mission/requirements-draft-store.ts",
-      "libs/core/mission/sdlc-artifact-store.ts"
+      "libs/core/mission/sdlc-artifact-store.ts",
+      "libs/core/organization/marketing-workload.ts"
     ],
     "MissionSummary": [
       "libs/core/mission/mission-read-model.ts",

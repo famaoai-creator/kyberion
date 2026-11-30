@@ -4,10 +4,7 @@ import { appendJsonLine } from '../foundation/json.js';
 import type { DotCharter } from './dot-charter.js';
 import { evaluateDotTriggersDue, recordDotWatchSnapshot } from './dot-runtime.js';
 import { DotSupervisorStepCircuit } from './dot-step-circuit.js';
-import {
-  summarizeAppendedJsonlRecords,
-  WATCH_APPENDED_DETAIL_MAX_CHARS,
-} from './dot-append-watch.js';
+import { summarizeAppendedStoreRows, WATCH_APPENDED_DETAIL_MAX_CHARS } from './dot-append-watch.js';
 
 const TEST_ROOT = 'active/shared/tmp/dot-step-circuit-tests';
 // Watched paths are relative to deps.rootDir.
@@ -191,9 +188,9 @@ describe('watch trigger detail carries appended records', () => {
     expect(records).toMatch(/earlier record\(s\) omitted/);
   });
 
-  it('summarizeAppendedJsonlRecords respects a tiny cap even for one oversized row', () => {
+  it('summarizeAppendedStoreRows respects a tiny cap even for one oversized row', () => {
     writeAlerts([{ timestamp: '1', severity: 'critical', title: 'x'.repeat(500) }]);
-    const text = summarizeAppendedJsonlRecords(WATCH_REL, 0, 10_000, {
+    const text = summarizeAppendedStoreRows(WATCH_REL, 0, 10_000, {
       rootDir: TEST_ROOT,
       maxChars: 50,
     });

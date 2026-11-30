@@ -13,7 +13,7 @@
  * runner can persist both side by side without double bookkeeping.
  */
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ToolCallRepeatGovernorConfig {
   /** Streak length that triggers the first gentle reminder. */
@@ -106,8 +106,8 @@ export function advanceToolCallOutcomeGovernor(
     warnAfter,
     bounded(config.cycleStopAfter, DEFAULT_CONFIG.cycleStopAfter, 32)
   );
-  const signature = createHash('sha256').update(buildToolCallSignature(tool, args)).digest('hex');
-  const result_hash = createHash('sha256').update(result.resultText).digest('hex');
+  const signature = sha256Hex(buildToolCallSignature(tool, args));
+  const result_hash = sha256Hex(result.resultText);
   let previous: ToolCallOutcomeState['history'][number] | undefined;
   for (let index = state.history.length - 1; index >= 0; index--) {
     if (state.history[index].signature === signature) {

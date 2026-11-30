@@ -41,7 +41,6 @@
  * KYBERION_TEST_LEAK_STRICT=1 fails the run when anything leaked.
  */
 import fs from 'node:fs';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TENANT_AUDIT_MIRROR_ROOT_PATH } from '../libs/core/foundation/runtime-state-roots.js';
@@ -59,6 +58,7 @@ import {
   pidAlive,
   type LiveRuntimeContext,
 } from '../libs/core/provider/live-runtime-attribution.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPORT = path.join(ROOT, 'active', 'shared', 'tmp', 'vitest-active-leaks.json');
@@ -105,7 +105,7 @@ function contentSignature(absolutePath: string, relFile: string, size: number): 
   if (!CONTENT_HASH_ROOTS.some((prefix) => relFile.startsWith(prefix))) return undefined;
   if (size > MAX_CONTENT_HASH_BYTES) return undefined;
   try {
-    return `sha256:${createHash('sha256').update(fs.readFileSync(absolutePath)).digest('hex')}`;
+    return `sha256:${sha256Hex(fs.readFileSync(absolutePath))}`;
   } catch {
     return undefined;
   }
@@ -136,9 +136,7 @@ function isAttributedStoreRewrite(
   // wrote it — a periodic profile sync or an editor's atomic save alike.
   if (previousSig.startsWith('sha256:')) {
     try {
-      const hash = createHash('sha256')
-        .update(fs.readFileSync(path.join(rootDir, relFile)))
-        .digest('hex');
+      const hash = sha256Hex(fs.readFileSync(path.join(rootDir, relFile)));
       return `sha256:${hash}` === previousSig;
     } catch {
       return false;

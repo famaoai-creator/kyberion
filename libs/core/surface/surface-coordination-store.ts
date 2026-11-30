@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { pathResolver } from '../path-resolver.js';
 import { withExecutionContext } from '../authority.js';
@@ -18,7 +18,7 @@ import {
   safeLstat,
 } from '../secure-io.js';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   writeGovernedArtifactJson,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
@@ -40,6 +40,7 @@ import type {
   SurfaceNotificationRecord,
   SurfaceOutboxMessage,
 } from './channel-surface-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SURFACE_OUTBOX_SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/surface-outbox-message.schema.json'
@@ -186,7 +187,7 @@ function surfaceDeadTargetLogicalPath(
     normalizedScope && normalizedScope.scope_kind !== 'system'
       ? `\u0000${scopeContextKey(normalizedScope)}`
       : '';
-  const key = createHash('sha256').update(`${channel}${scopeKey}`).digest('hex').slice(0, 32);
+  const key = sha256Hex(`${channel}${scopeKey}`).slice(0, 32);
   return scopedLogicalPath(
     `active/shared/coordination/channels/${surface}`,
     normalizedScope,
@@ -688,7 +689,7 @@ function scheduledOutboxAdmissionAddress(
   scope: EventScope,
   key: string
 ) {
-  const digest = createHash('sha256').update(key).digest('hex');
+  const digest = sha256Hex(key);
   const logicalPath = scopedLogicalPath(
     surfaceOutboxBase(surface),
     scope,
@@ -703,9 +704,7 @@ function scheduledOutboxFingerprint(destination: {
   threadTs: string;
   text: string;
 }) {
-  return createHash('sha256')
-    .update(JSON.stringify([destination.channel, destination.threadTs, destination.text]))
-    .digest('hex');
+  return sha256Hex(JSON.stringify([destination.channel, destination.threadTs, destination.text]));
 }
 
 export function isScheduledOutboxIdentity(message: {
@@ -1262,5 +1261,5 @@ export function appendSurfaceEvent(
   event: unknown,
   role: GovernedArtifactRole
 ): string {
-  return appendGovernedArtifactJsonl(role, streamLogicalPath, event);
+  return appendGovernedArtifactRow(role, streamLogicalPath, event);
 }

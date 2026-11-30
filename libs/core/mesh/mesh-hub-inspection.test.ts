@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { pathResolver, safeReadFile, safeRmSync, safeWriteFile } from '../index.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import {
   advertiseMeshCapabilities,
   recordMeshHeartbeat,
@@ -134,13 +134,13 @@ describe('mesh-hub-inspection', () => {
     });
     // One snapshot row per state change: the reader reports the latest per key.
     const deliveries = `${LEDGER_TENANT_ROOT}/deliveries.jsonl`;
-    appendGovernedArtifactJsonl('infrastructure_sentinel', deliveries, deliveryRow('queued', 0));
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow('infrastructure_sentinel', deliveries, deliveryRow('queued', 0));
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       deliveries,
       deliveryRow('dead_lettered', 1)
     );
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       `${LEDGER_TENANT_ROOT}/dead-letter.jsonl`,
       deadLetterRow('MHDL-inspect-1', 'tenant-acme')
@@ -181,19 +181,19 @@ describe('mesh-hub-inspection', () => {
   it('reads only the requested tenant dead-letter file and drops rows scoped to another tenant', async () => {
     const acmeFile = `${LEDGER_TENANT_ROOT}/dead-letter.jsonl`;
     const otherFile = `${LEDGER_ROOT}/tenants/tenant-other/dead-letter.jsonl`;
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       acmeFile,
       deadLetterRow('MHDL-acme', 'tenant-acme')
     );
     // A row misfiled under tenant-acme but scoped to another tenant is filtered out.
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       acmeFile,
       deadLetterRow('MHDL-misfiled', 'tenant-other')
     );
     // A row in another tenant's directory is never opened, whatever its scope says.
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       otherFile,
       deadLetterRow('MHDL-other-dir', 'tenant-acme')
@@ -207,7 +207,7 @@ describe('mesh-hub-inspection', () => {
 
   it('skips malformed ledger lines and still reports the remaining rows', async () => {
     const deliveries = `${LEDGER_TENANT_ROOT}/deliveries.jsonl`;
-    appendGovernedArtifactJsonl('infrastructure_sentinel', deliveries, deliveryRow('queued', 0));
+    appendGovernedArtifactRow('infrastructure_sentinel', deliveries, deliveryRow('queued', 0));
     const deliveriesAbs = path.join(ROOT, deliveries);
     const valid = String(safeReadFile(deliveriesAbs, { encoding: 'utf8' }));
     safeWriteFile(deliveriesAbs, `${valid}{"delivery_id": "MHD-torn", "status"\n"not-a-record"\n`);

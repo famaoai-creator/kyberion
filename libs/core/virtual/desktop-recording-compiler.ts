@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   invalidateProcedureCache,
   readProcedureCatalog,
@@ -37,6 +36,7 @@ import {
   releaseDesktopPromotionLock,
   writeDesktopPromotionTransaction,
 } from './desktop-promotion-transaction.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const PROCEDURE_ID_RE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/i;
 const PERSONAL_CATALOG_PATH = pathResolver.knowledge('personal/procedures.json');
@@ -249,7 +249,7 @@ function promoteDesktopProcedureFromRecording(
       throw new Error('screen recording artifact is outside the allowlisted recording stores');
     assertRegularDesktopResource(artifactAbs, 'screen recording artifact');
     const artifact = safeReadFile(artifactAbs, { encoding: null }) as Buffer;
-    const digest = createHash('sha256').update(artifact).digest('hex');
+    const digest = sha256Hex(artifact);
     if (digest !== screenArtifact.sha256)
       throw new Error('screen recording artifact hash mismatch');
   }
@@ -310,8 +310,8 @@ function promoteDesktopProcedureFromRecording(
       procedure_id: options.procedureId,
       pipeline_path: pipelinePath,
       catalog_path: catalogPath,
-      pipeline_sha256: createHash('sha256').update(nextPipelineText).digest('hex'),
-      catalog_sha256: createHash('sha256').update(nextCatalogText).digest('hex'),
+      pipeline_sha256: sha256Hex(nextPipelineText),
+      catalog_sha256: sha256Hex(nextCatalogText),
       ...(previousPipeline !== null ? { pipeline_backup_path: pipelineBackupPath } : {}),
       ...(previousCatalog !== null ? { catalog_backup_path: catalogBackupPath } : {}),
       pipeline_existed: previousPipeline !== null,

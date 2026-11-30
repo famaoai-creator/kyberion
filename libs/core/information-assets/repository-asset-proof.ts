@@ -2,7 +2,10 @@ import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { assertSafeRepositoryPath } from '../secure-io.js';
 import { pathResolver } from '../path-resolver.js';
-import { fail, type SurfaceManagementAuthorization } from '../surface/surface-management-contract.js';
+import {
+  fail,
+  type SurfaceManagementAuthorization,
+} from '../surface/surface-management-contract.js';
 import { listManagedInformationAssetLocations } from './catalog.js';
 import { mutate } from './catalog-management.js';
 import type { InformationAssetOptions } from './access.js';
@@ -11,10 +14,13 @@ import { createHash } from 'node:crypto';
 import { gitRun } from '../vcs/git.js';
 import { readGitRemotePublicationHead } from '../vcs/git-publication-source.js';
 import { vcsDefaultRunner } from '../vcs/vcs-backend.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function relativeTreePath(file: string): boolean {
-  return !/[\\:\x00-\x1f\x7f]/u.test(file) &&
-    file.split('/').every((segment) => segment && segment !== '.' && segment !== '..');
+  return (
+    !/[\\:\x00-\x1f\x7f]/u.test(file) &&
+    file.split('/').every((segment) => segment && segment !== '.' && segment !== '..')
+  );
 }
 
 export function verifyRepositoryAssetBlob(
@@ -35,7 +41,8 @@ export function verifyRepositoryAssetBlob(
     : undefined;
   if (remote && (!remote.verified || !remote.head))
     throw new Error('Registered remote branch could not be verified.');
-  const commit = remote?.head ?? read(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
+  const commit =
+    remote?.head ?? read(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]);
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit))
     throw new Error('Repository branch did not resolve to a commit.');
   const prefix = read(['rev-parse', '--show-prefix'], false);
@@ -46,7 +53,14 @@ export function verifyRepositoryAssetBlob(
     .update(`blob ${input.bytes.byteLength}\0`)
     .update(input.bytes)
     .digest('hex');
-  if (read(['rev-parse', '--verify', '--end-of-options', `${commit}:${prefix}${input.repositoryPath}`]) !== blob)
+  if (
+    read([
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      `${commit}:${prefix}${input.repositoryPath}`,
+    ]) !== blob
+  )
     throw new Error('Registered branch content differs from the accepted Artifact version.');
   return {
     commit,
@@ -74,12 +88,16 @@ export async function verifyManagedRepositoryAssetVersion(
 ) {
   const { scope } = input;
   const view = await listManagedInformationAssetLocations(auth, scope, options);
-  const asset = view.assets?.find((entry) => entry.asset_id === input.assetId && entry.kind === 'repository');
+  const asset = view.assets?.find(
+    (entry) => entry.asset_id === input.assetId && entry.kind === 'repository'
+  );
   const receipt = asset?.deliveries?.find((entry) => entry.delivery_receipt_id === input.receiptId);
   const repository = asset?.resource_refs.find(
     (entry) => entry.kind === 'repository' && entry.ref === input.repositoryId
   );
-  const expected = receipt?.artifact_versions?.find((version) => version.artifact_ref === input.artifactRef);
+  const expected = receipt?.artifact_versions?.find(
+    (version) => version.artifact_ref === input.artifactRef
+  );
   if (
     repository?.kind !== 'repository' ||
     !repository.repository?.root_path ||
@@ -91,14 +109,21 @@ export async function verifyManagedRepositoryAssetVersion(
   if (input.remote) {
     const url = remoteUrl ? URL.parse(remoteUrl) : null;
     if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-      fail('invalid_asset', 400, 'A registered HTTPS repository URL without credentials is required.');
+      fail(
+        'invalid_asset',
+        400,
+        'A registered HTTPS repository URL without credentials is required.'
+      );
   }
   const bytes = Buffer.from(input.bytes);
-  if (createHash('sha256').update(bytes).digest('hex') !== expected.content_sha256)
+  if (sha256Hex(bytes) !== expected.content_sha256)
     fail('invalid_receipt', 409, 'Supplied bytes differ from the accepted Artifact version.');
   const resolved = pathResolver.resolve(repository.repository.root_path);
   const root = pathResolver.rootDir();
-  const cwd = assertSafeRepositoryPath(resolved, resolved === root ? { rootDir: path.dirname(root) } : {});
+  const cwd = assertSafeRepositoryPath(
+    resolved,
+    resolved === root ? { rootDir: path.dirname(root) } : {}
+  );
 
   const proof = {
     repository_id: input.repositoryId,
@@ -119,21 +144,33 @@ export async function verifyManagedRepositoryAssetVersion(
   };
   if (input.expectedVersion === undefined) return result;
   const { project_id: _projectId, ...organization } = scope;
-  const updated = await mutate(auth, organization, input.expectedVersion, options, (catalog, resolved) => {
-    if (resolved.allowedProjectIds !== 'all')
-      fail('forbidden', 403, 'Repository verification recording requires organization-wide access.');
-    const current = catalog.assets?.find((entry) => entry.asset_id === input.assetId);
-    const currentReceipt = current?.deliveries?.find((entry) => entry.delivery_receipt_id === input.receiptId);
-    if (
-      current?.kind !== 'repository' ||
-      !current.resource_refs.some((resource) => isDeepStrictEqual(resource, repository)) ||
-      !currentReceipt ||
-      !isDeepStrictEqual(currentReceipt, receipt)
-    )
-      fail('conflict', 409, 'Asset changed while the repository was being verified.');
-    if (currentReceipt.repository_proofs?.some((entry) => isDeepStrictEqual(entry, proof)))
-      return false;
-    currentReceipt.repository_proofs = [...(currentReceipt.repository_proofs ?? []), proof];
-  });
+  const updated = await mutate(
+    auth,
+    organization,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      if (resolved.allowedProjectIds !== 'all')
+        fail(
+          'forbidden',
+          403,
+          'Repository verification recording requires organization-wide access.'
+        );
+      const current = catalog.assets?.find((entry) => entry.asset_id === input.assetId);
+      const currentReceipt = current?.deliveries?.find(
+        (entry) => entry.delivery_receipt_id === input.receiptId
+      );
+      if (
+        current?.kind !== 'repository' ||
+        !current.resource_refs.some((resource) => isDeepStrictEqual(resource, repository)) ||
+        !currentReceipt ||
+        !isDeepStrictEqual(currentReceipt, receipt)
+      )
+        fail('conflict', 409, 'Asset changed while the repository was being verified.');
+      if (currentReceipt.repository_proofs?.some((entry) => isDeepStrictEqual(entry, proof)))
+        return false;
+      currentReceipt.repository_proofs = [...(currentReceipt.repository_proofs ?? []), proof];
+    }
+  );
   return { ...result, catalog_version: updated.version };
 }

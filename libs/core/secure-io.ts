@@ -13,7 +13,7 @@ import {
 } from 'node:child_process';
 export type { ChildProcess, SpawnOptions };
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as pathResolver from './path-resolver.js';
 import { assertSafeRepositoryPath } from './path-resolver.js';
 import {
@@ -78,6 +78,7 @@ import {
 export { safeRealpath } from './secure-io-path-guard.js';
 import { platformFacts } from './platform-facts.js';
 import * as ownedGroups from './foundation/owned-process-groups.js';
+import { sha256Hex } from './foundation/hash.js';
 
 /**
  * Take ownership of the explicit CLI credential pipe on inherited FD 3.
@@ -1134,10 +1135,7 @@ export function safePublishExclusiveFileSync(filePath: string, data: string | Bu
   const { resolved, canonical } = guardWritePath(filePath);
   const dir = path.dirname(resolved);
   if (!fs.existsSync(dir)) mkdirGuarded(dir, path.dirname(canonical), filePath);
-  const suffix = `.${process.pid}.${createHash('sha256')
-    .update(`${Date.now()}:${Math.random()}`)
-    .digest('hex')
-    .slice(0, 12)}.tmp`;
+  const suffix = `.${process.pid}.${sha256Hex(`${Date.now()}:${Math.random()}`).slice(0, 12)}.tmp`;
   // A target basename can fit NAME_MAX while its publication sibling does not.
   // Only impossible auxiliary names change; existing target names stay exact.
   const temp = boundedTemporarySibling(resolved, suffix, 'publish');
@@ -1816,7 +1814,7 @@ export function sanitizePath(input: string): string {
  * Writes an artifact and returns a HAP.
  */
 export function writeArtifact(filePath: string, data: string | Buffer, format: string) {
-  const hash = createHash('sha256').update(data).digest('hex');
+  const hash = sha256Hex(data);
   safeWriteFile(filePath, data);
   return {
     path: filePath,

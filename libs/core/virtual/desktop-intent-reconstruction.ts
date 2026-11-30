@@ -1,5 +1,4 @@
 import type { ValidateFunction } from 'ajv';
-import { createHash } from 'node:crypto';
 import type { DesktopRecording, DesktopRecordingStep } from './desktop-recording.js';
 import { chooseNativeOps } from '../media/native-op-mapping.js';
 import { compileSchema } from '../foundation/ajv.js';
@@ -7,6 +6,7 @@ import { defineCatalog } from '../foundation/governed-catalog.js';
 import { nowIso } from '../foundation/time.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeLstat } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DesktopIntentStep {
   id: string;
@@ -153,5 +153,5 @@ export function intentDraftHash(draft: DesktopIntentDraft): string {
     source_recording_id: draft.source_recording_id,
     generated_at: draft.generated_at,
   };
-  return createHash('sha256').update(JSON.stringify(source)).digest('hex');
+  return sha256Hex(JSON.stringify(source));
 }

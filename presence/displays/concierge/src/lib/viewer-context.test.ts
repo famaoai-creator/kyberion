@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withLocalPeerRequest } from '../../test/local-peer-fixture';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Installation bootstrap state for credential-less loopback (installation-owner
 // model): open unless a test binds an owner.
@@ -18,7 +18,7 @@ vi.mock('@agent/core/surface/first-run-setup', async (importOriginal) => ({
 const REGISTERED_TOKEN = 'registered-concierge-token';
 
 function tokenHash(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+  return sha256Hex(token);
 }
 
 // viewer-context (and the secure-io / tier-guard / authority stack under it) is

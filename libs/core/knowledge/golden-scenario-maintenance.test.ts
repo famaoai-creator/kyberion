@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -21,6 +20,7 @@ import {
 import { loadGoldenScenario, saveGoldenScenario } from './golden-scenario-verdict.js';
 import { recordKnowledgeProblem, recordKnowledgeVerifiedRun } from './knowledge-verification.js';
 import type { GoldenSuccessCondition, ProcedureEntry } from './procedure-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const root = pathResolver.sharedTmp(`golden-maintenance-${process.pid}`);
 const feedbackDir = pathResolver.sharedTmp(`golden-maintenance-feedback-${process.pid}`);
@@ -30,7 +30,7 @@ const recordingRef = pathResolver.toRepoRelative(path.join(recordingStore, recor
 const catalogPath = path.join(root, 'procedures.json');
 let savedFeedbackDir: string | undefined;
 
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 
 function recordingWith(actions: Array<Record<string, unknown>>) {
   return {

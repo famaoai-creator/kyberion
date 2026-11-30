@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import {
   renderIntentAuthorityLabel,
@@ -21,6 +20,7 @@ import {
 } from '../knowledge/execution-feedback.js';
 import { assertMemoryScope } from '../knowledge/memory-scope.js';
 import { createLogger } from '../logger.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('channel-adapter');
 
@@ -203,9 +203,9 @@ function channelReplyBinding(adapter: ChannelAdapter, input: ChannelTurnInput) {
     ...(eventScope.tier === 'personal' ? { owner_nhi: owner } : {}),
   });
   const scenario_id = 'channel-conversation';
-  const actorThread = createHash('sha256')
-    .update(JSON.stringify([adapter.channel, adapter.actorId, input.channel, input.threadTs]))
-    .digest('hex');
+  const actorThread = sha256Hex(
+    JSON.stringify([adapter.channel, adapter.actorId, input.channel, input.threadTs])
+  );
   return { feedback: { scenario_id, surface: adapter.channel, scope }, actorThread };
 }
 

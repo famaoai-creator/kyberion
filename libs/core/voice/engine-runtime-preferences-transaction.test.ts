@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 const state = vi.hoisted(() => ({ keys: [] as string[], inside: 0 }));
 vi.mock('../foundation/lock-utils.js', () => ({
   withLockSync: (key: string, action: () => unknown) => {
@@ -13,6 +12,7 @@ vi.mock('../foundation/lock-utils.js', () => ({
   },
 }));
 import { withEngineRuntimePreferencesTransaction as run } from './engine-runtime-preferences-transaction.js';
+import { sha256Hex } from '../foundation/hash.js';
 const personal = 'knowledge/personal/onboarding/engine-runtime.json';
 beforeEach(() => {
   state.keys = [];
@@ -21,9 +21,7 @@ beforeEach(() => {
 describe('shared synchronous engine profile transaction', () => {
   it('preserves the existing canonical API key and reuses a same-profile core save synchronously', () => {
     run(personal, () => run(personal, () => expect(state.inside).toBe(1)));
-    expect(state.keys).toEqual([
-      'engine-runtime-operator:' + createHash('sha256').update(personal).digest('hex'),
-    ]);
+    expect(state.keys).toEqual(['engine-runtime-operator:' + sha256Hex(personal)]);
   });
   it('uses a distinct lock for another profile instead of borrowing ownership', () => {
     run(personal, () =>

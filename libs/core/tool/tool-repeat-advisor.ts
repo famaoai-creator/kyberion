@@ -1,6 +1,5 @@
+import { sha256Hex } from '../foundation/hash.js';
 /** DH-14: deterministic repeat-tool detection without retaining raw arguments. */
-
-import * as crypto from 'node:crypto';
 
 export const TOOL_REPEAT_THRESHOLDS = [3, 5, 8] as const;
 
@@ -24,10 +23,7 @@ function stableValue(value: unknown): unknown {
 }
 
 function argsHash(op: string, params: Record<string, unknown>): string {
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify({ op, params: stableValue(params) }))
-    .digest('hex');
+  return sha256Hex(JSON.stringify({ op, params: stableValue(params) }));
 }
 
 /** Counts repeats for one execution window; denied calls are intentionally included. */

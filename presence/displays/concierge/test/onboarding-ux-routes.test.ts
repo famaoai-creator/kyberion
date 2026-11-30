@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const mocks = vi.hoisted(() => ({
   resolveViewer: vi.fn(),
@@ -290,9 +290,9 @@ describe('Concierge onboarding API routes', () => {
     );
     expect(getRes.status).toBe(200);
     const getBody = await getRes.json();
-    const expectedDigest = createHash('sha256')
-      .update(JSON.stringify(['attest-installed-v2', 'acme', [['claude', 'available', 'max']]]))
-      .digest('hex');
+    const expectedDigest = sha256Hex(
+      JSON.stringify(['attest-installed-v2', 'acme', [['claude', 'available', 'max']]])
+    );
     expect(getBody.review_token).toBe(`${expectedDigest}.claude`);
 
     mocks.safeExecResultAsync.mockResolvedValue({

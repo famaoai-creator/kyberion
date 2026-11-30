@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { normalizeEventScope, type EventScope } from '../event/event-scope.js';
 import { resolveRole, withExecutionContext, withStoreGrant } from '../authority.js';
 import { isDeclaredStoreGrantName } from '../foundation/declared-store-grant.js';
@@ -14,6 +13,7 @@ import {
   validateTaskSourcePaths,
 } from '../foundation/task-tool-grant-validation.js';
 import { listWorkspaces, workspaceOwnerScope } from '../workforce/workspace-ledger.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Trusted runtime-to-controller proof, checked at the canonical mutation boundary. */
 export interface TaskEvidenceBinding {
@@ -156,8 +156,7 @@ export function withTaskEvidenceFence<T>(
         if (
           !artifact.startsWith(path.resolve(expected.missionPath) + path.sep) ||
           !safeRealpath(artifact).startsWith(safeRealpath(expected.missionPath) + path.sep) ||
-          createHash('sha256').update(safeReadFileSnapshot(artifact, 1_048_576)).digest('hex') !==
-            binding.artifactSha256
+          sha256Hex(safeReadFileSnapshot(artifact, 1_048_576)) !== binding.artifactSha256
         )
           throw new Error('[TASK_EVIDENCE_OUTPUT_CHANGED] Verified output changed');
       }
@@ -195,8 +194,7 @@ export function withTaskEvidenceFence<T>(
         }
         if (
           !safeRealpath(source).startsWith(safeRealpath(pathResolver.rootDir()) + path.sep) ||
-          createHash('sha256').update(safeReadFileSnapshot(source, 1_048_576)).digest('hex') !==
-            proof.sha256
+          sha256Hex(safeReadFileSnapshot(source, 1_048_576)) !== proof.sha256
         )
           throw new Error('[TASK_EVIDENCE_OUTPUT_CHANGED] Verified source changed');
       }

@@ -20,11 +20,11 @@ import {
 } from '../governance/external-operation.js';
 import { withExternalOperationOccurrence } from '../governance/external-operation-occurrence.js';
 import { isDelegableExternalOperation } from '../governance/external-operation-target.js';
-import { createHash } from 'node:crypto';
 import {
   createVirtualDeviceInventoryBridge,
   type VirtualDeviceInventoryBridge,
 } from './virtual-device-inventory-bridge.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const VIRTUAL_AUDIO_OUTPUT_PLAYBACK_BRIDGE_ID =
   'virtual-audio-output-playback-bridge' as const;
@@ -322,9 +322,7 @@ export class VirtualAudioOutputPlaybackBridgeImpl implements VirtualAudioOutputP
     }
 
     const results: VirtualAudioOutputPlaybackTargetResult[] = [];
-    const sourceHash = createHash('sha256')
-      .update(safeReadFile(playbackPath) as Buffer)
-      .digest('hex');
+    const sourceHash = sha256Hex(safeReadFile(playbackPath) as Buffer);
     const leaseManager = new AudioDeviceLeaseManager();
 
     for (const outputName of selectedOutputs) {
@@ -371,11 +369,7 @@ export class VirtualAudioOutputPlaybackBridgeImpl implements VirtualAudioOutputP
               delegable: isDelegableExternalOperation('voice:playback'),
             },
             async () => {
-              if (
-                createHash('sha256')
-                  .update(safeReadFile(playbackPath) as Buffer)
-                  .digest('hex') !== sourceHash
-              ) {
+              if (sha256Hex(safeReadFile(playbackPath) as Buffer) !== sourceHash) {
                 throw new Error('[VOICE_AUDIO_CHANGED] Playback source changed after admission');
               }
               // The adapter reopens by path; retain exclusive source ownership

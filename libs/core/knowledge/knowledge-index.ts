@@ -1,7 +1,6 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import { STANCES_DIR } from '../authn/stance-resolver.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { parseSafeJsonEntriesInput, parseSafeJsonObjectValue } from '../foundation/safe-json.js';
 import { readTextFile } from '../foundation/text.js';
@@ -50,6 +49,7 @@ import {
   resolveMemoryEligibility,
   selectIndependentMemory,
 } from './memory-provenance.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Reactive Knowledge Index v3.0
@@ -390,11 +390,11 @@ export function computeScopeHash(scope: KnowledgeScope, modelName?: string): str
     systemAuthority: scope.systemAuthority === true,
     includeCommon: scope.includeCommon !== false,
   });
-  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+  return sha256Hex(key).slice(0, 16);
 }
 
 function computeTextHash(text: string): string {
-  return createHash('sha256').update(text).digest('hex').slice(0, 12);
+  return sha256Hex(text).slice(0, 12);
 }
 
 function cacheDir(): string {
@@ -1020,7 +1020,7 @@ function _loadJsonHints(
           hints.push({
             ...parsedHint,
             hint,
-            source_sha256: createHash('sha256').update(sourceText).digest('hex'),
+            source_sha256: sha256Hex(sourceText),
             source: relSource,
             tier,
             ...(customerId ? { customerId } : {}),
@@ -1067,7 +1067,7 @@ function _scanMarkdownHints(
           const excerpt = _extractFirstParagraph(content);
           const rankingMetadata = _extractRankingMetadata(content, relSource);
           const sourceIdentity = {
-            source_sha256: createHash('sha256').update(content).digest('hex'),
+            source_sha256: sha256Hex(content),
             ...(_extractFrontmatterValue(content, 'candidate_id')
               ? { learning_candidate_id: _extractFrontmatterValue(content, 'candidate_id') }
               : {}),

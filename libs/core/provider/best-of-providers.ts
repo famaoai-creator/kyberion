@@ -88,7 +88,6 @@
  * CROSS_PROVIDER_EXECUTION_PLAN_2026-07-25.ja.md §XP-07.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { logger } from '../core.js';
 import { segmentWords } from '../foundation/locale-normalize.js';
 import { pathResolver } from '../path-resolver.js';
@@ -106,6 +105,7 @@ import {
   PlanningReviewVerdictSchema,
   type PlanningReviewVerdictResult,
 } from '../contracts/structured-output-contracts.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Env flag that opts the default `seams.getBackend` into real per-provider
@@ -301,10 +301,7 @@ function resultCandidateId(candidate: BestOfProvidersCandidateResult): string {
 }
 
 function digestOf(instruction: string, context?: string): string {
-  return createHash('sha256')
-    .update(`${instruction || ''} ${context || ''}`)
-    .digest('hex')
-    .slice(0, 16);
+  return sha256Hex(`${instruction || ''} ${context || ''}`).slice(0, 16);
 }
 
 // ---------------------------------------------------------------------------

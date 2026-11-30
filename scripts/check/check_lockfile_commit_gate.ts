@@ -1,5 +1,4 @@
 /** PI-12: require an explicit opt-in for pnpm-lock.yaml changes. */
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { safeExec, safeLstat } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -7,6 +6,7 @@ import { safeExistsSync } from '@agent/core/secure-io';
 import { readTextFile } from '@agent/core/foundation';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function collectChangedFiles(args: string[], changed: Set<string>): void {
   try {
@@ -61,9 +61,9 @@ export function checkLockfileCommitGate(): LockfileCommitGateResult {
       ? evidenceRef
       : pathResolver.rootResolve(evidenceRef)
     : undefined;
-  const lockfileHash = createHash('sha256')
-    .update(readRegularTextFile(pathResolver.rootResolve('pnpm-lock.yaml'), 'pnpm-lock.yaml'))
-    .digest('hex');
+  const lockfileHash = sha256Hex(
+    readRegularTextFile(pathResolver.rootResolve('pnpm-lock.yaml'), 'pnpm-lock.yaml')
+  );
   let evidenceText = '';
   if (evidencePath) {
     try {

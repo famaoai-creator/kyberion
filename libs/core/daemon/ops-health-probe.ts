@@ -19,7 +19,6 @@
  * only, cataloged) and each produces a `createWorkItemIfAbsent` ticket keyed
  * by a stable finding id so re-runs never duplicate work.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -55,6 +54,7 @@ import {
   RECOVER_COMPACTION_COPIES_COMMAND,
   STALE_COMPACTION_COPY_MS,
 } from '../storage/compaction-copy-recovery.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('ops-health-probe');
 
@@ -95,7 +95,7 @@ export interface OpsFinding {
 }
 
 function findingId(kind: string, subject: string): string {
-  return `ops-finding:${kind}:${createHash('sha256').update(subject).digest('hex').slice(0, 16)}`;
+  return `ops-finding:${kind}:${sha256Hex(subject).slice(0, 16)}`;
 }
 
 export interface OpsHealthProbeDeps {
@@ -502,10 +502,10 @@ export function runOpsHealthProbe(deps: OpsHealthProbeDeps = {}): OpsHealthProbe
           channel: 'inbox',
           dot_id: OPS_WORK_ITEM_DOT_ID,
           source: 'ops-health-probe',
-          idempotency_key: `ops-probe:${createHash('sha256')
-            .update(workItemsExisting.slice().sort().join(','))
-            .digest('hex')
-            .slice(0, 16)}`,
+          idempotency_key: `ops-probe:${sha256Hex(workItemsExisting.slice().sort().join(',')).slice(
+            0,
+            16
+          )}`,
           text: `${workItemsExisting.length} ops-health finding(s) filed — check addressed WorkItems`,
         },
         { rootDir: deps.rootDir }

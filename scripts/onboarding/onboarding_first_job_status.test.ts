@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import {
   safeExistsSync,
@@ -17,6 +16,7 @@ import {
   FIRST_JOB_TEST_ISSUER,
   FIRST_JOB_TEST_SUBJECT,
 } from '../fixtures/first-job-approval-fixture.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const sourceRoot = process.cwd();
 const root = path.join(sourceRoot, 'active/shared/tmp', 'first-job-request-status-' + process.pid);
@@ -60,9 +60,7 @@ let seededStaticDirs: string[] = [];
 let seededStaticBaseline: Array<[string, string]> = [];
 
 function hashFile(file: string): string {
-  return createHash('sha256')
-    .update(safeReadFile(file, { encoding: null }))
-    .digest('hex');
+  return sha256Hex(safeReadFile(file, { encoding: null }));
 }
 
 function snapshotStaticTree(): { rows: Array<[string, string]>; dirs: string[] } {
@@ -161,7 +159,7 @@ function snapshot() {
       }
       const stat = safeLstat(dirPath);
       const listing = safeReaddir(dirPath).sort().join('\n');
-      const listingHash = createHash('sha256').update(listing).digest('hex');
+      const listingHash = sha256Hex(listing);
       rows.push([`static-dir:${dirRel}`, `${stat.mtimeMs}:${stat.ctimeMs}:${listingHash}`]);
     }
     return rows;

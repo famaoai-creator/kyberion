@@ -1,6 +1,5 @@
 /** Durable organizational responsibilities, separate from access and execution roles. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { parseNhiId } from '../contracts/nhi-id.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -34,6 +33,7 @@ import {
   listManagedOrganizationAgents,
   showManagedOrganizationAgent,
 } from './organization-agent-management.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type OrganizationParticipantsAuthorization = OrganizationPeopleAuthorization;
 export interface OrganizationParticipantRecord {
@@ -73,7 +73,7 @@ function assignmentId(actor: string): string {
     !parseNhiId(actor)
   )
     fail('invalid_actor', 400, 'Select a registered human or agent identity.');
-  return 'participant-' + createHash('sha256').update(actor).digest('hex').slice(0, 32);
+  return 'participant-' + sha256Hex(actor).slice(0, 32);
 }
 function participantPath(
   auth: Pick<OrganizationPeopleAuthorization, 'tenantSlug'>,

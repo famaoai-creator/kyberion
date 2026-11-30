@@ -5,7 +5,6 @@
  * readers are declared store grants (S4, ADR concept-model-v2 D6): their `store_grants`
  * declarations and issuance rights are copied, never a role card, permission or index entry.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pathResolver } from '../path-resolver.js';
@@ -54,6 +53,7 @@ import {
   safeReaddir,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Declared store grants the PR host needs (S4): the executing code declares them
@@ -96,7 +96,7 @@ export interface PublicationRoleMigrationPlan {
   requestedEffect: string;
   changes: PublicationRoleMigrationChange[];
 }
-const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
+const hash = (value: string): string => sha256Hex(value);
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (value && typeof value === 'object')

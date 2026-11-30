@@ -29,7 +29,6 @@
  * record for the same item/key without `supersedes`, and a `supersedes`
  * that names nothing active.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -62,6 +61,7 @@ import type { DecisionAuthorityPolicy } from './policy.js';
 import type { DecisionPromotionRequest } from './hearing-scenario.js';
 import type { ProductConcept } from './product-concept.js';
 import type { DecisionProbeSet } from './probes.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type DecisionLedgerLocation = { tenantSlug: string; caseId: string } | { dir: string };
 
@@ -302,7 +302,7 @@ export const DECISION_LEDGER_LOCK_TIMEOUT_MS = 10_000;
 export function decisionLedgerLockId(location: DecisionLedgerLocation): string {
   const dir = ledgerDir(location); // validates the tenant slug and case id
   if ('dir' in location) {
-    return `decision-ledger-dir-${createHash('sha256').update(dir).digest('hex').slice(0, 24)}`;
+    return `decision-ledger-dir-${sha256Hex(dir).slice(0, 24)}`;
   }
   return `decision-ledger-${location.tenantSlug}-${location.caseId}`;
 }

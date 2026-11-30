@@ -25,7 +25,6 @@
  * tenant uses the unpartitioned ledger.
  */
 
-import { createHash } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { validKnowledgeDeliverySnapshot } from './knowledge-delivery-snapshot.js';
 import type { DeliveredKnowledgeRef } from './knowledge-feedback-loop.js';
@@ -51,6 +50,7 @@ import {
   type KnowledgeReuseReceipt,
   type KnowledgeReuseSummary,
 } from './knowledge-reuse-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type KnowledgeVerificationState = 'verified' | 'changed_since_verified' | 'reported_problem';
 
@@ -104,7 +104,7 @@ function ledgerPath(scope?: ScopeContext): string {
       throw new Error(
         '[KNOWLEDGE_REUSE_OWNER_REQUIRED] Personal verification needs an explicit owner'
       );
-    const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+    const hash = (text: string) => sha256Hex(text);
     return assertSafeRepositoryPath(
       pathResolver.rootResolve(
         path.posix.join(
@@ -182,7 +182,7 @@ export function knowledgeDocumentFingerprint(
     );
     if (!safeExistsSync(absolute) || !safeLstat(absolute).isFile()) return undefined;
     const text = String(safeReadFile(absolute, { encoding: 'utf8' }));
-    return createHash('sha256').update(text).digest('hex').slice(0, 16);
+    return sha256Hex(text).slice(0, 16);
   } catch {
     return undefined;
   }

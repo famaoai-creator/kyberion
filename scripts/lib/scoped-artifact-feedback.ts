@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { loadArtifactRecord } from '@agent/core/artifact-record';
 import { currentScope } from '@agent/core/scope-context';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeReadFileSnapshot } from '@agent/core/secure-io';
 import { scopedCompletionFeedback } from './scoped-completion-feedback.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const MAX_VERIFIED_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
@@ -32,11 +32,7 @@ export function scopedArtifactFeedback(id: string, outcome?: string, expectedRev
     throw new Error('[ARTIFACT_RESULT_CHANGED] Reload the artifact result before evaluating');
   const file = pathResolver.rootResolve(record.path);
   try {
-    if (
-      createHash('sha256')
-        .update(safeReadFileSnapshot(file, MAX_VERIFIED_ARTIFACT_BYTES))
-        .digest('hex') !== revision
-    )
+    if (sha256Hex(safeReadFileSnapshot(file, MAX_VERIFIED_ARTIFACT_BYTES)) !== revision)
       throw unavailable();
   } catch {
     throw unavailable();

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
   safeExistsSync,
@@ -69,6 +68,7 @@ import {
   PLAINTEXT_TEMP_DIR_STALE_MS,
   sweepStalePlaintextTempDirs,
 } from './lib/backup/backup-tenant-partitions.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const FIXTURE_DIR = pathResolver.sharedTmp('backup-test');
 
@@ -1710,7 +1710,7 @@ describe('backup file selection', () => {
       const target = path.resolve(drillTarget);
       const marker = path.join(target, 'active-drill.txt');
       safeWriteFile(marker, 'in progress', { mkdir: true });
-      const key = createHash('sha256').update(safeRealpath(target)).digest('hex');
+      const key = sha256Hex(safeRealpath(target));
       withLockSync(`backup-restore-drill-${key}`, () => {
         expect(() => runRestoreDrill(drillOptions())).toThrow('[LOCK_TIMEOUT]');
         expect(safeReadFile(marker, { encoding: 'utf8' })).toBe('in progress');

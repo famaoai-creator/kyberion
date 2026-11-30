@@ -15,7 +15,7 @@
  * - `infra`                 install / checkout / network / runner trouble before tests ran
  * - `unknown`               nothing above matched — the first error block is attached
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export type CiFailureClass =
   | 'generated-drift'
@@ -220,10 +220,7 @@ export function splitCiLog(text: string, defaultJob?: string): CiLogSegment[] {
 }
 
 export function failureSignature(parts: ReadonlyArray<string | undefined>): string {
-  return createHash('sha256')
-    .update(parts.filter(Boolean).join('|').replace(/\d+/gu, '#'))
-    .digest('hex')
-    .slice(0, 12);
+  return sha256Hex(parts.filter(Boolean).join('|').replace(/\d+/gu, '#')).slice(0, 12);
 }
 
 export function isCrossOsJob(job: string | undefined): boolean {

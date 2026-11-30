@@ -1,11 +1,11 @@
 /** Scoped repair observations: shared coordination contains references and hashes only. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver, findMissionPath } from '../path-resolver.js';
 import { missionPathOrNull } from './mission-lookup.js';
 import { readTextFile } from '../foundation/text.js';
 import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function buildDevelopmentRepairPromptLines(item: WorkItem, missionId: string): string[] {
   const ref = item.metadata?.development_repair_evidence;
@@ -24,10 +24,7 @@ export function buildDevelopmentRepairPromptLines(item: WorkItem, missionId: str
   )
     throw new Error('Development repair evidence is outside the canonical task scope');
   const bytes = readTextFile(file);
-  if (
-    Buffer.byteLength(bytes) > 16 * 1024 ||
-    createHash('sha256').update(bytes).digest('hex') !== hash
-  )
+  if (Buffer.byteLength(bytes) > 16 * 1024 || sha256Hex(bytes) !== hash)
     throw new Error('Development repair evidence changed or exceeds its bound');
   const record = parseSafeJsonObjectInput(bytes, 'development repair evidence');
   if (record.mission_id !== missionId || record.work_item_id !== item.item_id)

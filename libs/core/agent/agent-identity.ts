@@ -46,7 +46,6 @@
 
 import { z } from 'zod';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { readJsonLines } from '../foundation/json.js';
 import { streamJsonLines } from '../storage/jsonl-read.js';
@@ -83,6 +82,7 @@ import {
   parseNhiId,
   type ParsedNhiId,
 } from '../contracts/nhi-id.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // NHI id: kyberion://agent/<tenant>/<org|_>/<slug> (SPIFFE-shaped URI; NI-05 maps it out)
@@ -636,7 +636,7 @@ const runtimeBindingReferenceSchema = z
   .strict();
 
 function bindingHistoryDigest(history: RuntimeBindingHistory): string {
-  return createHash('sha256').update(JSON.stringify(history)).digest('hex');
+  return sha256Hex(JSON.stringify(history));
 }
 
 type AgentIdentityStoreAccess = <R>(

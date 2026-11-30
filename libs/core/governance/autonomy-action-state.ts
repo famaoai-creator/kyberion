@@ -29,7 +29,7 @@
  * a segment no reader sees, erasing the evidence promotion depends on.
  */
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -60,6 +60,7 @@ import {
 } from '../foundation/autonomy-learning-capability.js';
 import { currentExecutionScope, runInExecutionScope } from '../foundation/execution-scope.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('autonomy-action-state');
 
@@ -498,7 +499,7 @@ export interface AutonomySweepResult {
 
 /** Stable per-file lock id for an overrides file (fixed length, like ledger.ts). */
 export function autonomyOverridesLockId(overridesPath: string): string {
-  return `autonomy-learning-${createHash('sha256').update(path.resolve(overridesPath)).digest('hex')}`;
+  return `autonomy-learning-${sha256Hex(path.resolve(overridesPath))}`;
 }
 
 /**

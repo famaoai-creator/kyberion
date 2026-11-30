@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { pathResolver } from '@agent/core';
 import { ensureDir, safeRmSync, safeSymlinkSync, safeWriteFile } from '@agent/core/secure-io';
-import { MAX_TAIL_BYTES, tailJsonl, tailLines, readTailLines, readTailJsonl } from './tail.js';
+import { MAX_TAIL_BYTES, tailRows, tailLines, readTailLines, readTailRows } from './tail.js';
 
 const tmpDir = pathResolver.active(`shared/tmp/terminal-hud-tail-test-${process.pid}`);
 
@@ -27,7 +27,7 @@ describe('tailLines', () => {
     expect(readTailLines(tmpDir, 5)).toMatchObject({ status: 'unavailable', records: [] });
     const file = writeFixture('meta.jsonl', '{"n":1}\ninvalid\n{"n":2}\n{"wrong":true}\n');
     expect(
-      readTailJsonl(file, 3, (value) =>
+      readTailRows(file, 3, (value) =>
         typeof value === 'object' && value !== null && 'n' in value ? value : null
       )
     ).toMatchObject({ omittedLines: 1, skippedLines: 2, status: 'ok', records: [{ n: 2 }] });
@@ -72,14 +72,14 @@ describe('tailLines', () => {
   });
 });
 
-describe('tailJsonl', () => {
+describe('tailRows', () => {
   it('parses trailing JSONL records and skips malformed lines', () => {
     const filePath = writeFixture(
       'records.jsonl',
       `${JSON.stringify({ n: 1 })}\n{broken\n${JSON.stringify({ n: 2 })}\n`
     );
     expect(
-      tailJsonl<{ n: number }>(filePath, 10, (value) => {
+      tailRows<{ n: number }>(filePath, 10, (value) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
         const n = (value as { n?: unknown }).n;
         return typeof n === 'number' ? { n } : null;
@@ -90,7 +90,7 @@ describe('tailJsonl', () => {
   it('does not project unvalidated JSON objects', () => {
     const filePath = writeFixture('mixed-records.jsonl', '{"n":"unexpected"}\n{"n":3}\n');
     expect(
-      tailJsonl<{ n: number }>(filePath, 10, (value) => {
+      tailRows<{ n: number }>(filePath, 10, (value) => {
         if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
         const n = (value as { n?: unknown }).n;
         return typeof n === 'number' ? { n } : null;
@@ -100,6 +100,6 @@ describe('tailJsonl', () => {
 
   it('skips JSONL records containing dangerous keys', () => {
     const filePath = writeFixture('dangerous-records.jsonl', '{"nested":{"constructor":{}}}\n');
-    expect(tailJsonl(filePath, 10, () => ({ accepted: true }))).toEqual([]);
+    expect(tailRows(filePath, 10, () => ({ accepted: true }))).toEqual([]);
   });
 });
