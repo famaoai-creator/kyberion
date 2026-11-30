@@ -86,6 +86,16 @@ export function listMemoryQueue(
       `${review.candidate_id.padEnd(30)} ${candidate.status.padEnd(10)} ${review.review_status.padEnd(17)} ${String(review.blockers.length).padEnd(8)} ${String(review.physical_record_count).padEnd(8)} ${candidate.proposed_memory_kind.padEnd(18)} ${candidate.sensitivity_tier.padEnd(13)} ${candidate.source_ref}`
     );
   }
+  // Aging summary so review sweeps can see queue pressure without reading rows.
+  const nowMs = Date.now();
+  const ageDays = (iso: string | undefined) =>
+    iso ? Math.max(0, (nowMs - Date.parse(iso)) / 86_400_000) : undefined;
+  const queued = rows.filter((r) => r.candidate.status === 'queued');
+  const oldestQueuedDays = Math.max(0, ...queued.map((r) => ageDays(r.candidate.queued_at) ?? 0));
+  const blocked = rows.filter((r) => r.review_status === 'hold');
+  print(
+    `-- ${rows.length} row(s): queued=${queued.length} oldest_queued=${oldestQueuedDays.toFixed(1)}d blocked=${blocked.length} | review: pnpm mission memory-review <CANDIDATE_ID>`
+  );
   print('');
 }
 

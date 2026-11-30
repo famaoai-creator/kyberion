@@ -89,6 +89,27 @@
           "planner": {
             "args": ["--permission-mode", "plan"],
             "notes": "plan mode produces a plan without executing any tool — matches \"no tool execution at all.\""
+          },
+          "analyst": {
+            "args": [
+              "--permission-mode",
+              "default",
+              "--allowedTools",
+              "Read",
+              "Glob",
+              "Grep",
+              "LS",
+              "NotebookRead",
+              "--disallowedTools",
+              "Write",
+              "Edit",
+              "NotebookEdit",
+              "Bash",
+              "KillShell",
+              "WebFetch",
+              "WebSearch"
+            ],
+            "notes": "Analyst tier: read tools only, no Bash/exec, no WebFetch/WebSearch — the offline counterpart of explorer for advisory judgment calls."
           }
         },
         "install_path_markers": [

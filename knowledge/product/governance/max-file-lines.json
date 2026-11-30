@@ -17,6 +17,11 @@
       "file": "libs/core/mission/mission-maintenance.ts",
       "reason": "Checkpoint, resume, evidence, review, and purge/archive lifecycle sections remain collocated in one maintenance module",
       "target": "Extract lifecycle sections (checkpoint/resume, evidence/review, purge/archive) into dedicated mission-maintenance-* modules until under 1500 non-empty lines"
+    },
+    {
+      "file": "libs/core/reasoning/reasoning-backend.ts",
+      "reason": "Failover, role-aware and advisory-permission plumbing remain collocated in one backend module; the file was 3 lines under the cap before the advisory-tier work landed",
+      "target": "Extract RoleAwareReasoningBackend and the advisory-permission plumbing into a reasoning-role-aware / reasoning-advisory module until under 1500 non-empty lines"
     }
   ]
 }

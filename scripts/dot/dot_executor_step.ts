@@ -30,7 +30,12 @@ import {
  */
 
 import { getWorkItem } from '@agent/core/workforce/work-coordination';
-import { assertAdvisoryBackendPermission } from '@agent/core/provider/provider-permission-profiles';
+import {
+  ADVISORY_PERMISSION_PROFILES,
+  advisoryCandidateIdentifiers,
+  anyCandidateAdmitsAdvisoryProfile,
+  isAdvisoryDenialError,
+} from '@agent/core/provider/provider-permission-profiles';
 import { resolveSandboxPolicy, withSandboxPolicy } from '@agent/core/shell/sandbox-policy';
 import {
   FRONT_DESK_RECEIPT_PIPELINE,
@@ -104,12 +109,15 @@ export interface DotExecutorStepDeps extends DotExecutorDeps {
 }
 
 /**
- * Advice-only behavior: the actual adapter must have a governed planner
- * projection, and failover rechecks each candidate before it can execute.
+ * Advice-only behavior: the actual adapter must honestly project an advisory
+ * tier, and failover rechecks each candidate before it can execute. Profiles
+ * are tried strictest-first so a planner-refused backend (e.g. codex — no
+ * no-exec mode) falls through to the honest `analyst` grant instead of
+ * killing the turn.
  */
-export const DOT_EXECUTOR_DELEGATE_OPTIONS = { advisory: true, profile: 'planner' } as const;
+export const DOT_EXECUTOR_DELEGATE_OPTIONS = { advisory: true } as const;
 
-/** Bounded planner turn; unsupported native tool restrictions fail closed. */
+/** Bounded advisory turn; unsupported native tool restrictions fail closed. */
 export async function delegateDotText(
   backend: DotWakeBackend,
   prompt: string,
@@ -136,27 +144,45 @@ export async function delegateDotText(
       if (signal.aborted) onAbort();
       else signal.addEventListener('abort', onAbort, { once: true });
     });
-  const options = { ...DOT_EXECUTOR_DELEGATE_OPTIONS, ...(signal ? { signal } : {}) };
-  if (backend.name) assertAdvisoryBackendPermission(backend.name, options);
+  const identifiers = advisoryCandidateIdentifiers(backend);
+  let lastError: unknown;
   try {
-    return await withSandboxPolicy(
-      resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
-      async () => {
-        if (backend.delegateTaskHandle) {
-          const handle = backend.delegateTaskHandle(prompt, undefined, options);
-          const cancel = (reason: string) => void handle.cancel(reason).catch(() => {});
-          return await Promise.race([
-            handle.join(),
-            timeout(() => cancel(`wall_clock budget ${timeoutMs}ms exceeded`)),
-            aborted(cancel),
-          ]);
-        }
-        return await Promise.race([
-          backend.delegateTask(prompt, undefined, options),
-          timeout(),
-          aborted(),
-        ]);
+    for (const profile of ADVISORY_PERMISSION_PROFILES) {
+      if (identifiers.length && !anyCandidateAdmitsAdvisoryProfile(identifiers, profile)) {
+        lastError = new Error(
+          `[ADVISORY_BACKEND_DENIED] no failover candidate can project advisory profile "${profile}": ${identifiers.join(', ')}`
+        );
+        continue;
       }
+      const options = { ...DOT_EXECUTOR_DELEGATE_OPTIONS, profile, ...(signal ? { signal } : {}) };
+      try {
+        return await withSandboxPolicy(
+          resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
+          async () => {
+            if (backend.delegateTaskHandle) {
+              const handle = backend.delegateTaskHandle(prompt, undefined, options);
+              const cancel = (reason: string) => void handle.cancel(reason).catch(() => {});
+              return await Promise.race([
+                handle.join(),
+                timeout(() => cancel(`wall_clock budget ${timeoutMs}ms exceeded`)),
+                aborted(cancel),
+              ]);
+            }
+            return await Promise.race([
+              backend.delegateTask(prompt, undefined, options),
+              timeout(),
+              aborted(),
+            ]);
+          }
+        );
+      } catch (error) {
+        if (!isAdvisoryDenialError(error)) throw error;
+        lastError = error;
+      }
+    }
+    throw (
+      lastError ??
+      new Error('[ADVISORY_BACKEND_DENIED] no advisory permission profile could be attempted')
     );
   } finally {
     if (timer) clearTimeout(timer);

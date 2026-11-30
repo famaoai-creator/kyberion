@@ -27,6 +27,7 @@ import {
 import type { SurfaceAsyncChannel } from './channel-surface-types.js';
 import { getChannelAdapter, listOperatorNotificationChannels } from './channel-adapter-registry.js';
 import { addInboxEntry, listInboxEntries } from '../task/deliverable-inbox.js';
+import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-writer-capability.js';
 import { sendIMessage } from '../integrations/imessage-bridge.js';
 import { currentTriggerDeliveryId } from '../event/trigger-correlation.js';
 import {
@@ -520,20 +521,32 @@ function deliver(
         .slice(-20)
         .toUpperCase()}`;
       withNotificationStorageContext(scope, () => {
-        const alreadyQueued = listInboxEntries({ entryId: entryId, limit: 1, scope }).some(
-          (entry) => entry.entry_id === entryId
+        // Deliver through the inbox's own narrow writer: the ambient persona
+        // (e.g. infrastructure_sentinel reporting a dot digest) has no inbox
+        // grant, so relying on its authority made every notification a
+        // POLICY_VIOLATION. The grant covers the entries file(s), the inbox
+        // dir and the inbox lock — nothing else. The binding carries the
+        // scope's tenant so tenant lanes stay tenant-bound.
+        withStoreGrant(
+          DELIVERABLE_INBOX_WRITER_ROLE,
+          () => {
+            const alreadyQueued = listInboxEntries({ entryId: entryId, limit: 1, scope }).some(
+              (entry) => entry.entry_id === entryId
+            );
+            if (!alreadyQueued) {
+              addInboxEntry({
+                entryId,
+                title: title || 'Operator notification',
+                summary: text,
+                kind: 'operator_notification',
+                status: 'unread',
+                ifAbsent: true,
+                scope,
+              });
+            }
+          },
+          { tenantSlug: scope?.tenant_slug ?? '' }
         );
-        if (!alreadyQueued) {
-          addInboxEntry({
-            entryId,
-            title: title || 'Operator notification',
-            summary: text,
-            kind: 'operator_notification',
-            status: 'unread',
-            ifAbsent: true,
-            scope,
-          });
-        }
       });
       return;
     }
