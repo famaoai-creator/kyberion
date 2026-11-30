@@ -1,9 +1,13 @@
+import { respondToPhaseGateProposal } from './phase-gate-proposal';
+import { intelligencePhaseMatchesProject } from './project-management-data';
 import { serverDelegatedChildEnv } from '../../../../lib/server-child-env';
 import { isolatedScopeEnvPath } from '@agent/core/scope-context';
 import { MEMORY_ACTION_HANDLERS } from './memory-actions';
 import { scopedLearningApprovalVisibleToViewer } from '../../../../lib/ops/scoped-learning-approval-visibility';
 import { isScopedLearningApprovalRequest } from '@agent/core/knowledge/scoped-learning-approval-visibility';
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { listManagedProjectAssetReferences } from '@agent/core/information-assets/catalog';
+import { managementAuthorization } from '../../../../lib/management-server';
 import { randomUUID } from 'node:crypto';
 import { nowIso } from '@agent/core/foundation';
 import { strictViewerScopeTenantSlugs, type ViewerContext } from '../../../../lib/ops/ops-viewer';
@@ -68,8 +72,25 @@ export type IntelligenceActionHandler = (
   body: ReturnType<typeof parseChronosIntelligenceInput>,
   /** Only ever called after the route returned on `resolvedViewer.response`. */
   resolvedViewer: { context: ViewerContext },
-  action: string
+  action: string,
+  request?: NextRequest
 ) => Promise<NextResponse>;
+
+export async function projectRootForAction(
+  project: NonNullable<ReturnType<typeof loadProjectRecord>>,
+  request?: NextRequest
+): Promise<string | null> {
+  if (!project.asset_ids?.length) return intelligenceData.resolveProjectRootPath(project);
+  if (!request || project.tier !== 'confidential' || !project.tenant_slug || !project.organization_id)
+    return null;
+  const auth = managementAuthorization(request, project.tenant_slug);
+  const references = await listManagedProjectAssetReferences(auth, {
+    tenant_slug: project.tenant_slug,
+    organization_id: project.organization_id,
+    project_id: project.project_id,
+  });
+  return intelligenceData.resolveProjectRootPath({ ...project, repositories: references.repositories });
+}
 
 const closeOrRestartBrowserSession: IntelligenceActionHandler = async (
   body,
@@ -564,7 +585,7 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
       ts: nowIso(),
     });
   },
-  promote_mission_seed: async (body, resolvedViewer, action) => {
+  promote_mission_seed: async (body, resolvedViewer, action, request) => {
     const seedId = typeof body?.seedId === 'string' ? body.seedId : '';
     if (!seedId) {
       return NextResponse.json({ error: 'Missing seedId' }, { status: 400 });
@@ -583,7 +604,10 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
       typeof body?.tenant === 'string' ? body.tenant : undefined
     );
     if (projectError) return projectError;
-    const projectPath = intelligenceData.resolveProjectRootPath(project);
+    const track = seed.track_id ? loadProjectTrackRecord(seed.track_id) : null;
+    if (seed.track_id && (!track || !intelligencePhaseMatchesProject(track, project)))
+      return NextResponse.json({ error: 'Mission seed Phase is unavailable in this Project' }, { status: 409 });
+    const projectPath = await projectRootForAction(project, request);
     if (!projectPath) {
       return NextResponse.json(
         { error: 'Parent project has no governed root_path' },
@@ -634,7 +658,6 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
     ];
     if (seed.track_id) startArgs.push('--track-id', seed.track_id);
     if (seed.track_name) startArgs.push('--track-name', seed.track_name);
-    const track = seed.track_id ? loadProjectTrackRecord(seed.track_id) : null;
     if (track?.track_type) startArgs.push('--track-type', track.track_type);
     if (track?.lifecycle_model) startArgs.push('--lifecycle-model', track.lifecycle_model);
     if (seed.track_id || seed.track_name) startArgs.push('--track-relationship', 'belongs_to');
@@ -703,7 +726,7 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
       ts: nowIso(),
     });
   },
-  create_track_seed: async (body, resolvedViewer, action) => {
+  create_track_seed: async (body, resolvedViewer, action, request) => {
     const trackId = typeof body?.trackId === 'string' ? body.trackId : '';
     const artifactId = typeof body?.artifactId === 'string' ? body.artifactId : undefined;
     if (!trackId) {
@@ -723,6 +746,8 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
       typeof body?.tenant === 'string' ? body.tenant : undefined
     );
     if (projectError) return projectError;
+    if (!intelligencePhaseMatchesProject(track, project))
+      return NextResponse.json({ error: 'Phase is unavailable in this Project' }, { status: 409 });
     const readiness = buildTrackGateReadinessSummaries({
       tracks: [track],
       artifacts: listArtifactRecords(),
@@ -732,9 +757,24 @@ export const INTELLIGENCE_ACTION_HANDLERS: Record<string, IntelligenceActionHand
     }
     const proposal = buildTrackNextWorkProposal({ project, track, readiness, artifactId });
     if (!proposal) {
-      return NextResponse.json({ error: 'No pending gate artifact to propose' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'No pending gate artifact to propose' },
+        { status: body.expectedProposalDigest === undefined ? 400 : 409 }
+      );
     }
-    const projectPath = intelligenceData.resolveProjectRootPath(project);
+    if (proposal.proposed_work_item || body.expectedProposalDigest !== undefined) {
+      return respondToPhaseGateProposal({
+        action,
+        project,
+        track,
+        proposal,
+        readiness,
+        expectedDigest:
+          typeof body.expectedProposalDigest === 'string' ? body.expectedProposalDigest : undefined,
+        viewer: resolvedViewer.context,
+      });
+    }
+    const projectPath = await projectRootForAction(project, request);
     if (!projectPath) {
       return NextResponse.json(
         { error: 'Parent project has no governed root_path' },

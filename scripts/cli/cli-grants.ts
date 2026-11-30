@@ -142,6 +142,7 @@ const VALUE_FLAGS = new Set([
   '--to-min',
   '--calendar',
   '--service-allocation',
+  '--project-delivery',
 ]);
 const REPEATABLE_FLAGS = new Set(['--meeting-url', '--meeting-series', '--calendar']);
 const BOOLEAN_FLAGS = new Set(['--json', '--request-approval', '--verbose', '--dry-run']);
@@ -175,6 +176,7 @@ const ALLOWED_FLAGS: Record<string, Set<string>> = {
   ]),
   grant: new Set([
     '--service-allocation',
+    '--project-delivery',
     '--capability',
     '--tenant',
     '--meeting-url',
@@ -399,6 +401,16 @@ export function grantDraftFromArgs(parsed: ParsedGrantsArgs): GrantDraft {
     purpose: required(parsed, '--purpose'),
     ...(days !== undefined ? { ttl_days: days } : {}),
   };
+  if (parsed.values['--project-delivery'] !== undefined) {
+    if (parsed.values['--service-allocation'] !== undefined)
+      throw new ScriptExitError(1, 'Choose one grant scope.');
+    try {
+      draft.project_delivery = JSON.parse(parsed.values['--project-delivery']);
+      return normalizeGrantDraft(draft);
+    } catch (error) {
+      throw new ScriptExitError(1, `--project-delivery: ${String(error)}`);
+    }
+  }
   if (parsed.values['--service-allocation']) {
     try {
       draft.service_allocation = JSON.parse(parsed.values['--service-allocation']);

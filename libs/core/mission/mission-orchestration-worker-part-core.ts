@@ -1,3 +1,4 @@
+import { tryResolveOwnerScope } from '../governance/owner-scope.js';
 import { AgentBusyError } from '../mesh/a2a-bridge.js';
 import * as path from 'node:path';
 import { notifyOperator } from '../surface/operator-notifications.js';
@@ -130,8 +131,13 @@ export async function dispatchPlannedMissionTaskCore(
     : Array.isArray(previousRewrites) && previousRewrites.length > 0
       ? previousRewrites
       : undefined;
+  const scope = tryResolveOwnerScope({ kind: 'mission', id: input.missionId });
+  const projectId = scope?.project_id ?? previousWorkItem?.context?.project_id ?? input.missionId;
   const workItemContext = {
     ...(previousWorkItem?.context || {}),
+    ...(scope?.tenant && scope.tenant !== 'shared' ? { tenant_slug: scope.tenant } : {}),
+    ...(scope?.organization_id ? { organization_id: scope.organization_id } : {}),
+    project_id: projectId,
     mission_id: input.missionId,
     task_id: input.task.task_id,
   };
@@ -144,7 +150,7 @@ export async function dispatchPlannedMissionTaskCore(
     description: input.task.description || input.task.task_id,
     status: 'ready',
     priority: 'normal',
-    projectId: input.missionId,
+    projectId,
     assigneePeerId: input.assignment.agent_id,
     // D2: `mission:<id>` / `team_role:<role>` labels stay as display-only
     // markers (taxonomy: knowledge/product/schemas/workitem-label-taxonomy.schema.json).

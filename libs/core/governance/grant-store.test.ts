@@ -1,3 +1,9 @@
+import {
+  createFactoryDeliveryEnvelope,
+  verifyFactoryEnvelopeIntegrity,
+  assertFactoryProjectGrantCurrent,
+  evaluateDiffAgainstFactoryEnvelope,
+} from './factory-delivery-envelope.js';
 import { revokeStandingEffectApproval } from './approval-revocation.js';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -666,6 +672,92 @@ describe('grant extension (owner-approved, same grant)', () => {
 
 describe('resolveGrant', () => {
   const meeting = { url: 'https://meet.google.com/abc-defg-hij?pli=1' };
+
+  it('resolves an approved Project delivery grant only for its principal, Phase and paths', () => {
+    const record = approvedGrant({
+      capability: 'factory.project_delivery',
+      tenant_slug: 'acme',
+      purpose: 'Deliver the approved migration',
+      ttl_days: 3,
+      project_delivery: {
+        organization_id: 'ORG-ACME',
+        project_id: 'PRJ-MIGRATION',
+        principal_id: 'agent:delivery',
+        phase_ids: ['TRK-RELEASE'],
+        allowed_paths: ['src/migration/**', 'CHANGELOG.md'],
+        budget: { currency: 'JPY', amount_minor: 1000 },
+      },
+    });
+    const use = {
+      organization_id: 'ORG-ACME',
+      project_id: 'PRJ-MIGRATION',
+      principal_id: 'agent:delivery',
+      phase_id: 'TRK-RELEASE',
+      paths: ['src/migration/index.ts', 'CHANGELOG.md'],
+      grant_id: record.grant_id,
+    };
+    const resolve = (project_delivery = use, now?: Date) =>
+      resolveGrant({
+        capability: record.capability,
+        context: { tenant_slug: 'acme', project_delivery, now },
+      }).allowed;
+    expect(verifyGrantBasis(record)).toBe(true);
+    expect(resolve()).toBe(true);
+    expect(
+      resolveGrant({ capability: record.capability, context: { tenant_slug: 'acme' } }).allowed
+    ).toBe(false);
+    expect(resolve({ ...use, project_id: 'PRJ-OTHER' })).toBe(false);
+    expect(resolve({ ...use, principal_id: 'agent:other' })).toBe(false);
+    expect(resolve({ ...use, phase_id: 'TRK-OTHER' })).toBe(false);
+    expect(resolve({ ...use, paths: ['src/migration-other/index.ts'] })).toBe(false);
+    expect(resolve({ ...use, paths: ['src/migration/../secrets.ts'] })).toBe(false);
+    expect(resolve(use, new Date(record.expires_at))).toBe(false);
+    expect(
+      verifyGrantBasis({
+        ...record,
+        scope: {
+          ...record.scope,
+          project_delivery: {
+            ...record.scope.project_delivery!,
+            budget: { currency: 'JPY', amount_minor: 1001 },
+          },
+        },
+      })
+    ).toBe(false);
+    const envelope = createFactoryDeliveryEnvelope({
+      mission_id: 'MSN-MIGRATION',
+      tenant_slug: 'acme',
+      authority_kind: 'project_grant',
+      project_grant: {
+        grant_id: use.grant_id,
+        organization_id: use.organization_id,
+        project_id: use.project_id,
+        principal_id: use.principal_id,
+        phase_id: use.phase_id,
+      },
+      development_branch: 'agent/factory-migration',
+      scope_in: use.paths,
+      allowed_paths: use.paths,
+      merge_mode: 'human_only',
+    });
+    expect(verifyFactoryEnvelopeIntegrity(envelope)).toBe(true);
+    expect(() => assertFactoryProjectGrantCurrent(envelope)).not.toThrow();
+    expect(
+      verifyFactoryEnvelopeIntegrity({
+        ...envelope,
+        project_grant: { ...envelope.project_grant!, principal_id: 'agent:other' },
+      })
+    ).toBe(false);
+    revokeGrant(record.grant_id, { by: HUMAN_ACTOR, reason: 'Delivery is cancelled' });
+    expect(resolve()).toBe(false);
+    expect(() => assertFactoryProjectGrantCurrent(envelope)).toThrow(/revoked/);
+    expect(
+      evaluateDiffAgainstFactoryEnvelope({
+        envelope,
+        changed_paths: use.paths,
+      }).violations
+    ).toContainEqual(expect.objectContaining({ code: 'inactive_project_grant' }));
+  });
 
   it('allows a matching standing grant by URL or series id', () => {
     const record = approvedGrant();

@@ -1,8 +1,15 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { NeedsYouItem } from '@agent/core/surface/needs-you';
 import { resolveIaRedirect } from '../../lib/ia-routes';
 import { learningReviewHref } from '../../lib/ops/knowledge-learning-client';
-import { customerDecisionCardHref, inboxLandingHash, resolveInboxAnchor } from './needs-you-card';
+import {
+  NeedsYouCard,
+  customerDecisionCardHref,
+  inboxLandingHash,
+  resolveInboxAnchor,
+} from './needs-you-card';
 
 function approvalItem(id: string, group: NeedsYouItem[] = []): NeedsYouItem {
   return {
@@ -85,4 +92,48 @@ describe('inboxLandingHash (?request= deep links)', () => {
       scrollTo: 'decide-approval-req-42',
     });
   });
+});
+
+it('shows submitted references and the missing criterion in the review card', () => {
+  const item: NeedsYouItem = {
+    id: 'review:INBOX-SEARCH',
+    reason: 'review',
+    title: { text: 'Search' },
+    requester: { label: { text: 'Planner' }, agent: true },
+    overdue: false,
+    actions: ['request_changes', 'later'],
+    group_size: 1,
+    outcome: {
+      entry_id: 'INBOX-SEARCH',
+      title: 'Search',
+      summary: '',
+      artifact_paths: ['artifact:report'],
+      status: 'unread',
+      updated_at: '2026-11-29T09:00:00Z',
+      project_deliverable: {
+        id: 'DEL-SEARCH',
+        phase_id: 'TRK-SEARCH',
+        criteria: [
+          { criterion: 'Matches archive', evidence_refs: ['artifact:checks'] },
+          { criterion: 'Respects custody', evidence_refs: [] },
+        ],
+      },
+    },
+  };
+  const html = renderToStaticMarkup(
+    createElement(NeedsYouCard, {
+      item,
+      locale: 'ja',
+      t: (key) => key,
+      busy: false,
+      onDecide: () => undefined,
+      preview: { id: null, data: null, busy: false, error: null, toggle: () => undefined },
+    })
+  );
+  expect(html).toContain('artifact:report');
+  expect(html).toContain('フェーズ <code>TRK-SEARCH</code>');
+  expect(html).toContain('artifact:checks');
+  expect(html).toContain('Respects custody');
+  expect(html).toContain('証拠が提出されていません');
+  expect(html).not.toContain('納品物を受け入れる');
 });

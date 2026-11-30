@@ -100,7 +100,7 @@ export function buildMissionSystem(rootDir = pathResolver.rootDir()) {
        * these explicitly; the CLI router parses `--ephemeral` /
        * `--intent-goal <path>` from argv and forwards them here.
        */
-      options?: { ephemeral?: boolean; intentGoal?: string; organizationId?: string }
+      options?: { ephemeral?: boolean; intentGoal?: string; organizationId?: string; requiresFactoryProjectDelivery?: boolean }
     ) {
       const result = await _createMission({
         id,
@@ -114,6 +114,7 @@ export function buildMissionSystem(rootDir = pathResolver.rootDir()) {
         relationships,
         rootDir,
         ephemeral: options?.ephemeral,
+        requiresFactoryProjectDelivery: options?.requiresFactoryProjectDelivery,
         intentGoal: options?.intentGoal,
       });
       await syncProjectOperationalStateIfLinked(id);

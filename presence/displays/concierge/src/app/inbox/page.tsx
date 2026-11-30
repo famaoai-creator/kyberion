@@ -29,6 +29,7 @@ import {
   postClarificationDecision,
   postKnowledgeDecision,
   postReviewVerdict,
+  isReviewVerdictFailure,
   type NeedsYouItem,
   type NeedsYouSummary,
 } from '../../lib/needs-you-client';
@@ -221,7 +222,9 @@ function InboxView() {
             ? formatApprovalFailure(error, locale)
             : error instanceof Error && error.message === 'note_required'
               ? c('ia_inbox_error_note_required')
-              : c(`ia_inbox_error_${decision.kind}`),
+              : error instanceof Error && isReviewVerdictFailure(error.message)
+                ? c(error.message)
+                : c(`ia_inbox_error_${decision.kind}`),
         error: true,
       });
     } finally {

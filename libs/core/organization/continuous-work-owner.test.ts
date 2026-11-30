@@ -8,7 +8,12 @@ import { safeMkdir, safeWriteFile, safeRmSync } from '../secure-io.js';
 import type { DotCharter } from '../dot/dot-charter.js';
 import type { WorkItem } from '../workforce/work-coordination-types.js';
 import * as projectObjectives from '../project/project-objective-links.js';
-import { CONTINUOUS_MANAGED_WORK_PIPELINE } from './continuous-work-plan.js';
+import {
+  CONTINUOUS_MANAGED_WORK_PIPELINE,
+  parseContinuousWorkPlan,
+  READ_LEGACY_CONTINUOUS_WORK_PLAN,
+} from './continuous-work-plan.js';
+import { continuousWorkCheckpoint } from './continuous-work-owner-state.js';
 import {
   runContinuousWorkOwner,
   readContinuousWorkOwnerProgress,
@@ -59,7 +64,7 @@ function fixture(kind = 'mission', boundCharter = charter) {
       continuous_work: {
         kind,
         ...(kind === 'project'
-          ? { project: { name: 'New project', summary: 'Improve quality' } }
+          ? { project: { name: 'New project', summary: 'Improve quality', plan: { start_date: '2026-11-01', end_date: '2026-12-01', milestones: [], budget: { currency: 'USD', amount_minor: 100 }, resources: { member_ids: [], nhi_ids: [], max_parallel: 1 } } } }
           : {}),
         missions: [structuredClone(mission)],
       },
@@ -119,6 +124,56 @@ function fixture(kind = 'mission', boundCharter = charter) {
   };
 }
 describe('continuous managed owner', () => {
+  it('holds an unfinished legacy Project before it can claim or create work', async () => {
+    const f = fixture('project');
+    const work = f.item().metadata!.continuous_work as { project: { plan?: unknown } };
+    delete work.project.plan;
+
+    expect((await f.run())[0]).toMatchObject({
+      status: 'blocked',
+      reason: 'Continuous Project requires a new approval with a bounded plan',
+    });
+    expect(f.deps.claim).not.toHaveBeenCalled();
+    expect(f.ports.ensureProject).not.toHaveBeenCalled();
+  });
+
+  it('only releases the lease when replaying a terminal legacy Project with an unbound dependency', async () => {
+    const f = fixture('project');
+    const item = f.item();
+    const work = item.metadata!.continuous_work as {
+      project: { plan?: unknown };
+      missions: Array<typeof mission & { depends_on?: string[] }>;
+    };
+    delete work.project.plan;
+    work.missions.push({ ...mission, key: 'verify', depends_on: [mission.key] });
+    const root = pathResolver.rootDir();
+    const plan = parseContinuousWorkPlan(work, READ_LEGACY_CONTINUOUS_WORK_PLAN);
+    const checkpoint = continuousWorkCheckpoint(charter, 'action-1', plan, root);
+    f.files.set(checkpoint.statePath, {
+      version: 1,
+      identity: checkpoint.identity,
+      project_id: checkpoint.ids.project_id,
+      project_created: true,
+      step: 7,
+      completed: true,
+      missions: Object.fromEntries(Object.entries(checkpoint.ids.mission_ids).map(([key, id]) => [
+        key,
+        { mission_id: id, created: true, status: 'completed', evidence_refs: [] },
+      ])),
+    });
+    Object.assign(item, { status: 'in_progress', claimed_by_peer_id: 'dot:operator', lease_id: 'lease-1' });
+
+    expect((await f.run())[0]?.status).toBe('completed');
+    expect(f.deps.release).toHaveBeenCalledOnce();
+    expect(f.deps.release).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: 'lease-1', nextStatus: 'done', effectDisposition: 'completed' })
+    );
+    expect(f.deps.claim).not.toHaveBeenCalled();
+    expect(f.ports.ensureProject).not.toHaveBeenCalled();
+    expect(f.ports.ensureMission).not.toHaveBeenCalled();
+    expect(f.ports.advanceMission).not.toHaveBeenCalled();
+  });
+
   it('waits for a missing objective before claiming work or recording project intent', async () => {
     const h = fixture('project');
     const plan = h.item().metadata!.continuous_work as { project: { objective_ids?: string[] } };
@@ -384,7 +439,7 @@ describe('continuous managed owner', () => {
     const f = fixture('mission_group');
     (f.item().metadata!.continuous_work as { missions: unknown[] }).missions = [
       { ...mission, key: 'repair', depends_on: ['diagnose'] },
-      mission,
+      { ...mission, deliverable_id: 'DEL-DIAGNOSIS' },
     ];
     const first = (await f.run())[0]!;
     expect(f.ports.ensureMission).toHaveBeenNthCalledWith(
@@ -407,6 +462,84 @@ describe('continuous managed owner', () => {
     expect(f.ports.advanceMission).toHaveBeenCalledTimes(3);
     expect(f.ports.ensureMission).toHaveBeenCalledTimes(2);
   });
+  it('advances sibling Missions independently and waits at their join across successive wakes', async () => {
+    const f = fixture('mission_group');
+    (f.item().metadata!.continuous_work as { missions: unknown[] }).missions = [
+      { ...mission, key: 'join', depends_on: ['left', 'right'] },
+      { ...mission, key: 'left', depends_on: ['diagnose'], deliverable_id: 'DEL-LEFT' },
+      { ...mission, key: 'right', depends_on: ['diagnose'], deliverable_id: 'DEL-RIGHT' },
+      { ...mission, deliverable_id: 'DEL-DIAGNOSIS' },
+    ];
+    const advance = vi.mocked(f.ports.advanceMission);
+    advance.mockResolvedValueOnce({ status: 'completed', evidence_refs: ['proof:diagnose'] });
+    advance.mockResolvedValueOnce({ status: 'completed', evidence_refs: ['proof:left'] });
+    advance.mockResolvedValueOnce({ status: 'running', evidence_refs: [] });
+    const first = (await f.run())[0]!;
+    const ids = first.missions!;
+    expect(advance.mock.calls.map(([call]) => call.mission_id)).toEqual([
+      ids.diagnose!.mission_id,
+      ids.left!.mission_id,
+      ids.right!.mission_id,
+    ]);
+    advance.mockClear();
+    advance.mockResolvedValue({ status: 'completed', evidence_refs: ['proof:result'] });
+    expect((await f.run())[0]?.status).toBe('completed');
+    expect(advance.mock.calls.map(([call]) => call.mission_id)).toEqual([
+      ids.right!.mission_id,
+      ids.join!.mission_id,
+    ]);
+    expect(f.ports.ensureMission).toHaveBeenCalledTimes(4);
+  });
+
+  it('refuses a dependency with no Deliverable before creating or advancing a Mission', async () => {
+    const f = fixture('mission_group');
+    (f.item().metadata!.continuous_work as { missions: unknown[] }).missions = [
+      mission,
+      { ...mission, key: 'repair', depends_on: ['diagnose'] },
+    ];
+    expect((await f.run())[0]?.reason).toContain('requires a single Project Deliverable');
+    expect(f.ports.ensureMission).not.toHaveBeenCalled();
+    expect(f.ports.advanceMission).not.toHaveBeenCalled();
+  });
+
+  it.each(['reverted', 'unverified', 'current'] as const)(
+    'checks %s predecessor publication on the managed owner path before successor effects',
+    async (outcome) => {
+      const f = fixture('mission_group');
+      (f.item().metadata!.continuous_work as { missions: unknown[] }).missions = [
+        { ...mission, development: {
+          cwd: '.',
+          repository_url: 'https://github.com/owner/repository',
+          source_edit_paths: ['libs/core/example.ts'],
+          implementation_task_id: 'execution-implement',
+          review_task_id: 'self_review-code-review',
+          title: 'fix: restore reliability',
+          body_file: 'evidence/pr-body.md',
+          project_delivery: {
+            grant_id: 'GRT-DEVELOPMENT',
+            deliverable_ids: ['DEL-REPAIR'],
+            merge_mode: 'veto_window',
+            budget_reservation_minor: 100,
+          },
+        } },
+        { ...mission, key: 'report', depends_on: ['diagnose'] },
+      ];
+      const observe = vi.fn(async () => {
+        if (outcome === 'unverified') throw new Error('missing publication history');
+        return outcome === 'reverted';
+      });
+      f.ports.observePredecessorRevert = observe;
+      vi.mocked(f.ports.advanceMission).mockResolvedValue({ status: 'completed', evidence_refs: ['proof'] });
+      const result = (await f.run())[0]!;
+      expect(observe).toHaveBeenCalledWith(expect.objectContaining({
+        mission_id: result.missions?.diagnose?.mission_id,
+        predecessor_item_id: 'mission-ownership:' + result.missions?.diagnose?.mission_id,
+      }));
+      expect(f.ports.advanceMission).toHaveBeenCalledTimes(outcome === 'current' ? 2 : 1);
+      expect(result.missions?.report?.status).toBe(outcome === 'current' ? 'completed' : 'running');
+    }
+  );
+
   it('quarantines an uncertain operation so a later approved item is not starved', async () => {
     const f = fixture();
     let second = {

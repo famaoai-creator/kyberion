@@ -1,5 +1,12 @@
+import {
+  assertPipelineExecutionCurrent,
+  loadActuatorDispatch,
+  runWithPipelineAuthority,
+  type RunStepsOptions,
+  type ReasoningStepPolicy,
+} from '../pipeline/pipeline-execution-part-bootstrap.js';
 import { logger } from '@agent/core/core';
-import { safeExecShellScriptResult } from '@agent/core/secure-io';
+import { safeExecShellScriptResult, safeExecShellScriptResultAsync } from '@agent/core/secure-io';
 import { secureFetch } from '@agent/core/network';
 import type { StepHook } from '@agent/core/pipeline/pipeline-contract';
 import { isRecord } from '@agent/core/foundation/primitives';
@@ -13,12 +20,38 @@ type DispatchFunc = (
 ) => Promise<{ handled: boolean; ctx: Record<string, unknown> }>;
 type DispatchLoader = (domain: string) => Promise<DispatchFunc>;
 
+export function runPipelineStepHooks(
+  hooks: StepHook[],
+  context: Record<string, unknown>,
+  phase: 'before' | 'after',
+  opts: RunStepsOptions,
+  stepPolicy: ReasoningStepPolicy
+): Promise<HookDecision> {
+  const run = (signal?: AbortSignal) =>
+    runStepHooks(
+      hooks,
+      context,
+      phase,
+      async (domain) => {
+        const dispatch = await loadActuatorDispatch(domain);
+        return (op, params, ctx) =>
+          dispatch(op, params, ctx, undefined, opts.trace, stepPolicy, { executionSignal: signal });
+      },
+      () => assertPipelineExecutionCurrent(opts),
+      signal
+    );
+  return opts.assertExecutionCurrent || opts.executionSignal
+    ? runWithPipelineAuthority(opts, run)
+    : run();
+}
+
 export async function runStepHooks(
   hooks: StepHook[],
   ctx: Record<string, unknown>,
   phase: 'before' | 'after',
   loadActuatorDispatch: DispatchLoader,
-  assertExecutionCurrent?: () => void
+  assertExecutionCurrent?: () => void,
+  signal?: AbortSignal
 ): Promise<HookDecision> {
   for (const hook of hooks) {
     assertExecutionCurrent?.();
@@ -27,8 +60,11 @@ export async function runStepHooks(
       ctx,
       phase,
       loadActuatorDispatch,
-      assertExecutionCurrent
+      assertExecutionCurrent,
+      signal
     );
+    signal?.throwIfAborted();
+    assertExecutionCurrent?.();
     if (!rejected) continue;
 
     const decision = hook.on_reject ?? 'abort';
@@ -54,7 +90,8 @@ async function runOneHook(
   ctx: Record<string, unknown>,
   phase: 'before' | 'after',
   loadActuatorDispatch: DispatchLoader,
-  assertExecutionCurrent?: () => void
+  assertExecutionCurrent?: () => void,
+  signal?: AbortSignal
 ): Promise<boolean> {
   const label = hook.label ?? `${phase}:${hook.type}`;
   try {
@@ -62,13 +99,14 @@ async function runOneHook(
       return await runActuatorHook(hook, ctx, loadActuatorDispatch, assertExecutionCurrent);
     }
     if (hook.type === 'http') {
-      return await runHttpHook(hook, ctx);
+      return await runHttpHook(hook, ctx, signal);
     }
     if (hook.type === 'command') {
-      return runCommandHook(hook, ctx);
+      return await runCommandHook(hook, ctx, signal);
     }
     throw new Error(`unsupported hook type: ${(hook as any).type}`);
   } catch (err: any) {
+    signal?.throwIfAborted();
     if (err?.adfControlFlow === 'preflight') throw err;
     const hookTarget = (hook as any).url || (hook as any).cmd || (hook as any).op || '';
     const targetSuffix = hookTarget ? ` → ${hookTarget}` : '';
@@ -103,13 +141,14 @@ async function runActuatorHook(
   );
 }
 
-async function runHttpHook(hook: StepHook, ctx: Record<string, unknown>): Promise<boolean> {
+async function runHttpHook(hook: StepHook, ctx: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!hook.url) throw new Error('http hook requires url');
   const response = await secureFetch<unknown>({
     url: String(resolveVars(hook.url, ctx)),
     method: hook.method ?? 'GET',
     data: resolveParamsRecursive(hook.body, ctx),
     headers: resolveParamsRecursive(hook.headers, ctx),
+    ...(signal ? { signal } : {}),
   });
 
   if (!isRecord(response)) return false;
@@ -118,10 +157,12 @@ async function runHttpHook(hook: StepHook, ctx: Record<string, unknown>): Promis
   );
 }
 
-function runCommandHook(hook: StepHook, ctx: Record<string, unknown>): boolean {
+async function runCommandHook(hook: StepHook, ctx: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!hook.cmd) throw new Error('command hook requires cmd');
   const cmd = String(resolveVars(hook.cmd, ctx));
-  const result = safeExecShellScriptResult('bash', cmd, { login: true });
+  const result = signal
+    ? await safeExecShellScriptResultAsync('bash', cmd, { login: true, signal })
+    : safeExecShellScriptResult('bash', cmd, { login: true });
   if (result.status === 0) return false;
   if (result.status === 2) return true;
   throw new Error(result.stderr || result.error?.message || `command exited with ${result.status}`);

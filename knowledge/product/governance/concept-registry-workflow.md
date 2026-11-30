@@ -73,6 +73,8 @@ move it to `historical` in the source map. Keep it for history; repoint navigati
 plan and link it from the status canonical index. Each new plan is linked from its month's
 README in the same change.
 
+The [Concept Model v3 migration plan](../../../docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md) uses this marker for Objective, Deliverable and Asset while downstream records and surfaces migrate.
+
 ## Related
 
 - [documentation-source-map](../../../docs/documentation-source-map.json) · [GLOSSARY](../../../docs/GLOSSARY.md)

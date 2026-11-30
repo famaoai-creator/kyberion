@@ -1,7 +1,9 @@
+import { deriveMissionOwnershipItemId, ensureMissionOwnershipWorkItem } from '@agent/core/mission/orchestrator-session';
 import { hasCliFlag } from '../lib/cli/cli-guard.js';
 /** Governed controller adapters for the continuous mission-owner execution surface. */
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { buildExecutionEnv, withExecutionContextAsync } from '@agent/core/authority';
 import {
   safeExistsSync,
@@ -20,6 +22,7 @@ import { loadProjectRecord, type ProjectRecord } from '@agent/core/project/proje
 import { loadOrganizationOperationalState } from '@agent/core/organization/organization-operating-model';
 import { advanceMissionDevelopment } from '@agent/core/mission/mission-development-continuation';
 import { verifyMissionDevelopmentPublication } from '@agent/core/mission/mission-development-proof';
+import { observeManagedPredecessorRevert } from '@agent/core/mission/mission-development-revert';
 import { installMissionDevelopmentProofVerifier } from '@agent/core/mission/mission-development-gates';
 import { writeMissionNextTasks } from '@agent/core/mission/mission-lifecycle-completion';
 import {
@@ -32,6 +35,7 @@ import {
 } from '@agent/core/mission/mission-process-planning';
 import { withContinuousMissionScope } from '@agent/core/organization/continuous-mission-scope';
 import { continuousDevelopmentAlignmentScope } from '@agent/core/organization/continuous-development-consent';
+import { readCanonicalWorkGraph } from '@agent/core/workforce/work-graph-projection';
 import { listWorkItems, updateWorkItem } from '@agent/core/workforce/work-coordination';
 import {
   runContinuousWorkOwner,
@@ -53,6 +57,8 @@ import {
   type ContinuousOwnerProcessOptions,
   type ContinuousOwnerProcessResult,
 } from './continuous_owner_process.js';
+const DEPENDENCY_RECHECK_MS = 1_000;
+
 type Exec = (
   command: string,
   args: string[],
@@ -75,6 +81,8 @@ export interface ContinuousOwnerAdapterDeps {
   supersedeProven?: (missionId: string, taskId: string) => boolean;
   workItems?: typeof listWorkItems;
   updateItem?: typeof updateWorkItem;
+  ensureOwnershipItem?: typeof ensureMissionOwnershipWorkItem;
+  projectGraph?: typeof readCanonicalWorkGraph;
   development?: typeof advanceMissionDevelopment;
   board?: typeof writeMissionNextTasks;
   configureDevelopmentGates?: typeof configureMissionDevelopmentGates;
@@ -200,10 +208,36 @@ export function createContinuousOwnerPorts(
     record.tier === scope.tier &&
     record.organization_id === scope.organization_id &&
     (record.tenant_slug ?? '') === (scope.tenant_slug ?? '');
+  const matchesCreatedProject = (
+    record: ProjectRecord,
+    input: Parameters<NonNullable<ContinuousWorkOwnerPorts['verifyCreatedProject']>>[0]
+  ): boolean =>
+    record.project_id === input.project_id &&
+    projectScopeMatches(record, input.scope) &&
+    record.name === input.name &&
+    record.summary === input.summary &&
+    isDeepStrictEqual(record.plan, input.plan) &&
+    (input.deliverables ?? []).every((commitment) =>
+      isDeepStrictEqual(
+        record.deliverables?.find((entry) => entry.deliverable_id === commitment.deliverable_id),
+        commitment
+      )
+    ) &&
+    record.status === 'active' &&
+    record.metadata?.continuous_operation_key === input.operation_key &&
+    isDeepStrictEqual(
+      [...(record.objective_ids ?? [])].sort(),
+      [...new Set(input.objective_ids ?? [])].sort()
+    );
   const command = async (
     script: string,
     args: string[],
-    input: { scope: ContinuousWorkOwnerScope; signal?: AbortSignal; assertCurrent: () => void },
+    input: {
+      scope: ContinuousWorkOwnerScope;
+      signal?: AbortSignal;
+      assertCurrent: () => void;
+      assertDependenciesCurrent?: () => void;
+    },
     options: {
       expectedRefusal?: 'TESTS_PASSED';
       inspectPreflight?: (stdout: string) => void;
@@ -239,17 +273,32 @@ export function createContinuousOwnerPorts(
       KYBERION_TENANT: scope.tenant_slug ?? '',
     });
     input.assertCurrent();
+    const watch = input.assertDependenciesCurrent;
+    const abort = watch ? new AbortController() : undefined;
+    const executionSignal = abort && signal ? AbortSignal.any([abort.signal, signal]) : abort?.signal ?? signal;
+    const timer = watch && abort ? setInterval(() => {
+      try {
+        watch();
+      } catch (error) {
+        clearInterval(timer);
+        abort.abort(error);
+      }
+    }, DEPENDENCY_RECHECK_MS) : undefined;
+    timer?.unref();
     const result = await exec(process.execPath, [scriptPath, ...args], {
       cwd: root,
       env,
       timeoutMs: 120_000,
       maxOutputMB: 2,
-      ...(signal ? { signal } : {}),
+      ...(executionSignal ? { signal: executionSignal } : {}),
     }).catch(() => {
       throw new Error(
         `${script} ${args[0]} controller could not run${options.preflight ? ' its preflight' : '; verify effects before recovery'}`
       );
+    }).finally(() => {
+      if (timer) clearInterval(timer);
     });
+    if (abort?.signal.aborted) throw abort.signal.reason;
     input.assertCurrent();
     if (signal?.aborted)
       throw new Error('Continuous owner effect expired; verify controller effects before recovery');
@@ -325,6 +374,7 @@ export function createContinuousOwnerPorts(
   };
   const ports: ContinuousWorkOwnerPorts = {
     async ensureProject(input) {
+      if (!input.plan) throw new ContinuousOwnerPreEffectError('Continuous Project creation needs its approved bounded plan.');
       assertControllerBuilt('mission_controller.bundle.js');
       let record = project(input.project_id);
       if (!record) {
@@ -340,6 +390,9 @@ export function createContinuousOwnerPorts(
           ...scopeArgs(input.scope),
           '--status',
           'active',
+          '--plan',
+          JSON.stringify(input.plan),
+          ...(input.deliverables?.length ? ['--deliverables', JSON.stringify(input.deliverables)] : []),
           '--metadata',
           JSON.stringify({ continuous_operation_key: input.operation_key }),
           ...(input.objective_ids?.length
@@ -351,18 +404,16 @@ export function createContinuousOwnerPorts(
         await command('project_controller.js', args, input);
         record = project(input.project_id);
       }
-      if (
-        !record ||
-        !projectScopeMatches(record, input.scope) ||
-        record.name !== input.name ||
-        record.summary !== input.summary ||
-        record.metadata?.continuous_operation_key !== input.operation_key
-      )
+      if (!record || !matchesCreatedProject(record, input))
         throw new Error('Continuous project identity mismatch');
       await ensureProjectOs(record, input);
       return { project_id: record.project_id };
     },
     async ensureMission(input) {
+      const { work_dependencies: workDependencies, ...request } = input;
+      if (workDependencies?.some((edge) => !edge.deliverable_id))
+        throw new ContinuousOwnerPreEffectError('Continuous dependency requires a Project Deliverable for its handoff.');
+      const requestHash = fingerprint({ ...request, signal: undefined });
       let dir = missionPath(input.mission_id);
       if (!dir) {
         const script = 'mission_controller.bundle.js';
@@ -399,7 +450,10 @@ export function createContinuousOwnerPorts(
           input.success_condition,
           '--mission-type',
           input.mission_type ?? (input.development ? 'development' : 'operations_report'),
-          ...(input.prerequisites.length ? ['--prerequisites', input.prerequisites.join(',')] : []),
+          ...(input.development?.project_delivery ? ['--factory-project-delivery'] : []),
+          ...(!workDependencies && input.prerequisites.length
+            ? ['--prerequisites', input.prerequisites.join(',')]
+            : []),
           '--json',
         ];
         await preflight(script, args, input, inspectMissionPreflight, scaffoldNeeded);
@@ -413,20 +467,58 @@ export function createContinuousOwnerPorts(
           operation_key: input.operation_key,
           project_id: input.project_id,
           scope: input.scope,
-          request_hash: fingerprint({ ...input, signal: undefined }),
+          request_hash: requestHash,
+          ...(workDependencies
+            ? {
+                work_dependencies: workDependencies,
+                work_dependencies_hash: fingerprint(workDependencies),
+              }
+            : {}),
           ...(input.development
             ? { development: input.development, development_hash: fingerprint(input.development) }
             : {}),
         });
       } else {
         assertMissionScope(input);
-        readMarker(dir, input.operation_key);
-        const marker = read(path.join(dir, 'evidence/continuous-owner.json')) as {
-          request_hash?: string;
-        };
-        if (marker.request_hash !== fingerprint({ ...input, signal: undefined }))
+        const marker = readMarker(dir, input.operation_key);
+        if (
+          marker.request_hash !== requestHash ||
+          marker.work_dependencies_hash !==
+            (workDependencies ? fingerprint(workDependencies) : undefined)
+        )
           throw new Error('Continuous mission specification drift');
       }
+      if (workDependencies) {
+        input.assertCurrent();
+        const item = (deps.ensureOwnershipItem ?? ensureMissionOwnershipWorkItem)(
+          input.mission_id,
+          input.scope
+        );
+        if (
+          item.context?.mission_id !== input.mission_id ||
+          item.context.project_id !== input.project_id ||
+          item.context.tenant_slug !== input.scope.tenant_slug ||
+          item.context.organization_id !== input.scope.organization_id
+        )
+          throw new Error('Continuous Mission ownership WorkItem is outside its approved scope');
+        const existing = new Map(item.depends_on?.map((edge) => [edge.predecessor_item_id, edge]));
+        const additions = workDependencies.filter((edge) => {
+          const prior = existing.get(edge.predecessor_item_id);
+          if (prior && (prior.condition !== edge.condition || prior.deliverable_id !== edge.deliverable_id))
+            throw new Error('Continuous Mission WorkItem dependency differs from the approved plan');
+          return !prior;
+        });
+        if (additions.length)
+          (deps.updateItem ?? updateWorkItem)({
+            itemId: item.item_id,
+            expectedVersion: item.version,
+            dependsOn: [...existing.values(), ...additions],
+          });
+      }
+      const deliverableIds = [...new Set([
+        ...(input.deliverable_id ? [input.deliverable_id] : []),
+        ...(input.development?.project_delivery?.deliverable_ids ?? []),
+      ])].sort();
       const briefPath = path.join(dir, 'evidence/mission-brief.json');
       if (!exists(briefPath)) {
         input.assertCurrent();
@@ -456,6 +548,7 @@ export function createContinuousOwnerPorts(
           ],
           roles: [{ who: 'Continuous operations owner', role: 'mission_controller' }],
           deliverables: [input.success_condition],
+          ...(deliverableIds.length ? { deliverableIds } : {}),
           source: {
             kind: 'continuous_operations',
             ref: input.operation_key,
@@ -469,6 +562,7 @@ export function createContinuousOwnerPorts(
         brief.source?.kind !== 'continuous_operations' ||
         brief.source.ref !== input.operation_key ||
         brief.projectId !== input.project_id ||
+        !isDeepStrictEqual([...(brief.deliverableIds ?? [])].sort(), deliverableIds) ||
         brief.intent !== input.goal ||
         brief.missionId !== input.mission_id ||
         brief.tier !== input.scope.tier ||
@@ -514,7 +608,9 @@ export function createContinuousOwnerPorts(
         throw new Error('Continuous alignment approval was not opened: ' + approval.reason);
       return { mission_id: input.mission_id };
     },
-    async advanceMission(input) {
+    async advanceMission(
+      input: AdvanceContinuousMissionInput & { assertDependenciesCurrent?: () => void }
+    ) {
       let state = assertMissionScope(input);
       if (input.development)
         installMissionDevelopmentProofVerifier(verifyMissionDevelopmentPublication);
@@ -550,6 +646,61 @@ export function createContinuousOwnerPorts(
       )
         throw new Error('Continuous alignment brief drift or missing immutable pin');
       const refs = ['mission:' + input.mission_id];
+      const approvedDependencies = marker.work_dependencies as
+        | EnsureContinuousMissionInput['work_dependencies']
+        | undefined;
+      if (
+        approvedDependencies !== undefined &&
+        (!Array.isArray(approvedDependencies) ||
+          marker.work_dependencies_hash !== fingerprint(approvedDependencies))
+      )
+        throw new Error('Continuous Mission dependency specification drift');
+      const required = approvedDependencies ?? [];
+      if (required.some((edge) => !edge?.deliverable_id))
+        return {
+          status: 'running',
+          evidence_refs: refs,
+          reason: 'The approved dependency plan needs a Project Deliverable for every predecessor.',
+        };
+      if (required.length) {
+        const ownershipId = deriveMissionOwnershipItemId(input.mission_id);
+        const itemIds = [ownershipId, ...required.map((dependency) => dependency.predecessor_item_id)];
+        const waitingReason = () => {
+          const { graph } = (deps.projectGraph ?? readCanonicalWorkGraph)(input.project_id, {
+            tenantSlug: input.scope.tenant_slug ?? null,
+            itemIds,
+          });
+          const pending = required.find((dependency) =>
+            !graph.edges.some(
+              (edge) =>
+                edge.to_item_id === ownershipId &&
+                edge.from_item_id === dependency.predecessor_item_id &&
+                edge.control?.condition === dependency.condition &&
+                edge.control.deliverable_id === dependency.deliverable_id &&
+                !edge.waiting_reason
+            )
+          );
+          return pending
+            ? `Waiting for accepted Deliverable ${pending.deliverable_id} from ${pending.predecessor_item_id}`
+            : undefined;
+        };
+        const reason = waitingReason();
+        if (reason) return { status: 'running', evidence_refs: refs, reason };
+        const assertOwnerCurrent = input.assertCurrent;
+        const assertDependenciesCurrent = () => {
+          const reason = waitingReason();
+          if (reason) throw new Error(reason);
+        };
+        input = {
+          ...input,
+          assertDependenciesCurrent,
+          assertCurrent() {
+            assertOwnerCurrent();
+            assertDependenciesCurrent();
+          },
+        };
+      }
+
       const tasks = () =>
         (deps.tasks ?? loadMissionNextTaskObjectsAtPath)(
           path.join(dir, 'NEXT_TASKS.json'),
@@ -572,6 +723,29 @@ export function createContinuousOwnerPorts(
         ) &&
         rows.some((row) => row.status === 'completed');
       const complete = () => closedRows(tasks());
+      const closeOwnership = (): boolean => {
+        const ownershipId = deriveMissionOwnershipItemId(input.mission_id);
+        const ownership = (deps.workItems ?? listWorkItems)({ projectId: input.project_id }).find(
+          (item) => item.item_id === ownershipId
+        );
+        if (!ownership) return true;
+        if (
+          ownership.context?.mission_id !== input.mission_id ||
+          ownership.context.project_id !== input.project_id ||
+          ownership.context.tenant_slug !== input.scope.tenant_slug ||
+          ownership.context.organization_id !== input.scope.organization_id
+        )
+          throw new Error('Continuous Mission ownership WorkItem is outside its approved scope');
+        if (ownership.lease_id || ownership.current_attempt_id) return false;
+        if (ownership.status === 'done') return true;
+        input.assertCurrent();
+        (deps.updateItem ?? updateWorkItem)({
+          itemId: ownership.item_id,
+          expectedVersion: ownership.version,
+          status: 'done',
+        });
+        return true;
+      };
       const reconcileLearning = async () => {
         const outboxPath = path.join(dir, 'evidence', DISTILL_MEMORY_OUTBOX_FILE);
         if (!exists(outboxPath)) return;
@@ -619,6 +793,9 @@ export function createContinuousOwnerPorts(
                 itemIds.some((id) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(id))
               )
                 throw new Error('Continuous development dispatch requires exact mission WorkItems');
+              const signal = input.signal && options.signal
+                ? AbortSignal.any([input.signal, options.signal])
+                : options.signal ?? input.signal;
               await command(
                 'mission_controller.bundle.js',
                 [
@@ -635,7 +812,7 @@ export function createContinuousOwnerPorts(
                   '--dispatch-final-status',
                   'done',
                 ],
-                input
+                { ...input, signal }
               );
             },
           }
@@ -653,6 +830,8 @@ export function createContinuousOwnerPorts(
         const development = await developmentProgress();
         if (development && development.status !== 'completed') return development;
         await reconcileLearning();
+        if (!closeOwnership())
+          return { status: 'running', evidence_refs: refs, reason: 'Mission ownership lease is still active' };
         return { status: 'completed', evidence_refs: refs };
       }
 
@@ -994,7 +1173,8 @@ export function createContinuousOwnerPorts(
         status:
           ['completed', 'archived'].includes(state.status) &&
           complete() &&
-          state.verification?.status === 'verified'
+          state.verification?.status === 'verified' &&
+          closeOwnership()
             ? 'completed'
             : blocked
               ? 'blocked'
@@ -1008,20 +1188,7 @@ export function createContinuousOwnerPorts(
     verifyCreatedProject(input) {
       const { scope } = input;
       const record = project(input.project_id);
-      if (
-        !record ||
-        record.project_id !== input.project_id ||
-        record.tier !== scope.tier ||
-        record.tenant_slug !== scope.tenant_slug ||
-        record.organization_id !== scope.organization_id ||
-        record.name !== input.name ||
-        record.summary !== input.summary ||
-        record.status !== 'active' ||
-        record.metadata?.continuous_operation_key !== input.operation_key ||
-        JSON.stringify([...(record.objective_ids ?? [])].sort()) !==
-          JSON.stringify([...new Set(input.objective_ids ?? [])].sort())
-      )
-        return false;
+      if (!record || !matchesCreatedProject(record, input)) return false;
       return (
         loadOrganizationOperationalState(scope.organization_id, {
           tier: scope.tier,
@@ -1058,6 +1225,21 @@ export function createContinuousOwnerPorts(
             },
             () => ports.advanceMission(input)
           ),
+        undefined,
+        input.scope.tenant_slug,
+        input.scope.organization_id
+      ),
+    observePredecessorRevert: (input) =>
+      withExecutionContextAsync(
+        'mission_controller',
+        async () => Boolean(await observeManagedPredecessorRevert({
+          missionId: input.mission_id,
+          predecessorItemId: input.predecessor_item_id,
+          projectId: input.project_id,
+          scope: input.scope,
+          assertCurrent: input.assertCurrent,
+          cwd: root,
+        })),
         undefined,
         input.scope.tenant_slug,
         input.scope.organization_id

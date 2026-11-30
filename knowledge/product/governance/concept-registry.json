@@ -540,6 +540,48 @@
       "not_to_confuse_with": ["execution-shape"]
     },
     {
+      "id": "objective",
+      "term": "Objective",
+      "category": "unit_of_work",
+      "definition": "An organizational goal or benefit advanced by one or more projects.",
+      "glossary_anchor": "objective",
+      "canonical_doc": "docs/GLOSSARY.md#objective",
+      "not_to_confuse_with": ["project", "outcome"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
+      "id": "deliverable",
+      "term": "Deliverable",
+      "category": "unit_of_work",
+      "definition": "A committed, verifiable project result with acceptance criteria and an accepting party.",
+      "glossary_anchor": "deliverable",
+      "canonical_doc": "docs/GLOSSARY.md#deliverable",
+      "not_to_confuse_with": ["artifact", "outcome", "delivery"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
+      "id": "asset",
+      "term": "Asset",
+      "category": "scope",
+      "definition": "A durable, governed resource that can incorporate accepted project results.",
+      "glossary_anchor": "asset",
+      "canonical_doc": "docs/GLOSSARY.md#asset",
+      "not_to_confuse_with": ["artifact", "project"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
       "id": "outcome",
       "term": "Outcome",
       "category": "execution",

@@ -145,6 +145,13 @@ describe('scoped creation of missing structural tenant parents', () => {
     expect(organization.resource.kind).toBe('organization');
     const project = await executeSurfaceManagementMutation(auth, {
       operation: 'project.create',
+      plan: {
+        start_date: '2026-11-01',
+        end_date: '2026-11-30',
+        milestones: [],
+        budget: { currency: 'JPY', amount_minor: 100 },
+        resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+      },
       requestId: 'structural-project-create',
       organizationId: organization.organizationId,
       name: 'Fresh project',

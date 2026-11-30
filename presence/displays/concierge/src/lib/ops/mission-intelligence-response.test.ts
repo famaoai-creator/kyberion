@@ -42,59 +42,72 @@ describe('mission intelligence response boundary', () => {
   });
 
   it('accepts optional collection sections when they are record arrays', () => {
-    expect(
-      parseMissionIntelligenceResponse({
-        ...valid,
-        projectManagement: [
-          {
-            project: { project_id: 'project-1', name: 'Project' },
-            lineage: {
-              tracks: [],
-              tasks: [],
-              missions: [],
-              task_sessions: [],
-              pipelines: [],
-              role_explanations: {
-                project: 'Project role',
-                track: 'Track role',
-                mission: 'Mission role',
-                task: 'Task role',
-                task_session: 'Task session role',
-                pipeline: 'Pipeline role',
-              },
+    const waits = [{
+      item_id: 'dependent-work',
+      predecessor_item_id: 'preceding-change',
+      reason: 'convergence_reverted',
+    }];
+    const payload = {
+      ...valid,
+      projectManagement: [
+        {
+          project: { project_id: 'project-1', name: 'Project' },
+          dependency_waits: waits,
+          lineage: {
+            tracks: [],
+            tasks: [],
+            missions: [],
+            task_sessions: [],
+            pipelines: [],
+            role_explanations: {
+              project: 'Project role',
+              track: 'Track role',
+              mission: 'Mission role',
+              task: 'Task role',
+              task_session: 'Task session role',
+              pipeline: 'Pipeline role',
             },
           },
-        ],
-        gateReadiness: [
-          {
-            track_id: 'track-1',
-            ready_gate_count: 0,
-            total_gate_count: 0,
-            ready: true,
-          },
-        ],
-        memoryCandidates: [
-          {
-            candidate_id: 'candidate-1',
-            status: 'queued',
-            proposed_memory_kind: 'pattern',
-            sensitivity_tier: 'public',
-            source_ref: 'mission:mission-1',
-            evidence_refs: [],
-          },
-        ],
-        nextActions: [
-          {
-            action_id: 'action-1',
-            next_action_type: 'inspect_evidence',
-            reason: 'Inspect evidence',
-            risk: 'low',
-            approval_required: false,
-          },
-        ],
-        company: { tenantSlug: 'tenant-a' },
-      })
-    ).toBeDefined();
+        },
+      ],
+      gateReadiness: [
+        {
+          track_id: 'track-1',
+          ready_gate_count: 0,
+          total_gate_count: 0,
+          ready: true,
+        },
+      ],
+      memoryCandidates: [
+        {
+          candidate_id: 'candidate-1',
+          status: 'queued',
+          proposed_memory_kind: 'pattern',
+          sensitivity_tier: 'public',
+          source_ref: 'mission:mission-1',
+          evidence_refs: [],
+        },
+      ],
+      nextActions: [
+        {
+          action_id: 'action-1',
+          next_action_type: 'inspect_evidence',
+          reason: 'Inspect evidence',
+          risk: 'low',
+          approval_required: false,
+        },
+      ],
+      company: { tenantSlug: 'tenant-a' },
+    };
+    expect(parseMissionIntelligenceResponse(payload)?.projectManagement?.[0]?.dependency_waits)
+      .toEqual(waits);
+    expect(parseMissionIntelligenceResponse({
+      ...payload,
+      projectManagement: [{
+        ...payload.projectManagement[0],
+        dependency_waits: [{ ...waits[0], reason: 'unrecognized-reason' }],
+      }],
+    })).toBeUndefined();
   });
 
   it('rejects missing collections, invalid revision, and primitive entries', () => {

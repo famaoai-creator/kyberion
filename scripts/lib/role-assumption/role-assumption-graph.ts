@@ -1430,7 +1430,9 @@ export class Analyzer {
     if (
       enclosing &&
       ts.isFunctionDeclaration(enclosing) &&
-      this.spawnHelperDeclarations.has(enclosing)
+      (this.spawnHelperDeclarations.has(enclosing) ||
+        // Its public secure-io wrappers are already modeled with their actual env options.
+        (unit.file === 'libs/core/secure-io.ts' && enclosing.name?.text === 'runGovernedExecAsync'))
     ) {
       return;
     }

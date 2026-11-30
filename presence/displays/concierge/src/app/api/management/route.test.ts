@@ -33,6 +33,10 @@ vi.mock('@agent/core/surface/surface-management-mutations', () => ({
   },
 }));
 import { SurfaceManagementError } from '@agent/core/surface/surface-management-mutations';
+vi.mock('../../../lib/front-desk-fetch', () => ({
+  frontDeskFetch: (_url: string, init: RequestInit) => POST(request(JSON.parse(String(init.body)))),
+}));
+import { submitManagement } from '../../management/management-client';
 import { GET, POST } from './route';
 function request(body: unknown, origin = 'http://localhost') {
   return new NextRequest('http://localhost/api/management', {
@@ -106,6 +110,42 @@ describe('management HTTP boundary', () => {
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
+  it('forwards a bounded Project plan and returns work graph progress on the same request', async () => {
+    const project = {
+      operation: 'project.create' as const,
+      organizationId: 'org-a',
+      projectId: 'PRJ-DELIVERY',
+      version: 'a'.repeat(64),
+    };
+    mocks.execute
+      .mockResolvedValueOnce({ ...project, replayed: false, workRootPending: true })
+      .mockResolvedValueOnce({ ...project, replayed: true });
+    const plan = {
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 100 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    };
+    const command = {
+      ...body,
+      organizationId: project.organizationId,
+      operation: project.operation,
+      summary: 'Deliver work',
+      plan,
+      projectId: '',
+    };
+    const signal = new AbortController().signal;
+    expect(await submitManagement(command, signal)).toMatchObject({ workRootPending: true });
+    expect(await submitManagement(command, signal)).toMatchObject({
+      projectId: project.projectId,
+      workRootPending: false,
+    });
+    expect(mocks.execute.mock.calls).toHaveLength(2);
+    expect(mocks.execute.mock.calls[0]).toEqual(mocks.execute.mock.calls[1]);
+    expect(mocks.execute.mock.calls[0]?.[1]).toMatchObject({ plan, requestId: command.requestId });
+  });
+
   it('preserves stale/replay conflicts and never invokes mutation twice', async () => {
     mocks.execute.mockRejectedValue(new SurfaceManagementError('version_conflict', 409, 'Reload'));
     const response = await POST(request(body));

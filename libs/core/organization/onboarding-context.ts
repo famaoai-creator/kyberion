@@ -44,7 +44,7 @@ import {
   updateWorkItem,
   type WorkItem,
 } from '../workforce/work-coordination.js';
-import { loadProjectRecord } from '../project/project-registry.js';
+import { loadProjectRecord, type ProjectRecord } from '../project/project-registry.js';
 import { pathResolver } from '../path-resolver.js';
 import { compileSchema } from '../foundation/ajv.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -158,6 +158,7 @@ export interface ApplyOnboardingFirstWorkInput extends ResolveOnboardingFirstWor
     trackId?: string;
     trackName?: string;
     serviceBindings?: string[];
+    plan?: ProjectRecord['plan'];
   };
 }
 
@@ -963,6 +964,7 @@ export function applyOnboardingFirstWork(
         project_id: bootstrap.projectId,
         name: bootstrap.name,
         summary: bootstrap.summary,
+        plan: bootstrap.plan,
         tier: resolved.binding.tier,
         organization_id: resolved.binding.organization_id,
         tenant_slug: resolved.binding.tenant_slug,

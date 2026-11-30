@@ -654,7 +654,8 @@ pnpm onboarding:context first-work \
   --apply --accept
 ```
 
-`solution_project` の場合は Project bootstrap の情報も明示する。
+`solution_project` の場合は Project bootstrap の情報も明示する。Web の会社セットアップ
+では初回作業の確認前に Project の期間・予算・リソースを入力し、表示された計画を承認する。
 
 ```bash
 pnpm onboarding:context first-work \
@@ -664,7 +665,8 @@ pnpm onboarding:context first-work \
   --bootstrap-project \
   --project-id PRJ-<UPPER_SNAKE_OR_DASH_ID> \
   --project-name "<project-name>" \
-  --project-summary "<project-summary>"
+  --project-summary "<project-summary>" \
+  --project-plan '<ProjectPlan JSON>'
 ```
 
 mission に昇格する仕事は、作成と開始を分けて governed mission controller を使う。
@@ -799,7 +801,7 @@ pnpm organization status $O        # Objective: <目標> — 50% (kr-a 100%, kr-
 #    --objective-ids で目標を指す（後から pnpm project update PRJ-<ID> --objective-ids でも付けられる）
 pnpm project create --project-id PRJ-<ID> --name "<名前>" --summary "<何をするか>" \
   --tier confidential --organization-id <organization-id> --tenant-slug <tenant-slug> \
-  --objective-ids <obj-id>
+  --objective-ids <obj-id> --plan '<計画 JSON>'
 pnpm project scaffold PRJ-<ID>
 pnpm project update-status PRJ-<ID> --status active
 

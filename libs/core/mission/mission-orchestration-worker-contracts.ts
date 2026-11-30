@@ -88,6 +88,7 @@ export interface PlannedNextTask {
   };
   description?: string;
   deliverable?: string;
+  deliverable_id?: string;
   target_path?: string;
   dependencies?: string[];
   /** Explicit shared-resource claims; agent identity is intentionally not a claim. */
