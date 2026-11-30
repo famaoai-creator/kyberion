@@ -127,6 +127,7 @@ import { runCollectTaskProposals } from '../customer-decision/task-proposals.js'
 import { runTaskDecisions } from '../customer-decision/task-decisions.js';
 import { runBoltReview } from '../customer-decision/bolt-review.js';
 import { runRemind, runRemindersInstall } from '../customer-decision/reminders.js';
+import { runDecisionKnowledge } from '../customer-decision/decision-knowledge.js';
 import { runOverview } from '../customer-decision/overview.js';
 import { runLearning, runLearningInstall } from '../customer-decision/learning.js';
 import { runTemplate } from '../customer-decision/templates.js';
@@ -163,6 +164,7 @@ export async function runCustomerDecision(
     remind: () => runRemind(opts, flags, now),
     reminders: () => runRemindersInstall(opts, flags),
     overview: () => runOverview(opts, flags, now),
+    explain: () => runDecisionKnowledge(opts),
     learning: () =>
       flags.has('install') ? runLearningInstall(opts, flags) : runLearning(opts, flags, now),
     'task-decisions': () => runTaskDecisions(opts, io, now),
