@@ -265,7 +265,7 @@ export function loadFetchBoundaryAllowlist(rootDir = pathResolver.rootDir()): Al
   if (!safeExistsSync(abs) || !safeLstat(abs).isFile()) {
     throw new Error(`${ALLOWLIST_PATH} must be a regular file`);
   }
-  const doc = readSafeJsonFile(abs) as { entries?: AllowlistEntry[] };
+  const doc = readSafeJsonFile<{ entries?: AllowlistEntry[] }>(abs, ALLOWLIST_PATH);
   return doc.entries ?? [];
 }
 
