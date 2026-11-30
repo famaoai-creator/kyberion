@@ -1,6 +1,6 @@
 import { runWithRepair } from './pipeline-step-repair.js';
 export { runWithRepair } from './pipeline-step-repair.js';
-import { assertPipelineExecutionCurrent } from './pipeline-execution-part-bootstrap.js';
+import { assertPipelineExecutionCurrent, runWithPipelineAuthority } from './pipeline-execution-part-bootstrap.js';
 import {
   delegatedExecutionBindingHash,
   delegatedExecutionIdentity,
@@ -62,7 +62,7 @@ import {
 
 import { derivePipelineStatus, type PipelineAdfStep } from '@agent/core/pipeline/pipeline-contract';
 import { formatPipelineFailure } from './pipeline-result-reporting.js';
-import { runStepHooks } from '../refactor/step-hooks.js';
+import { runPipelineStepHooks } from '../refactor/step-hooks.js';
 
 import {
   registeredEnv,
@@ -73,7 +73,6 @@ import {
   summarizeReasoningPolicy,
   runPipelineReportPhase,
   PipelineSuspendedError,
-  loadActuatorDispatch,
   normalizePipelineOp,
   resolveFragmentPath,
   coercePositiveInt,
@@ -328,7 +327,7 @@ export async function runStepsInternal(
         const compiled = compileReportSchema(schemaRef);
         const verdict = isFixture
           ? resolveVars(params.verdict, ctx)
-          : await (async () => {
+          : await runWithPipelineAuthority(opts, async (signal) => {
               const { delegateStructured, backend } = await structuredReasoning();
               const { z } = await import('zod');
               return delegateStructured(
@@ -358,9 +357,9 @@ export async function runStepsInternal(
                       });
                     }
                   }),
-                { context: `pipeline:judge_route:${currentStep?.id || exportKey}`, maxRetries: 2 }
+                { context: `pipeline:judge_route:${currentStep?.id || exportKey}`, maxRetries: 2, signal }
               );
-            })();
+            });
         if (!isRecord(verdict) || !compiled.validate(verdict)) {
           throw new Error(
             `[JUDGE_ROUTE_VERDICT_INVALID] ${schemaRef}: ${isRecord(verdict) ? compiled.errors().join('; ') : 'verdict must be an object'}`
@@ -820,18 +819,21 @@ export async function runStepsInternal(
             const judge = selection.judge as Record<string, unknown>;
             const { delegateStructured, backend } = await structuredReasoning();
             const { z } = await import('zod');
-            const selected = await delegateStructured(
-              backend,
-              [
-                String(judge.prompt || 'Select the pool items that satisfy the current task.'),
-                `Pool:\n${JSON.stringify(pool)}`,
-                'Return zero-based selected_indices only; do not invent indices.',
-              ].join('\n\n'),
-              z.object({ selected_indices: z.array(z.number().int().nonnegative()) }).strict(),
-              {
-                context: `pipeline:parallel_foreach:selection:${currentStep?.id || rawOp}`,
-                maxRetries: 2,
-              }
+            const selected = await runWithPipelineAuthority(opts, (signal) =>
+              delegateStructured(
+                backend,
+                [
+                  String(judge.prompt || 'Select the pool items that satisfy the current task.'),
+                  `Pool:\n${JSON.stringify(pool)}`,
+                  'Return zero-based selected_indices only; do not invent indices.',
+                ].join('\n\n'),
+                z.object({ selected_indices: z.array(z.number().int().nonnegative()) }).strict(),
+                {
+                  context: `pipeline:parallel_foreach:selection:${currentStep?.id || rawOp}`,
+                  maxRetries: 2,
+                  signal,
+                }
+              )
             );
             const indices = selected.selected_indices;
             if (
@@ -920,13 +922,15 @@ export async function runStepsInternal(
           else {
             const { delegateStructured, backend } = await structuredReasoning();
             const { z } = await import('zod');
-            const plan = await delegateStructured(
-              backend,
-              String(
-                params.instruction || 'Decompose the current context into bounded parallel tasks.'
-              ) + `\nContext:\n${JSON.stringify(params.context || ctx)}`,
-              z.object({ tasks: z.array(z.record(z.string(), z.unknown())).min(1) }),
-              { context: `pipeline:team_lead:${currentStep?.id || rawOp}`, maxRetries: 2 }
+            const plan = await runWithPipelineAuthority(opts, (signal) =>
+              delegateStructured(
+                backend,
+                String(
+                  params.instruction || 'Decompose the current context into bounded parallel tasks.'
+                ) + `\nContext:\n${JSON.stringify(params.context || ctx)}`,
+                z.object({ tasks: z.array(z.record(z.string(), z.unknown())).min(1) }),
+                { context: `pipeline:team_lead:${currentStep?.id || rawOp}`, maxRetries: 2, signal }
+              )
             );
             tasks = plan.tasks;
           }
@@ -1234,13 +1238,7 @@ export async function runStepsInternal(
     }
 
     if (step.hooks?.before?.length) {
-      const decision = await runStepHooks(
-        step.hooks.before,
-        ctx,
-        'before',
-        loadActuatorDispatch,
-        () => assertPipelineExecutionCurrent(opts)
-      );
+      const decision = await runPipelineStepHooks(step.hooks.before, ctx, 'before', opts, stepPolicy);
       if (decision === 'abort') throw new Error('aborted by before hook');
       if (decision === 'skip') return skipAdfStep(ctx, 'skipped by before hook');
     }
@@ -1259,13 +1257,7 @@ export async function runStepsInternal(
     if (isSkip(outcome)) return outcome;
 
     if (step.hooks?.after?.length) {
-      const afterDecision = await runStepHooks(
-        step.hooks.after,
-        outcome as Record<string, unknown>,
-        'after',
-        loadActuatorDispatch,
-        () => assertPipelineExecutionCurrent(opts)
-      );
+      const afterDecision = await runPipelineStepHooks(step.hooks.after, outcome as Record<string, unknown>, 'after', opts, stepPolicy);
       if (afterDecision === 'abort') throw new Error('aborted by after hook');
     }
     return outcome;
@@ -1321,9 +1313,11 @@ export async function runStepsInternal(
         ...(step.role ? { step_role: step.role } : step.type ? { step_type: step.type } : {}),
         ...summarizeReasoningPolicy(stepPolicy),
       };
+      if (outcome.status !== 'failed') assertPipelineExecutionCurrent(opts);
       if (outcome.status === 'success' && step.report) {
         ctx = await runPipelineReportPhase(step, ctx, opts.trace);
         lastKnownCtx = ctx;
+        assertPipelineExecutionCurrent(opts);
       }
       const failureInfo =
         outcome.status === 'failed' && outcome.error
@@ -1377,6 +1371,7 @@ export async function runStepsInternal(
         );
         postToolHookOutcome = { resultPatch: {} };
       }
+      if (outcome.status !== 'failed') assertPipelineExecutionCurrent(opts);
       if (Object.keys(postToolHookOutcome.resultPatch).length > 0) {
         ctx = { ...ctx, ...postToolHookOutcome.resultPatch };
         lastKnownCtx = ctx;

@@ -1,3 +1,4 @@
+import { SurfaceManagementError } from '@agent/core/surface/surface-management-mutations';
 import { withCompanyFanoutInvalidation } from '../../../../lib/company-fanout-cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { nowIso } from '@agent/core/foundation';
@@ -43,7 +44,10 @@ import {
   listSurfaceOutboxMessages,
   summarizeMissionSeedAssessment,
 } from '../../../../lib/ops/intelligence-primitives';
-import { readProjectManagementForViewer } from './project-management-data';
+import {
+  filterIntelligenceProjectChildren, filterIntelligenceProjects, readProjectManagementForViewer,
+  readIntelligenceProjectAssets,
+} from './project-management-data';
 import { resolveCompany } from '@agent/core/company';
 import type { OsKnowledgeTier } from '@agent/core/cloudflare-os-control-plane';
 import { inferDeliverableTier } from '../../../../lib/ops/deliverable-inbox';
@@ -218,23 +222,23 @@ export async function GET(req: NextRequest) {
       },
       () => intelligenceData.collectWorkCoordinationSummary(tenantSlugs, tierAccess)
     );
-    const projects = listProjectRecords().filter(
+    const tierProjects = listProjectRecords().filter(
       (project) =>
         allowedTiers.has(project.tier) &&
         Boolean(project.tenant_slug) &&
         (tenantSlugs === 'all' || tenantSlugs.includes(project.tenant_slug as string))
     );
+    const projects = filterIntelligenceProjects(tierProjects, resolvedViewer.context).map((project) =>
+      intelligenceData.safeCollect('readIntelligenceProjectAssets', project, () =>
+        readIntelligenceProjectAssets(project)
+      )
+    );
     const projectManagement = intelligenceData.safeCollect('collectProjectManagement', [], () =>
-      readProjectManagementForViewer(projects)
+      readProjectManagementForViewer(projects, undefined, resolvedViewer.context)
     );
-    const projectIds = new Set(projects.map((project) => project.project_id));
-    const projectTracks = listProjectTrackRecords().filter(
-      (track) =>
-        projectIds.has(track.project_id) &&
-        (tenantSlugs === 'all' ||
-          Boolean(track.tenant_slug && tenantSlugs.includes(track.tenant_slug)))
+    const { projectTracks, missionSeeds } = filterIntelligenceProjectChildren(
+      projects, listProjectTrackRecords(), listMissionSeedRecords()
     );
-    const missionSeeds = listMissionSeedRecords().filter((seed) => projectIds.has(seed.project_id));
     const missionSeedAssessment = summarizeMissionSeedAssessment(missionSeeds);
     const requestedTenant = readChronosOptionalStringParam(req.nextUrl.searchParams.get('tenant'));
     const queueRows = listMemoryPromotionCandidates();
@@ -397,7 +401,7 @@ export async function GET(req: NextRequest) {
   } catch (err: any) {
     return viewerErrorResponse(
       err,
-      err instanceof ViewerContextError || err instanceof WorkspaceScopeError ? err.status : 500
+      err instanceof ViewerContextError || err instanceof WorkspaceScopeError || err instanceof SurfaceManagementError ? err.status : 500
     );
   }
 }
@@ -475,11 +479,11 @@ async function handlePost(req: NextRequest) {
         { status: 400 }
       );
     }
-    return await handler(body, resolvedViewer, action);
+    return await handler(body, resolvedViewer, action, req);
   } catch (err: any) {
     return viewerErrorResponse(
       err,
-      err instanceof ViewerContextError || err instanceof WorkspaceScopeError ? err.status : 500
+      err instanceof ViewerContextError || err instanceof WorkspaceScopeError || err instanceof SurfaceManagementError ? err.status : 500
     );
   }
 }

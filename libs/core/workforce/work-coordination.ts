@@ -1,10 +1,13 @@
+import { assertProjectWorkCapacity, assertProjectWorkCompletion } from './project-work-capacity.js';
+import { assertWorkDependencyTopology } from './work-graph.js';
+import { assertVerifiedWorkDependenciesReady } from './work-dependency-evidence.js';
 import {
   continueSuspendedPipelineWorkItem,
   type ResumeSuspendedPipelineWorkItemInput,
 } from './work-coordination-pipeline-continuation.js';
 import { executionAgentId } from '../governance/execution-agent-id.js';
 import { readWorkItemInventoryAtPath } from './work-coordination-inventory.js';
-import { finalizeWorkItemAttempt } from './work-item-attempt.js';
+import { countTrailingFailedReleases, finalizeWorkItemAttempt } from './work-item-attempt.js';
 import * as crypto from 'node:crypto';
 import { slugify } from '../foundation/text.js';
 import { nowIso } from '../foundation/time.js';
@@ -33,15 +36,23 @@ import { applyWorkItemFilters, sortItems } from './work-coordination-query.js';
 import { loadWorkBoardCatalogAtPath, workBoardCatalogAtPath } from './work-board-catalog.js';
 import * as parentStatus from './work-item-parent-status.js';
 import * as workLease from './work-item-lease.js';
+import { adviseWorkItemClaim, type WorkItemClaimLeaseAdvisory } from './work-item-lease.js';
+export { adviseWorkItemClaim, type WorkItemClaimLeaseAdvisory } from './work-item-lease.js';
 export { loadWorkBoardCatalogAtPath } from './work-board-catalog.js';
-export { issueBoardView } from './work-item-hierarchy.js';
-import { assertCreatedWorkItemParent, workItemHierarchyUpdate } from './work-item-hierarchy.js';
+export { isProjectPhaseWorkItem, issueBoardView } from './work-item-hierarchy.js';
+import {
+  assertCreatedWorkItemParent,
+  assertWorkItemIsClaimable,
+  attachProjectWorkRoot,
+  workItemHierarchyUpdate,
+} from './work-item-hierarchy.js';
 import { workItemScheduleUpdate } from './work-item-schedule.js';
 import {
   assertClaimPayloadReplayable,
   assertOriginalWorkItemIdentity,
   assertVersion,
   assertWorkItemTenantRegistered,
+  type WorkItemTenantRegistration,
   buildWorkItemCreation,
   canReplayWorkItemClaim,
   isTerminalStatus,
@@ -63,11 +74,11 @@ export { WorkCoordinationError } from './work-coordination-error.js';
 import type {
   AppendCoordinationEventInput,
   ClaimWorkItemInput,
-  ClaimWorkItemLeaseAdvisory,
   CoordinationEvent,
   CreateBoardInput,
   CreateWorkItemInput,
   HandoffWorkItemInput,
+  ImportExternalWorkItemInput,
   RecordMissionHandoffInput,
   ReleaseWorkItemInput,
   RenewWorkItemLeaseInput,
@@ -79,11 +90,7 @@ import type {
   WorkItem,
   WorkItemAttempt,
   WorkItemAttemptStatus,
-  WorkItemContext,
   WorkItemFilter,
-  WorkItemPriority,
-  WorkItemSource,
-  WorkItemStatus,
   WorkBoardType,
   WorkLease,
 } from './work-coordination-types.js';
@@ -130,6 +137,7 @@ import {
   currentLeaseRecords,
   currentWorkItem,
   currentWorkItems,
+  dependencyWorkItemLookup,
   ensureStore,
   eventsPath,
   itemsPath,
@@ -374,17 +382,20 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   });
 }
 
-/**
- * Atomically create or replay the original creation identity under the store fence.
- * A committed snapshot survives event/audit interruption without duplicate creation.
- */
-export function createWorkItemIfAbsent(input: CreateWorkItemInput & { itemId: string }): WorkItem {
+/** Create or replay the original WorkItem under the store fence without duplicating its snapshot. */
+export function createWorkItemIfAbsent(
+  input: CreateWorkItemInput & { itemId: string },
+  registration?: WorkItemTenantRegistration
+): WorkItem {
   return withCoordinationRoot(input.rootDir, () => {
-    assertWorkItemTenantRegistered(input, coordinationRootOverride || undefined);
+    const proof = assertWorkItemTenantRegistered(
+      input,
+      coordinationRootOverride || undefined,
+      registration
+    );
     return withCoordinationMutation(() => {
-      if (!input.itemId?.trim()) {
+      if (!input.itemId?.trim())
         throw new WorkCoordinationError('validation_error', 'itemId is required');
-      }
       const candidate = buildWorkItemCreation(input);
       const records = readJsonl<WorkItem>(itemsPath()).filter(
         (item) => item.item_id === input.itemId
@@ -392,12 +403,12 @@ export function createWorkItemIfAbsent(input: CreateWorkItemInput & { itemId: st
       if (records.length === 0) return createWorkItemInternal(input);
       assertOriginalWorkItemIdentity(records, candidate);
       return records[records.length - 1];
-    });
+    }, proof?.tenantSlug);
   });
 }
 
 function createWorkItemInternal(input: CreateWorkItemInput): WorkItem {
-  const item = buildWorkItemCreation(input);
+  const item = attachProjectWorkRoot(buildWorkItemCreation(input), currentWorkItem);
   if (currentWorkItem(item.item_id)) {
     throw new WorkCoordinationError(
       'idempotency_conflict',
@@ -406,6 +417,7 @@ function createWorkItemInternal(input: CreateWorkItemInput): WorkItem {
     );
   }
   assertCreatedWorkItemParent(item, currentWorkItem);
+  assertWorkDependencyTopology(item, dependencyWorkItemLookup());
   writeItemSnapshot(null, item);
   appendEvent({
     eventType: 'item_created',
@@ -512,6 +524,17 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
     items: currentWorkItems,
   });
   const nextStatus = input.status || current.status;
+  // Archiving never waits on predecessors; successors verify this item's own acceptance.
+  const advancesExecution =
+    nextStatus !== current.status &&
+    (nextStatus === 'in_progress' ||
+      nextStatus === 'done' ||
+      (nextStatus === 'review' && current.status === 'in_progress'));
+  const replacesDependencies = Boolean(input.dependsOn || input.projectId || input.context);
+  if (advancesExecution && !replacesDependencies)
+    assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
+  if (advancesExecution && nextStatus === 'done')
+    assertProjectWorkCompletion(current, currentWorkItems, currentLeaseRecords);
   const statusOrigin = parentStatus.nextStatusOrigin(parentStatusStore, current, input);
   const shouldClearLease =
     isTerminalStatus(nextStatus) || (input.endAttempt === true && nextStatus === 'blocked');
@@ -536,6 +559,18 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
         metadata: input.metadata,
       })
     : null;
+  const contextPatch = workItemContextUpdate(current, input.context, keepOrigins);
+  if (replacesDependencies) {
+    const candidate = {
+      ...current,
+      ...contextPatch,
+      project_id: input.projectId || current.project_id,
+      depends_on: input.dependsOn ?? current.depends_on,
+    };
+    assertWorkDependencyTopology(candidate, dependencyWorkItemLookup());
+    if (advancesExecution)
+      assertVerifiedWorkDependenciesReady(candidate, dependencyWorkItemLookup());
+  }
   const next = updateItemSnapshot(
     current,
     {
@@ -549,8 +584,9 @@ function updateWorkItemInternal(input: UpdateWorkItemInput, keepOrigins = false)
       ...(input.assigneeUserId !== undefined ? { assignee_user_id: input.assigneeUserId } : {}),
       ...(input.labels ? { labels: [...input.labels] } : {}),
       ...(input.dependencies ? { dependencies: [...input.dependencies] } : {}),
+      ...(input.dependsOn ? { depends_on: input.dependsOn } : {}),
       ...workItemScheduleUpdate(current, input),
-      ...workItemContextUpdate(current, input.context, keepOrigins),
+      ...contextPatch,
       ...parentPatch,
       ...(statusOrigin ? { status_origin: statusOrigin } : {}),
       ...(input.metadata ? { metadata: input.metadata } : {}),
@@ -724,47 +760,6 @@ function appendLeaseEvent(
   });
 }
 
-/**
- * W4: result of the advisory lease consult on the claim path. `suspended`
- * mirrors the lease manager's follower vocabulary: the claimant is a
- * registered contender parked under another holder's live lease. Advisory
- * only — the claim outcome itself is unchanged.
- */
-export interface WorkItemClaimLeaseAdvisory {
-  /** Always true when present — the consult happened because a manager was injected. */
-  consulted: true;
-  resource: string;
-  holder: string;
-  status: 'suspended' | 'clear';
-  suspended: boolean;
-  /** Live holder blocking this contender, per the consulted manager. */
-  blocking_holder?: string;
-}
-
-/**
- * Ask an injected lease manager (a `MissionLeaseManager`, or anything with
- * its `isSuspended`/`getHolder` surface) whether `holder` is a suspended
- * contender on `resource`. Pure read — never mutates the manager.
- */
-export function adviseWorkItemClaim(input: {
-  manager: ClaimWorkItemLeaseAdvisory['manager'];
-  resource: string;
-  holder: string;
-  now?: number;
-}): WorkItemClaimLeaseAdvisory {
-  const now = input.now ?? Date.now();
-  const suspended = input.manager.isSuspended(input.resource, input.holder, now);
-  const blocking = suspended ? input.manager.getHolder(input.resource, now) : undefined;
-  return {
-    consulted: true,
-    resource: input.resource,
-    holder: input.holder,
-    suspended,
-    status: suspended ? 'suspended' : 'clear',
-    ...(blocking ? { blocking_holder: blocking } : {}),
-  };
-}
-
 export function claimWorkItem(input: ClaimWorkItemInput): {
   item: WorkItem;
   lease: WorkLease;
@@ -775,6 +770,8 @@ export function claimWorkItem(input: ClaimWorkItemInput): {
 
 export type { ResumeSuspendedPipelineWorkItemInput } from './work-coordination-pipeline-continuation.js';
 const pipelineContinuationStore = {
+  assertDependenciesReady: (item: WorkItem) =>
+    assertVerifiedWorkDependenciesReady(item, dependencyWorkItemLookup()),
   withCoordinationMutation,
   currentWorkItem,
   activeLeaseForItem,
@@ -817,6 +814,8 @@ function claimWorkItemInternal(input: ClaimWorkItemInput): {
   if (!current) {
     throw new WorkCoordinationError('item_not_found', `item not found: ${input.itemId}`);
   }
+  assertWorkItemIsClaimable(current);
+  assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   assertVersion(current, input.expectedVersion);
   // W4: opt-in advisory consult — an injected lease manager answers whether
   // this claimant is a suspended contender on the resource. It never blocks:
@@ -861,7 +860,9 @@ function claimWorkItemInternal(input: ClaimWorkItemInput): {
     );
   }
 
-  const target = assertEffectClaimable(current, currentWorkItems());
+  const items = currentWorkItems();
+  assertProjectWorkCapacity(current, () => items, currentLeaseRecords);
+  const target = assertEffectClaimable(current, items);
 
   const now = nowIso();
   const terms = workLease.grantWorkItemLeaseTerms({
@@ -944,19 +945,6 @@ export function releaseWorkItem(input: ReleaseWorkItemInput): { item: WorkItem; 
   return withCoordinationMutation(() => releaseWorkItemInternal(input));
 }
 
-/** Trailing run of attempts that ended 'released' carrying a failed execution status. */
-function countTrailingFailedReleases(attempts: readonly WorkItemAttempt[]): number {
-  let count = 0;
-  for (let i = attempts.length - 1; i >= 0; i--) {
-    const attempt = attempts[i];
-    const executionStatus = (attempt.metadata as Record<string, unknown> | undefined)
-      ?.execution_status;
-    if (attempt.status === 'released' && executionStatus === 'failed') count++;
-    else break;
-  }
-  return count;
-}
-
 function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
   item: WorkItem;
   lease: WorkLease;
@@ -992,6 +980,11 @@ function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
     );
   }
 
+  const requestedStatus = input.nextStatus || 'ready';
+  if (requestedStatus === 'done')
+    assertProjectWorkCompletion(current, currentWorkItems, currentLeaseRecords);
+  if (requestedStatus === 'done' || requestedStatus === 'review')
+    assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
   const now = nowIso();
   const effectOwnership = prepareEffectSettlement(current, input, now);
   const released: WorkLease = {
@@ -1016,7 +1009,6 @@ function releaseWorkItemInternal(input: ReleaseWorkItemInput): {
   // with a failed execution status; past the error budget the item parks as
   // blocked instead of returning to ready.
   const trailingFailures = countTrailingFailedReleases(finalAttempt.attempts);
-  const requestedStatus = input.nextStatus || 'ready';
   const shouldPark = requestedStatus === 'ready' && trailingFailures >= DEFAULT_MAX_ERROR_ATTEMPTS;
 
   const next: WorkItem = writeItemSnapshot(current, {
@@ -1201,11 +1193,11 @@ function renewWorkItemLeaseInternal(input: RenewWorkItemLeaseInput): WorkLease {
     ...(input.actorPeerId ? { holder: input.actorPeerId } : {}),
     ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}),
   });
-  const renewed: WorkLease = {
-    ...current,
-    ...terms,
-    renewed_at: nowIso(),
-  };
+  const item = currentWorkItem(current.item_id);
+  workLease.assertWorkItemLeaseBinding(item, current);
+  assertVerifiedWorkDependenciesReady(item, dependencyWorkItemLookup());
+  assertProjectWorkCapacity(item, currentWorkItems, currentLeaseRecords);
+  const renewed: WorkLease = { ...current, ...terms, renewed_at: nowIso() };
   appendLeaseSnapshot(renewed);
   workLease.auditWorkItemLease('renew', renewed);
   return renewed;
@@ -1468,6 +1460,10 @@ function handoffWorkItemInternal(input: HandoffWorkItemInput): {
   // unclaimed (the inner claimWorkItem would reject only after the release).
   enforceNhiActorPolicy(input.toPeerId, 'work-coordination.handoffWorkItem');
   const current = currentWorkItem(input.itemId);
+  if (current) {
+    assertVerifiedWorkDependenciesReady(current, dependencyWorkItemLookup());
+    assertProjectWorkCapacity(current, currentWorkItems, currentLeaseRecords, input.toPeerId);
+  }
   const currentAttemptId = current?.attempts?.find(
     (attempt) => attempt.run_id === current.current_attempt_id
   )?.attempt_id;
@@ -1548,23 +1544,7 @@ function handoffWorkItemInternal(input: HandoffWorkItemInput): {
   return { item: claimed.item, fromLease: released.lease, toLease: claimed.lease };
 }
 
-export function importExternalWorkItem(input: {
-  source: WorkItemSource;
-  sourceRef: string;
-  title: string;
-  description: string;
-  status: WorkItemStatus;
-  priority?: WorkItemPriority;
-  projectId?: string;
-  assigneePeerId?: string;
-  assigneeUserId?: string;
-  labels?: string[];
-  dependencies?: string[];
-  context?: WorkItemContext;
-  /** D1: the Issue this imported step belongs to (kept when omitted on re-sync). */
-  parentItemId?: string;
-  metadata?: Record<string, unknown>;
-}): WorkItem {
+export function importExternalWorkItem(input: ImportExternalWorkItemInput): WorkItem {
   // Tenant registration gates creation only (as before): re-syncing an item
   // that already exists keeps working even if its tenant was later suspended.
   // Checked under the caller's authority, outside the store fence. A re-sync
@@ -1593,6 +1573,7 @@ export function importExternalWorkItem(input: {
         assigneeUserId: input.assigneeUserId,
         labels: input.labels || existing.labels,
         dependencies: input.dependencies || existing.dependencies,
+        dependsOn: input.dependsOn,
         context: input.context || existing.context,
         parentItemId: input.parentItemId,
         metadata: input.metadata || existing.metadata,
@@ -1610,6 +1591,7 @@ export function importExternalWorkItem(input: {
       assigneeUserId: input.assigneeUserId,
       labels: input.labels,
       dependencies: input.dependencies,
+      dependsOn: input.dependsOn,
       context: input.context,
       parentItemId: input.parentItemId,
       metadata: input.metadata,
@@ -1661,7 +1643,5 @@ export function listActiveWorkLeases(): WorkLease[] {
 }
 
 export function ensureDefaultWorkCoordinationCatalog(): void {
-  withExecutionContext('infrastructure_sentinel', () => {
-    ensureStore();
-  });
+  withExecutionContext('infrastructure_sentinel', () => ensureStore());
 }

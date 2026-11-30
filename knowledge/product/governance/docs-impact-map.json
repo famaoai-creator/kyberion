@@ -184,6 +184,11 @@
       "note": "the concierge service catalog emits per-service setup guidance; the connections docs describe the same onboarding flow"
     },
     {
+      "change": "scripts/onboarding/**/*.ts",
+      "docs": ["knowledge/product/governance/onboarding-flow.md"],
+      "note": "onboarding CLI flags/flows are documented in the onboarding flow guide"
+    },
+    {
       "change": "libs/core/**/*.ts",
       "docs": ["docs/COMPONENT_MAP.md"],
       "note": "module additions/moves can shift the layer map"
@@ -242,6 +247,11 @@
       "change": "scripts/lib/schedule-registry-sync.ts",
       "docs": ["knowledge/product/governance/tenant-bound-runtime-probing.md"],
       "note": "the schedule registry sync decides which pipeline scopes chronos picks up; the runtime-probing doc describes the pickup and isolation contract"
+    },
+    {
+      "change": "scripts/lib/ci/ci-failure-triage.ts",
+      "docs": ["knowledge/product/governance/operations-hygiene-runbook.md"],
+      "note": "the triage classifier's failure classes and evidence shape are described by runbook section 1 (CI failure triage)"
     },
     {
       "change": "libs/core/provider/provider-managed-install*.ts",

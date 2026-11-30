@@ -1,3 +1,4 @@
+import { compileContinuousMissionDependencies } from './continuous-work-dependencies.js';
 /** Governed continuous managed work owner. */
 import * as path from 'node:path';
 import { restoreDotWorkItemBody } from '../dot/dot-work-item.js';
@@ -25,6 +26,8 @@ import {
 import {
   CONTINUOUS_MANAGED_WORK_PIPELINE,
   parseContinuousWorkPlan,
+  continuousWorkPlanHoldReason,
+  READ_LEGACY_CONTINUOUS_WORK_PLAN,
   isProjectWorkPlan,
 } from './continuous-work-plan.js';
 import {
@@ -185,7 +188,8 @@ export async function runContinuousWorkOwner(
         try {
           (deps.authorizeItem ?? authorizeItem)(charter, item, rootDir);
           const plan = parseContinuousWorkPlan(
-            restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work
+            restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work,
+            READ_LEGACY_CONTINUOUS_WORK_PLAN
           );
           const actionRef = item.metadata?.action_ref;
           if (
@@ -199,6 +203,7 @@ export async function runContinuousWorkOwner(
             throw new Error('Managed owner project context mismatch');
           const checkpoint = continuousWorkCheckpoint(charter, actionRef, plan, rootDir);
           const { ids, identity } = checkpoint;
+          const hasDependencies = plan.missions.some((mission) => mission.depends_on?.length);
           const stored = read(checkpoint.statePath);
           const checkpointState: OwnerState =
             stored === undefined
@@ -221,6 +226,8 @@ export async function runContinuousWorkOwner(
                   step: 0,
                 }
               : validateState(stored, identity, ids);
+          const holdReason = checkpointState.completed ? undefined : continuousWorkPlanHoldReason(plan);
+          if (holdReason) throw new Error(holdReason);
           if (
             !checkpointState.project_created &&
             !checkpointState.intent &&
@@ -303,6 +310,7 @@ export async function runContinuousWorkOwner(
               missions: state.missions,
             };
           }
+          const dependencies = compileContinuousMissionDependencies(plan, ids.mission_ids);
           const abort = new AbortController();
           const assertCurrent = (): void =>
             withExecutionContext(
@@ -401,7 +409,10 @@ export async function runContinuousWorkOwner(
                   ...m,
                   mission_id: current.mission_id,
                   project_id: ids.project_id,
-                  prerequisites: (m.depends_on ?? []).map((key) => ids.mission_ids[key]!),
+                  prerequisites: dependencies.get(m.key)!.map((edge) => edge.mission_id),
+                  ...(hasDependencies
+                    ? { work_dependencies: dependencies.get(m.key)!.map((edge) => edge.work_dependency) }
+                    : {}),
                   scope,
                   operation_key: `${actionRef}:mission:${m.key}`,
                   signal: abort.signal,
@@ -416,8 +427,38 @@ export async function runContinuousWorkOwner(
           for (const m of plan.missions) {
             const current = state.missions[m.key]!;
             if (current.status === 'completed' || current.status === 'failed') continue;
-            if ((m.depends_on ?? []).some((key) => state!.missions[key]!.status !== 'completed'))
+            if (
+              dependencies.get(m.key)!.some(
+                (edge) => state!.missions[edge.key]!.status !== 'completed'
+              )
+            )
               continue;
+            let publicationWait: string | undefined;
+            for (const edge of dependencies.get(m.key)!) {
+              if (edge.work_dependency.condition !== 'accepted_and_converged' || !ports.observePredecessorRevert)
+                continue;
+              assertCurrent();
+              try {
+                const reverted = await ports.observePredecessorRevert({
+                  mission_id: edge.mission_id,
+                  predecessor_item_id: edge.work_dependency.predecessor_item_id,
+                  project_id: ids.project_id,
+                  scope,
+                  assertCurrent,
+                });
+                if (reverted) publicationWait = 'The preceding change was reverted on main.';
+              } catch {
+                publicationWait = 'Waiting for verified publication history for the preceding change.';
+              }
+              assertCurrent();
+              if (publicationWait) break;
+            }
+            if (publicationWait) {
+              current.status = 'running';
+              current.reason = publicationWait;
+              write(statePath, state);
+              continue;
+            }
             const result = await effect(`advance-mission:${m.key}:${state.step}`, () =>
               ports.advanceMission({
                 assertCurrent,
@@ -437,6 +478,7 @@ export async function runContinuousWorkOwner(
               !Array.isArray(result.evidence_refs)
             )
               throw new Error('Invalid mission progress result');
+            if (result.reason === undefined) delete current.reason;
             Object.assign(current, result);
             write(statePath, state);
           }

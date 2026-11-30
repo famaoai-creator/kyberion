@@ -62,6 +62,8 @@ export interface MissionBrief {
   flow?: MissionBriefFlowStep[];
   roles?: MissionBriefRole[];
   deliverables?: string[];
+  /** Stable references to scope commitments on the linked Project. */
+  deliverableIds?: string[];
   risks?: MissionBriefRisk[];
   openItems?: string[];
   gate?: {
@@ -79,7 +81,7 @@ export interface MissionBrief {
   source?: { kind: string; ref: string; tenantSlug?: string };
   /** Opt-in requirements-management controls (strict framing, L1/L2/L3 routing, assumptions). */
   requirementsGovernance?: MissionBriefRequirementsGovernance;
-  /** Optional Software Factory 1-shot delivery delegation bound to the brief hash. */
+  /** @deprecated Use a Project delivery Grant and the project's Deliverable commitments for new Factory work. */
   factoryDelivery?: MissionBriefFactoryDelivery;
 }
 
@@ -167,7 +169,7 @@ export function validateStrictMissionBriefFraming(
     missing.push('scope.out');
     reasons.push('scope.out must declare at least one explicit non-goal / out-of-scope boundary.');
   }
-  if (nonEmptyStrings(brief.deliverables).length === 0) {
+  if (!brief.deliverableIds?.length && nonEmptyStrings(brief.deliverables).length === 0) {
     missing.push('deliverables');
     reasons.push('deliverables must declare at least one expected output.');
   }

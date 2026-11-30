@@ -198,6 +198,7 @@ export function assertMissionIdArgument(
     'dispatch-tickets',
     'dispatch-workitems',
     'reconcile-work',
+    'reconcile-revert',
     'supersede-task',
     'review-reenter',
     'review-worker-output',
@@ -224,6 +225,7 @@ export function assertMissionIdArgument(
     'dispatch-tickets',
     'dispatch-workitems',
     'reconcile-work',
+    'reconcile-revert',
     'supersede-task',
     'review-reenter',
     'review-worker-output',
@@ -578,6 +580,7 @@ export async function runMissionControllerAction(
             createInput?.organizationId,
             {
               ephemeral: hasCliFlag(context.argv, '--ephemeral'),
+              ...(createInput?.requiresFactoryProjectDelivery ? { requiresFactoryProjectDelivery: true } : {}),
               intentGoal: await resolveIntentGoalHandoffPath(context, arg1),
             }
           );
@@ -1043,6 +1046,47 @@ export async function runMissionControllerAction(
         );
         if (json) context.print?.(result);
         return;
+      },
+      'reconcile-revert': async () => {
+        const itemId = getValue('--work-item-id', context.argv);
+        const revertCommit = getValue('--revert-commit', context.argv);
+        const discover = hasCliFlag(context.argv, '--discover');
+        if (!itemId || discover === Boolean(revertCommit) || !hasCliFlag(context.argv, '--apply') || hasDryRun)
+          throw new Error('reconcile-revert requires --work-item-id, --apply and one of --revert-commit or --discover.');
+        const { loadMissionStateIncludingArchive } = await import('@agent/core/mission/mission-state');
+        const { getWorkItem } = await import('@agent/core/workforce/work-coordination');
+        const { pathResolver } = await import('@agent/core/path-resolver');
+        const tenantSlug = getValue('--tenant-slug', context.argv);
+        const mission = loadMissionStateIncludingArchive(arg1!, { tenantSlug });
+        const item = getWorkItem(itemId);
+        if (!mission || !item || (tenantSlug && mission.tenant_slug !== tenantSlug))
+          throw new Error('Published revert requires a visible Mission and implementation WorkItem.');
+        const { discoverPublishedDevelopmentRevert, reconcilePublishedDevelopmentRevert } =
+          await import('@agent/core/mission/mission-development-revert');
+        const publication = { mission, item, cwd: pathResolver.rootDir() };
+        const proof = revertCommit
+          ? await reconcilePublishedDevelopmentRevert({ ...publication, revertCommit })
+          : await discoverPublishedDevelopmentRevert(publication);
+        if (!proof) {
+          context.print?.(JSON.stringify({ reconciled: false }, null, 2));
+          return;
+        }
+        auditChain.recordDurable({
+          agentId: executionAgentId('mission_controller'),
+          action: 'mission.convergence_revert_reconciled',
+          operation: `reconcile-revert:${mission.mission_id}`,
+          result: 'completed',
+          scope: {
+            scope_kind: 'mission',
+            tier: mission.tier,
+            tenant_slug: mission.tenant_slug,
+            organization_id: mission.organization_id,
+            project_id: mission.relationships?.project?.project_id,
+            mission_id: mission.mission_id,
+          },
+          metadata: { work_item_id: item.item_id, ...proof },
+        });
+        context.print?.(JSON.stringify(proof, null, 2));
       },
       'reconcile-work': async () => {
         if (hasCliFlag(context.argv, '--generate')) {

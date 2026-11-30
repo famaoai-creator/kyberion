@@ -1,7 +1,12 @@
+import { acceptedProjectDeliverableIds } from '../task/deliverable-inbox.js';
+import { assertPhaseGateProfile } from './phase-gate-profile.js';
+import { buildTrackGateReadinessSummary } from '../mission/sdlc-gate-readiness.js';
+import { loadArtifactRecord } from '../workforce/artifact-record.js';
+import { listArtifactOwnershipRecordsByQuery } from '../workforce/artifact-registry.js';
 import { executionAgentId } from '../governance/execution-agent-id.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { safeUnlinkSync } from '../secure-io.js';
-import { loadProjectRecord, saveProjectRecord } from './project-registry.js';
+import { loadProjectRecord, saveProjectRecord, type ProjectRecord } from './project-registry.js';
 import {
   listProjectOperationalStates,
   listProjectOperationalStatePaths,
@@ -41,6 +46,7 @@ export interface ManagedProjectTrackCreateInput {
   change_scope?: string;
   gate_profile_id?: string;
   required_artifacts?: string[];
+  required_deliverable_ids?: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -52,6 +58,53 @@ function normalizeId(value: string, label: string): string {
 
 function sortedUnique(values: string[] | undefined): string[] {
   return [...new Set((values || []).map((value) => String(value).trim()).filter(Boolean))].sort();
+}
+
+function assertTrackDeliverables(
+  project: ProjectRecord,
+  ids: readonly string[],
+  requiredForPhase?: string
+): void {
+  if (!ids.length) return;
+  const defined = new Set(project.deliverables?.map((entry) => entry.deliverable_id));
+  const unknown = ids.filter((id) => !defined.has(id));
+  if (unknown.length) throw new Error(`Unknown project deliverables: ${unknown.join(', ')}`);
+  if (!requiredForPhase) return;
+  const accepted = acceptedProjectDeliverableIds({
+    tier: project.tier,
+    tenant_slug: project.tenant_slug,
+    organization_id: project.organization_id,
+    project_id: project.project_id,
+  }, requiredForPhase);
+  const missing = ids.filter((id) => !accepted.has(id));
+  if (missing.length) {
+    throw new Error(`Track requires accepted deliverables: ${missing.join(', ')}`);
+  }
+}
+
+function assertPhaseReadyForCompletion(track: ProjectTrackRecord, project: ProjectRecord): void {
+  assertPhaseGateProfile(track);
+  const artifacts = listArtifactOwnershipRecordsByQuery({
+    projectId: project.project_id,
+    tenantSlug: project.tenant_slug,
+    organizationId: project.organization_id,
+    includeTmp: false,
+  }).flatMap((owner) => {
+    if (owner.tenant_slug !== project.tenant_slug || owner.organization_id !== project.organization_id)
+      return [];
+    try {
+      const artifact = loadArtifactRecord(owner.artifact_id);
+      return artifact?.artifact_id === owner.artifact_id && artifact.track_id === track.track_id
+        ? [artifact]
+        : [];
+    } catch {
+      // An unreadable record supplies no evidence. The gate still requires its evidence.
+      return [];
+    }
+  });
+  const readiness = buildTrackGateReadinessSummary({ track, artifacts });
+  if (!readiness.ready)
+    throw new Error(`Phase gate ${readiness.current_gate_id ?? 'completion'} is waiting for evidence.`);
 }
 
 /** Track writes receive owner reconciliation without importing the management facade. */
@@ -94,8 +147,18 @@ export function createProjectTrackMutations(dependencies: {
       ...(input.change_scope ? { change_scope: input.change_scope } : {}),
       ...(input.gate_profile_id ? { gate_profile_id: input.gate_profile_id } : {}),
       ...(input.required_artifacts ? { required_artifacts: [...input.required_artifacts] } : {}),
+      ...(input.required_deliverable_ids
+        ? { required_deliverable_ids: sortedUnique(input.required_deliverable_ids) }
+        : {}),
       ...(input.metadata ? { metadata: { ...input.metadata } } : {}),
     };
+    assertTrackDeliverables(
+      project,
+      record.required_deliverable_ids ?? [],
+      record.status === 'completed' ? record.track_id : undefined
+    );
+    if (record.status === 'completed' && (project.plan || record.required_deliverable_ids?.length))
+      assertPhaseReadyForCompletion(record, project);
     const currentDefaultTrack = project.default_track_id
       ? loadProjectTrackRecord(project.default_track_id)
       : null;
@@ -163,6 +226,7 @@ export function createProjectTrackMutations(dependencies: {
         | 'change_scope'
         | 'gate_profile_id'
         | 'required_artifacts'
+        | 'required_deliverable_ids'
         | 'metadata'
       >
     >
@@ -224,9 +288,38 @@ export function createProjectTrackMutations(dependencies: {
       ...(patch.required_artifacts
         ? { required_artifacts: sortedUnique(patch.required_artifacts) }
         : {}),
+      ...(patch.required_deliverable_ids
+        ? { required_deliverable_ids: sortedUnique(patch.required_deliverable_ids) }
+        : {}),
       ...(patch.tenant_slug ? { tenant_slug: patch.tenant_slug } : {}),
     };
     assertManagedProjectTrackScope(project, next);
+    const required = next.required_deliverable_ids ?? [];
+    const completionRequirements =
+      next.status === 'completed'
+        ? sortedUnique([...(current.required_deliverable_ids ?? []), ...required])
+        : required;
+    assertTrackDeliverables(
+      project, completionRequirements, next.status === 'completed' ? next.track_id : undefined
+    );
+    if (next.status === 'completed' && (project.plan || completionRequirements.length)) {
+      const completion = {
+        ...next,
+        required_artifacts: sortedUnique([...(current.required_artifacts ?? []), ...(next.required_artifacts ?? [])]),
+        required_deliverable_ids: completionRequirements,
+      };
+      assertPhaseReadyForCompletion(completion, project);
+      if (
+        next.gate_profile_id !== current.gate_profile_id ||
+        next.lifecycle_model !== current.lifecycle_model
+      ) {
+        assertPhaseReadyForCompletion({
+          ...completion,
+          gate_profile_id: current.gate_profile_id,
+          lifecycle_model: current.lifecycle_model,
+        }, project);
+      }
+    }
     const stateQuery = {
       projectId: current.project_id,
       tier: project.tier,

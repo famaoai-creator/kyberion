@@ -3,7 +3,10 @@ name: Main Failure Triage
 # When CI or Cross-OS Smoke goes red on main, classify the failed jobs' logs
 # (scripts/ci_failure_triage.ts) and open or update ONE issue per failing
 # signature, labelled `ci-main-red`, so an agent can pick it up and ship a fix
-# PR. Who acts on what: operations-hygiene runbook §1 "CI failure triage".
+# PR. When the same workflow goes green again, close the issues it opened —
+# signatures are failure-derived, so a green run means every open signature
+# for that workflow is resolved (a recurrence opens a fresh issue). Who acts
+# on what: operations-hygiene runbook §1 "CI failure triage".
 #
 # workflow_run runs the default-branch copy of this file and of the triage
 # script, never code from the failed run, and nothing from the run's event
@@ -94,3 +97,37 @@ jobs:
               echo "opened issue for $sig"
             fi
           done
+
+  close-resolved:
+    # A green run means every signature this workflow opened is resolved —
+    # signatures are failure-derived, so close its open issues. Filter by the
+    # workflow name recorded in the issue body so CI green cannot close
+    # Cross-OS Smoke issues (or vice versa).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Close open triage issues owned by this workflow
+        shell: bash
+        run: |
+          gh issue list --repo "$GITHUB_REPOSITORY" --label ci-main-red --state open --limit 200 --json number,body \
+            | jq -r --arg wf "$WORKFLOW_NAME" \
+              '.[] | select(.body | contains("**" + $wf + "** failed")) | .number' \
+            > "$RUNNER_TEMP/close.txt"
+          while read -r number; do
+            [ -n "$number" ] || continue
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" \
+              --body "Green again: **$WORKFLOW_NAME** passed on \`main\` at \`$RUN_SHA\` — $RUN_URL. Closing; a recurrence opens a fresh issue under the same signature."
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" --reason completed
+            echo "closed #$number"
+          done < "$RUNNER_TEMP/close.txt"

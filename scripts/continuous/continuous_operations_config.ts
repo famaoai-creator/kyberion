@@ -1,3 +1,4 @@
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from '@agent/core/organization/continuous-operations-policy';
 import * as path from 'node:path';
 import { safeReadFileSnapshot, safeRealpath } from '@agent/core/secure-io';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
@@ -38,5 +39,5 @@ export function loadContinuousOperationsConfig(
         safeReadFileSnapshot(actual, 1_048_576).toString('utf8'),
         'continuous operations config'
       );
-  return parseContinuousOperationsConfig(raw);
+  return parseContinuousOperationsConfig(raw, READ_LEGACY_CONTINUOUS_WORK_PLAN);
 }

@@ -386,6 +386,31 @@ describe('continuous owner development stage', () => {
     expect(model).toHaveBeenCalledOnce();
     expect(publish).not.toHaveBeenCalled();
   });
+  it('stops a running dispatch when the owner authority becomes invalid', async () => {
+    preparePrerequisiteWait();
+    run(() => coordination.updateWorkItem({ itemId: 'planning', status: 'ready', metadata: {} }));
+    const revoked = new Error('Project delivery authority revoked during dispatch');
+    let dispatchStarted = false;
+    model.mockImplementation(async (_mission, options: { signal: AbortSignal }) => {
+      dispatchStarted = true;
+      await new Promise<void>((resolve) => {
+        options.signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      expect(options.signal.reason).toBe(revoked);
+      return { mission_id: missionId, records: [] };
+    });
+    const result = await run(() => core.advanceMissionDevelopment({
+      missionId,
+      development: spec,
+      assertCurrent: () => {
+        if (dispatchStarted) throw revoked;
+      },
+    }, deps));
+    expect(result).toMatchObject({ status: 'blocked', reason: revoked.message });
+    expect(model).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it.each(['mission_id', 'tenant_slug', 'organization_id', 'project_id', 'task_id'] as const)(
     'does not report a prerequisite wait from another %s',
     async (key) => {
@@ -422,6 +447,36 @@ describe('continuous owner development stage', () => {
     expect(publish).not.toHaveBeenCalled();
     expect(run(() => coordination.getWorkItem('implementation'))?.status).toBe('ready');
   });
+  it('keeps refuted implementation out of ready state if authority expires during repair', async () => {
+    run(() => coordination.updateWorkItem({
+      itemId: 'implementation',
+      status: 'review',
+      metadata: { last_independent_reviewer_status: 'refuted' },
+    }));
+    let revoked = false;
+    const result = await run(() => core.advanceMissionDevelopment({
+      missionId,
+      development: spec,
+      assertCurrent: () => {
+        if (revoked) throw new Error('repair authority revoked');
+      },
+    }, {
+      ...deps,
+      artifact(file, payload) {
+        io.safeMkdir(path.dirname(file), { recursive: true });
+        io.safeWriteFile(file, JSON.stringify(payload));
+        revoked = true;
+      },
+    }));
+    expect(result).toMatchObject({ status: 'blocked', reason: 'repair authority revoked' });
+    expect(run(() => coordination.getWorkItem('implementation'))?.status).toBe('review');
+    expect(run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development)
+      .toBeUndefined();
+    expect((await tick()).reason).toContain('Repair queued');
+    expect(run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development)
+      .toMatchObject({ repairs: 1 });
+  });
+
   it('waits for pending implementation acceptance without publishing or consuming repairs', async () => {
     run(() => coordination.updateWorkItem({ itemId: 'implementation', status: 'review' }));
     expect((await tick()).reason).toContain('Waiting for canonical implementation acceptance');
@@ -882,6 +937,65 @@ describe('continuous owner development stage', () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen[0]).toEqual(expect.objectContaining({ branch: 'agent/factory-docs-01' }));
   });
+  it('blocks Project delivery before workspace or publication without a registered Project', async () => {
+    const workspace = vi.fn();
+    const result = await run(() =>
+      core.advanceMissionDevelopment(
+        {
+          missionId,
+          development: {
+            ...spec,
+            project_delivery: {
+              grant_id: 'GRT-FIXTURE',
+              budget_reservation_minor: 100,
+              deliverable_ids: ['release'],
+              merge_mode: 'veto_window',
+            },
+          },
+          assertCurrent: () => {},
+        },
+        { ...deps, workspace }
+      )
+    );
+    expect(result.status).toBe('blocked');
+    expect(result.reason).toMatch(/registered Project and execution principal/);
+    expect(workspace).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Project Grant envelope without an approved budget descriptor', async () => {
+    const { createFactoryDeliveryEnvelope } =
+      await import('../governance/factory-delivery-envelope.js');
+    const factory_envelope = createFactoryDeliveryEnvelope({
+      mission_id: missionId,
+      tenant_slug: 'acme',
+      authority_kind: 'project_grant',
+      project_grant: {
+        grant_id: 'GRT-FIXTURE',
+        principal_id: 'agent:factory',
+        organization_id: 'ORG-FIXTURE',
+        project_id: 'PRJ-FIXTURE',
+      },
+      development_branch: spec.branch,
+      scope_in: spec.source_edit_paths,
+      allowed_paths: spec.source_edit_paths,
+      merge_mode: 'veto_window',
+    });
+    const workspace = vi.fn();
+    const result = await run(() =>
+      core.advanceMissionDevelopment(
+        { missionId, development: { ...spec, factory_envelope }, assertCurrent: () => {} },
+        { ...deps, workspace }
+      )
+    );
+    expect(result).toMatchObject({
+      status: 'blocked',
+      reason: expect.stringContaining('approved Project delivery budget descriptor'),
+    });
+    expect(workspace).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('enforces attached factory delivery envelopes before dispatching workspace mutations', async () => {
     const { createFactoryDeliveryEnvelope } =
       await import('../governance/factory-delivery-envelope.js');

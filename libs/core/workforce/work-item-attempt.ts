@@ -40,3 +40,16 @@ export function finalizeWorkItemAttempt(
   attempts[index] = attempt;
   return { attempts, currentAttemptId: undefined, attempt };
 }
+
+/** Trailing run of attempts that ended 'released' carrying a failed execution status. */
+export function countTrailingFailedReleases(attempts: readonly WorkItemAttempt[]): number {
+  let count = 0;
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    const attempt = attempts[i];
+    const executionStatus = (attempt.metadata as Record<string, unknown> | undefined)
+      ?.execution_status;
+    if (attempt.status === 'released' && executionStatus === 'failed') count++;
+    else break;
+  }
+  return count;
+}

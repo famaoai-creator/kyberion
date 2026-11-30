@@ -109,6 +109,46 @@ describe('durable task pipeline tool', () => {
     );
     expect(execute).toHaveBeenCalledTimes(1);
   });
+  it('retains a late run identity when dependency evidence is revoked before settlement', async () => {
+    let revoked = false;
+    const execute = vi.fn<TaskPipelineExecutor>(async () => {
+      revoked = true;
+      return { status: 'succeeded', results: [], runId: 'run-late' };
+    });
+    const h = harness(execute);
+    h.options.assertCurrent = () => {
+      if (revoked) throw new Error('dependency evidence revoked');
+    };
+    const tool = createTaskPipelineTool(binding, [pipelineRef], h.options);
+    await expect(tool.execute({ pipeline_ref: pipelineRef }, binding))
+      .rejects.toThrow('dependency evidence revoked');
+    expect([...h.states.values()][0]).toMatchObject({ status: 'uncertain', run_id: 'run-late' });
+    revoked = false;
+    await expect(tool.execute({ pipeline_ref: pipelineRef }, binding))
+      .rejects.toThrow('TASK_PIPELINE_EFFECT_UNCERTAIN');
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it('passes cancellation to the executor and quarantines its late outcome', async () => {
+    const controller = new AbortController();
+    const execute = vi.fn<TaskPipelineExecutor>(async (request) => {
+      expect(request.signal).toBe(controller.signal);
+      controller.abort(new Error('Task cancelled during pipeline'));
+      return { status: 'succeeded', results: [], runId: 'run-cancelled' };
+    });
+    const h = harness(execute);
+    const tool = createTaskPipelineTool(binding, [pipelineRef], h.options);
+    await expect(tool.execute({ pipeline_ref: pipelineRef }, binding, controller.signal))
+      .rejects.toThrow('Task cancelled during pipeline');
+    expect([...h.states.values()][0]).toMatchObject({
+      status: 'uncertain',
+      run_id: 'run-cancelled',
+    });
+    await expect(tool.execute({ pipeline_ref: pipelineRef }, binding))
+      .rejects.toThrow('TASK_PIPELINE_EFFECT_UNCERTAIN');
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it('rejects scope, output, or source changes before resuming or trusting a cached receipt', async () => {
     const execute = vi.fn<TaskPipelineExecutor>(async () => ({
       status: 'succeeded',

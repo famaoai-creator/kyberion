@@ -1,3 +1,4 @@
+import { reconcileProjectWorkRoot } from '../project/project-work-root.js';
 import { acquireLock } from '../foundation/lock-utils.js';
 import * as io from '../secure-io.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +27,10 @@ import {
 } from './surface-management-mutations.js';
 import { auditChain } from '../governance/audit-chain.js';
 
+vi.mock('../project/project-work-root.js', () => ({
+  reconcileProjectWorkRoot: vi.fn(),
+  reconcileProjectWorkHierarchy: vi.fn(),
+}));
 vi.mock('../governance/audit-chain.js', () => ({
   auditChain: { record: vi.fn(), recordDurable: vi.fn() },
 }));
@@ -70,6 +75,13 @@ async function createOrg(requestId = 'org-create-001') {
 async function createProject(organizationId: string, requestId = 'project-create-001') {
   return execute({
     operation: 'project.create',
+    plan: {
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 100 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    },
     requestId,
     organizationId,
     name: 'Delivery',
@@ -348,6 +360,18 @@ describe('bounded surface management service', () => {
     });
     expect(json.readJson<Record<string, unknown>>(file)).not.toHaveProperty('active_mission_ids');
   });
+  it('retries a pending WorkItem root without reapplying the committed Project', async () => {
+    const org = await createOrg();
+    const projection = vi.mocked(reconcileProjectWorkRoot);
+    projection.mockImplementationOnce(() => { throw new Error('Work store unavailable'); });
+    const first = await createProject(org.organizationId);
+    expect(first.workRootPending).toBe(true);
+    const retry = await createProject(org.organizationId);
+    expect(retry).toMatchObject({ replayed: true, version: first.version, projectId: first.projectId });
+    expect(retry.workRootPending).toBeUndefined();
+    expect(projection).toHaveBeenCalledTimes(2);
+  });
+
   it('retains commitment after completion-audit failure and retries only the audit', async () => {
     vi.mocked(auditChain.record).mockImplementation((entry) => {
       if (entry.action === 'surface.management.completed') throw new Error('Audit unavailable');

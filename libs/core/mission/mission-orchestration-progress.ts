@@ -332,6 +332,8 @@ export function createMissionProgressController(
     const nextTasks = validation.value.next_tasks.map((_, index) => ({ ...derivedTasks[index] }));
 
     function registerCanonicalWorkItems(tasks: Array<Record<string, unknown>>): void {
+      const scope = tryResolveOwnerScope({ kind: 'mission', id: missionId });
+      const projectId = scope?.project_id ?? missionId;
       const supersededItemTaskIds = new Set(
         listWorkItems({ source: 'local' })
           .filter(
@@ -351,7 +353,13 @@ export function createMissionProgressController(
           task.assigned_to && typeof task.assigned_to === 'object'
             ? (task.assigned_to as Record<string, unknown>)
             : {};
-        const context = { mission_id: missionId, project_id: missionId, task_id: taskId };
+        const context = {
+          mission_id: missionId,
+          project_id: projectId,
+          task_id: taskId,
+          ...(scope?.tenant && scope.tenant !== 'shared' ? { tenant_slug: scope.tenant } : {}),
+          ...(scope?.organization_id ? { organization_id: scope.organization_id } : {}),
+        };
         // D1: each planned task is a step of the mission's Issue (its ownership item).
         const parentItemId = resolveMissionTaskParentItemId(missionId, context);
         importExternalWorkItem({
@@ -360,7 +368,7 @@ export function createMissionProgressController(
           title: description,
           description,
           status: 'ready',
-          projectId: missionId,
+          projectId,
           assigneePeerId:
             typeof assignment.agent_id === 'string' && assignment.agent_id.trim()
               ? assignment.agent_id.trim()

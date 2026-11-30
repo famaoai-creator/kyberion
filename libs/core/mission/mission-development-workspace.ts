@@ -1,6 +1,5 @@
 /** Owner-only candidate branch and exact-file commit stage for the existing executor root. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -29,8 +28,6 @@ import {
   registerWorkspace,
 } from '../workforce/workspace-ledger.js';
 import { checkWorkspaceBudget } from '../workforce/workspace-budget.js';
-import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
-import { storagePartitionSegments } from '../storage-layout.js';
 import type { MissionState } from './mission-types.js';
 import {
   FACTORY_BRANCH_PATTERN,
@@ -40,6 +37,7 @@ import {
   createDevelopmentWorkspaceGitRunner,
   resolveMissionDevelopmentBranch,
 } from './mission-development-git.js';
+import { missionDevelopmentWorkspaceRelativePath } from './mission-development-workspace-path.js';
 import { normalizeRepositoryTarget } from '../governance/external-operation-target.js';
 
 /** Proposed source is never the live governance checkout, even for public tasks. */
@@ -56,23 +54,8 @@ export function ensureMissionDevelopmentSourceWorkspace(
   )
     throw new Error('Offline clone requires an exact reviewed immutable commit');
   if (options.localBaselineCommit !== undefined) assertCurrent();
-  const namespace = storagePartitionSegments({
-    kind: 'tier',
-    tier: state.tier,
-    ...(state.tenant_slug ? { tenant: state.tenant_slug } : {}),
-  });
-  const parent = pathResolver.rootResolve(
-    path.posix.join(
-      runtimeStatePath('task.workspacesRoot').physicalPath,
-      ...namespace,
-      'development'
-    )
-  );
-  const name = `development-${createHash('sha256')
-    .update(JSON.stringify([state.mission_id, taskId]))
-    .digest('hex')
-    .slice(0, 16)}`;
-  const cwd = path.join(parent, name);
+  const cwd = pathResolver.rootResolve(missionDevelopmentWorkspaceRelativePath(state, taskId));
+  const parent = path.dirname(cwd);
   const record = listWorkspaces().find((row) => row.path === cwd);
   let created = false;
   if (record) {

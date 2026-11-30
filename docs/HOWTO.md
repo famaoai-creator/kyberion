@@ -126,10 +126,10 @@ For direct Project administration and reconciliation:
 ```bash
 pnpm project list [--json]
 pnpm project show <projectId> [--json]
-pnpm project create --project-id <id> --name <name> --summary <text> --tier <personal|confidential|public>
+pnpm project create --project-id <id> --name <name> --summary <text> --tier <personal|confidential|public> --plan '<plan JSON>'
 pnpm project update-status <projectId> --status <draft|active|paused|archived>
 pnpm project reconcile [projectId] --dry-run --json
-pnpm project bootstrap --project-id <id> --name <name> --summary <text> --tier <tier>
+pnpm project bootstrap --project-id <id> --name <name> --summary <text> --tier <tier> --plan '<plan JSON>'
 pnpm mission reassign-project <missionId> --project-id <projectId> --dry-run
 ```
 

@@ -126,7 +126,7 @@ export async function delegateSubagentTask(input: {
       // An incomplete legacy scope cannot identify a statistics partition.
     }
   }
-  const executeText = async (): Promise<AgentExecutionReceipt> => {
+  const executeText = async (signal = input.signal): Promise<AgentExecutionReceipt> => {
     const startedAt = nowIso();
     let provider = input.adapters.nativeSubagentTask
       ? 'injected-native-subagent'
@@ -208,7 +208,7 @@ export async function delegateSubagentTask(input: {
             {
               ...injectedOptions,
               context_mode: input.contextMode,
-              signal: input.signal,
+              signal,
             }
           );
           nativeSubagent = result.nativeSubagent;
@@ -218,7 +218,7 @@ export async function delegateSubagentTask(input: {
           return input.adapters.delegateTask(input.prompt, delegationContextRef, {
             ...injectedOptions,
             context_mode: input.contextMode,
-            signal: input.signal,
+            signal,
           });
         }
         return nativeDispatcher.dispatch(input.prompt, delegationContextRef, backend!, {
@@ -226,7 +226,7 @@ export async function delegateSubagentTask(input: {
           context_mode: input.contextMode,
           profile: capabilityProfile,
           role: input.purpose === 'review' ? 'reviewer' : 'implementer',
-          signal: input.signal,
+          signal,
         });
       };
       const runTurn = async () => {
@@ -337,7 +337,8 @@ export async function delegateSubagentTask(input: {
         idempotency_key: `${delegationContext}:${input.item.item_id}:${input.item.version}`,
       },
       executeText,
-      delegationIdentity || `workitem:${input.item.item_id}`
+      delegationIdentity || `workitem:${input.item.item_id}`,
+      input.signal
     );
     if (receipt.status !== 'succeeded') {
       throw new Error(receipt.error || `work item delegation ${receipt.status}`);

@@ -482,6 +482,14 @@ pnpm onboarding llm attest --custody person --provider claude --training-use non
   `training_use: none` 宣言）が要る。`approved_providers` の例外は学習しないことの証拠にならない。
 - 依頼は system の承認領域に置かれ、tenant に束縛されたプロセスからは依頼も記録もできない。
   `--custody system|person` と `--tenant` は併用できない。
+- `--custody system` では `--egress local-only`（`--training-use none` と併記）で
+  「この provider はこのマシンから出ない」ことを宣言できる（loopback だけで動くランタイムなど）。
+  egress のゲートが policy 宣言の `local-only` と同じ `basis: 'local-only'` で許可する。
+  送出が起きないので `--plan` は不要だが、根拠（loopback 検証結果など `--basis`）と `--attested-by`
+  は必須で、`none` と同じ承認依頼 → 人間の承認 → `--apply --accept --approval-request-id` の流れを取る。
+  person custody では宣言できない（本人の同意は「送らない」というインストールの証拠にはならないため、
+  `--custody system` で宣言する）。person の material でも system の `egress` 宣言は `none` の証明と
+  同じように証拠として読まれる。
 - 記録先は `active/shared/runtime/provider-attestations/` の `system/attestations.json`（system）と
   `personal/shared/<owner>.json`（person）。承認の根拠（request id と承認者）も一緒に保存され、根拠の無い
   `none` は読み込み時に無効として扱われる。shipped の `provider-egress-policy.json` には書かない。
@@ -659,7 +667,8 @@ pnpm onboarding:context first-work \
   --apply --accept
 ```
 
-`solution_project` の場合は Project bootstrap の情報も明示する。
+`solution_project` の場合は Project bootstrap の情報も明示する。Web の会社セットアップ
+では初回作業の確認前に Project の期間・予算・リソースを入力し、表示された計画を承認する。
 
 ```bash
 pnpm onboarding:context first-work \
@@ -669,7 +678,8 @@ pnpm onboarding:context first-work \
   --bootstrap-project \
   --project-id PRJ-<UPPER_SNAKE_OR_DASH_ID> \
   --project-name "<project-name>" \
-  --project-summary "<project-summary>"
+  --project-summary "<project-summary>" \
+  --project-plan '<ProjectPlan JSON>'
 ```
 
 mission に昇格する仕事は、作成と開始を分けて governed mission controller を使う。
@@ -804,7 +814,7 @@ pnpm organization status $O        # Objective: <目標> — 50% (kr-a 100%, kr-
 #    --objective-ids で目標を指す（後から pnpm project update PRJ-<ID> --objective-ids でも付けられる）
 pnpm project create --project-id PRJ-<ID> --name "<名前>" --summary "<何をするか>" \
   --tier confidential --organization-id <organization-id> --tenant-slug <tenant-slug> \
-  --objective-ids <obj-id>
+  --objective-ids <obj-id> --plan '<計画 JSON>'
 pnpm project scaffold PRJ-<ID>
 pnpm project update-status PRJ-<ID> --status active
 

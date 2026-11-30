@@ -1,3 +1,4 @@
+import * as projectCapacity from './project-work-capacity.js';
 import { describe, expect, it, vi } from 'vitest';
 import './worker-goal-driver.js';
 import {
@@ -98,6 +99,41 @@ function harness(profile = 'implementer', canonicalRole = 'implementer') {
 }
 
 describe('claimed task tool runtime', () => {
+  it('rejects tool effects and completion after the current Project plan refuses the work', async () => {
+    const h = harness();
+    const capacity = vi.spyOn(projectCapacity, 'assertProjectWorkCapacity').mockImplementation(() => {
+      throw new Error('Project resource allocation changed');
+    });
+    try {
+      await expect(h.runtime.execute({
+        name: 'kyberion_task_write_deliverable',
+        arguments: { content: 'must not write' },
+      })).rejects.toThrow('Project resource allocation changed');
+      expect(() => h.runtime.assertComplete?.()).toThrow('Project resource allocation changed');
+      expect(h.writeDeliverable).not.toHaveBeenCalled();
+    } finally {
+      capacity.mockRestore();
+    }
+  });
+
+  it('rejects further runtime actions when the current WorkItem has an unmet dependency', async () => {
+    const h = harness();
+    expect(() => h.runtime.assertCurrent()).not.toThrow();
+    expect(h.runtime.monitorDependencyValidity).toBe(true);
+    h.setItem({
+      depends_on: [{ predecessor_item_id: 'required-delivery', condition: 'accepted' }],
+    });
+    expect(() => h.runtime.assertCurrent()).toThrow(/awaiting accepted/);
+    expect(() => h.runtime.assertComplete?.()).toThrow(/awaiting accepted/);
+    await expect(h.runtime.execute({
+      name: 'kyberion_task_write_deliverable',
+      arguments: { content: 'Too late to write' },
+    })).rejects.toThrow(/awaiting accepted/);
+    expect(h.writeDeliverable).not.toHaveBeenCalled();
+    expect(h.writeArtifact).not.toHaveBeenCalled();
+    expect(h.recordEvidence).not.toHaveBeenCalled();
+  });
+
   it('refuses to reintroduce an original source target after private workspace preparation', () => {
     const h = harness();
     const task = h.options.tasks!()[0];

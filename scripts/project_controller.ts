@@ -10,6 +10,7 @@ import {
   projectStatusAfterRestore,
   reconcileProjectOperationalState,
   restoreManagedProject,
+  submitProjectDeliverable,
   updateManagedProjectTrack,
   updateManagedProject,
 } from '@agent/core/project/project-management';
@@ -18,10 +19,12 @@ import {
   type ProjectTrackRecord,
 } from '@agent/core/project/project-track-registry';
 import { currentScope } from '@agent/core/scope-context';
-import { loadProjectRecord } from '@agent/core/project/project-registry';
+import { loadProjectRecord, parseProjectDeliverableCommitments, type ProjectRecord } from '@agent/core/project/project-registry';
 import { completedGuidanceFeedback } from './setup/setup-ask-preferences.js';
 import { formatCompletedGuidanceFeedback } from './setup/setup-ask-output.js';
-import { parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
+import { parseSafeJsonInput, parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
+import { resolveTaskDeliverable } from './mission-alignment-gate/task-deliverable.js';
+import { assessAlignmentDecision } from './mission/mission_alignment_decision.js';
 import { defineScript, isDirectScript } from './lib/harness.js';
 
 type ProjectTier = 'personal' | 'confidential' | 'public';
@@ -76,6 +79,13 @@ export function parseProjectMetadata(raw: string | undefined): Record<string, un
   return raw ? parseSafeJsonObjectInput(raw, '--metadata') : undefined;
 }
 
+function parseProjectPlan(raw: string | undefined): ProjectRecord['plan'] {
+  if (raw === undefined) return undefined;
+  const plan = parseSafeJsonObjectInput(raw, '--plan');
+  if (!plan) throw new Error('--plan must be a JSON object');
+  return plan as unknown as ProjectRecord['plan'];
+}
+
 function jsonOutput(value: unknown): void {
   printOutput(JSON.stringify(value, null, 2));
 }
@@ -93,21 +103,24 @@ function printHelp(): void {
   printOutput(
     [
       'Project controller',
+      '  delivery-budget <project-id> --tenant-slug <tenant> --organization-id <organization>',
+      '  settle-delivery-budget <project-id> --tenant-slug <tenant> --organization-id <organization> --file <receipt.json> --apply',
       '',
       'Commands:',
       '  list [--json]',
       '  show <PROJECT_ID> [--json]',
-      '  create --project-id <ID> --name <NAME> --summary <TEXT> --tier <personal|confidential|public> [--organization-id <ID>] [--tenant-slug <SLUG>] [--project-path <PATH>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] [--status <STATUS>] [--primary-locale <LOCALE>] [--metadata <JSON>] [--dry-run] [--json]',
+      '  create --project-id <ID> --name <NAME> --summary <TEXT> --tier <personal|confidential|public> [--organization-id <ID>] [--tenant-slug <SLUG>] [--project-path <PATH>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] --plan <JSON> [--deliverables <JSON array>] [--status <STATUS>] [--primary-locale <LOCALE>] [--metadata <JSON>] [--dry-run] [--json]',
       '  scaffold <PROJECT_ID> [--json]',
       '  outer-loop <PROJECT_ID> [--json]  Preview scoped improvement candidates',
-      '  track create --track-id <ID> --project-id <ID> --name <NAME> --summary <TEXT> [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--status <STATUS>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--primary-locale <LOCALE>] [--required-artifacts <CSV>] [--metadata <JSON>] [--json]',
-      '  track update <TRACK_ID> [--name <TEXT>] [--summary <TEXT>] [--status <planned|active|paused|completed|archived>] [--tenant-slug <SLUG>] [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--primary-locale <LOCALE>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--required-artifacts <CSV>] [--metadata <JSON>] [--json]',
+      '  track create --track-id <ID> --project-id <ID> --name <NAME> --summary <TEXT> [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--status <STATUS>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--primary-locale <LOCALE>] [--required-artifacts <CSV>] [--required-deliverable-ids <CSV>] [--metadata <JSON>] [--json]',
+      '  track update <TRACK_ID> [--name <TEXT>] [--summary <TEXT>] [--status <planned|active|paused|completed|archived>] [--tenant-slug <SLUG>] [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--primary-locale <LOCALE>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--required-artifacts <CSV>] [--required-deliverable-ids <CSV>] [--metadata <JSON>] [--json]',
       '  track pause|resume|complete|archive <TRACK_ID> [--reason <TEXT>] [--json]',
-      '  update|update-status <PROJECT_ID> [--name <NAME>] [--summary <TEXT>] [--status <STATUS>] [--primary-locale <LOCALE>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] [--metadata <JSON>] [--json]',
+      '  update|update-status <PROJECT_ID> [--name <NAME>] [--summary <TEXT>] [--status <STATUS>] [--primary-locale <LOCALE>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] [--deliverables <JSON array>] [--plan <JSON>] [--metadata <JSON>] [--json]',
+      '  submit-deliverable <PROJECT_ID> --deliverable-id <ID> --artifacts <CSV> [--evidence <JSON object>] [--phase-id <ID>] [--mission-id <ID>] [--task-id <ID>] [--json]',
       '  archive <PROJECT_ID> [--reason <TEXT>] [--dry-run] [--json]',
       '  restore <PROJECT_ID> [--reason <TEXT>] [--dry-run] [--json]',
       '  reconcile [PROJECT_ID] [--dry-run|--apply] [--cross-scope] [--json]',
-      '  bootstrap --project-id <ID> --name <NAME> --summary <TEXT> --tier <personal|confidential|public> [--organization-id <ID>] [--tenant-slug <SLUG>] [--utterance <TEXT>] [--track-id <ID>] [--track-name <NAME>] [--pipeline-refs <CSV>] [--service-bindings <CSV>] [--json]',
+      '  bootstrap --project-id <ID> --name <NAME> --summary <TEXT> --tier <personal|confidential|public> --plan <JSON> [--organization-id <ID>] [--tenant-slug <SLUG>] [--utterance <TEXT>] [--track-id <ID>] [--track-name <NAME>] [--pipeline-refs <CSV>] [--service-bindings <CSV>] [--json]',
       '',
       "Reconcile defaults to dry-run; pass --apply to repair registry and operational state. Pass --cross-scope as sovereign to audit state records outside the project's tenant/tier.",
     ].join('\n')
@@ -208,9 +221,20 @@ async function mainImpl(args: string[] = []): Promise<void> {
         printOutput(
           `archived_missions=${view.archived_missions.length} artifacts=${view.artifacts.length} operational_states=${view.operational_states.length}`
         );
-        printOutput('hierarchy=Project -> Track -> Mission -> Task / Task Session');
+        const waitLabels = {
+          predecessor_incomplete: 'Predecessor has not completed',
+          predecessor_unavailable: 'Predecessor is unavailable in this project',
+          acceptance_missing: 'Acceptance receipt or evidence is missing',
+          convergence_missing: 'Main convergence receipt is missing',
+          convergence_reverted: 'The preceding change was reverted on main',
+          evidence_unverified: 'The recorded receipts could not be verified',
+        };
+        for (const wait of view.dependency_waits ?? [])
+          printOutput(
+            `${wait.item_id} waits for ${wait.predecessor_item_id} — ${waitLabels[wait.reason]}`
+          );
         printOutput(
-          'Task is a work item; Task Session is the resumable execution context and does not own the Task.'
+          'Project work can run directly or within a Phase or Mission. Task Session is a resumable execution context.'
         );
       }
       return;
@@ -284,6 +308,7 @@ async function mainImpl(args: string[] = []): Promise<void> {
           '--change-scope',
           '--gate-profile-id',
           '--required-artifacts',
+          '--required-deliverable-ids',
           '--metadata',
           '--reason',
           ...(trackCommand === 'resume' ? ['--guidance-id'] : []),
@@ -310,6 +335,8 @@ async function mainImpl(args: string[] = []): Promise<void> {
           patch.status = parseTrackStatus(optionValue(trackArgv, '--status'));
         if (hasFlag(trackArgv, '--required-artifacts'))
           patch.required_artifacts = csvOption(trackArgv, '--required-artifacts') || [];
+        if (hasFlag(trackArgv, '--required-deliverable-ids'))
+          patch.required_deliverable_ids = csvOption(trackArgv, '--required-deliverable-ids') || [];
         const metadata = parseProjectMetadata(optionValue(trackArgv, '--metadata'));
         if (metadata) patch.metadata = metadata;
         const lifecycleStatus: Record<string, ProjectTrackRecord['status']> = {
@@ -371,6 +398,7 @@ async function mainImpl(args: string[] = []): Promise<void> {
         '--gate-profile-id',
         '--primary-locale',
         '--required-artifacts',
+        '--required-deliverable-ids',
         '--metadata',
       ]);
       const record = createManagedProjectTrack({
@@ -405,6 +433,9 @@ async function mainImpl(args: string[] = []): Promise<void> {
         ...(csvOption(trackArgv, '--required-artifacts')
           ? { required_artifacts: csvOption(trackArgv, '--required-artifacts') }
           : {}),
+        ...(csvOption(trackArgv, '--required-deliverable-ids')
+          ? { required_deliverable_ids: csvOption(trackArgv, '--required-deliverable-ids') }
+          : {}),
       });
       if (hasFlag(trackArgv, '--json')) jsonOutput(record);
       else printOutput(`Created project track ${record.track_id}`);
@@ -426,14 +457,23 @@ async function mainImpl(args: string[] = []): Promise<void> {
           '--pipeline-refs',
           '--objective-ids',
           '--metadata',
+          '--plan',
+          '--deliverables',
         ],
         ['--dry-run', '--json']
       );
+      const deliverables = optionValue(argv, '--deliverables');
       const input = {
         project_id: requiredOption(argv, '--project-id'),
         name: requiredOption(argv, '--name'),
         summary: requiredOption(argv, '--summary'),
         tier: parseTier(optionValue(argv, '--tier')),
+        plan: parseProjectPlan(requiredOption(argv, '--plan')),
+        ...(deliverables === undefined ? {} : {
+          deliverables: parseProjectDeliverableCommitments(
+            parseSafeJsonInput(deliverables, '--deliverables')
+          ),
+        }),
         ...(parseProjectMetadata(optionValue(argv, '--metadata'))
           ? { metadata: parseProjectMetadata(optionValue(argv, '--metadata')) }
           : {}),
@@ -465,6 +505,53 @@ async function mainImpl(args: string[] = []): Promise<void> {
       else printOutput(`${dryRun ? 'Would create' : 'Created'} project ${record.project_id}`);
       return;
     }
+    case 'submit-deliverable': {
+      validateOptions(argv, [
+        '--project-id',
+        '--deliverable-id',
+        '--artifacts',
+        '--evidence',
+        '--phase-id',
+        '--mission-id',
+        '--task-id',
+      ]);
+      const rawEvidence = parseSafeJsonObjectInput(optionValue(argv, '--evidence'), '--evidence');
+      const evidence = Object.fromEntries(
+        Object.entries(rawEvidence ?? {}).map(([criterion, ids]) => {
+          if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+            throw new Error('--evidence must map criteria to arrays of artifact IDs');
+          }
+          return [criterion, ids as string[]];
+        })
+      );
+      const projectId = positional || requiredOption(argv, '--project-id');
+      const deliverableId = requiredOption(argv, '--deliverable-id');
+      const mission = optionValue(argv, '--mission-id');
+      const alignment = mission ? assessAlignmentDecision(mission) : undefined;
+      if (
+        alignment &&
+        (!alignment.satisfied ||
+          alignment.deliverableScope?.projectId !== projectId ||
+          !alignment.deliverableScope.deliverableIds.includes(deliverableId))
+      ) {
+        throw new Error('The approved Mission Brief must include this project deliverable.');
+      }
+      const taskId = optionValue(argv, '--task-id');
+      const task = taskId ? resolveTaskDeliverable(alignment, taskId, deliverableId) : undefined;
+      const entry = submitProjectDeliverable({
+        projectId,
+        deliverableId,
+        missionId: alignment?.missionId,
+        phaseId: optionValue(argv, '--phase-id'),
+        task,
+        artifactIds: csvOption(argv, '--artifacts') ?? [],
+        evidence,
+      });
+      if (json) jsonOutput(entry);
+      else
+        printOutput(`Submitted deliverable ${entry.deliverable_id} to inbox as ${entry.entry_id}`);
+      return;
+    }
     case 'update':
     case 'update-status': {
       validateOptions(argv, [
@@ -476,10 +563,23 @@ async function mainImpl(args: string[] = []): Promise<void> {
         '--pipeline-refs',
         '--objective-ids',
         '--metadata',
+        '--deliverables',
+        '--plan',
       ]);
       const projectId = positional || requiredOption(argv, '--project-id');
       const metadataRaw = optionValue(argv, '--metadata');
-      const patch = {
+      const deliverablesRaw = optionValue(argv, '--deliverables');
+      const deliverables =
+        deliverablesRaw === undefined
+          ? undefined
+          : parseSafeJsonInput(deliverablesRaw, '--deliverables');
+      if (deliverables !== undefined && !Array.isArray(deliverables)) {
+        throw new Error('--deliverables must be a JSON array');
+      }
+      const plan = parseProjectPlan(optionValue(argv, '--plan'));
+      const patch: Parameters<typeof updateManagedProject>[1] = {
+        ...(plan ? { plan } : {}),
+        ...(Array.isArray(deliverables) ? { deliverables } : {}),
         ...(optionValue(argv, '--name') ? { name: optionValue(argv, '--name') } : {}),
         ...(optionValue(argv, '--summary') ? { summary: optionValue(argv, '--summary') } : {}),
         ...(optionValue(argv, '--status')
@@ -530,6 +630,27 @@ async function mainImpl(args: string[] = []): Promise<void> {
         );
       return;
     }
+    case 'delivery-budget': {
+      validateOptions(argv, ['--project-id', '--tenant-slug', '--organization-id']);
+      const { readManagedProjectDeliveryBudget } = await import('./project/project_delivery_settlement.js');
+      jsonOutput(await readManagedProjectDeliveryBudget({
+        project_id: positional || requiredOption(argv, '--project-id'),
+        tenant_slug: requiredOption(argv, '--tenant-slug'),
+        organization_id: requiredOption(argv, '--organization-id'),
+      }));
+      return;
+    }
+    case 'settle-delivery-budget': {
+      validateOptions(argv, ['--project-id', '--tenant-slug', '--organization-id', '--file'], ['--json', '--apply']);
+      if (!hasFlag(argv, '--apply')) throw new Error('--apply is required to settle Project delivery budget.');
+      const { settleManagedProjectDelivery } = await import('./project/project_delivery_settlement.js');
+      jsonOutput(await settleManagedProjectDelivery({
+        project_id: positional || requiredOption(argv, '--project-id'),
+        tenant_slug: requiredOption(argv, '--tenant-slug'),
+        organization_id: requiredOption(argv, '--organization-id'),
+      }, requiredOption(argv, '--file')));
+      return;
+    }
     case 'reconcile': {
       validateOptions(argv, [], ['--dry-run', '--apply', '--cross-scope', '--json']);
       const projectIds = positional
@@ -562,12 +683,14 @@ async function mainImpl(args: string[] = []): Promise<void> {
         '--track-name',
         '--pipeline-refs',
         '--service-bindings',
+        '--plan',
       ]);
       const result = bootstrapManagedProject({
         project_id: requiredOption(argv, '--project-id'),
         name: requiredOption(argv, '--name'),
         summary: requiredOption(argv, '--summary'),
         tier: parseTier(optionValue(argv, '--tier')),
+        plan: parseProjectPlan(requiredOption(argv, '--plan')),
         ...(optionValue(argv, '--organization-id')
           ? { organization_id: optionValue(argv, '--organization-id') }
           : {}),

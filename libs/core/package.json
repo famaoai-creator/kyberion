@@ -2156,6 +2156,10 @@
       "types": "./dist/information-assets/recipes.d.ts",
       "default": "./dist/information-assets/recipes.js"
     },
+    "./information-assets/repository-asset-proof": {
+      "types": "./dist/information-assets/repository-asset-proof.d.ts",
+      "default": "./dist/information-assets/repository-asset-proof.js"
+    },
     "./information-assets/types": {
       "types": "./dist/information-assets/types.d.ts",
       "default": "./dist/information-assets/types.js"
@@ -3668,6 +3672,10 @@
       "types": "./dist/mission/mission-state.d.ts",
       "default": "./dist/mission/mission-state.js"
     },
+    "./mission/mission-development-revert": {
+      "types": "./dist/mission/mission-development-revert.d.ts",
+      "default": "./dist/mission/mission-development-revert.js"
+    },
     "./mission/mission-state-reader": {
       "types": "./dist/mission/mission-state-reader.d.ts",
       "default": "./dist/mission/mission-state-reader.js"
@@ -4751,6 +4759,10 @@
     "./project-trust": {
       "types": "./dist/project/project-trust.d.ts",
       "default": "./dist/project/project-trust.js"
+    },
+    "./project/project-delivery-budget": {
+      "types": "./dist/project/project-delivery-budget.d.ts",
+      "default": "./dist/project/project-delivery-budget.js"
     },
     "./project/project-management": {
       "types": "./dist/project/project-management.d.ts",

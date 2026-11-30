@@ -1,3 +1,5 @@
+import { NextRequest } from 'next/server';
+import type { ProjectRecord } from '@agent/core/project/project-registry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
@@ -5,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   promote: vi.fn(),
   notify: vi.fn(),
+  assetReferences: vi.fn(),
+  managementAuth: vi.fn(),
 }));
 vi.mock('../../../../lib/ops/distill-candidate-scope', () => ({
   resolveReuseProposalForViewer: mocks.resolve,
@@ -16,9 +20,18 @@ vi.mock('../../../../lib/ops/intelligence-primitives', () => ({
   savePromotedMemoryRecord: mocks.promote,
   enqueueSurfaceNotification: mocks.notify,
 }));
-vi.mock('./intelligence-observation-data', () => ({ buildLearnedNotificationText: () => '' }));
+vi.mock('@agent/core/information-assets/catalog', () => ({
+  listManagedProjectAssetReferences: mocks.assetReferences,
+}));
+vi.mock('../../../../lib/management-server', () => ({
+  managementAuthorization: mocks.managementAuth,
+}));
+vi.mock('./intelligence-observation-data', () => ({
+  buildLearnedNotificationText: () => '',
+  resolveProjectRootPath: (project: ProjectRecord) => project.repositories?.[0]?.root_path ?? null,
+}));
 vi.mock('./intelligence-control-data', () => ({}));
-import { INTELLIGENCE_ACTION_HANDLERS } from './actions';
+import { INTELLIGENCE_ACTION_HANDLERS, projectRootForAction } from './actions';
 import { DistillCandidateAmbiguityError } from '../../../../lib/ops/distill-candidate-scope';
 import { parseChronosIntelligenceInput } from './intelligence-input';
 const scope = {
@@ -153,5 +166,47 @@ describe('scoped distill decision', () => {
         scope,
       })
     ).toThrow();
+  });
+});
+
+describe('repository Asset for Project actions', () => {
+  it('resolves the Asset in the Project scope through the authenticated owner path', async () => {
+    const request = new NextRequest('http://localhost/api/ops/intelligence');
+    const project = {
+      project_id: 'PRJ-SEARCH',
+      tenant_slug: 'acme',
+      organization_id: 'org-a',
+      tier: 'confidential',
+      asset_ids: ['ASSET-REPO'],
+    } as ProjectRecord;
+    const authorization = { actorId: 'human:owner' };
+    mocks.managementAuth.mockReturnValue(authorization);
+    mocks.assetReferences.mockResolvedValue({
+      repositories: [{ kind: 'project-root', root_path: 'src/search' }],
+    });
+    expect(await projectRootForAction(project, request)).toBe('src/search');
+    expect(mocks.managementAuth).toHaveBeenCalledWith(request, 'acme');
+    expect(mocks.assetReferences).toHaveBeenCalledWith(authorization, {
+      tenant_slug: 'acme',
+      organization_id: 'org-a',
+      project_id: 'PRJ-SEARCH',
+    });
+  });
+
+  it('refuses a linked root when the viewer cannot authorize the Asset read', async () => {
+    const project = {
+      project_id: 'PRJ-SEARCH',
+      tenant_slug: 'acme',
+      organization_id: 'org-a',
+      tier: 'confidential',
+      asset_ids: ['ASSET-REPO'],
+      repositories: [{ kind: 'project-root', root_path: 'src/legacy' }],
+    } as ProjectRecord;
+    mocks.managementAuth.mockImplementationOnce(() => { throw new Error('unauthorized'); });
+    mocks.assetReferences.mockClear();
+    await expect(
+      projectRootForAction(project, new NextRequest('http://localhost/api/ops/intelligence'))
+    ).rejects.toThrow('unauthorized');
+    expect(mocks.assetReferences).not.toHaveBeenCalled();
   });
 });

@@ -26,12 +26,27 @@ import {
   type LeaseTerms,
 } from '../lease/lease-terms.js';
 import { WorkCoordinationError } from './work-coordination-error.js';
-import type { WorkLease } from './work-coordination-types.js';
+import type { ClaimWorkItemLeaseAdvisory, WorkItem, WorkLease } from './work-coordination-types.js';
 
 export const DEFAULT_WORK_ITEM_LEASE_TTL_MS = 15 * 60 * 1000;
 
 /** The lease-owned fields of a WorkLease snapshot. */
 export type WorkLeaseTermFields = Pick<WorkLease, 'holder_peer_id' | 'expires_at' | 'fence'>;
+
+/** An active lease must still be linked from its current WorkItem snapshot. */
+export function assertWorkItemLeaseBinding(
+  item: WorkItem | null,
+  lease: WorkLease
+): asserts item is WorkItem {
+  if (!item)
+    throw new WorkCoordinationError('item_not_found', `item not found: ${lease.item_id}`);
+  if (item.lease_id !== lease.lease_id)
+    throw new WorkCoordinationError('lease_conflict', `lease mismatch for ${lease.item_id}`, {
+      item_id: lease.item_id,
+      expected_lease_id: lease.lease_id,
+      active_lease_id: item.lease_id,
+    });
+}
 
 /** Terms view of a stored WorkLease. */
 export function workLeaseTerms(lease: WorkLease): LeaseTerms {
@@ -168,4 +183,45 @@ export function auditWorkItemLease(
     ...(actorId && actorId !== terms.holder ? { actor_id: actorId } : {}),
     ...(tenantSlug ? { tenant_slug: tenantSlug } : {}),
   });
+}
+
+/**
+ * W4: result of the advisory lease consult on the claim path. `suspended`
+ * mirrors the lease manager's follower vocabulary: the claimant is a
+ * registered contender parked under another holder's live lease. Advisory
+ * only — the claim outcome itself is unchanged.
+ */
+export interface WorkItemClaimLeaseAdvisory {
+  /** Always true when present — the consult happened because a manager was injected. */
+  consulted: true;
+  resource: string;
+  holder: string;
+  status: 'suspended' | 'clear';
+  suspended: boolean;
+  /** Live holder blocking this contender, per the consulted manager. */
+  blocking_holder?: string;
+}
+
+/**
+ * Ask an injected lease manager (a `MissionLeaseManager`, or anything with
+ * its `isSuspended`/`getHolder` surface) whether `holder` is a suspended
+ * contender on `resource`. Pure read — never mutates the manager.
+ */
+export function adviseWorkItemClaim(input: {
+  manager: ClaimWorkItemLeaseAdvisory['manager'];
+  resource: string;
+  holder: string;
+  now?: number;
+}): WorkItemClaimLeaseAdvisory {
+  const now = input.now ?? Date.now();
+  const suspended = input.manager.isSuspended(input.resource, input.holder, now);
+  const blocking = suspended ? input.manager.getHolder(input.resource, now) : undefined;
+  return {
+    consulted: true,
+    resource: input.resource,
+    holder: input.holder,
+    suspended,
+    status: suspended ? 'suspended' : 'clear',
+    ...(blocking ? { blocking_holder: blocking } : {}),
+  };
 }

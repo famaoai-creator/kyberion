@@ -1,3 +1,4 @@
+import type { ProjectRecord } from '@agent/core/project/project-registry';
 import { settingsDraftContext } from '../../lib/use-settings-draft';
 import { frontDeskFetch } from '../../lib/front-desk-fetch';
 import {
@@ -14,6 +15,7 @@ export type Mutation = Scope & {
   name: string;
   purpose?: string;
   summary?: string;
+  plan?: ProjectRecord['plan'];
   expectedVersion?: string;
 };
 type Entity = { id: string; name: string; status: string; version: string };
@@ -151,6 +153,7 @@ export async function submitManagement(input: Mutation, signal: AbortSignal) {
         ...(input.operation !== 'organization.create'
           ? { organizationId: input.organizationId }
           : {}),
+        ...(input.operation === 'project.create' ? { plan: input.plan } : {}),
         ...(input.operation === 'project.update' ? { projectId: input.projectId } : {}),
         ...(input.operation.endsWith('update') ? { expectedVersion: input.expectedVersion } : {}),
       }),
@@ -168,6 +171,7 @@ export async function submitManagement(input: Mutation, signal: AbortSignal) {
     organizationId: data.result.organizationId,
     projectId: data.result.projectId as string | undefined,
     auditPending: data.result.auditPending === true,
+    workRootPending: data.result.workRootPending === true,
   };
 }
 /** Per-page fence also guards late response parsing and post-unmount completion. */
@@ -233,5 +237,53 @@ export function managementDescription(operation: Operation, value: string, data:
     required,
     valid: !required || !!text,
     fields: changed ? (organization ? { purpose: text } : { summary: text }) : {},
+  };
+}
+
+export const blankProjectPlan = {
+  start: '',
+  end: '',
+  currency: '',
+  budget: '',
+  parallel: '',
+  members: '',
+  agents: '',
+};
+
+export function managementProjectPlan(draft: typeof blankProjectPlan): ProjectRecord['plan'] {
+  const currency = draft.currency.trim().toUpperCase();
+  const budget = Number(draft.budget);
+  const parallel = Number(draft.parallel);
+  const date = /^\d{4}-\d{2}-\d{2}$/u;
+  if (
+    !date.test(draft.start) ||
+    !date.test(draft.end) ||
+    draft.end < draft.start ||
+    !/^[A-Z]{3}$/u.test(currency) ||
+    !/^\d+$/u.test(draft.budget) ||
+    !Number.isSafeInteger(budget) ||
+    !/^\d+$/u.test(draft.parallel) ||
+    !Number.isSafeInteger(parallel) ||
+    parallel < 1
+  )
+    return undefined;
+  const ids = (value: string) => [
+    ...new Set(
+      value
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    ),
+  ];
+  return {
+    start_date: draft.start,
+    end_date: draft.end,
+    milestones: [],
+    budget: { currency, amount_minor: budget },
+    resources: {
+      member_ids: ids(draft.members),
+      nhi_ids: ids(draft.agents),
+      max_parallel: parallel,
+    },
   };
 }

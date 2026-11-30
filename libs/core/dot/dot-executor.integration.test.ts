@@ -18,7 +18,7 @@ import {
 } from '../governance/approval-store.js';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
-import { safeExistsSync, safeMkdir, safeRmSync } from '../secure-io.js';
+import { safeExecResultAsync, safeExistsSync, safeMkdir, safeRmSync } from '../secure-io.js';
 import {
   claimWorkItem,
   clearWorkCoordinationNamespace,
@@ -681,6 +681,58 @@ describe('dot executor end to end', () => {
         { rootDir: TEST_ROOT }
       )
     ).toThrow(/DOT_RELEASE_SCOPE/);
+  });
+
+  it('interrupts a pipeline when another process adds an unmet dependency after claim', async () => {
+    const predecessor = createWorkItem({
+      title: 'Required predecessor',
+      description: 'Pending acceptance',
+      status: 'ready',
+    });
+    const created = createWorkItem({
+      title: 'Dependent pipeline',
+      description: 'Run only with current dependency evidence',
+      status: 'ready',
+      metadata: {
+        dot_id: 'exec-it',
+        action_ref: 'dact-dynamic-dependency',
+        requested_work_shape: 'pipeline',
+        pipeline_ref: 'pipelines/ok.json',
+      },
+    });
+    const p = ports();
+    let signal: AbortSignal | undefined;
+    p.runPipeline = vi.fn(async (_ref, _ctx, activeSignal) => {
+      signal = activeSignal;
+      if (!activeSignal) throw new Error('Dot did not pass its cancellation signal');
+      const update = {
+        itemId: created.item_id,
+        dependsOn: [{ predecessor_item_id: predecessor.item_id, condition: 'accepted' }],
+      };
+      const mutation = await safeExecResultAsync(process.execPath, [
+        '--import', './scripts/ts-loader.mjs', '--input-type=module', '-e',
+        `import { setWorkCoordinationNamespace, updateWorkItem } from './libs/core/workforce/work-coordination.js';
+        setWorkCoordinationNamespace('dot-executor-integration-test');
+        updateWorkItem(${JSON.stringify(update)});`,
+      ], { cwd: pathResolver.rootDir(), timeoutMs: 5_000 });
+      if (mutation.status !== 0 || mutation.error)
+        throw new Error(`Cross-process dependency update failed: ${mutation.stderr}`);
+      await new Promise<void>((resolve) => {
+        if (activeSignal.aborted) resolve();
+        else activeSignal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return { status: 'succeeded' as const, summary: 'Late result' };
+    });
+    const result = await runDotExecutorSweep(
+      [{ path: 'dots/exec-it.json', charter: CHARTER }],
+      p,
+      { rootDir: TEST_ROOT }
+    );
+    expect(p.runPipeline).toHaveBeenCalledOnce();
+    expect(signal?.aborted).toBe(true);
+    expect(result).toMatchObject([{ status: 'blocked' }]);
+    expect(result[0]?.summary).toContain('awaiting accepted');
+    expect(getWorkItem(created.item_id)?.status).toBe('blocked');
   });
 
   it('does not replay an effect when result persistence fails before release', async () => {

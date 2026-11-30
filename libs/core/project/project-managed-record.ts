@@ -1,6 +1,10 @@
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
 import { resolveTenant } from '../organization/tenant-registry.js';
-import type { ProjectRecord } from './project-registry.js';
+import {
+  assertValidProjectDeliverableUpdate,
+  validateProjectRecord,
+  type ProjectRecord,
+} from './project-registry.js';
 
 export interface ManagedProjectCreateInput {
   project_id: string;
@@ -15,6 +19,8 @@ export interface ManagedProjectCreateInput {
   metadata?: Record<string, unknown>;
   pipeline_refs?: string[];
   objective_ids?: string[];
+  plan?: ProjectRecord['plan'];
+  deliverables?: ProjectRecord['deliverables'];
   rootDir?: string;
 }
 
@@ -57,7 +63,7 @@ export function buildManagedProjectRecord(input: ManagedProjectCreateInput): Pro
   ) {
     resolveTenant(input.tenant_slug, { rootDir: input.rootDir });
   }
-  return {
+  const record: ProjectRecord = {
     project_id: projectId,
     name: normalizeId(input.name, 'name'),
     summary: normalizeId(input.summary, 'summary'),
@@ -77,8 +83,19 @@ export function buildManagedProjectRecord(input: ManagedProjectCreateInput): Pro
           ],
         }
       : {}),
+    ...(input.plan ? { plan: input.plan } : {}),
+    ...(input.deliverables?.length ? { deliverables: input.deliverables } : {}),
     ...(input.metadata ? { metadata: input.metadata } : {}),
     ...(input.pipeline_refs ? { pipeline_refs: sortedUnique(input.pipeline_refs) } : {}),
     ...(input.objective_ids?.length ? { objective_ids: sortedUnique(input.objective_ids) } : {}),
   };
+  if (record.plan && !validateProjectRecord(record))
+    throw new Error('Invalid bounded project plan.');
+  if (record.deliverables)
+    assertValidProjectDeliverableUpdate({ ...record, deliverables: [] }, record);
+  return record;
+}
+
+export function sameIds(left: string[] | undefined, right: string[]): boolean {
+  return JSON.stringify(sortedUnique(left)) === JSON.stringify(sortedUnique(right));
 }

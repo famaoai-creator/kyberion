@@ -590,6 +590,29 @@ describe('mission existing work reconciliation', () => {
     safeRmSync(manifestPath);
   });
 
+  it('scaffolds only the selected Mission from a shared Project work graph', () => {
+    prepareMission();
+    const statePath = nodePath.join(missionPath, 'mission-state.json');
+    const state = JSON.parse(String(safeReadFile(statePath, { encoding: 'utf8' })));
+    const projectId = 'PRJ-WORK-RECONCILIATION';
+    state.relationships = { project: { project_id: projectId } };
+    safeWriteFile(statePath, JSON.stringify(state));
+    for (const owner of [missionId, 'MSN-OTHER-RECONCILIATION']) {
+      createWorkItem({
+        title: owner,
+        description: owner,
+        projectId,
+        context: { mission_id: owner, project_id: projectId, task_id: 'shared-task' },
+      });
+    }
+    const scaffold = generateMissionWorkReconciliationScaffold({
+      missionId,
+      outputPath: manifestPath,
+      reason: 'Adopt verified tasks from the Mission project graph.',
+    });
+    expect(scaffold.tasks.map((task) => task.task_id)).toEqual(['shared-task']);
+  });
+
   it('rejects a projection-only task when no canonical WorkItem exists', async () => {
     prepareMission();
     const manifest = buildManifest({

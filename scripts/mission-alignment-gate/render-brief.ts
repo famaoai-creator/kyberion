@@ -251,7 +251,7 @@ ${approvalConfigScript(options.approval)}
   <div class="tblwrap"><table><thead><tr><th>${esc(m.owner)}</th><th>${esc(m.role)}</th></tr></thead><tbody>${roleRows(b.roles)}</tbody></table></div>
 
   <h2>${esc(m.deliverables)}</h2>
-  ${li(b.deliverables)}
+  ${li([...(b.deliverableIds ?? []), ...(b.deliverables ?? [])])}
 
   <h2>${esc(m.risks)}</h2>
   <div class="tblwrap"><table><thead><tr><th>${esc(m.riskHeader)}</th><th>${esc(m.level)}</th><th>${esc(m.mitigation)}</th></tr></thead><tbody>${riskRows(b.risks)}</tbody></table></div>

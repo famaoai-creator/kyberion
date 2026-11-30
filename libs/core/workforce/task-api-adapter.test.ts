@@ -70,7 +70,10 @@ describe('provider-neutral task API adapter', () => {
         stopReason: 'end_turn',
         text: 'TASK_RESULT: report verified',
       });
-      expect(bound.execute).toHaveBeenCalledWith({ name: 'make_report', arguments: {} });
+      expect(bound.execute).toHaveBeenCalledWith(
+        { name: 'make_report', arguments: {} },
+        expect.any(AbortSignal)
+      );
       expect(generateWithTools).toHaveBeenCalledWith(
         expect.stringContaining('Create report'),
         expect.arrayContaining([expect.objectContaining({ name: 'make_report' })]),
@@ -105,5 +108,83 @@ describe('provider-neutral task API adapter', () => {
       'TASK_TOOL_CANCELLED'
     );
     expect(bound.execute).not.toHaveBeenCalled();
+  });
+
+  it('honors a host loop cancellation before starting the provider', async () => {
+    const reason = new Error('host deadline');
+    const generateWithTools = vi.fn();
+    const adapter = new TaskApiAdapter({
+      mode: 'fake-api',
+      runtime: runtime(),
+      loopOptions: { ...loopOptions(), signal: AbortSignal.abort(reason) },
+      backend: { generateWithTools },
+    });
+    await expect(adapter.ask('Create report')).rejects.toMatchObject({
+      message: expect.stringContaining('TASK_TOOL_CANCELLED'),
+      cause: reason,
+    });
+    expect(generateWithTools).not.toHaveBeenCalled();
+  });
+
+  it('waits for an interrupted task Pipeline to finish its checkpoint before returning', async () => {
+    const bound = runtime();
+    const name = 'kyberion_task_run_pipeline';
+    bound.definitions[0].name = name;
+    const controller = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const interrupted = Promise.withResolvers<void>();
+    const checkpoint = Promise.withResolvers<void>();
+    vi.mocked(bound.execute).mockImplementation(async (_call, signal) => {
+      signal?.addEventListener('abort', () => interrupted.resolve(), { once: true });
+      started.resolve();
+      await checkpoint.promise;
+      return { path: 'late' };
+    });
+    const adapter = new TaskApiAdapter({
+      mode: 'fake-api',
+      runtime: bound,
+      loopOptions: loopOptions(),
+      backend: {
+        generateWithTools: async () => ({ toolCalls: [{ name, input: {} }] }),
+      },
+    });
+    const returned = vi.fn();
+    const result = adapter.ask('Run the task Pipeline', { signal: controller.signal });
+    const checked = expect(result.finally(returned)).rejects.toThrow('TASK_TOOL_CANCELLED');
+    await started.promise;
+    controller.abort();
+    await interrupted.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(returned).not.toHaveBeenCalled();
+    checkpoint.resolve();
+    await checked;
+    expect(returned).toHaveBeenCalledOnce();
+  });
+
+  it('signals a running provider when a bound dependency is no longer valid', async () => {
+    const bound = runtime();
+    bound.monitorDependencyValidity = true;
+    const withdrawn = new Error('Required receipt withdrawn');
+    const adapter = new TaskApiAdapter({
+      mode: 'fake-api',
+      runtime: bound,
+      loopOptions: loopOptions(),
+      backend: {
+        generateWithTools: async (_prompt, _tools, options) => {
+          vi.mocked(bound.assertCurrent).mockImplementation(() => { throw withdrawn; });
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(options?.signal?.reason).toBe(withdrawn);
+          return { toolCalls: [{ name: 'make_report', input: {} }] };
+        },
+      },
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await expect(adapter.ask('Create report')).rejects.toThrow('TASK_TOOL_CANCELLED');
+      expect(bound.execute).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,3 +1,5 @@
+import { readInformationAssetCatalog } from '../information-assets/catalog.js';
+import { resolveProjectAssetReferences } from '../information-assets/project-asset-migration.js';
 import {
   BINDING_DIR,
   serviceBindingRecordCatalogAtPath,
@@ -109,6 +111,28 @@ export function authorizeTenantServiceAction(input: {
       throw new Error('[POLICY_VIOLATION] Project tenant does not match service security_scope');
     }
     projectBindingIds = project.service_bindings || [];
+    if (project.asset_ids?.length) {
+      const organizationId =
+        mission.organization_id || mission.relationships?.organization?.organization_id;
+      if (
+        project.tier !== 'confidential' ||
+        mission.tier !== project.tier ||
+        !organizationId ||
+        project.organization_id !== organizationId
+      )
+        throw new Error(
+          '[POLICY_VIOLATION] Linked service Assets require the mission’s exact Project organization.'
+        );
+      const catalog = readInformationAssetCatalog({
+        tenant_slug: tenantSlug,
+        organization_id: organizationId,
+        project_id: projectId,
+      });
+      projectBindingIds = resolveProjectAssetReferences(
+        project,
+        catalog.assets?.filter((asset) => asset.kind === 'service') ?? []
+      ).service_bindings;
+    }
   }
 
   const records = listServiceBindingRecords().filter((record) => {
