@@ -18,7 +18,15 @@ let bootstrap: typeof import('../secure-io.js');
 const candidate = {
   version: 1,
   tenant,
-  concepts: [{ id: tenant + ':change', label: 'Change draft' }],
+  concepts: [
+    {
+      id: tenant + ':change',
+      label: 'Change draft',
+      pref_label: { en: 'Change draft', ja: '変更案' },
+      alt_labels: { en: ['Change proposal'] },
+      definition: 'A proposed change.',
+    },
+  ],
   assertions: [],
   questions: [],
   shapes: [],

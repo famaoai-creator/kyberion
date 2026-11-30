@@ -45,6 +45,15 @@ describe('ontology candidate preview', () => {
     ).toThrow('[ONTOLOGY_SCOPE]');
   });
 
+  it('validates language-keyed concept vocabulary at the candidate boundary', () => {
+    const draft = structuredClone(candidateBundle);
+    draft.concepts[0].pref_label = { ja: '発注書', en: 'Purchase order' };
+    draft.concepts[0].alt_labels = { en: ['PO'] };
+    expect(evaluateProcurementCandidate(draft).diagnostics).toEqual([]);
+    draft.concepts[0].pref_label = { 'not a locale': 'Invalid' };
+    expect(() => evaluateProcurementCandidate(draft)).toThrow();
+  });
+
   it('does not change preview results when inaccessible records are added', () => {
     expect(
       evaluateOntologyCandidate(pilotScope, candidateBundle, [

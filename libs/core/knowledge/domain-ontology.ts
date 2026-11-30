@@ -19,8 +19,17 @@ export type OntologySubject =
   | { kind: 'concept'; concept: ConceptRef }
   | { kind: 'record'; concept: ConceptRef; recordRef: string };
 
+export interface OntologyConceptDefinition {
+  id: string;
+  label: string;
+  pref_label?: Record<string, string>;
+  alt_labels?: Record<string, string[]>;
+  definition?: string;
+  broader?: ConceptRef;
+}
+
 type OntologyEntry =
-  | { kind: 'concept'; id: string; label: string; broader?: ConceptRef }
+  | ({ kind: 'concept' } & OntologyConceptDefinition)
   | { kind: 'record'; concept: ConceptRef; recordRef: string }
   | { kind: 'evidence'; revision: string }
   | {
@@ -82,7 +91,7 @@ export function openDomainOntology(
 
   function resolveConcept(
     ref: ConceptRef
-  ): { label: string; sourceRef: string; broader?: ConceptRef } | undefined {
+  ): (Omit<OntologyConceptDefinition, 'id'> & { sourceRef: string }) | undefined {
     if (ref.kind === 'product') {
       const concept = productReadable ? product.get(ref.id) : undefined;
       return concept && { label: concept.term, sourceRef: concept.canonical_doc };
@@ -90,11 +99,14 @@ export function openDomainOntology(
     if (!tenant || !ref.id.startsWith(tenant + ':')) return undefined;
     const fragment = indexed.get(ref.id);
     if (fragment?.content.kind !== 'concept' || fragment.content.id !== ref.id) return undefined;
-    const broader = fragment.content.broader;
+    const { broader, pref_label, alt_labels, definition } = fragment.content;
     if (broader && (broader.kind !== 'product' || !resolveConcept(broader))) return undefined;
     return {
       label: fragment.content.label,
       sourceRef: fragment.source_ref,
+      ...(pref_label ? { pref_label: { ...pref_label } } : {}),
+      ...(alt_labels ? { alt_labels: structuredClone(alt_labels) } : {}),
+      ...(definition ? { definition } : {}),
       ...(broader ? { broader: { ...broader } } : {}),
     };
   }

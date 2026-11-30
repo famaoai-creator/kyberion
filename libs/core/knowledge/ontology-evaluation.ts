@@ -64,6 +64,7 @@ import {
   type ConceptRef,
   type OntologySubject,
   type OntologyFragment,
+  type OntologyConceptDefinition,
 } from './domain-ontology.js';
 
 const slug = z
@@ -89,12 +90,30 @@ const predicate = z.strictObject({ kind: z.literal('tenant'), id: tenantKey });
 const query = z.strictObject({ subject: target, predicate });
 const answer = z.strictObject({ object: target, sourceRef: text, revision: text });
 
+const language = z
+  .string()
+  .max(35)
+  .regex(/^[a-z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/u);
+const conceptDefinition = z.strictObject({
+  id: tenantKey,
+  label: text,
+  broader: ref.optional(),
+  pref_label: z
+    .record(language, text)
+    .refine((labels) => Object.keys(labels).length <= 16)
+    .meta({ maxProperties: 16 })
+    .optional(),
+  alt_labels: z
+    .record(language, z.array(text).min(1).max(16))
+    .refine((labels) => Object.keys(labels).length <= 16)
+    .meta({ maxProperties: 16 })
+    .optional(),
+  definition: text.optional(),
+});
 const bundle = z.strictObject({
   version: z.literal(1),
   tenant: slug,
-  concepts: z
-    .array(z.strictObject({ id: tenantKey, label: text, broader: ref.optional() }))
-    .max(500),
+  concepts: z.array(conceptDefinition).max(500),
   assertions: z
     .array(
       z.strictObject({
@@ -135,7 +154,7 @@ const bundle = z.strictObject({
 export interface OntologyCandidateBundle {
   version: 1;
   tenant: string;
-  concepts: Array<{ id: string; label: string; broader?: ConceptRef }>;
+  concepts: OntologyConceptDefinition[];
   assertions: Array<{
     id: string;
     subject: OntologySubject;
@@ -452,7 +471,12 @@ export async function extractOntologyDraft(
   );
   const values = [
     JSON.stringify(proposal),
-    ...proposal.concepts.map(({ label }) => label),
+    ...proposal.concepts.flatMap(({ label, pref_label, alt_labels, definition }) => [
+      label,
+      ...Object.values(pref_label ?? {}),
+      ...Object.values(alt_labels ?? {}).flat(),
+      ...(definition ? [definition] : []),
+    ]),
     ...proposal.assertions.flatMap(({ subject, object, quote }) => [
       quote,
       ...(subject.kind === 'record' ? [subject.recordRef] : []),

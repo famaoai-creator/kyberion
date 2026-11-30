@@ -23,6 +23,35 @@ describe('tenant domain ontology pilot', () => {
     });
   });
 
+  it('returns multilingual definitions only from visible vocabulary and protects stored aliases', () => {
+    const entry: OntologyFragment = {
+      source_tier: 'confidential',
+      tenant_slug: pilotScope.tenant_slug,
+      fragment_id: 'procurement-pilot:catalog-entry',
+      source_ref: 'owner:vocabulary',
+      content: {
+        kind: 'concept',
+        id: 'procurement-pilot:catalog-entry',
+        label: 'Catalog entry',
+        pref_label: { en: 'Catalog entry', ja: '台帳項目' },
+        alt_labels: { en: ['Inventory entry'] },
+        definition: 'A recorded item.',
+      },
+    };
+    const graph = openDomainOntology(pilotScope, [entry]);
+    const ref = { kind: 'tenant' as const, id: entry.fragment_id };
+    const found = graph.resolveConcept(ref);
+    expect(found?.pref_label?.ja).toBe('台帳項目');
+    expect(found?.definition).toBe('A recorded item.');
+    found?.alt_labels?.en.push('Changed locally');
+    expect(graph.resolveConcept(ref)?.alt_labels?.en).toEqual(['Inventory entry']);
+    expect(
+      openDomainOntology({ ...pilotScope, tenant_slug: 'neighbor-pilot' }, [entry]).resolveConcept(
+        ref
+      )
+    ).toBeUndefined();
+  });
+
   it('resolves the common record and evidence IDs via the product registry', () => {
     const graph = openDomainOntology(pilotScope, []);
     for (const ref of Object.values(ontologyConcepts)) {
