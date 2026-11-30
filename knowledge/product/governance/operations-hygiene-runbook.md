@@ -419,7 +419,9 @@ capacity flake (often ~15 min in queue, typically on `macos-latest`), not a code
 First rule out a concurrency cancellation: a newer `pull_request` run in the same concurrency group
 supersedes the old one and is expected. Otherwise re-run just that job with
 `gh run rerun --job <job-id>`; its dependents (e.g. `cross-os-result`) re-run automatically. A job
-cancelled _after_ steps ran is different — read the last step's log before retrying.
+cancelled _after_ steps ran is different — read the last step's log before retrying. The triage
+classifier already maps the `needs.<job>.result` echo (`build-and-smoke=abandoned`, `…=cancelled`)
+in summarize-job logs to `infra` with these commands.
 
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
