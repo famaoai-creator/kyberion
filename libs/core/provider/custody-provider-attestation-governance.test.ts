@@ -211,6 +211,56 @@ describe('custody provider attestation governance', () => {
     ).toThrow(/active tenant scope 'acme'/);
   });
 
+  describe("egress 'local-only' claims", () => {
+    const localOnly = { egress: 'local-only' as const };
+
+    it('refuses the claim without an approval and without loopback evidence', () => {
+      expect(() => apply(undefined, localOnly)).toThrow(
+        /egress 'local-only' .* needs a human approval/
+      );
+      expect(() =>
+        apply(undefined, { ...localOnly, basis: undefined, attested_by: undefined })
+      ).toThrow(/requires basis, attested_by/);
+      expect(readCustodyProviderAttestationEntry({ kind: 'system' }, 'claude')).toEqual({});
+      expect(egress()).toBe(false);
+    });
+
+    it('refuses the claim under person custody — consent is not installation evidence', () => {
+      expect(() => apply(undefined, { ...localOnly, custody: { kind: 'person' } })).toThrow(
+        /cannot make that claim|--custody system/
+      );
+      expect(() =>
+        asOperator(() =>
+          requestCustodyProviderAttestationApproval({
+            ...claim,
+            ...localOnly,
+            custody: { kind: 'person' },
+            invoker: { actor: 'x' },
+          })
+        )
+      ).toThrow(/cannot make that claim|--custody system/);
+    });
+
+    it('applies after approval and opens the provider on the local-only basis', () => {
+      const id = requestApproval('agent-requester', localOnly);
+      decide(id);
+      const result = apply(id, localOnly);
+      expect(result.attestation.egress).toBe('local-only');
+      expect(result.approval).toEqual({ request_id: id, approved_by: 'human-owner' });
+      expect(egress()).toBe(true);
+    });
+
+    it('binds the approval to the declared egress class', () => {
+      const plain = requestApproval('agent-requester', {});
+      decide(plain);
+      // Approved for a claim WITHOUT egress; applying it WITH egress must not match.
+      expect(() => apply(plain, localOnly)).toThrow(
+        /different training_use\/plan|payloadHash|bound/
+      );
+      expect(egress()).toBe(false);
+    });
+  });
+
   describe("person custody: the attestation is the person's own consent", () => {
     const alice = { kind: 'person', principal_id: 'user:alice' } as const;
     const asHuman = (decidedBy: string) => ({
