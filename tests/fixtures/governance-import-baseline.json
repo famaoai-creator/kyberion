@@ -1,5 +1,6 @@
 {
   "fs_imports": [
+    "eval/sandbox-probe/check.mjs",
     "libs/actuators/media-actuator/src/security-boundary.test.ts",
     "libs/core/actuator/actuator-capability.test.ts",
     "libs/core/agent/agent-activity-board.test.ts",

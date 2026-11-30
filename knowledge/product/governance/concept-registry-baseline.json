@@ -163,5 +163,6 @@
     "knowledge/product/architecture/workspace-isolation.md",
     "knowledge/product/architecture/workspace-package-layering.md",
     "knowledge/product/architecture/writer-fencing-safety-model.md"
-  ]
+  ],
+  "qualified_headings_without_registration": ["scope-volatile", "sidecar-volatile"]
 }

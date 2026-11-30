@@ -1,7 +1,7 @@
 ---
 title: Sandbox model
 tags: [sandbox, scope, isolation, promotion]
-concepts: [sandbox, grant, tenant, tier, mission, work-item, lease]
+concepts: [sandbox, grant, tenant, tier, mission, work-item, lease, promotion, scope-envelope]
 last_updated: 2026-11-30
 ---
 

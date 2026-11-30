@@ -15,6 +15,16 @@
       "not_to_confuse_with": ["grant", "tenant", "tier", "lease"]
     },
     {
+      "id": "scope-envelope",
+      "term": "Scope Envelope",
+      "category": "scope",
+      "definition": "The two-layer record (identity snapshot + attenuable policy) minted at dispatch boundaries so a delegation can only narrow, never enlarge, its parent's scope.",
+      "glossary_anchor": "scope-envelope",
+      "canonical_doc": "knowledge/product/architecture/scope-governance-plane.md",
+      "owner_modules": ["libs/core/scope-envelope.ts"],
+      "not_to_confuse_with": ["sandbox", "grant", "entity-scope"]
+    },
+    {
       "id": "mission",
       "term": "Mission",
       "category": "unit_of_work",
@@ -677,6 +687,32 @@
       "canonical_doc": "knowledge/product/architecture/decisions/2026-11-10-concept-model-v2.md",
       "owner_modules": ["libs/core/knowledge/memory-promotion-queue.ts"],
       "not_to_confuse_with": []
+    },
+    {
+      "id": "promotion",
+      "term": "Promotion",
+      "category": "governance",
+      "definition": "A homonym; always name the sense: memory promotion, scratch promotion, or pipeline promotion.",
+      "glossary_anchor": "promotion",
+      "canonical_doc": "docs/GLOSSARY.md#promotion",
+      "not_to_confuse_with": ["memory-candidate", "pipeline", "sandbox"],
+      "senses": [
+        {
+          "qualifier": "memory",
+          "glossary_anchor": "promotion-memory",
+          "definition": "Turning an approved Memory Candidate into knowledge (candidate → a record under knowledge/)."
+        },
+        {
+          "qualifier": "scratch",
+          "glossary_anchor": "promotion-scratch",
+          "definition": "Routing a file out of a scratch workspace into the governed artifact store via withPromotedScratchFile, under a minted same-tier envelope."
+        },
+        {
+          "qualifier": "pipeline",
+          "glossary_anchor": "promotion-pipeline",
+          "definition": "pipeline:promote — advancing a validated ADF draft into a registered pipeline after trust approval and a verified engine run."
+        }
+      ]
     },
     {
       "id": "viewer-context",

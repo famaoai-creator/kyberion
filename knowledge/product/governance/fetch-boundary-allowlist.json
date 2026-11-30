@@ -4,6 +4,11 @@
   "note": "Files allowed to call raw fetch() or bind the global fetch — every other outbound call must route through secureFetch/runExternalOperation. reason must be one of: provider-transport, channel-transport, local-runtime, configured-endpoint, operation-target, external-flow, check-probe, boundary-harness, client-surface.",
   "entries": [
     {
+      "file": "eval/sandbox-probe/check.mjs",
+      "reason": "boundary-harness",
+      "note": "Sandbox probe payload — asserts the confined runtime itself denies the fetch; routing through secureFetch would test the guard, not the sandbox"
+    },
+    {
       "file": "libs/actuators/browser-actuator/src/browser-automation-runtime-lightpanda.ts",
       "reason": "local-runtime",
       "note": "Lightpanda local browser runtime control endpoint"
