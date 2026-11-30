@@ -846,3 +846,85 @@ export function openRatifiedDomainOntology(
     ),
   ]);
 }
+
+const alignmentEndpoint = z.strictObject({ tenant: slug, concept: tenantKey });
+const alignmentProposal = z.strictObject({
+  left: alignmentEndpoint,
+  right: alignmentEndpoint,
+  relation: z.enum(['exactMatch', 'closeMatch']),
+});
+
+export function describeOntologyAlignment(input: unknown) {
+  const proposal = alignmentProposal.parse(input);
+  const endpoints = [proposal.left, proposal.right];
+  if (
+    proposal.left.tenant === proposal.right.tenant ||
+    endpoints.some(
+      ({ tenant, concept }) => !isValidTenantSlug(tenant) || !concept.startsWith(tenant + ':')
+    )
+  )
+    throw new Error('[ONTOLOGY_ALIGNMENT] Expected two distinct tenant-owned concept IDs');
+  if (proposal.left.tenant > proposal.right.tenant)
+    [proposal.left, proposal.right] = [proposal.right, proposal.left];
+  const digest = createHash('sha256').update(JSON.stringify(proposal)).digest('hex');
+  return { proposal, digest };
+}
+
+/** Open one side of a metadata-only alignment request in that tenant's approval partition. */
+export function requestOntologyAlignment(input: unknown, requesterInput: ApprovalRequesterInput) {
+  const { context } = activeDraftScope();
+  const { proposal, digest } = describeOntologyAlignment(input);
+  const tenant = context.tenant_slug;
+  if (tenant !== proposal.left.tenant && tenant !== proposal.right.tenant)
+    throw new Error('[ONTOLOGY_SCOPE] Only a participating tenant can request alignment review');
+  const role = 'infrastructure_sentinel';
+  const storageChannel = 'ontology-alignment';
+  const effect = storageChannel + ':' + tenant + ':' + digest;
+  const scope = { tier, tenant_slug: tenant, mission_id: context.mission_id } as const;
+  return withExecutionContext(role, () =>
+    withLockSync(effect, () => {
+      const matches = listApprovalRequests({ storageChannels: [storageChannel], scope }).filter(
+        ({ correlationId }) => correlationId === effect
+      );
+      if (matches.length > 1) throw new Error('[ONTOLOGY_ALIGNMENT] Ambiguous review');
+      if (matches[0]) {
+        const existing = matches[0];
+        if (
+          existing.accountability?.payloadHash !== digest ||
+          existing.accountability.effectBinding !== effect
+        )
+          throw new Error('[ONTOLOGY_ALIGNMENT] Review does not match the proposed mapping');
+        return { ref: storageChannel + ':' + existing.id, digest, status: existing.status };
+      }
+      const requester = resolveApprovalRequesterInput(requesterInput);
+      const approval = createApprovalRequest(role, {
+        channel: 'terminal',
+        storageChannel,
+        threadTs: effect,
+        correlationId: effect,
+        requestedBy: requester.requestedBy,
+        kind: 'mission_gate',
+        expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(),
+        scope,
+        requestedByContext: {
+          surface: 'terminal',
+          actorId: approvalRequesterActorId(requester),
+          actorRole: 'ontology_reviewer',
+        },
+        draft: {
+          title: 'Review cross-tenant concept mapping',
+          summary: 'Approve disclosure of the two concept IDs and their proposed mapping.',
+          details: JSON.stringify(proposal, null, 2),
+          severity: 'medium',
+        },
+        justification: {
+          reason: 'Cross-tenant ontology alignment',
+          impactSummary: 'Authorizes the displayed mapping metadata for this tenant side.',
+          requestedEffects: [effect],
+        },
+        accountability: { finalDecision: 'human_only', payloadHash: digest, effectBinding: effect },
+      });
+      return { ref: storageChannel + ':' + approval.id, digest, status: approval.status };
+    })
+  );
+}

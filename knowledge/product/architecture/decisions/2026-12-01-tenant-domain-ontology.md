@@ -116,3 +116,7 @@ A confidential ADF can run `wisdom:ontology_candidate_extract` after a successfu
 An authorized caller can use `requestOntologyRatification(revision, requester)` to open a human review in the canonical approval store. The request presents the stored candidate and its citations and binds the immutable revision to the full work scope and exact confidential destination. Repeated requests for the same revision reuse the existing decision record. The separate `ratifyOntologyDraft(revision, approvalRef, ownerFragments)` operation checks the authenticated decision and current tenant approver membership. It re-evaluates citations, competency questions and constraints against a fresh trusted owner projection. A valid result is published at the approved confidential destination, and the one-shot approval records the exact consumed effect.
 
 Use `openRatifiedDomainOntology(revision, ownerFragments)` in the owning work scope to query the published revision. It verifies the stored candidate, scope and approval consumption before building the graph, and evaluates current trusted owner fragments again. Its ordinary `answer` and `neighborhood` methods return the cited owner evidence.
+
+### Tenant alignment requests
+
+`requestOntologyAlignment` opens a review in the active participant's approval partition. The proposal contains only two namespaced concept IDs and an `exactMatch` or `closeMatch` relation. Both participants review the same canonical digest, regardless of endpoint order. This request phase does not read either concept's document content.

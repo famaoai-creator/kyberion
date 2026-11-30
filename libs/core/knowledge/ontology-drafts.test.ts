@@ -459,4 +459,59 @@ describe('ontology draft artifacts', () => {
       expect(() => evaluation.ratifyOntologyDraft(revision, ref, [])).toThrow(/already used/u);
     });
   });
+
+  it('opens independently scoped reviews for the same metadata-only alignment', async () => {
+    const { loadApprovalRequest } = await import('../governance/approval-store-reader.js');
+    const input = {
+      left: { tenant, concept: tenant + ':receipt' },
+      right: { tenant: otherTenant, concept: otherTenant + ':receipt' },
+      relation: 'closeMatch',
+    };
+    expect(() =>
+      evaluation.describeOntologyAlignment({
+        ...input,
+        left: { ...input.left, description: 'Do not transmit content' },
+      })
+    ).toThrow();
+    expect(() =>
+      evaluation.describeOntologyAlignment({
+        ...input,
+        right: { ...input.right, concept: tenant + ':receipt' },
+      })
+    ).toThrow('[ONTOLOGY_ALIGNMENT]');
+    expect(() =>
+      evaluation.requestOntologyAlignment(input, { requestedBy: 'agent:fixture' })
+    ).toThrow('[ONTOLOGY_SCOPE]');
+
+    const requester = { requestedBy: 'agent:fixture' };
+    const left = run(() => evaluation.requestOntologyAlignment(input, requester));
+    const rightScope = { tenant: otherTenant, mission: 'MSN-ONTOLOGY-NEIGHBOR' };
+    const right = run(
+      () =>
+        evaluation.requestOntologyAlignment(
+          {
+            left: input.right,
+            right: input.left,
+            relation: input.relation,
+          },
+          requester
+        ),
+      rightScope
+    );
+    expect(left.digest).toBe(right.digest);
+    expect(left.ref).not.toBe(right.ref);
+    for (const [receipt, scope] of [
+      [left, { tenant }],
+      [right, rightScope],
+    ] as const) {
+      const [channel, id] = receipt.ref.split(':');
+      const record = run(() => loadApprovalRequest(channel, id), scope);
+      expect(record).toMatchObject({
+        status: 'pending',
+        scope: { tenant_slug: scope.tenant },
+        accountability: { payloadHash: receipt.digest, finalDecision: 'human_only' },
+      });
+    }
+    expect(run(() => evaluation.requestOntologyAlignment(input, requester))).toEqual(left);
+  });
 });

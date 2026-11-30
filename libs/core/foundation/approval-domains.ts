@@ -60,6 +60,7 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   autonomy: { decision: 'autonomous-operation admission decisions' },
   'external-operation': { decision: 'external effect admission (admitExternalOperation)' },
   'grant-standing': { decision: 'standing grant issuance' },
+  'ontology-alignment': { decision: 'approve metadata-only ontology alignment for one tenant' },
   'ontology-ratification': { decision: 'ratify an exact scoped ontology candidate' },
   'mission-scope': { decision: 'mission intent-drift scope approval' },
   'mission-reconciliation': { decision: 'mission work reconciliation approval' },
