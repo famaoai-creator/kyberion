@@ -119,9 +119,10 @@ export async function runDotWakeWithGoalDriver(
     liveSemanticBudget,
     ...runtimeDeps
   } = deps;
-  const wake = (mode: { bound: boolean; refusal?: string }) =>
+  const wake = (mode: { bound: boolean; refusal?: string; signal?: AbortSignal }) =>
     runDotWake(loaded, {
       ...runtimeDeps,
+      signal: mode.signal ?? runtimeDeps.signal,
       // The runtime re-reads and gates the charter first, including revisions and
       // malformed modes. No provider resolution happens for diagnostic wakes.
       resolveWakeExecution: async (current) => {
@@ -167,9 +168,10 @@ export async function runDotWakeWithGoalDriver(
       receipt = await withDotStandingBinding(
         loaded,
         'wake',
-        () => {
+        (signal) => {
           entered = true;
-          return wake({ bound: true });
+          const signals = [signal, runtimeDeps.signal].filter((value): value is AbortSignal => !!value);
+          return wake({ bound: true, signal: AbortSignal.any(signals) });
         },
         standing
       );
@@ -239,7 +241,7 @@ async function runPostWakeLiveSemanticLoop(
  */
 export function runDotExecutorItemBound<T>(
   loaded: LoadedDotCharter,
-  run: () => Promise<T>,
+  run: (signal?: AbortSignal) => Promise<T>,
   standing?: DotStandingDeps
 ): Promise<T> {
   return withDotStandingBinding(loaded, 'executor', run, standing);

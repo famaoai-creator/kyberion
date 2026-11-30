@@ -1,3 +1,7 @@
+import * as projectCapacity from '../workforce/project-work-capacity.js';
+import { WorkCoordinationError } from '../workforce/work-coordination-error.js';
+import * as coordination from '../workforce/work-coordination.js';
+import * as dependencyEvidence from '../workforce/work-dependency-evidence.js';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
@@ -961,6 +965,125 @@ describe('executor bounds and escalation', () => {
     expect(row.summary).toContain('exceeded wall_clock budget 40ms');
     expect(seen?.aborted).toBe(true);
     expect(row.summary).toContain('outcome uncertain');
+    expect(h.releases[0].nextStatus).toBe('archived');
+  });
+
+  it.each([
+    [
+      'Work dependency is awaiting accepted: predecessor',
+      { blocked_predecessor_item_id: 'predecessor' },
+    ],
+    ['Project schedule has ended', { project_work_constraint: 'schedule' }],
+  ])('aborts and quarantines running work when renewal refuses: %s', async (reason, details) => {
+    vi.useFakeTimers();
+    const target = item('w1', {
+      requested_work_shape: 'pipeline',
+      pipeline_ref: 'pipelines/ok.json',
+    });
+    const h = harness([target]);
+    h.deps.renewIntervalMs = 10;
+    h.deps.renew = () => {
+      throw new WorkCoordinationError('validation_error', reason, details);
+    };
+    let signal: AbortSignal | undefined;
+    const p = ports({
+      runPipeline: vi.fn((_ref: string, _ctx: Record<string, unknown>, current?: AbortSignal) => {
+        signal = current;
+        return new Promise<never>(() => {});
+      }),
+    });
+    const c = charter({ goal: { statement: 'g', budget: { wall_clock_ms_per_wake: 100 } } });
+    const pending = executeDotWorkItem(c, target, p, h.deps);
+    await vi.advanceTimersByTimeAsync(10);
+    const row = await pending;
+    expect(signal?.aborted).toBe(true);
+    expect(row.status).toBe('blocked');
+    expect(row.summary).toContain(reason);
+    expect(h.releases[0].nextStatus).toBe('blocked');
+  });
+
+  it('rechecks a running dependency before the next lease renewal', async () => {
+    vi.useFakeTimers();
+    const target: WorkItem = {
+      ...item('w1', { requested_work_shape: 'pipeline', pipeline_ref: 'pipelines/ok.json' }),
+      depends_on: [{ predecessor_item_id: 'predecessor', condition: 'accepted' }],
+    };
+    const h = harness([target]);
+    vi.spyOn(coordination, 'claimWorkItem').mockImplementation(h.deps.claim!);
+    delete h.deps.claim;
+    vi.spyOn(coordination, 'getWorkItem').mockReturnValue({
+      ...target,
+      lease_id: 'lease-1',
+      status: 'in_progress',
+    });
+    const verify = vi
+      .spyOn(dependencyEvidence, 'assertVerifiedWorkDependenciesReady')
+      .mockImplementationOnce(() => {})
+      .mockImplementation(() => {
+        throw new Error('acceptance revoked');
+      });
+    let portSignal: AbortSignal | undefined;
+    const p = ports({
+      runPipeline: vi.fn((_ref: string, _ctx: Record<string, unknown>, signal?: AbortSignal) => {
+        portSignal = signal;
+        return new Promise<never>(() => {});
+      }),
+    });
+    const pending = executeDotWorkItem(charter(), target, p, h.deps);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await pending).summary).toContain('acceptance revoked');
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(h.deps.renew).not.toHaveBeenCalled();
+    expect(portSignal?.aborted).toBe(true);
+    expect(h.releases[0].nextStatus).toBe('blocked');
+  });
+
+  it('rejects a successful port response when Project eligibility changed before settlement', async () => {
+    const target = item('w1', {
+      requested_work_shape: 'pipeline',
+      pipeline_ref: 'pipelines/ok.json',
+    });
+    const h = harness([target]);
+    vi.spyOn(coordination, 'claimWorkItem').mockImplementation(h.deps.claim!);
+    delete h.deps.claim;
+    vi.spyOn(coordination, 'getWorkItem').mockReturnValue({
+      ...target,
+      lease_id: 'lease-1',
+      status: 'in_progress',
+    });
+    const capacity = vi
+      .spyOn(projectCapacity, 'assertProjectWorkCompletion')
+      .mockImplementation(() => {
+        throw new Error('Project schedule ended before settlement');
+      });
+    const result = await executeDotWorkItem(charter(), target, ports(), h.deps);
+    expect(capacity).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      status: 'blocked',
+      summary: expect.stringContaining('Project schedule ended before settlement'),
+    });
+    expect(h.releases[0].nextStatus).toBe('blocked');
+  });
+
+  it('aborts and quarantines an executor turn after the standing claim is lost', async () => {
+    const target = item('w1', {
+      requested_work_shape: 'pipeline',
+      pipeline_ref: 'pipelines/ok.json',
+    });
+    const h = harness([target]);
+    const standing = new AbortController();
+    let portSignal: AbortSignal | undefined;
+    const p = ports({
+      runPipeline: vi.fn((_ref: string, _ctx: Record<string, unknown>, signal?: AbortSignal) => {
+        portSignal = signal;
+        standing.abort();
+        return new Promise<never>(() => {});
+      }),
+    });
+    const row = await executeDotWorkItem(charter(), target, p, h.deps, standing.signal);
+    expect(portSignal?.aborted).toBe(true);
+    expect(row.status).toBe('blocked');
+    expect(row.summary).toContain('standing Dot claim lost');
     expect(h.releases[0].nextStatus).toBe('archived');
   });
 

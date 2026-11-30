@@ -42,6 +42,8 @@ function syncInboxWithVerdict(input: {
     missionId: input.missionId,
     limit: 100,
   }).filter((entry) => {
+    // Project commitments are decided by their designated party in Concierge Inbox.
+    if (entry.deliverable_id) return false;
     if (!input.artifactPath) return Boolean(input.missionId);
     return entry.artifact_paths.some((artifactPath) => artifactPath === input.artifactPath);
   });

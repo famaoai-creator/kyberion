@@ -1,3 +1,4 @@
+import { installFactoryProjectDeliveryDispatchVerifier } from './mission-development-continuation.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReasoningSelectionError } from '../reasoning/reasoning-route-resolver.js';
 import { classifyDispatchAttemptOutcome } from '../task/task-routing-judgment.js';
@@ -9,6 +10,19 @@ import {
   withTaskCredentialBinding,
 } from '../foundation/credential-binding.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
+import * as deliveryBudget from '../project/project-delivery-budget-store.js';
+import * as factory from '../governance/factory-delivery-envelope.js';
+import * as resources from '../project/project-delivery-envelope.js';
+import * as budgets from '../project/project-delivery-budget.js';
+import * as missions from './mission-state.js';
+import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { pathResolver } from '../path-resolver.js';
+import { safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
+import { assertFactoryMissionHasDispatchReservation, assertMissionProjectDeliveryDispatchCurrent } from './mission-project-delivery-dispatch.js';
+import { missionDevelopmentWorkspaceRelativePath } from './mission-development-workspace-path.js';
+import type { MissionState } from './mission-types.js';
+import * as deliverySpend from '../finance/project-delivery-spend.js';
 import {
   delegateSubagentTask,
   routeToAgentOrSubagent,
@@ -97,6 +111,118 @@ function input() {
 }
 
 describe('post-claim CLI task backend construction', () => {
+  it('blocks Factory admissions before the first reservation and leaves ordinary work eligible', () => {
+    const dir = pathResolver.sharedTmp(`vitest-factory-marker-${randomUUID()}`);
+    const evidence = path.join(dir, 'evidence');
+    const marker = path.join(evidence, 'continuous-owner.json');
+    const state = {
+      mission_id: 'MSN-BINDING', tier: 'confidential', tenant_slug: 'alpha', organization_id: 'ORG-A',
+      relationships: { project: { project_id: 'PRJ-A' } },
+    } as MissionState;
+    const reservation = vi.spyOn(deliveryBudget, 'readProjectDeliveryExecutionReservation')
+      .mockReturnValue(undefined);
+    try {
+      safeMkdir(evidence, { recursive: true });
+      safeWriteFile(marker, JSON.stringify({ development: {} }));
+      expect(() => assertFactoryMissionHasDispatchReservation(state, dir)).not.toThrow();
+      expect(reservation).not.toHaveBeenCalled();
+      safeRmSync(marker, { force: true });
+      expect(() => assertFactoryMissionHasDispatchReservation({
+        ...state, requires_factory_project_delivery: true,
+      }, dir)).toThrow('waiting for its approved Project delivery reservation');
+      reservation.mockClear();
+      safeWriteFile(marker, JSON.stringify({ development: { project_delivery: {} } }));
+      expect(() => assertFactoryMissionHasDispatchReservation(state, dir))
+        .toThrow('waiting for its approved Project delivery reservation');
+      expect(reservation).toHaveBeenCalledExactlyOnceWith({
+        tenant_slug: 'alpha', organization_id: 'ORG-A', project_id: 'PRJ-A',
+      }, 'MSN-BINDING');
+    } finally {
+      reservation.mockRestore();
+      safeRmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['revoked Grant', 'spend reached', 'wrong source path'])(
+    'refuses deferred Project reviewer dispatch when %s',
+    async (failure) => {
+      installFactoryProjectDeliveryDispatchVerifier();
+      const grant = {
+        grant_id: 'GRT-TEST', principal_id: 'nhi:test', organization_id: 'ORG-A',
+        project_id: 'PRJ-A', phase_id: 'PHASE-A',
+      };
+      const envelope = factory.createFactoryDeliveryEnvelope({
+        mission_id: 'MSN-BINDING', tenant_slug: 'alpha', authority_kind: 'project_grant',
+        project_grant: grant, development_branch: 'agent/factory-example', scope_in: ['libs/core/test.ts'],
+        allowed_paths: ['libs/core/test.ts'], merge_mode: 'human_only',
+      });
+      const reservation = {
+        execution_id: 'MSN-BINDING', ...grant, reserved_minor: 75, currency: 'USD',
+        dispatch_envelope: envelope,
+      };
+      const spies = [
+        vi.spyOn(deliveryBudget, 'readProjectDeliveryExecutionReservation').mockReturnValue(reservation),
+        vi.spyOn(missions, 'loadMissionStateIncludingArchive').mockReturnValue({
+          mission_id: 'MSN-BINDING', tier: 'confidential', tenant_slug: 'alpha',
+          organization_id: 'ORG-A', relationships: {
+            project: { project_id: 'PRJ-A' }, track: { track_id: 'PHASE-A' },
+          },
+        } as ReturnType<typeof missions.loadMissionStateIncludingArchive>),
+        vi.spyOn(resources, 'assertProjectDeliveryResourcesCurrent').mockImplementation(() => {}),
+        vi.spyOn(budgets, 'reserveProjectDeliveryBudget').mockReturnValue(reservation),
+      ];
+      const verifyGrant = vi.spyOn(factory, 'assertFactoryProjectGrantCurrent').mockImplementation(() => {
+        if (failure === 'revoked Grant') throw new Error(failure);
+      });
+      const spend = vi.spyOn(deliverySpend, 'assertProjectDeliveryRecordedSpend')
+        .mockImplementation(() => { throw new Error('Recorded Mission spend reached the reservation'); });
+      const delegateTask = vi.fn();
+      try {
+        if (failure === 'wrong source path') {
+          const state = missions.loadMissionStateIncludingArchive('MSN-BINDING') as MissionState;
+          const workspace = missionDevelopmentWorkspaceRelativePath(state, 'task-1');
+          const scope = {
+            mission_id: 'MSN-BINDING', tenant_slug: 'alpha', organization_id: 'ORG-A',
+            project_id: 'PRJ-A', write_tier: 'confidential' as const,
+          };
+          expect(() => assertMissionProjectDeliveryDispatchCurrent('MSN-BINDING', scope, {
+            state, taskId: 'task-1', sourcePaths: [`${workspace}/libs/core/test.ts`],
+          })).not.toThrow();
+          for (const source of [
+            'libs/core/test.ts',
+            `${workspace}/libs/core/outside.ts`,
+          ]) {
+            expect(() => assertMissionProjectDeliveryDispatchCurrent('MSN-BINDING', scope, {
+              state, taskId: 'task-1', sourcePaths: [source],
+            })).toThrow('exceed the approved Deliverable scope');
+          }
+          expect(spend).not.toHaveBeenCalled();
+          return;
+        }
+        await expect(routeToAgentOrSubagent({
+          ...input(), mode: 'subagent', surfacePurpose: 'review', missionId: 'MSN-BINDING',
+          taskModelHint: { tier: 'small', effort: 'low', model_id: 'planned', route_reason: '' },
+          adapters: { delegateTask },
+          securityScope: {
+            mission_id: 'MSN-BINDING', tenant_slug: 'alpha', organization_id: 'ORG-A',
+            project_id: 'PRJ-A', write_tier: 'confidential', read_tiers: ['confidential'],
+            purpose: 'review',
+          },
+        })).rejects.toThrow(failure);
+        expect(verifyGrant).toHaveBeenCalledWith(envelope);
+        if (failure === 'spend reached') {
+          expect(spend).toHaveBeenCalledWith({
+            tenantSlug: 'alpha', organizationId: 'ORG-A', missionId: 'MSN-BINDING', reservedMinor: 75,
+          });
+        } else {
+          expect(spend).not.toHaveBeenCalled();
+        }
+        expect(delegateTask).not.toHaveBeenCalled();
+      } finally {
+        for (const spy of [...spies, verifyGrant, spend]) spy.mockRestore();
+      }
+    }
+  );
   it('marks a selection failure before construction separately from a failure in the provider call', async () => {
     const fault = new ReasoningSelectionError('unavailable', 'unavailable candidate');
     probes.build.mockImplementationOnce(() => {

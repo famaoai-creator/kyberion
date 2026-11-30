@@ -1,3 +1,4 @@
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from '@agent/core/organization/continuous-operations-policy';
 /** Scoped continuous operations on the existing resident-dot sweep. */
 import * as path from 'node:path';
 import type { DotCharter, LoadedDotCharter } from '@agent/core/dot/dot-charter';
@@ -90,7 +91,7 @@ export function discoverContinuousCadenceConfigs(
       return [
         {
           ref: `${CONFIG_DIR}/${name}`,
-          config: parseContinuousOperationsConfig(readJson(file)),
+          config: parseContinuousOperationsConfig(readJson(file), READ_LEGACY_CONTINUOUS_WORK_PLAN),
         },
       ];
     } catch (error) {

@@ -19,6 +19,7 @@ import type {
 interface PipelineContinuationStore {
   withCoordinationMutation<T>(fn: () => T): T;
   currentWorkItem(id: string): WorkItem | null;
+  assertDependenciesReady(item: WorkItem): void;
   activeLeaseForItem(id: string): WorkLease | null;
   currentLeaseById(id: string): WorkLease | null;
   /** Every lease snapshot of the item (any status) — the fence history. */
@@ -242,6 +243,7 @@ export async function continueSuspendedPipelineWorkItem(
     else scanEffects();
     if (activeLeaseForItem(current.item_id)) deny('a live runner still owns this work item');
     enforceNhiActorPolicy(input.actorPeerId, 'work-coordination.resumeSuspendedPipelineWorkItem');
+    if (action === 'resume') store.assertDependenciesReady(current);
     const now = nowIso();
     const oldLease = original.lease_id ? currentLeaseById(original.lease_id) : null;
     if (

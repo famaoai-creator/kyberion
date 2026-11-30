@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
+import type { ProjectRecord } from '@agent/core/project/project-registry';
 import * as path from 'node:path';
 import {
   applyOnboardingContextBinding,
@@ -34,6 +36,7 @@ type ParsedArgs = {
   projectId?: string;
   projectName?: string;
   projectSummary?: string;
+  projectPlan?: string;
   serviceId?: string;
   trackId?: string;
   trackName?: string;
@@ -87,6 +90,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     projectId: value(argv, '--project-id'),
     projectName: value(argv, '--project-name'),
     projectSummary: value(argv, '--project-summary'),
+    projectPlan: value(argv, '--project-plan'),
     serviceId: value(argv, '--service-id'),
     trackId: value(argv, '--track-id'),
     trackName: value(argv, '--track-name'),
@@ -118,7 +122,7 @@ function usage(): string {
     '  pnpm onboarding:context show --customer-slug <slug> [--root-dir <path>] [--json]',
     '  pnpm onboarding:context organization --tenant-slug <slug> --organization-id <id> [--organization-name <name>] [--intent "<request>"] [--json]',
     '  pnpm onboarding:context bind --customer-slug <slug> --tenant-slug <slug> [--organization-id <id>] [--root-dir <path>] [--apply] [--json]',
-    '  pnpm onboarding:context first-work --customer-slug <slug> --intent "<request>" [--service-id <id>] [--root-dir <path>] [--apply --accept] [--bootstrap-project --project-id <id> --project-name <name> --project-summary <text>] [--json]',
+    '  pnpm onboarding:context first-work --customer-slug <slug> --intent "<request>" [--service-id <id>] [--root-dir <path>] [--apply --accept] [--bootstrap-project --project-id <id> --project-name <name> --project-summary <text> --project-plan <JSON>] [--json]',
     '',
     'Writes are dry-run by default. --apply is required for state changes.',
   ].join('\n');
@@ -285,6 +289,14 @@ export function run(args: string[] = [], print: Print = () => undefined): void {
     );
     return;
   }
+  if (parsed.bootstrapProject && !parsed.projectPlan?.trim())
+    throw new Error('--project-plan is required with --bootstrap-project.');
+  const plan = parsed.projectPlan
+    ? (parseSafeJsonObjectInput(
+        parsed.projectPlan,
+        '--project-plan'
+      ) as unknown as ProjectRecord['plan'])
+    : undefined;
   emit(
     applyOnboardingFirstWork({
       customerSlug,
@@ -297,6 +309,7 @@ export function run(args: string[] = [], print: Print = () => undefined): void {
             projectId: parsed.projectId || '',
             name: parsed.projectName || '',
             summary: parsed.projectSummary || '',
+            plan,
             trackId: parsed.trackId,
             trackName: parsed.trackName,
             serviceBindings: parsed.serviceBindings,

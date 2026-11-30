@@ -54,6 +54,19 @@ interface StageObservation extends FirstWinLifecycleStageResult {
 
 const IDENTITY_FIXTURE = 'knowledge/public/templates/onboarding/identity.example.json';
 const ORGANIZATION_ID = 'ORG-FIRST-WIN-SMOKE';
+function firstWinProjectPlan(): string {
+  const start = new Date();
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return JSON.stringify({
+    start_date: start.toISOString().slice(0, 10),
+    end_date: end.toISOString().slice(0, 10),
+    milestones: [],
+    budget: { currency: 'JPY', amount_minor: 0 },
+    resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+  });
+}
+
 const PROJECT_ID = 'PRJ-FIRST-WIN-SMOKE';
 const MISSION_ID = 'MSN-FIRST-WIN-SMOKE';
 const PROJECT_PATH = 'active/shared/tmp/first-win-lifecycle';
@@ -464,6 +477,8 @@ export function runFirstWinLifecycleDryRun(): FirstWinLifecycleReport {
         'public',
         '--project-path',
         PROJECT_PATH,
+        '--plan',
+        firstWinProjectPlan(),
         '--dry-run',
         '--json',
       ],
@@ -669,6 +684,8 @@ export function runFirstWinLifecycleLive(
           plan.organizationId,
           '--project-path',
           plan.projectPath,
+          '--plan',
+          firstWinProjectPlan(),
           '--json',
         ],
         (payload) => payload?.project_id === plan.projectId,

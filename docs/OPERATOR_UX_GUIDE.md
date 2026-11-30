@@ -1001,3 +1001,113 @@ belong to sibling tasks. Ending the session only requires retaining the item ID.
 To retire a project or tenant, run `pnpm kyberion offboard <project|tenant> <id> --json`.
 Review the target set. Use the returned `preview_id` with `--preview-id` alongside the existing
 approval arguments when executing. Changed target sets require another preview and review.
+
+### Project deliverables
+
+Use `pnpm project update <PROJECT_ID> --deliverables '<JSON array>'` to register scope
+commitments. Each entry carries a stable `deliverable_id`, an `outcome` contract and an
+`accepting_actor_id`. Include already registered entries in subsequent updates.
+
+Use `pnpm project submit-deliverable <PROJECT_ID> --deliverable-id <ID> --artifacts <ID,ID>`
+to submit registered artifacts to the Inbox. Pass `--evidence` as a JSON object mapping
+criterion text to arrays of evidence artifact IDs. The designated human issues the acceptance
+receipt after reviewing the submission and its evidence.
+
+For Mission outputs, add `--mission-id <ID>`. The approved Mission Brief must reference the
+Project and Deliverable, and the submitted artifacts must belong to that Mission.
+Add `--task-id <ID>` to link the submission to a task whose `deliverable_id` matches.
+Include the registered Artifact for the task's declared mission-owned output file.
+
+Use `pnpm project track create` or `pnpm project track update` with
+`--required-deliverable-ids <ID,ID>` to require accepted Project commitments at completion.
+A required ID needs a matching human acceptance receipt before the track can complete.
+
+### Bounded project plan
+
+`pnpm project create` and `pnpm project bootstrap` require a plan with start and end dates.
+Use `pnpm project update <PROJECT_ID> --plan '<plan JSON>'` to adopt a plan for an existing
+project or update its dates, milestones, budget and resources.
+
+```json
+{
+  "start_date": "2026-12-01",
+  "end_date": "2026-12-31",
+  "milestones": [],
+  "budget": { "currency": "JPY", "amount_minor": 50000 },
+  "resources": { "member_ids": [], "nhi_ids": [], "max_parallel": 2 }
+}
+```
+
+### Organization assets
+
+Use `pnpm organization information-assets list --tenant <tenant> --organization-id <id>`
+to read the organization catalog and its current version. Prepare a JSON record with
+`asset_id`, `kind`, `name`, `resource_refs` and an optional `parent_asset_id`.
+
+```bash
+pnpm organization information-assets save-asset --tenant <tenant> --organization-id <id> \
+  --file <asset-json> --expected-version <version>
+```
+
+The command previews the new catalog version. Add `--apply` to save it. Valid kinds are
+`repository`, `service`, `dataset` and `knowledge_collection`. Use an empty array when
+there are no resource references.
+
+To copy an existing Project's repository, service binding and Vault references into
+the organization catalog, preview the migration first.
+
+```bash
+pnpm organization information-assets migrate-project --tenant <tenant> --organization-id <id> \
+  --project-id <project> --expected-version <version>
+```
+
+Add `--apply` to save the generated assets and link their IDs to the Project. Project-scoped
+asset reads return those linked records. The Project's existing references remain available
+during the reader cutover. If linking is interrupted after the catalog is saved, repeat with
+the current catalog version. The same source references produce the same Asset IDs.
+
+To inspect the resolved repository, service binding and Vault references for a Project:
+
+```bash
+pnpm organization information-assets project-resources --tenant <tenant> --organization-id <id> --project-id <project>
+```
+
+The read uses linked Asset records and retains legacy references that have not been migrated.
+
+To add an accepted Deliverable to a linked Asset's delivery history, use the human delivery
+receipt whose destination is `asset:<asset-id>`. Put `assetId` and `receiptId` in a JSON file.
+Include `missionId` and `taskId` when the receipt was recorded in that lane.
+
+```bash
+pnpm organization information-assets record-delivery --tenant <tenant> --organization-id <id> --project-id <project> --file <receipt.json> --expected-version <version>
+```
+
+The command previews the change. Add `--apply` to record it. Retrying with the current
+catalog version returns the existing delivery record. New acceptance receipts bind the Artifact
+record and, for workspace files, its content hash. If a file changes before delivery, submit
+the new version for acceptance. Previously issued receipts retain their original verification scope.
+Catalog reads expose the most recently recorded handover with an Artifact version as
+`current_delivery`. A Project-scoped read uses only that Project's handovers.
+
+### Project dependency waits
+
+`pnpm project show <PROJECT_ID>` lists waiting WorkItems and the predecessors they depend on.
+The message identifies unfinished work, missing acceptance evidence, missing main convergence,
+or recorded evidence that could not be verified. Use `--json` for the `dependency_waits` field.
+In Concierge Mission Intelligence, focus a Project and expand **Waiting on dependencies**.
+
+### Project Standing Mandate
+
+Create a scope JSON object with `organization_id`, `project_id`, `principal_id`, `allowed_paths`
+and `budget` (`currency` and `amount_minor`). Use `phase_ids` to limit the grant to named Phases.
+Allowed paths are repository-relative files or directories ending in `/**`.
+
+```bash
+pnpm kyberion grants grant --capability factory.project_delivery --tenant <tenant> \
+  --project-delivery '<scope-json>' --purpose '<purpose>' --request-approval
+```
+
+After the owner approves, run the same command with `--approval-request-id <id>` in place of
+`--request-approval`. The current Project delivery resolver checks the precise scope and the
+approval on each lookup. Factory runtime integration and project-wide spending enforcement are
+still in development.

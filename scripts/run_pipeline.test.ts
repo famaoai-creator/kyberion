@@ -1,3 +1,4 @@
+import * as reasoningBackend from '@agent/core/reasoning/reasoning-backend';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
@@ -28,6 +29,7 @@ import {
   loadApprovalRequest,
   loadPipelineRunJournal,
   approvalRequestLogicalPath,
+  safeReadFile,
   safeRmSync,
   safeWriteFile,
   withExecutionContext,
@@ -36,12 +38,15 @@ import {
 } from '@agent/core';
 import { readValidatedWorkflowAdf } from './refactor/adf-input.js';
 import { runInlineProductivityScore } from './pipeline/pipeline-domain-ops.js';
-import { isPipelineNotStartedError } from './pipeline/pipeline-execution-part-results.js';
+import { isPipelineNotStartedError, resumeLibraryPipelineRun } from './pipeline/pipeline-execution-part-results.js';
 import {
   DEFAULT_CORE_WAIT_MS,
   resolveLogMessage,
   resolveReasoningContextParam,
   resolveWaitDurationMs,
+  runInlineSystemExec,
+  runInlineSystemShell,
+  runInlineCoreWait,
 } from './pipeline/pipeline-execution-part-bootstrap.js';
 
 const {
@@ -195,6 +200,254 @@ describe('run_pipeline compatibility', () => {
     expect(result.context.fragment_result).toBe('hello from fragment');
     expect(result.context.trace_persisted_path).toContain('/logs/traces/');
   });
+
+  it('does not checkpoint a step when its post-tool observer revokes authority', async () => {
+    const journalRunId = randomUUID();
+    const input = pathResolver.sharedTmp(`authority-${journalRunId}.json`);
+    safeWriteFile(input, JSON.stringify({
+      pipeline_id: 'observer-revocation',
+      steps: [
+        { id: 'first', op: 'system:log', params: { message: 'first' } },
+        { id: 'second', op: 'system:log', params: { message: 'second' } },
+      ],
+    }));
+    const revoke = vi.fn(() => ({ block: false }));
+    const dispose = getDefaultLifecycleHookEngine().register({
+      id: 'revoke-pipeline-authority',
+      event: 'post_tool_use',
+      matcher: '^system:log$',
+      handler: revoke,
+    });
+    try {
+      await expect(executePipelineFile(input, {
+        journalRunId,
+        quiet: true,
+        trustResolved: true,
+        assertExecutionCurrent: () => {
+          if (revoke.mock.calls.length) throw new Error('authority revoked during observation');
+        },
+      })).rejects.toThrow('authority revoked during observation');
+
+      const journal = loadPipelineRunJournal(journalRunId, undefined, { tier: 'public' });
+      expect(journal.completed_nodes.size).toBe(0);
+      expect(journal.finished?.status).not.toBe('succeeded');
+      expect(revoke).toHaveBeenCalledOnce();
+    } finally {
+      dispose();
+      safeRmSync(input);
+    }
+  });
+
+  it('does not commit a successful run when the settlement observer revokes authority', async () => {
+    const journalRunId = randomUUID();
+    const controller = new AbortController();
+    const dispose = getDefaultLifecycleHookEngine().register({
+      id: 'abort-at-pipeline-settlement',
+      event: 'task_settled',
+      handler: () => {
+        controller.abort(new Error('authority revoked at settlement'));
+        return { block: false };
+      },
+    });
+    try {
+      await expect(executePipelineFile('pipelines/fragments/_test-run-pipeline-include.json', {
+        context: { greeting: 'hello' },
+        journalRunId,
+        quiet: true,
+        trustResolved: true,
+        executionSignal: controller.signal,
+      })).rejects.toThrow('authority revoked at settlement');
+      const journal = loadPipelineRunJournal(journalRunId, undefined, { tier: 'public' });
+      expect(journal.finished).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining('authority revoked at settlement'),
+      });
+    } finally {
+      dispose();
+    }
+  });
+
+  it('terminates an executing pipeline on the runner signal before the next step', async () => {
+    const journalRunId = randomUUID();
+    const input = pathResolver.sharedTmp(`stop-${journalRunId}.json`);
+    const controller = new AbortController();
+    safeWriteFile(input, JSON.stringify({
+      pipeline_id: 'signal-interruption',
+      steps: [
+        { id: 'wait', op: 'core:wait', params: { duration_ms: 60_000 } },
+        { id: 'next', op: 'system:log', params: { message: 'must not execute' } },
+      ],
+    }));
+    const entered = vi.fn();
+    const dispose = getDefaultLifecycleHookEngine().register({
+      id: 'cancel-after-pipeline-admission',
+      event: 'pre_tool_use',
+      matcher: '^core:wait$',
+      handler: () => {
+        entered();
+        setTimeout(() => controller.abort(new Error('runner stopped the pipeline')), 50);
+        return { block: false };
+      },
+    });
+    const next = vi.fn(() => ({ block: false }));
+    const disposeNext = getDefaultLifecycleHookEngine().register({
+      id: 'observe-next-operation-after-stop',
+      event: 'pre_tool_use',
+      matcher: '^system:log$',
+      handler: next,
+    });
+    try {
+      await expect(executePipelineFile(input, {
+        journalRunId,
+        quiet: true,
+        trustResolved: true,
+        executionSignal: controller.signal,
+      })).rejects.toThrow('runner stopped the pipeline');
+      expect(entered).toHaveBeenCalledOnce();
+      expect(next).not.toHaveBeenCalled();
+      const journal = loadPipelineRunJournal(journalRunId, undefined, { tier: 'public' });
+      expect(journal.completed_nodes.size).toBe(0);
+      expect(journal.finished?.status).not.toBe('succeeded');
+    } finally {
+      disposeNext();
+      dispose();
+      controller.abort();
+      safeRmSync(input);
+    }
+  });
+
+  it('passes runner cancellation to a reasoning step and rejects its late response', async () => {
+    const controller = new AbortController();
+    const reason = new Error('reasoning authority withdrawn');
+    const prompt = vi.fn(async (_prompt, options) => {
+      controller.abort(reason);
+      expect(options.signal.reason).toBe(reason);
+      return 'late response';
+    });
+    const backend = vi.spyOn(reasoningBackend, 'getReasoningBackend')
+      .mockReturnValue({ ...reasoningBackend.stubReasoningBackend, prompt });
+    try {
+      const result = await runSteps(
+        [{ op: 'reasoning:analyze', params: { instruction: 'Summarize', export_as: 'analysis' } }],
+        {},
+        { executionSignal: controller.signal, quiet: true }
+      );
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        status: 'failed',
+        results: [{ status: 'failed', error: expect.stringContaining(reason.message) }],
+      });
+      expect(result.context.analysis).toBeUndefined();
+    } finally {
+      backend.mockRestore();
+    }
+  });
+
+  it('passes the runner cancellation signal into a reasoning step hook', async () => {
+    const controller = new AbortController();
+    const reason = new Error('reasoning hook authority withdrawn');
+    const prompt = vi.fn(async (_prompt, options) => {
+      controller.abort(reason);
+      expect(options.signal.reason).toBe(reason);
+      return 'late hook response';
+    });
+    const backend = vi.spyOn(reasoningBackend, 'getReasoningBackend')
+      .mockReturnValue({ ...reasoningBackend.stubReasoningBackend, prompt });
+    try {
+      const result = await runSteps([{
+        op: 'system:log',
+        params: { message: 'must not execute' },
+        hooks: { before: [{
+          type: 'actuator_op',
+          op: 'reasoning:analyze',
+          params: { instruction: 'Summarize' },
+          on_reject: 'warn',
+        }] },
+      }], {}, { executionSignal: controller.signal, quiet: true });
+      expect(prompt).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        status: 'failed',
+        results: [{ status: 'failed', error: expect.stringContaining(reason.message) }],
+      });
+    } finally {
+      backend.mockRestore();
+    }
+  });
+
+  it('stops structured team_lead delegation without applying its late plan', async () => {
+    const controller = new AbortController();
+    const reason = new Error('team planning authority withdrawn');
+    const delegateTask = vi.fn(async (_prompt, _context, options) => {
+      controller.abort(reason);
+      expect(options.signal.reason).toBe(reason);
+      return JSON.stringify({ tasks: [{ name: 'late task' }] });
+    });
+    const backend = vi.spyOn(reasoningBackend, 'getReasoningBackend')
+      .mockReturnValue({ ...reasoningBackend.stubReasoningBackend, delegateTask });
+    try {
+      const result = await runSteps([{
+        op: 'core:team_lead',
+        params: { do: [{ op: 'system:log', params: { message: 'must not execute' } }] },
+      }], {}, { executionSignal: controller.signal, quiet: true });
+      expect(delegateTask).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        status: 'failed',
+        results: [{ op: 'core:team_lead', status: 'failed', error: expect.stringContaining(reason.message) }],
+      });
+    } finally {
+      backend.mockRestore();
+    }
+  });
+
+  it.each(['step', 'hook'] as const)('stops a real command %s before returning an interrupted Pipeline', async (mode) => {
+    const key = randomUUID();
+    const ready = pathResolver.sharedTmp(`command-pid-${key}.txt`);
+    const controller = new AbortController();
+    const args = ['--import', './scripts/ts-loader.mjs', '--input-type=module', '-e',
+      `import { safeWriteFile } from './libs/core/secure-io.js';
+       safeWriteFile(${JSON.stringify(ready)}, String(process.pid));
+       setTimeout(() => {}, 15000);`];
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    const steps = mode === 'step'
+      ? [{ id: 'command', op: 'system:exec', params: { command: 'node', args } }]
+      : [{
+          id: 'command-hook',
+          op: 'system:log',
+          params: { message: 'must not execute' },
+          hooks: { before: [{
+            type: 'command' as const,
+            cmd: ['exec', 'node', ...args.map(quote)].join(' '),
+            on_reject: 'warn' as const,
+          }] },
+        }];
+    let earlyResult: unknown;
+    const run = runSteps(steps, {}, {
+      quiet: true,
+      executionSignal: controller.signal,
+    }).then(
+      (result) => (earlyResult = result),
+      (error: unknown) => (earlyResult = error)
+    );
+    try {
+      const pid = await vi.waitFor(() => {
+        if (earlyResult !== undefined) throw new Error(`Pipeline ended before command readiness: ${String(earlyResult)}`);
+        const value = Number(safeReadFile(ready, { encoding: 'utf8' }));
+        expect(value).toBeGreaterThan(0);
+        return value;
+      }, { timeout: 6_000 });
+      expect(process.kill(pid, 0)).toBe(true);
+      controller.abort(new Error('runner revoked command authority'));
+      expect(await run).toMatchObject({
+        status: 'failed',
+        results: [{ status: 'failed', error: expect.stringContaining('runner revoked command authority') }],
+      });
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+    } finally {
+      controller.abort();
+      await run;
+      safeRmSync(ready, { force: true });
+    }
+  }, 10_000);
 
   it('does not report a reserved journal collision as a proven unstarted attempt', async () => {
     const journalRunId = randomUUID();
@@ -489,6 +742,53 @@ describe('run_pipeline compatibility', () => {
 
     expect(result.status).toBe('failed');
     expect(result.results.some((entry) => entry.error?.includes('JUDGE_ROUTE_ABORT'))).toBe(true);
+  });
+
+  it('retains approval evidence but closes the run if authority is revoked during suspension', async () => {
+    const runId = randomUUID();
+    const input = pathResolver.sharedTmp(`interrupted-suspension-${runId}.json`);
+    const controller = new AbortController();
+    safeWriteFile(input, JSON.stringify({
+      pipeline_id: 'approval-suspension-revoked',
+      steps: [
+        { id: 'approval', op: 'core:await_decision', params: {
+          approval: { title: 'Test approval', summary: 'Approval fixture' },
+          approval_for: 'after',
+          export_as: 'after_approval',
+        } },
+        { id: 'after', op: 'system:log', params: { message: 'must not run' },
+          budget: { approval_required: true, approval_ref: 'after_approval' } },
+      ],
+    }));
+    const dispose = getDefaultLifecycleHookEngine().register({
+      id: 'abort-suspension',
+      event: 'task_settled',
+      handler: () => {
+        controller.abort(new Error('authority revoked during suspension'));
+        return { block: false };
+      },
+    });
+    try {
+      await expect(executePipelineFile(input, {
+        journalRunId: runId,
+        quiet: true,
+        trustResolved: true,
+        executionSignal: controller.signal,
+      })).rejects.toThrow('authority revoked during suspension');
+      const journal = loadPipelineRunJournal(runId, undefined, { tier: 'public' });
+      expect(journal.finished).toMatchObject({ status: 'failed' });
+      expect(journal.suspended?.approval_request_id).toBeTruthy();
+      await expect(resumeLibraryPipelineRun(runId, { tier: 'public' }))
+        .rejects.toThrow('Original scoped library execution is not resumable');
+    } finally {
+      dispose();
+      const journal = loadPipelineRunJournal(runId, undefined, { tier: 'public' });
+      if (journal.suspended)
+        safeRmSync(approvalRequestLogicalPath(
+          journal.suspended.storage_channel, journal.suspended.approval_request_id
+        ));
+      safeRmSync(input);
+    }
   });
 
   it('suspends at await_decision and resumes after the approval-store decision', async () => {
@@ -861,6 +1161,39 @@ describe('run_pipeline compatibility', () => {
       status: 0,
     });
     expect(result.results).toEqual([{ op: 'system:exec', status: 'success' }]);
+  });
+
+  it('interrupts a running system:exec when the authority check fails', async () => {
+    let checks = 0;
+    const startedAt = performance.now();
+    await expect(
+      runInlineSystemExec(
+        { command: 'node', args: ['-e', 'setTimeout(() => {}, 10000)'], allow_error: true },
+        {},
+        pathResolver.rootDir(),
+        {
+          assertExecutionCurrent: () => {
+            if (++checks > 1) throw new Error('dependency revoked during command');
+          },
+        }
+      )
+    ).rejects.toThrow('dependency revoked during command');
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+    expect(checks).toBe(2);
+  });
+
+  it('interrupts a running system:shell when the authority check fails', async () => {
+    let checks = 0;
+    const startedAt = performance.now();
+    await expect(
+      runInlineSystemShell({ cmd: 'node -e "setTimeout(() => {}, 10000)"' }, {}, pathResolver.rootDir(), 'sh', {
+        assertExecutionCurrent: () => {
+          if (++checks > 1) throw new Error('dependency revoked during shell script');
+        },
+      })
+    ).rejects.toThrow('dependency revoked during shell script');
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+    expect(checks).toBe(2);
   });
 
   it('offloads oversized ADF step output and records it on the step trace', async () => {
@@ -1832,6 +2165,36 @@ describe('falsy resolved params in inline core handlers', () => {
       expect(resolveWaitDurationMs(Number.NaN)).toBeUndefined();
       expect(resolveWaitDurationMs(-1)).toBeUndefined();
     });
+  });
+
+  it('interrupts core:wait immediately on the runner cancellation signal', async () => {
+    const controller = new AbortController();
+    const wait = runInlineCoreWait({ duration_ms: 60_000 }, {}, {
+      assertExecutionCurrent: vi.fn(),
+      executionSignal: controller.signal,
+    });
+    const rejected = expect(wait).rejects.toThrow('runner authority revoked');
+    controller.abort(new Error('runner authority revoked'));
+    await rejected;
+  });
+
+  it('interrupts a long core:wait on the next authority check', async () => {
+    const assertExecutionCurrent = vi.fn(() => {
+      throw new Error('dependency revoked');
+    });
+    vi.useFakeTimers();
+    try {
+      const wait = runInlineCoreWait({ duration_ms: 60_000 }, {}, { assertExecutionCurrent });
+      const rejected = expect(wait).rejects.toThrow('dependency revoked');
+      await vi.advanceTimersByTimeAsync(999);
+      expect(assertExecutionCurrent).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await rejected;
+      expect(assertExecutionCurrent).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('waits 0ms for core:wait with duration_ms: 0 instead of the 1000ms default', async () => {

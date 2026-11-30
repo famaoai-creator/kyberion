@@ -220,10 +220,32 @@ useSeparationOfDutiesOverlay(
 );
 
 describe('dispatchDotProposals — decision and delegation', () => {
+  it('refuses a subgraph proposal without a Project before requesting approval', () => {
+    const pipeline = 'pipelines/continuous-managed-work.json';
+    const charter = {
+      ...CHARTER,
+      authority: { ...CHARTER.authority, allowed_pipelines: [pipeline] },
+    };
+    const h = harness();
+    const { records } = dispatchDotProposals(charter, [{
+      ...PROPOSAL, execution_shape: 'pipeline', pipeline_ref: pipeline,
+      continuous_work: {
+        kind: 'project_subgraph',
+        missions: [{ key: 'inspect', title: 'Inspect', goal: 'Find cause', success_condition: 'Verified' }],
+      },
+    }], h.deps);
+    expect(records[0]).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('existing Project'),
+    });
+    expect(h.routed).toHaveLength(0);
+  });
+
   it('shows development autoeffects and links all64 exact files to the same scoped admission hash', () => {
     const pipeline = 'pipelines/continuous-managed-work.json';
     const charter = {
       ...CHARTER,
+      scope: { ...CHARTER.scope, project_id: 'PRJ-ACME' },
       authority: { ...CHARTER.authority, allowed_pipelines: [pipeline] },
     };
     const paths = Array.from({ length: 64 }, (_, index) => `libs/core/approved-file-${index}.ts`);

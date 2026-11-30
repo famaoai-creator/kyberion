@@ -1,4 +1,5 @@
 import { conciergeApprovalReviewScope } from './approval-review-scope';
+import { conciergeDecisionDenied, resolveConciergeDecidedBy } from './front-desk-member';
 import {
   availableHeadlessOperationIds,
   createHeadlessEnvelope,
@@ -225,12 +226,25 @@ export function readConciergeHome(
   };
   return withConciergeViewerContext(viewer, () => {
     const snapshot = conciergeApprovalSnapshot(viewer);
+    const decisionActors = new Map<string | undefined, string | undefined>();
     const build = (includePersonalInbox = false) =>
       buildCeoSurfaceSummary({
         scope: { ...scope, includePersonalInbox },
         limit: query.limit || 20,
         approvalSnapshot: snapshot,
         approvalBriefSources: { publicationPreview: conciergePublicationPreview(viewer) },
+        projectDeliverableDecisionActor: (tenant) => {
+          if (viewer.source === 'token' && viewer.role !== 'localadmin') return undefined;
+          if (!decisionActors.has(tenant)) {
+            decisionActors.set(
+              tenant,
+              conciergeDecisionDenied(viewer, tenant)
+                ? undefined
+                : resolveConciergeDecidedBy(viewer, tenant)?.id
+            );
+          }
+          return decisionActors.get(tenant);
+        },
       });
     const personal = includePersonal ? withConciergePersonalInbox(viewer, () => build(true)) : null;
     const summary = personal ?? build();

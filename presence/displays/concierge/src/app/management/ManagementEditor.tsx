@@ -1,9 +1,19 @@
+import { ProjectPlanFields } from './ProjectPlanFields';
 import * as React from 'react';
 import { Button, Callout } from '@agent/shared-ui';
 import { useConciergeI18n } from '../../lib/use-concierge-i18n';
-import { managementDescription } from './management-client';
+import {
+  blankProjectPlan,
+  managementDescription,
+  managementProjectPlan,
+} from './management-client';
 import type { ManagementData, Mutation, Scope, Operation } from './management-client';
-export type ManagementDraft = { operation: Operation; name: string; description: string };
+export type ManagementDraft = {
+  operation: Operation;
+  name: string;
+  description: string;
+  plan?: typeof blankProjectPlan;
+};
 export function ManagementEditor({
   draft,
   verifying,
@@ -36,6 +46,8 @@ export function ManagementEditor({
   }, [draft.operation, pending, verifying]);
   const organization = draft.operation.startsWith('organization');
   const description = managementDescription(draft.operation, draft.description, data);
+  const projectDraft =
+    draft.operation === 'project.create' ? (draft.plan ?? blankProjectPlan) : undefined;
   return (
     <section aria-labelledby="management-form-title" className="management-editor">
       <h2 id="management-form-title">
@@ -64,11 +76,25 @@ export function ManagementEditor({
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             />
           </label>
+          {projectDraft ? (
+            <ProjectPlanFields
+              value={projectDraft}
+              disabled={verifying}
+              t={t}
+              onChange={(plan) => setDraft({ ...draft, plan })}
+            />
+          ) : null}
           <div className="settings-inline-actions">
             <Button
               type="submit"
               label={t('management.review')}
-              disabled={busy || verifying || !draft.name.trim() || !description.valid}
+              disabled={
+                busy ||
+                verifying ||
+                !draft.name.trim() ||
+                !description.valid ||
+                Boolean(projectDraft && !managementProjectPlan(projectDraft))
+              }
             />
             <Button label={t('management.cancel')} disabled={verifying} onClick={cancel} />
           </div>
@@ -104,6 +130,32 @@ export function ManagementEditor({
                     : 'management.description_omitted'
                 )}
             </dd>
+            {pending.plan ? (
+              <>
+                <dt>{t('management.project_plan')}</dt>
+                <dd>
+                  {pending.plan.start_date} – {pending.plan.end_date}
+                </dd>
+                <dt>{t('management.plan_budget')}</dt>
+                <dd>
+                  {pending.plan.budget.currency} {pending.plan.budget.amount_minor}
+                </dd>
+                <dt>{t('management.plan_parallel')}</dt>
+                <dd>{pending.plan.resources.max_parallel}</dd>
+                {pending.plan.resources.member_ids.length ? (
+                  <>
+                    <dt>{t('management.plan_members')}</dt>
+                    <dd>{pending.plan.resources.member_ids.join(', ')}</dd>
+                  </>
+                ) : null}
+                {pending.plan.resources.nhi_ids.length ? (
+                  <>
+                    <dt>{t('management.plan_agents')}</dt>
+                    <dd>{pending.plan.resources.nhi_ids.join(', ')}</dd>
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </dl>
           <div className="settings-inline-actions">
             <Button

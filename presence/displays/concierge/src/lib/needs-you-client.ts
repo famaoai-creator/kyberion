@@ -151,6 +151,18 @@ export async function postWorkflowDisposition(
   if (!response.ok) throw new Error('disposition_failed');
 }
 
+const REVIEW_VERDICT_FAILURES = [
+  'api.outcome_accepting_party',
+  'api.outcome_requirements',
+  'api.outcome_already_accepted',
+] as const;
+
+export function isReviewVerdictFailure(
+  value: unknown
+): value is (typeof REVIEW_VERDICT_FAILURES)[number] {
+  return REVIEW_VERDICT_FAILURES.some((code) => code === value);
+}
+
 /** Deliverable review → `/api/outcomes/[id]`. A change request needs a note. */
 export async function postReviewVerdict(
   entryId: string,
@@ -163,7 +175,12 @@ export async function postReviewVerdict(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status, note }),
   });
-  if (!response.ok) throw new Error('verdict_failed');
+  if (!response.ok) {
+    const problem: unknown = await response.json().catch(() => null);
+    const code = problem && typeof problem === 'object' && 'code' in problem ? problem.code : null;
+    if (isReviewVerdictFailure(code)) throw new Error(code);
+    throw new Error('verdict_failed');
+  }
 }
 
 /** Knowledge candidate → `/api/memory-queue/[id]`. Returns the server's message. */

@@ -1,10 +1,13 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { recordGovernanceAction } from '@agent/core/governance/governance-action-recorder';
 import { baseRoleEnvText } from '@agent/core/foundation';
 import { TraceContext, finalizeAndPersist, persistTrace } from '@agent/core/analysis/trace';
 import { logger } from '@agent/core/core';
 import {
   safeExecResult,
+  safeExecResultAsync,
   safeExecShellScript,
+  safeExecShellScriptAsync,
   safeExistsSync,
   safeMkdir,
   safeWriteFile,
@@ -518,7 +521,8 @@ export type DispatchFunc = (
   ctx: Record<string, unknown>,
   type?: string,
   trace?: TraceContext,
-  policy?: ReasoningStepPolicy
+  policy?: ReasoningStepPolicy,
+  authority?: Pick<RunStepsOptions, 'assertExecutionCurrent' | 'executionSignal'>
 ) => Promise<{ handled: boolean; ctx: Record<string, unknown> }>;
 
 export const dispatchCache: Record<string, DispatchFunc> = {};
@@ -527,8 +531,10 @@ export const moduleCache: Record<string, any> = {};
 /** A trusted caller fence, never sourced from pipeline JSON or context. */
 export function assertPipelineExecutionCurrent(options: {
   assertExecutionCurrent?: () => void;
+  executionSignal?: AbortSignal;
 }): void {
   try {
+    options.executionSignal?.throwIfAborted();
     options.assertExecutionCurrent?.();
   } catch (error) {
     const stopped = new Error(
@@ -542,6 +548,7 @@ export function assertPipelineExecutionCurrent(options: {
 
 export interface RunStepsOptions {
   assertExecutionCurrent?: () => void;
+  executionSignal?: AbortSignal;
   /** Trusted restrictive mode; never read from ADF/context. */
   executionMode?: PipelineExecutionMode;
   /** Current diagnostic approval/configuration check immediately before the write. */
@@ -704,7 +711,7 @@ export async function loadActuatorDispatch(
   if (dispatchCache[domain]) return dispatchCache[domain];
 
   if (domain === 'reasoning') {
-    dispatchCache[domain] = async (op, params, ctx, type, _trace?, policy?) => {
+    dispatchCache[domain] = async (op, params, ctx, type, _trace?, policy?, authority?) => {
       const { getReasoningBackend } = await import('@agent/core/reasoning/reasoning-backend');
       const { getReasoningRuntimeInstructions, renderRuntimeInstructions } =
         await import('@agent/core/reasoning/reasoning-runtime-instructions');
@@ -746,33 +753,43 @@ export async function loadActuatorDispatch(
             `Reasoning budget exceeded${reasoningPolicy?.budget?.approval_required ? '; approval required' : ''}: ${preCallBudgetError}`
           );
         }
-        const rawResponse = shouldUseSubagentForReasoningStep(params)
-          ? await backend.delegateTask(
-              [
-                String(resolvedInstruction || 'Analyze the context.'),
-                workingPrinciples,
-                runtimeNote,
-              ]
+        const invoke = (signal?: AbortSignal) => {
+          const callOptions = { ...reasoningCallOptions, ...(signal ? { signal } : {}) };
+          if (shouldUseSubagentForReasoningStep(params)) {
+            return backend.delegateTask(
+              [String(resolvedInstruction || 'Analyze the context.'), workingPrinciples, runtimeNote]
                 .filter(Boolean)
                 .join('\n\n'),
               JSON.stringify(resolvedContext),
-              reasoningCallOptions as any
-            )
-          : await retry(() => backend.prompt(prompt, reasoningCallOptions as any), {
+              callOptions as any
+            );
+          }
+          return retry(
+            () => {
+              signal?.throwIfAborted();
+              return backend.prompt(prompt, callOptions as any);
+            },
+            {
               maxRetries: 2,
               initialDelayMs: 3000,
               maxDelayMs: 15000,
               factor: 2,
               shouldRetry: (err: Error) =>
-                err.message.includes('timed out') ||
-                err.message.includes('INVALID_STREAM') ||
-                err.message.includes('empty response') ||
-                err.message.includes('missing "response"'),
+                !signal?.aborted &&
+                (err.message.includes('timed out') ||
+                  err.message.includes('INVALID_STREAM') ||
+                  err.message.includes('empty response') ||
+                  err.message.includes('missing "response"')),
               onRetry: (err: Error, attempt: number) =>
                 logger.warn(
                   `  [REASONING] Retry ${attempt}/2 for reasoning:analyze — ${err.message.slice(0, 120)}`
                 ),
-            });
+            }
+          );
+        };
+        const rawResponse = authority?.assertExecutionCurrent || authority?.executionSignal
+          ? await runWithPipelineAuthority(authority, invoke)
+          : await invoke();
         const postCallBudgetError = isReasoningBudgetExceeded(
           reasoningPolicy || {},
           prompt,
@@ -1010,10 +1027,42 @@ export { formatPipelineFailure } from './pipeline-result-reporting.js';
 // updated context; control-flow ops (if/foreach/include/accumulate) stay
 // inline until Phase C delegates the loop to the canonical engine.
 
+export async function runWithPipelineAuthority<T>(
+  options: Pick<RunStepsOptions, 'assertExecutionCurrent' | 'executionSignal'>,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  assertPipelineExecutionCurrent(options);
+  const signal = options.executionSignal
+    ? AbortSignal.any([options.executionSignal, controller.signal])
+    : controller.signal;
+  const monitor = options.assertExecutionCurrent ? setInterval(() => {
+    if (signal.aborted) return;
+    try {
+      assertPipelineExecutionCurrent(options);
+    } catch (error) {
+      controller.abort(error);
+    }
+  }, 1_000) : undefined;
+  try {
+    const result = await run(signal);
+    controller.signal.throwIfAborted();
+    assertPipelineExecutionCurrent(options);
+    return result;
+  } catch (error) {
+    if (options.executionSignal?.aborted) assertPipelineExecutionCurrent(options);
+    controller.signal.throwIfAborted();
+    throw error;
+  } finally {
+    clearInterval(monitor);
+  }
+}
+
 export async function runInlineSystemExec(
   params: Record<string, unknown>,
   ctx: Record<string, unknown>,
-  rootDir: string
+  rootDir: string,
+  options: Pick<RunStepsOptions, 'assertExecutionCurrent' | 'executionSignal'> = {}
 ): Promise<Record<string, unknown>> {
   const resolvedParams = resolveParamsRecursive(params, ctx) as Record<string, unknown>;
   const command = String(resolvedParams.command ?? resolvedParams.cmd ?? '');
@@ -1039,7 +1088,7 @@ export async function runInlineSystemExec(
   // would turn every such step into an instant failure.
   const timeoutMs =
     typeof resolvedParams.timeout_ms === 'number' ? resolvedParams.timeout_ms : undefined;
-  const execResult = safeExecResult(command, args, {
+  const commandOptions = {
     cwd: nodePath.isAbsolute(cwdValue) ? cwdValue : nodePath.resolve(rootDir, cwdValue),
     env,
     ...(timeoutMs ? { timeoutMs } : {}),
@@ -1047,7 +1096,12 @@ export async function runInlineSystemExec(
       typeof resolvedParams.input === 'string'
         ? String(resolveVars(resolvedParams.input, ctx))
         : undefined,
-  });
+  };
+  const execResult = options.assertExecutionCurrent || options.executionSignal
+    ? await runWithPipelineAuthority(options, (signal) =>
+        safeExecResultAsync(command, args, { ...commandOptions, signal })
+      )
+    : safeExecResult(command, args, commandOptions);
   const exportValue = {
     stdout: execResult.stdout,
     stderr: execResult.stderr,
@@ -1095,7 +1149,8 @@ export async function runInlineSystemShell(
   params: Record<string, unknown>,
   ctx: Record<string, unknown>,
   rootDir: string,
-  shellBin: SafeShell
+  shellBin: SafeShell,
+  options: Pick<RunStepsOptions, 'assertExecutionCurrent' | 'executionSignal'> = {}
 ): Promise<Record<string, unknown>> {
   // Accept "command" as well as "cmd" (system:exec already does this) — 3
   // pipelines authored with "command" silently ran an empty shell command
@@ -1112,11 +1167,18 @@ export async function runInlineSystemShell(
   // As in runInlineSystemExec: a falsy `timeout_ms` is not forwarded, because
   // secure-io treats 0 as an immediate-kill deadline rather than "unlimited".
   const timeoutMs = typeof params.timeout_ms === 'number' ? params.timeout_ms : undefined;
-  const output = safeExecShellScript(shellBin, cmd, {
+  const commandOptions = {
     cwd: rootDir,
     env,
     ...(timeoutMs ? { timeoutMs } : {}),
-  }).trim();
+  };
+  const output = (
+    options.assertExecutionCurrent || options.executionSignal
+      ? await runWithPipelineAuthority(options, (signal) =>
+          safeExecShellScriptAsync(shellBin, cmd, { ...commandOptions, signal })
+        )
+      : safeExecShellScript(shellBin, cmd, commandOptions)
+  ).trim();
   let parsedOutput: unknown = output;
   if (output) {
     try {
@@ -1188,13 +1250,36 @@ export function resolveWaitDurationMs(value: unknown): number | undefined {
 
 export async function runInlineCoreWait(
   params: Record<string, unknown>,
-  ctx: Record<string, unknown>
+  ctx: Record<string, unknown>,
+  options: Pick<RunStepsOptions, 'assertExecutionCurrent' | 'executionSignal'> = {}
 ): Promise<Record<string, unknown>> {
   const ms =
     resolveWaitDurationMs(resolveVars(params.duration_ms, ctx)) ??
     resolveWaitDurationMs(resolveVars(params.ms, ctx)) ??
     DEFAULT_CORE_WAIT_MS;
-  await new Promise((resolve) => setTimeout(resolve, ms));
+  const wait = async (duration: number) => {
+    if (!options.executionSignal) {
+      await new Promise((resolve) => setTimeout(resolve, duration));
+      return;
+    }
+    try {
+      await delay(duration, undefined, { signal: options.executionSignal });
+    } catch (error) {
+      assertPipelineExecutionCurrent(options);
+      throw error;
+    }
+  };
+  if (!options.assertExecutionCurrent) {
+    await wait(ms);
+    return ctx;
+  }
+  const deadline = performance.now() + ms;
+  let remaining = ms;
+  do {
+    await wait(Math.min(remaining, 1_000));
+    assertPipelineExecutionCurrent(options);
+    remaining = deadline - performance.now();
+  } while (remaining > 0);
   return ctx;
 }
 

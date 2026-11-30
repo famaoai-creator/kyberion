@@ -2,6 +2,7 @@ import * as net from 'node:net';
 import '../task/task_pipeline_executor.js';
 import '@agent/core/workforce/worker-goal-driver';
 import { timingSafeEqual } from 'node:crypto';
+import { installFactoryProjectDeliveryDispatchVerifier } from '@agent/core/mission/mission-development-continuation';
 import { resolveLocalIpcAddress } from '@agent/core/local-ipc';
 import { tryInspectCompilerOutputs } from '@agent/core/build-coordination';
 import { restrictWindowsNamedPipeAcl } from '@agent/core/windows-named-pipe-security';
@@ -1307,11 +1308,10 @@ async function dispatchRequest(
 export async function startAgentRuntimeSupervisorDaemon(
   options: AgentRuntimeSupervisorDaemonOptions = {}
 ): Promise<AgentRuntimeSupervisorDaemonInstance> {
+  installFactoryProjectDeliveryDispatchVerifier();
   delegatedWorkerShutdown = false;
   delegatedWorkerRestartCounts.clear();
-  if (!getRegisteredEnvText('MISSION_ROLE')) {
-    setRegisteredEnv('MISSION_ROLE', 'surface_runtime');
-  }
+  if (!getRegisteredEnvText('MISSION_ROLE')) setRegisteredEnv('MISSION_ROLE', 'surface_runtime');
   const transport = resolveTransport(options);
   if (transport === 'tcp' && !registeredEnv('KYBERION_AGENT_RUNTIME_SUPERVISOR_TOKEN')) {
     throw new Error(

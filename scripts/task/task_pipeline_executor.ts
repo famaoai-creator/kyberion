@@ -25,7 +25,8 @@ export function installTaskPipelineExecutor(): void {
         request.resumeRunId,
         { tier: scope.tier, tenantSlug: scope.tenant_slug },
         request.assertCurrent,
-        validateSource
+        validateSource,
+        request.signal
       );
     return engine.executePipelineFile(request.pipelineRef, {
       delegatedExecution: 'require',
@@ -48,6 +49,7 @@ export function installTaskPipelineExecutor(): void {
       },
       validateLoadedPipeline: (_pipeline, source) => validateSource(source),
       assertExecutionCurrent: request.assertCurrent,
+      executionSignal: request.signal,
       hasHuman: false,
       quiet: true,
     });

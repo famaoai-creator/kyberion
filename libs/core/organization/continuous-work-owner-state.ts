@@ -1,5 +1,6 @@
 /** Mission-owner execution surface. The dot worker executor cannot run these bindings. */
 import type { StorageDataTier } from '../storage-layout.js';
+import type { ProjectPlan } from '../project/project-plan.js';
 import { currentExecutionScope } from '../foundation/execution-scope.js';
 import { assertContinuousDevelopmentApprovalPresentation } from './continuous-development-consent.js';
 import type { DotCharter } from '../dot/dot-charter.js';
@@ -21,12 +22,13 @@ import {
   releaseWorkItem,
   updateWorkItem,
 } from '../workforce/work-coordination.js';
-import type { WorkItem } from '../workforce/work-coordination-types.js';
+import type { WorkDependency, WorkItem } from '../workforce/work-coordination-types.js';
 import { normalizeWorkItemContext } from '../workforce/work-coordination-identity.js';
 export { normalizeWorkItemContext } from '../workforce/work-coordination-identity.js';
 import { assertScopedCadenceExecution } from './organization-cadence.js';
 import {
   parseContinuousWorkPlan,
+  READ_LEGACY_CONTINUOUS_WORK_PLAN,
   type ContinuousWorkPlan,
   type ContinuousWorkMission,
   isProjectWorkPlan,
@@ -49,6 +51,8 @@ export interface EnsureContinuousProjectInput {
   project_id: string;
   name: string;
   summary: string;
+  plan?: ProjectPlan;
+  deliverables?: NonNullable<ContinuousWorkPlan['project']>['deliverables'];
   objective_ids?: string[];
   scope: ContinuousWorkOwnerScope;
   operation_key: string;
@@ -63,8 +67,11 @@ export interface EnsureContinuousMissionInput {
   goal: string;
   success_condition: string;
   mission_type?: string;
+  deliverable_id?: string;
+
   development?: ContinuousWorkMission['development'];
   prerequisites: string[];
+  work_dependencies?: WorkDependency[];
   scope: ContinuousWorkOwnerScope;
   operation_key: string;
   signal?: AbortSignal;
@@ -86,6 +93,10 @@ export interface ContinuousMissionProgress {
   reason?: string;
 }
 export interface ContinuousWorkOwnerPorts {
+  observePredecessorRevert?(input: Pick<AdvanceContinuousMissionInput, 'scope' | 'assertCurrent' | 'project_id'> & {
+    mission_id: string;
+    predecessor_item_id: string;
+  }): Promise<boolean>;
   verifyCreatedProject?(
     input: Omit<EnsureContinuousProjectInput, 'assertCurrent' | 'signal'>
   ): boolean;
@@ -337,7 +348,8 @@ export function resolveUncertainContinuousOwnerState(
   const rootDir = options.rootDir ?? pathResolver.rootDir();
   (deps.authorizeItem ?? ((c, i, r) => authorizeItem(c, i, r, false)))(charter, item, rootDir);
   const plan = parseContinuousWorkPlan(
-    restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work
+    restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work,
+    READ_LEGACY_CONTINUOUS_WORK_PLAN
   );
   const actionRef = item.metadata?.action_ref;
   if (typeof actionRef !== 'string' || !actionRef)
@@ -391,7 +403,8 @@ export function readContinuousWorkOwnerProgress(
   if (deps.authorizeItem) deps.authorizeItem(charter, item, rootDir);
   else authorizeItem(charter, item, rootDir, false);
   const plan = parseContinuousWorkPlan(
-    restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work
+    restoreDotWorkItemBody(charter, item, rootDir).metadata?.continuous_work,
+    READ_LEGACY_CONTINUOUS_WORK_PLAN
   );
   const actionRef = item.metadata?.action_ref;
   if (typeof actionRef !== 'string' || !actionRef)

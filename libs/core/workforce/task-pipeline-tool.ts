@@ -16,6 +16,7 @@ export interface TaskPipelineExecutionRequest {
   sourceSha256: string;
   binding: TaskToolBinding;
   resumeRunId?: string;
+  signal?: AbortSignal;
   assertCurrent(): void;
 }
 export interface TaskPipelineExecutionResult {
@@ -102,8 +103,12 @@ export function createTaskPipelineTool(
       },
     },
     op: 'pipeline:run',
-    async execute(input) {
-      options.assertCurrent();
+    async execute(input, _binding, signal) {
+      const assertCurrent = () => {
+        signal?.throwIfAborted();
+        options.assertCurrent();
+      };
+      assertCurrent();
       if (typeof input.pipeline_ref !== 'string' || !sourceHashes.has(input.pipeline_ref))
         throw new Error('[TASK_PIPELINE_DENIED] Pipeline is not granted by the task contract');
       const ref = input.pipeline_ref;
@@ -134,7 +139,7 @@ export function createTaskPipelineTool(
       return (options.lock ?? ((name, run) => withLock(name, run, 120_000)))(
         `task-pipeline:${hash(file)}`,
         async () => {
-          options.assertCurrent();
+          assertCurrent();
           if (hash(readSource(assertSafeRepositoryPath(path.join(root, ref)))) !== sourceHash)
             throw new Error(
               '[TASK_PIPELINE_SOURCE_CHANGED] Pipeline source changed before execution'
@@ -179,22 +184,27 @@ export function createTaskPipelineTool(
             source_sha256: sourceHash,
             ...(resumeRunId ? { run_id: resumeRunId } : {}),
           };
-          options.assertCurrent();
+          assertCurrent();
           write(name, state);
-          let result: TaskPipelineExecutionResult;
+          let result: TaskPipelineExecutionResult | undefined;
           try {
             result = await (options.execute ?? executor)!({
               pipelineRef: ref,
               sourceSha256: sourceHash,
               binding,
               ...(resumeRunId ? { resumeRunId } : {}),
-              assertCurrent: options.assertCurrent,
+              assertCurrent,
+              signal,
             });
+            assertCurrent();
           } catch (error) {
-            write(name, { ...state, status: 'uncertain' });
+            write(name, {
+              ...state,
+              status: 'uncertain',
+              ...(result?.runId ? { run_id: result.runId } : {}),
+            });
             throw error;
           }
-          options.assertCurrent();
           if (
             result.status === 'suspended' &&
             result.runId &&

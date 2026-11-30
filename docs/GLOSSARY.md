@@ -2,6 +2,26 @@
 
 This glossary translates Kyberion's ecosystem language into practical terms for contributors and operators.
 
+## Project vocabulary
+
+An organization pursues an **Objective** through a time-boxed **Project**. The
+project commits to **Deliverables** and organizes **WorkItems** to produce
+**Artifacts**. The accepting party checks the artifacts and evidence against
+the deliverable criteria. The accepted result can then be handed over and
+incorporated into an **Asset** that operations maintain after the project ends.
+
+| Term                        | Meaning                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| [Objective](#objective)     | The organizational goal the project advances.                                               |
+| [Project](#project)         | The time-boxed body of work with agreed scope, schedule, budget and resources.              |
+| [Deliverable](#deliverable) | A result the project commits to hand over, with acceptance criteria and an accepting party. |
+| [WorkItem](#workitem)       | A unit of work tracked within the project.                                                  |
+| [Artifact](#artifact)       | A concrete output produced by the work.                                                     |
+| [Asset](#asset)             | A durable, governed resource that can incorporate accepted results.                         |
+
+The table describes the [Concept Model v3 migration target](../knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md).
+The contributor reference below describes the current runtime and existing records.
+
 ## How to use this glossary
 
 - **First-win vocabulary**: the words you will see in CLI output during the first run.
@@ -282,6 +302,20 @@ A lane within a [Project](#project) for a release or change. Use a track to
 coordinate [Missions](#mission) against a lifecycle model or gate profile and
 identify the [Artifacts](#artifact) required to advance. A mission can carry a
 track ID when it contributes to that lane.
+
+### Objective
+
+An organizational goal or benefit advanced by one or more projects.
+
+### Deliverable
+
+A committed, verifiable project result with acceptance criteria and an accepting party.
+Artifacts and evidence support acceptance. Delivery hands over the accepted result.
+
+### Asset
+
+A durable, governed resource, such as a repository, service, dataset or knowledge collection.
+See the [information asset scope model](./developer/improvement-plans-2026-11/INFORMATION_ASSET_SCOPE_MODEL_DESIGN_2026-11-05.ja.md) for custody, disclosure and processing.
 
 ### Outcome
 

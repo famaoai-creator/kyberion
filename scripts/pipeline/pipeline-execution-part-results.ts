@@ -112,6 +112,7 @@ export interface ExecutePipelineFileOptions {
   resumeState?: PipelineRunJournalState;
   /** Trusted caller ownership/deadline fence, inherited by nested pipelines. */
   assertExecutionCurrent?: () => void;
+  executionSignal?: AbortSignal;
   executionMode?: PipelineExecutionMode;
   /** Validate the exact loaded JSON bytes against the approved caller binding. */
   validateLoadedPipeline?: (pipeline: unknown, sourceText: string) => void;
@@ -335,6 +336,7 @@ async function executePipelineFileOnce(
             pipelinePath: inputPath,
             executionMode: options.executionMode,
             assertExecutionCurrent: options.assertExecutionCurrent,
+            executionSignal: options.executionSignal,
             ...(options.executionMode
               ? {
                   validateDiagnosticEffect: () =>
@@ -357,6 +359,7 @@ async function executePipelineFileOnce(
                   collectorExecution: options.collectorExecution,
                   ...(options.collectorExecution ? { payloadScope: effectivePayloadScope } : {}),
                   assertExecutionCurrent: options.assertExecutionCurrent,
+                  executionSignal: options.executionSignal,
                   delegatedExecution: options.delegatedExecution,
                   delegatedWorkItem: options.delegatedWorkItem,
                   trustResolved: effectiveTrustResolved,
@@ -381,7 +384,7 @@ async function executePipelineFileOnce(
     !options.delegatedWorkItem &&
     !options.journalRunId &&
     (options.resumeState?.started?.library_execution?.execution_mode === 'ordinary' ||
-      (!options.assertExecutionCurrent && !options.validateLoadedPipeline)) &&
+      (!options.assertExecutionCurrent && !options.executionSignal && !options.validateLoadedPipeline)) &&
     options.manifestBinding !== false &&
     Object.keys(options.context ?? {}).length === 0 &&
     steps.some((step) => step.op === 'core:await_decision') &&
@@ -573,14 +576,22 @@ async function executePipelineFileOnce(
       approval_request_id: error.suspension.approval_request_id,
       storage_channel: error.suspension.storage_channel,
     });
-    await firePipelineLifecycleHooks(undefined, 'task_settled', {
-      pipeline_id: pipelineId,
-      status: 'suspended',
-    });
-    await firePipelineLifecycleHooks(undefined, 'session_end', {
-      pipeline_id: pipelineId,
-      status: 'suspended',
-    });
+    try {
+      assertPipelineExecutionCurrent(options);
+      await firePipelineLifecycleHooks(undefined, 'task_settled', {
+        pipeline_id: pipelineId,
+        status: 'suspended',
+      });
+      assertPipelineExecutionCurrent(options);
+      await firePipelineLifecycleHooks(undefined, 'session_end', {
+        pipeline_id: pipelineId,
+        status: 'suspended',
+      });
+      assertPipelineExecutionCurrent(options);
+    } catch (settlementError) {
+      libraryJournal.append('run_finished', { status: 'failed', error: String(settlementError) });
+      throw settlementError;
+    }
     const persisted = finalizePipelineTrace(trace, true);
     return {
       status: 'suspended' as const,
@@ -594,24 +605,33 @@ async function executePipelineFileOnce(
     };
   }
   const failed = result.results.some((entry) => entry.status === 'failed');
-  if (libraryJournal)
+  const deferSuccess = !failed && Boolean(options.assertExecutionCurrent || options.executionSignal);
+  if (libraryJournal && !deferSuccess)
     libraryJournal.append('run_finished', { status: failed ? 'failed' : 'succeeded' });
   // Preserve local diagnostic evidence even when a late observer makes final publication unsafe.
   const diagnosticPersisted = options.executionMode
     ? finalizePipelineTrace(trace, !failed, { localOnly: true })
     : undefined;
-  assertPipelineExecutionCurrent(options);
-  const settled = await firePipelineLifecycleHooks(options.executionMode, 'task_settled', {
-    matcher_value: pipelineId,
-    pipeline_id: pipelineId,
-    status: failed ? 'failed' : 'succeeded',
-    recovered: false,
-  });
-  if (settled.blocked) {
-    logger.warn(
-      `[PI-08] task_settled observer blocked after library pipeline completion: ${settled.reasons.join('; ')}`
-    );
+  try {
+    assertPipelineExecutionCurrent(options);
+    const settled = await firePipelineLifecycleHooks(options.executionMode, 'task_settled', {
+      matcher_value: pipelineId,
+      pipeline_id: pipelineId,
+      status: failed ? 'failed' : 'succeeded',
+      recovered: false,
+    });
+    if (settled.blocked) {
+      logger.warn(
+        `[PI-08] task_settled observer blocked after library pipeline completion: ${settled.reasons.join('; ')}`
+      );
+    }
+    assertPipelineExecutionCurrent(options);
+  } catch (settlementError) {
+    if (deferSuccess)
+      libraryJournal?.append('run_finished', { status: 'failed', error: String(settlementError) });
+    throw settlementError;
   }
+  if (deferSuccess) libraryJournal?.append('run_finished', { status: 'succeeded' });
   const persisted = diagnosticPersisted ?? finalizePipelineTrace(trace, !failed);
   result.context.trace_summary = persisted.trace.rootSpan.status;
   result.context.trace_persisted_path =
@@ -632,14 +652,16 @@ export function resumeLibraryPipelineRun(
   runId: string,
   scope: PipelineJournalScope,
   assertCallerCurrent?: () => void,
-  validateSource?: (source: string) => void
+  validateSource?: (source: string) => void,
+  executionSignal?: AbortSignal
 ) {
   return resumeProtectedLibraryPipelineRun(
     executePipelineFile,
     runId,
     scope,
     assertCallerCurrent,
-    validateSource
+    validateSource,
+    executionSignal
   );
 }
 

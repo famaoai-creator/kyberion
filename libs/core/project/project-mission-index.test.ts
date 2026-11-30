@@ -17,7 +17,7 @@ import {
   syncProjectOperationalStateFromMission,
 } from './project-operational-state-registry.js';
 import { loadProjectRecord, projectRecordPath, saveProjectRecord } from './project-registry.js';
-import { saveProjectTrackRecord } from './project-track-registry.js';
+import { loadProjectTrackRecord, saveProjectTrackRecord } from './project-track-registry.js';
 import { readJson } from '../foundation/json.js';
 
 const suffix = `${process.pid}-${Date.now().toString(36)}`.toUpperCase();
@@ -87,8 +87,23 @@ afterEach(() => {
   process.env.MISSION_ROLE = savedEnv.role;
 });
 
+function registerTestPhase(): void {
+  created.push(pathResolver.shared(`runtime/project-tracks/${TRACK_ID}.json`));
+  saveProjectTrackRecord({
+    track_id: TRACK_ID,
+    project_id: PROJECT_ID,
+    name: 'Delivery phase',
+    summary: 'Track mission membership fixture.',
+    status: 'active',
+    track_type: 'delivery',
+    lifecycle_model: 'sdlc',
+    tier: 'public',
+  });
+}
+
 describe('project mission index (single source: relationships.project)', () => {
   it('keeps every active mission of a track and drops finished ones', () => {
+    registerTestPhase();
     writeAt(pathResolver.missionDir(M1, 'public'), mission(M1, 'active'));
     writeAt(pathResolver.missionDir(M2, 'public'), mission(M2, 'active'));
     sync(mission(M1, 'active'));
@@ -99,6 +114,7 @@ describe('project mission index (single source: relationships.project)', () => {
     );
     // Before: the track was overwritten with only the last-synced mission.
     expect(trackState.active_mission_ids).toEqual([M1, M2].sort());
+    expect(loadProjectTrackRecord(TRACK_ID)?.active_missions).toEqual([M1, M2].sort());
     expect(loadProjectOperationalState(PROJECT_ID, 'public')?.active_mission_ids).toEqual(
       [M1, M2].sort()
     );
@@ -115,6 +131,7 @@ describe('project mission index (single source: relationships.project)', () => {
       projectOperationalTrackStatePath(PROJECT_ID, 'public', undefined, TRACK_ID)
     );
     expect(trackAfter).toMatchObject({ active_mission_ids: [M2], status: 'active' });
+    expect(loadProjectTrackRecord(TRACK_ID)?.active_missions).toEqual([M2]);
     // The project record is a projection of the same index (stale entry gone).
     expect(loadProjectRecord(PROJECT_ID)?.active_missions).toEqual([M2]);
     // mission-link.json is retired.
@@ -127,6 +144,7 @@ describe('project mission index (single source: relationships.project)', () => {
     // E2E regression: the post-start sync ran as persona worker + role
     // mission_controller; it used to be skipped (policy) and, through the
     // worker-scoped projectMissions view, would have dropped sibling missions.
+    registerTestPhase();
     process.env.KYBERION_BASE_ROLE = 'worker';
     writeAt(pathResolver.missionDir(M1, 'public'), mission(M1, 'active'));
     writeAt(pathResolver.missionDir(M2, 'public'), mission(M2, 'active'));
@@ -135,6 +153,7 @@ describe('project mission index (single source: relationships.project)', () => {
       [M1, M2].sort()
     );
     expect(loadProjectRecord(PROJECT_ID)?.active_missions).toEqual([M1, M2].sort());
+    expect(loadProjectTrackRecord(TRACK_ID)?.active_missions).toEqual([M1, M2].sort());
   });
 
   function trackState(id: string): { active_mission_ids: string[]; status: string } {

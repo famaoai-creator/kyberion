@@ -154,6 +154,7 @@ export interface MissionTeamSelectionSaveOptions extends MissionLifecycleVerbOpt
 }
 
 export interface MissionLifecycleCreateOptions extends MissionLifecycleVerbOptions {
+  requiresFactoryProjectDelivery?: boolean;
   ephemeral?: boolean;
   intentGoal?: string;
   organizationId?: string;
@@ -358,6 +359,7 @@ export function buildMissionLifecycleService(
           tenantSlug,
           {
             ephemeral: options?.ephemeral,
+            requiresFactoryProjectDelivery: options?.requiresFactoryProjectDelivery,
             intentGoal: options?.intentGoal,
             organizationId: options?.organizationId,
           }

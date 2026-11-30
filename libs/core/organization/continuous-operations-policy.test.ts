@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluateContinuousOperations,
+  listContinuousHeldRules,
+  READ_LEGACY_CONTINUOUS_WORK_PLAN,
   parseContinuousObservations,
   parseContinuousOperationsConfig,
 } from './continuous-operations-policy.js';
@@ -203,7 +205,7 @@ describe('continuous operations policy', () => {
         rules: [{ ...rule, objective: 'x'.repeat(4000) }],
       })
     ).toThrow('summary');
-    for (const kind of ['mission', 'mission_group']) {
+    for (const kind of ['mission', 'project_subgraph']) {
       expect(() =>
         parseContinuousOperationsConfig({
           ...input,
@@ -217,22 +219,94 @@ describe('continuous operations policy', () => {
         })
       ).not.toThrow();
     }
-    expect(() =>
-      parseContinuousOperationsConfig({
-        ...input,
-        rules: [
-          {
-            ...rule,
-            work_plan: {
-              ...work_plan,
-              kind: 'project',
-              project: { name: 'New project', summary: 'Maintain service health' },
+    const creatingProject = parseContinuousOperationsConfig({
+      ...input,
+      rules: [
+        {
+          ...rule,
+          work_plan: {
+            ...work_plan,
+            kind: 'project',
+            project: {
+              name: 'New project',
+              summary: 'Maintain service health',
+              plan: {
+                start_date: '2026-11-01', end_date: '2026-12-01', milestones: [],
+                budget: { currency: 'USD', amount_minor: 100 },
+                resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+              },
             },
           },
-        ],
-      })
-    ).not.toThrow();
+        },
+      ],
+    });
+    const [planned] = evaluateContinuousOperations(
+      creatingProject, [{ source_id: 'health', observations: [observation()] }], now
+    );
+    expect(planned?.proposal.objective).toContain('2026-11-01 to 2026-12-01 UTC');
+    expect(planned?.proposal.objective).toContain('Budget 100 minor units USD');
+    expect(planned?.proposal.objective).toContain('Parallel work limit 1');
   });
+  it('holds a legacy Project rule without requiring its metric or suppressing other proposals', () => {
+    const input = config();
+    const legacy = {
+      ...input.rules[0],
+      rule_id: 'legacy',
+      metric: 'legacy_metric',
+      pipeline_ref: 'pipelines/continuous-managed-work.json',
+      work_plan: {
+        kind: 'project',
+        project: { name: 'Legacy project', summary: 'Improve health' },
+        missions: [
+          { key: 'fix', title: 'Fix errors', goal: 'Reduce errors', success_condition: 'No errors' },
+          { key: 'review', title: 'Review', goal: 'Verify', success_condition: 'Reviewed', depends_on: ['fix'] },
+        ],
+      },
+    };
+    const raw = { ...input, rules: [legacy, ...input.rules] };
+    expect(() => parseContinuousOperationsConfig(raw)).toThrow();
+    const reviewed = parseContinuousOperationsConfig(raw, READ_LEGACY_CONTINUOUS_WORK_PLAN);
+    expect(listContinuousHeldRules(reviewed)).toMatchObject([{ rule_id: 'legacy' }]);
+    expect(
+      evaluateContinuousOperations(
+        reviewed,
+        [{ source_id: 'health', observations: [observation()] }],
+        now
+      ).map((candidate) => candidate.rule_id)
+    ).toEqual([input.rules[0].rule_id]);
+  });
+
+  it('holds old mission groups while the existing Project can admit a reviewed subgraph', () => {
+    const input = config();
+    const mission = {
+      key: 'inspect', title: 'Inspect', goal: 'Find cause', success_condition: 'Cause verified',
+    };
+    const oldRule = {
+      ...input.rules[0],
+      rule_id: 'old-group',
+      metric: 'retired_metric',
+      pipeline_ref: 'pipelines/continuous-managed-work.json',
+      work_plan: { kind: 'mission_group', missions: [mission] },
+    };
+    const newRule = {
+      ...oldRule,
+      rule_id: 'new-subgraph',
+      metric: input.rules[0].metric,
+      work_plan: { kind: 'project_subgraph', missions: [mission] },
+    };
+    const reviewed = parseContinuousOperationsConfig({
+      ...input, scope: { ...input.scope, project_id: 'existing-project' }, rules: [oldRule, newRule],
+    }, READ_LEGACY_CONTINUOUS_WORK_PLAN);
+    expect(listContinuousHeldRules(reviewed)).toEqual([{
+      rule_id: 'old-group', reason: expect.stringContaining('project_subgraph'),
+    }]);
+    const results = evaluateContinuousOperations(
+      reviewed, [{ source_id: 'health', observations: [observation()] }], now,
+    );
+    expect(results.map((result) => result.rule_id)).toEqual(['new-subgraph']);
+    expect(results[0]?.proposal.continuous_work?.kind).toBe('project_subgraph');
+  });
+
   it('uses configured actions and stable semantics while retaining evidence separately', () => {
     expect(run()).toHaveLength(1);
     expect(run()[0].proposal).toEqual(run(9)[0].proposal);
