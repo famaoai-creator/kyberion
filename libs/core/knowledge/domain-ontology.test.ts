@@ -6,7 +6,7 @@ import {
   pilotFragments,
   pilotScope,
 } from '../../../scripts/eval/domain-ontology/procurement.js';
-import { openDomainOntology } from './domain-ontology.js';
+import { ontologyConcepts, openDomainOntology } from './domain-ontology.js';
 
 describe('tenant domain ontology pilot', () => {
   it('resolves a tenant concept and its upper type through the current product registry', () => {
@@ -21,6 +21,13 @@ describe('tenant domain ontology pilot', () => {
       label: 'Asset',
       sourceRef: 'docs/GLOSSARY.md#asset',
     });
+  });
+
+  it('resolves the common record and evidence IDs via the product registry', () => {
+    const graph = openDomainOntology(pilotScope, []);
+    for (const ref of Object.values(ontologyConcepts)) {
+      expect(graph.resolveConcept(ref)?.sourceRef).toBeTruthy();
+    }
   });
 
   it('compares answers with scoped lexical retrieval on the same procurement evidence', () => {

@@ -7,6 +7,7 @@ import type { ApprovalRequestRecord } from '@agent/core/governance/approval-stor
 import {
   KnowledgeHintIndex,
   openDecisionKnowledge,
+  ontologyConcepts,
   queryKnowledge,
   type DecisionKnowledgeFragment,
   type DecisionKnowledgeQuery,
@@ -259,6 +260,12 @@ export function measureDecisionKnowledge() {
           deepStrictEqual(answer?.value, cq.value);
           deepStrictEqual(answer?.effectResult, cq.effectResult);
           if (cq.id && answer) {
+            deepStrictEqual(
+              answer.concept,
+              cq.query.kind === 'approval-record'
+                ? ontologyConcepts.approvalRequest
+                : ontologyConcepts.decisionRecord
+            );
             deepStrictEqual(answer.sourceRef, source(cq.id));
             deepStrictEqual(answer.decidedAt, now);
             deepStrictEqual(

@@ -671,6 +671,14 @@ Generic base type for document format design protocols. Implements a dual-layer 
 
 A governed actuator for reading, writing, listing, and appending coordination and observability artifacts under approved runtime paths such as `active/shared/coordination/` and `active/shared/observability/`.
 
+### Approval Request
+
+A governed request for a decision on a specific action or effect. The Approval Store owns its decision and apply history.
+
+### Decision Record
+
+A versioned entry in the Decision Ledger for a choice about an item and key within a case. Its basis identifies the sources and versions used by the decider.
+
 ### Approval Actuator
 
 A narrow actuator for creating, loading, deciding, and listing human approval requests without mixing that state machine into gateways or generic file operations.
@@ -880,7 +888,7 @@ A question used to verify that an ontology can return the expected business answ
 
 The ordered resolution of creative design defaults from explicit mission choices through theme, pattern, and engine defaults. It keeps semantic content separate from per-element style literals.
 
-### Trace / Span / Event
+### Execution Trace
 
 Unified observability model inspired by OpenTelemetry. A Trace contains a tree of Spans (timed operations), each with Events (point-in-time occurrences) and Artifacts (screenshots, files).
 

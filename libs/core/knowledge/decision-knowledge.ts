@@ -1,3 +1,4 @@
+import { ontologyConcepts, type ConceptRef } from './domain-ontology.js';
 import type { DecisionRecord } from '../decision-ledger/model.js';
 import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
@@ -22,6 +23,7 @@ export type DecisionKnowledgeQuery =
 
 export interface DecisionKnowledgeAnswer {
   id: string;
+  concept: ConceptRef;
   sourceRef: string;
   version: string;
   state: 'current' | 'superseded' | 'approved' | 'rejected' | 'revoked';
@@ -85,6 +87,7 @@ export function openDecisionKnowledge(
         return (
           state && {
             id: record.id,
+            concept: { ...ontologyConcepts.approvalRequest },
             sourceRef: source_ref,
             version: record.verifiedPresentedDigest,
             state,
@@ -119,6 +122,7 @@ export function openDecisionKnowledge(
         return undefined;
       return {
         id: record.id,
+        concept: { ...ontologyConcepts.decisionRecord },
         sourceRef: source_ref,
         version: judgmentDecisionVersionHash(record),
         state: record.status === 'active' ? 'current' : 'superseded',

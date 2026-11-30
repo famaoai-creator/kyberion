@@ -45,3 +45,9 @@ node --import ./scripts/ts-loader.mjs scripts/approval/approval_inbox.ts explain
 ```
 
 The lookup uses the active scope and the existing approval reader. The answer includes the original decision, evidence digest and effect outcome when available. A missing, inaccessible or unverified record yields `{"status":"unavailable"}`.
+
+### Shared record concepts and log evidence
+
+A Decision Ledger answer carries the product concept ID `decision-record`. An Approval Store answer carries `approval-request`. Both resolve through the same concept registry used for `asset` and tenant vocabulary references. `routing-decision` remains the execution-routing concept. `execution-trace` describes runtime observations, and `evidence` describes recorded support for a claim.
+
+A local audit sample on 2026-11-30 contained 207 explicitly public, unbound entries. Among them were 19 mission lifecycle events and zero approval-gate or approval-decision events. These events describe runtime activity. A decision or approval answer requires its source ledger or store, and a trace can support a CQ only after its scope and evidence binding are verified.

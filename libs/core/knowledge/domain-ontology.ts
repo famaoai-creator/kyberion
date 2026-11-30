@@ -8,6 +8,14 @@ import { loadJson } from '../secure-io.js';
 
 export type ConceptRef = { kind: 'product'; id: string } | { kind: 'tenant'; id: string };
 
+/** Canonical registry references shared by the existing record owners. */
+export const ontologyConcepts = {
+  decisionRecord: { kind: 'product', id: 'decision-record' },
+  approvalRequest: { kind: 'product', id: 'approval-request' },
+  evidence: { kind: 'product', id: 'evidence' },
+  executionTrace: { kind: 'product', id: 'execution-trace' },
+} as const satisfies Record<string, ConceptRef>;
+
 export type OntologySubject =
   | { kind: 'concept'; concept: ConceptRef }
   | { kind: 'record'; concept: ConceptRef; recordRef: string };
