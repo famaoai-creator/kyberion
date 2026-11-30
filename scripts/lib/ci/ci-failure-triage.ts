@@ -457,10 +457,30 @@ const ERROR_LINE = /##\[error\]|\berror\b|\bERR!|\bfailed\b|\bFAIL\b|Exception|T
 const ERROR_NOISE =
   /^\s*- PASSED |^\s*[✓√]\s|\[(?:WARN|INFO|DEBUG)\]|\b0 failed\b|failed=0\b|--exit-on-missing|error-handling|\bno errors?\b/iu;
 
+const GH_ERROR_ANNOTATION = /##\[error\]/u;
+
 function extractUnknown(lines: readonly string[], job: string | undefined): CiFailure[] {
-  const start = lines.findIndex((line) => ERROR_LINE.test(line) && !ERROR_NOISE.test(line));
-  if (start === -1) return [];
-  const block = evidenceLines(lines.slice(start, start + 12), 12);
+  // The `##[error]` annotation ends a failed step — the real error text sits
+  // just before it. Echoed script lines (`echo "::warning::... failed"`) are
+  // the generic scan's main noise source, so the annotation wins when present.
+  let anchor = lines.findIndex((line) => GH_ERROR_ANNOTATION.test(line));
+  const annotated = anchor !== -1;
+  if (!annotated) {
+    anchor = lines.findIndex((line) => ERROR_LINE.test(line) && !ERROR_NOISE.test(line));
+  }
+  if (anchor === -1) return [];
+  // Only the annotation marks a trustworthy "error precedes" position — the
+  // generic fallback's first match is where evidence starts. `echo` lines are
+  // echoed script text, not step output — they carry the words that tripped
+  // the old generic scan without being the failure.
+  const before = annotated
+    ? evidenceLines(
+        lines.slice(Math.max(0, anchor - 12), anchor).filter((l) => !/^\s*echo\b/u.test(l)),
+        10
+      )
+    : [];
+  const after = evidenceLines(lines.slice(anchor, anchor + 6), 6);
+  const block = [...before, ...after].slice(0, 14);
   return [
     {
       class: 'unknown',

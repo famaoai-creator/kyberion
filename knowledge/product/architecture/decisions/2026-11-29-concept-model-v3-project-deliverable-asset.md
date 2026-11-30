@@ -1,5 +1,5 @@
 ---
-title: 'Concept Model v3 (proposed): a time-boxed Project, Deliverable as the scope promise, Asset as what outlives it, one work graph, and Software Factory as a capability'
+title: 'Concept Model v3: a time-boxed Project, Deliverable as the scope promise, Asset as what outlives it, one work graph, and Software Factory as a capability'
 category: Architecture
 tags:
   [
@@ -35,15 +35,16 @@ concepts:
   ]
 ---
 
-# Concept Model v3 (proposed)
+# Concept Model v3
 
 ## Status
 
-**Proposed** (2026-11-29, owner discussion). This record fixes the direction only. No code,
-schema or registry entry changes with it. Each decision below becomes accepted when its
-migration plan is written and the owner approves it. Until then, the
+The owner approved implementation of D1 and D4 on 2026-11-29 and D2, D3, and D5 through D8
+on 2026-11-30. The [migration plan](../../../../docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md)
+records the cutover rules, compatibility paths and verification. The
 [concept registry](../../governance/concept-registry.json) and the
-[GLOSSARY](../../../../docs/GLOSSARY.md) remain authoritative.
+[GLOSSARY](../../../../docs/GLOSSARY.md) describe the current contracts and legacy names.
+The questions listed below still require their own decisions.
 
 This record extends [Concept Model v2](./2026-11-10-concept-model-v2.md) and the
 [Outcome Result model](./2026-11-12-outcome-result-model.md). It does not replace them.
@@ -109,7 +110,7 @@ following.
 - **Standing Mandate duplicates Grant.** A mandate (paths, risk ceiling, budget, expiry,
   tenant) is a principal × scope × operation × lifetime grant (v2 D6) under another name.
 
-## Decision (proposed)
+## Decisions
 
 ### D1 — Six user terms; everything else maps onto them
 

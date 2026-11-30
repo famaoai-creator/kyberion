@@ -12,6 +12,7 @@ import {
   resumeSuspendedPipelineWorkItem,
   setWorkCoordinationNamespace,
   finalizeDeniedSuspendedPipelineWorkItem,
+  updateWorkItem,
 } from './work-coordination.js';
 import type { PipelineRunJournalState } from '../pipeline/pipeline-run-journal.js';
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
@@ -184,6 +185,17 @@ describe('protected pipeline WorkItem continuation', () => {
     });
     expect(completed.item.effect_ownership?.settlement).toBe('completed');
     expect(completed.item.attempts).toHaveLength(1);
+  });
+
+  it('keeps the suspended attempt fenced when a dependency becomes unready', async () => {
+    updateWorkItem({
+      itemId: request.itemId,
+      dependsOn: [{ predecessor_item_id: 'WI-PREDECESSOR', condition: 'accepted' }],
+    });
+    const suspended = getWorkItem(request.itemId);
+    await expect(resumeSuspendedPipelineWorkItem(request)).rejects.toThrow(/awaiting accepted/);
+    expect(getWorkItem(request.itemId)).toEqual(suspended);
+    expect(listActiveWorkLeases()).toHaveLength(0);
   });
 
   it('only admits one runner under concurrent resume requests', async () => {

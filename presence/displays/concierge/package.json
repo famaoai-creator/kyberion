@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Concierge (秘書室) — the CEO's executive-secretary surface: intent inbox, approval queue, outcome feed, exception feed. Implements knowledge/product/architecture/ceo-ux.md.",
   "scripts": {
-    "dev": "next dev --port 3050",
+    "dev": "next dev --webpack --port 3050",
     "build": "next build --webpack",
     "start": "next start --port 3050",
     "test": "vitest run",

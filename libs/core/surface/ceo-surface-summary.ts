@@ -8,6 +8,8 @@
  * 語彙で表現する。
  */
 
+import { loadProjectRecord, type ProjectRecord } from '../project/project-registry.js';
+import type { DeliverableInboxEntry } from '../task/deliverable-inbox.js';
 import type { StorageDataTier } from '../storage-layout.js';
 import {
   collectOperatorHomeSummary,
@@ -92,6 +94,12 @@ export interface CeoOutcomeItem {
   owner_nhi?: string;
   organization_id?: string;
   project_id?: string;
+  project_deliverable?: {
+    id: string;
+    phase_id?: string;
+    can_review?: boolean;
+    criteria: Array<{ criterion: string; evidence_refs: readonly string[] }>;
+  };
 }
 
 export interface CeoExceptionItem {
@@ -330,12 +338,53 @@ export function toCeoApprovalItem(
   };
 }
 
+/** Enrich already scoped Inbox rows, reading each Project once per projection. */
+export function createProjectDeliverableProjection(
+  decisionActorForTenant?: (tenant?: string) => string | undefined
+) {
+  const projects = new Map<string, ProjectRecord | null>();
+  return (entry: DeliverableInboxEntry): CeoOutcomeItem['project_deliverable'] => {
+    if (entry.deliverable_id && entry.scope?.project_id && entry.project_id) {
+      if (!projects.has(entry.project_id)) {
+        projects.set(entry.project_id, loadProjectRecord(entry.project_id));
+      }
+      const project = projects.get(entry.project_id);
+      const commitment =
+        project &&
+        project.tier === entry.tier &&
+        project.tenant_slug === entry.tenant_slug &&
+        project.organization_id === entry.organization_id
+          ? project.deliverables?.find((item) => item.deliverable_id === entry.deliverable_id)
+          : undefined;
+      const evidence = new Map(
+        entry.criterion_evidence?.map(({ criterion, evidence_refs }) => [criterion, evidence_refs])
+      );
+      return {
+        id: entry.deliverable_id,
+        ...(decisionActorForTenant
+          ? {
+              can_review: Boolean(
+                commitment && decisionActorForTenant(entry.tenant_slug) === commitment.accepting_actor_id
+              ),
+            }
+          : {}),
+        ...(commitment && entry.phase_id ? { phase_id: entry.phase_id } : {}),
+        criteria: [...new Set(commitment?.outcome.success_criteria.map((item) => item.trim()))].map(
+          (criterion) => ({ criterion, evidence_refs: evidence.get(criterion) ?? [] })
+        ),
+      };
+    }
+    return entry.deliverable_id ? { id: entry.deliverable_id, criteria: [], can_review: false } : undefined;
+  };
+}
+
 /**
  * Pure mapping — testable without touching stores. `buildCeoSurfaceSummary`
  * is the impure entry point surfaces call.
  */
 export function composeCeoSurfaceSummary(input: {
   home: OperatorHomeSummary;
+  projectDeliverableFor?: ReturnType<typeof createProjectDeliverableProjection>;
   notifications: Array<Record<string, any>>;
   now?: string;
   approvalBriefSources?: CeoApprovalBriefSources;
@@ -345,21 +394,25 @@ export function composeCeoSurfaceSummary(input: {
   const approvalQueue = home.pendingApprovals.map((approval) =>
     toCeoApprovalItem(approval, input.approvalBriefSources)
   );
-  const outcomeFeed: CeoOutcomeItem[] = home.inboxEntries.map((entry) => ({
-    entry_id: entry.entry_id,
-    title: entry.title,
-    summary: entry.summary,
-    artifact_paths: entry.artifact_paths,
-    mission_id: entry.mission_id,
-    status: entry.status,
-    updated_at: entry.updated_at,
-    ...(entry.kind ? { kind: entry.kind } : {}),
-    ...(entry.tenant_slug ? { tenant_slug: entry.tenant_slug } : {}),
-    ...(entry.tier ? { tier: entry.tier } : {}),
-    ...(entry.owner_nhi ? { owner_nhi: entry.owner_nhi } : {}),
-    ...(entry.organization_id ? { organization_id: entry.organization_id } : {}),
-    ...(entry.project_id ? { project_id: entry.project_id } : {}),
-  }));
+  const outcomeFeed: CeoOutcomeItem[] = home.inboxEntries.map((entry) => {
+    const projectDeliverable = input.projectDeliverableFor?.(entry);
+    return {
+      entry_id: entry.entry_id,
+      title: entry.title,
+      summary: entry.summary,
+      artifact_paths: entry.artifact_paths,
+      ...(projectDeliverable ? { project_deliverable: projectDeliverable } : {}),
+      mission_id: entry.mission_id,
+      status: entry.status,
+      updated_at: entry.updated_at,
+      ...(entry.kind ? { kind: entry.kind } : {}),
+      ...(entry.tenant_slug ? { tenant_slug: entry.tenant_slug } : {}),
+      ...(entry.tier ? { tier: entry.tier } : {}),
+      ...(entry.owner_nhi ? { owner_nhi: entry.owner_nhi } : {}),
+      ...(entry.organization_id ? { organization_id: entry.organization_id } : {}),
+      ...(entry.project_id ? { project_id: entry.project_id } : {}),
+    };
+  });
   const exceptionFeed: CeoExceptionItem[] = input.notifications
     .filter((notification) =>
       EXCEPTION_NOTIFICATION_STATUSES.has(String(notification.status || '').toLowerCase())
@@ -445,6 +498,7 @@ export function buildCeoSurfaceSummary(
     approvalSnapshot?: OperatorHomeSummary['pendingApprovals'];
     /** Overrides how approval briefs read display-only enrichment (e.g. under a tenant context). */
     approvalBriefSources?: CeoApprovalBriefSources;
+    projectDeliverableDecisionActor?: (tenant?: string) => string | undefined;
   } = {}
 ): CeoSurfaceSummary {
   const home = collectOperatorHomeSummary({
@@ -463,6 +517,7 @@ export function buildCeoSurfaceSummary(
   return composeCeoSurfaceSummary({
     home,
     notifications,
+    projectDeliverableFor: createProjectDeliverableProjection(input.projectDeliverableDecisionActor),
     approvalBriefSources: input.approvalBriefSources ?? {
       publicationPreview: readApprovalPublicationPreview,
     },

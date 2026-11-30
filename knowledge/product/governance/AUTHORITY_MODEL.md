@@ -97,6 +97,15 @@ Authority role definitions: `knowledge/product/governance/authority-roles/*.json
 - 名前は新しいロールに使えません（`pnpm organization role create` が予約する）。同じ名前のロールの項目があっても、許可証の宣言は変わりません。
 - 移行の前後で判定が同じことは `libs/core/testing/store-grant-equivalence.test.ts`（基準は `tests/fixtures/store-grant-equivalence.json`）が (呼び出し元, パス, 操作) の表で確かめます。
 
+#### `narrow` 宣言を編集するとき
+
+- **vitest-live ミラーは必須**: vitest では `pathResolver` が `active/shared/` を `active/shared/runtime/vitest-live/<pool>/shared/` にリダイレクトするため、`^active/shared/…` にアンカーした `only` ルールはテストでは絶対に一致しません（現れた拒否は `<only_reason>` になります）。`only` / `content_check` の各ルールには vitest-live 変種を併記します（`credential_probe_store`・`deliverable_inbox_writer` の既存宣言が形です）。
+- **パターンはスコープの名前空間形状に合わせる**: `inbox(/[^/]+)*` のような平たいワイルドカードは任意サブディレクトリの mkdir/write まで許します。`physicalScopeNamespace` が実際に作る形（`tenants/<slug>(/(organizations|projects|missions|tasks|sessions)/<seg>)*`、`personal/<tenant>/owners/<sha256>(/entity)*`）に絞ります。mkdir の検証は最終パスだけに効くので途中セグメント用のルールは不要です。
+- **判定表（fixture）の更新**: `store_grants.<name>` の宣言を意図して変えたときは `tests/fixtures/store-grant-equivalence.json` の `roles.<name>.rules` を同じコミットで更新します。プローブされるパスは `allow_read`/`allow_write` の接頭辞だけから展開されるので、narrow だけを変えた場合は `paths`/`callers` はそのままで判定が一致するはずです — 一致しないときは宣言が広すぎる兆候です。
+- **content_check は `path` または `pattern`**: `append_only_jsonl` の対象は厳密 `path` 一致か `pattern` 正規表現で決まります。スコープから派生する lane（`tenants/<slug>/…/entries.jsonl`）には `pattern` を宣言します。宣言されたファイルへの fd-append（content 無しの write）は必ず拒否されるので、チェック対象は whole-file 書き込みで append-only に保てるものだけにします。
+- **検証手順**: `security-policy/index.json` を編集 → `pnpm generate:governance-catalogs` → fixture の `rules` 同期 → `store-grant-equivalence` と当該窓口のテストを実行。直接プローブは `withStoreGrant(name, …)` の中で `roleNarrowingDenial({policy, role, relativePath, operation, …})` を呼べば、ファイルを書かずに判定行列を確認できます。
+- **ホスト leaf IO の外でシリアライズ**: `withDelegationHostLeafIo` / `withStoreGrant` の中で実行する `JSON.stringify` は信頼できない `toJSON` を緩和したコンテキストで動かします。値は窓を開く前に文字列化し、追記は `getFoundationIo().appendFile` / `appendJsonLine`（`safeAppendFileSync` + `JSON.stringify…\n` は foundation-adoption ラチェットが止めます）で書きます。
+
 ### B2. ロールの解決順序とロール引き受けポリシー (RA-01 / RA-02)
 
 `resolveRole()`（`libs/core/authority.ts`）は次の順で現在の Authority Role を決めます。secure-io / tier-guard の認可判定は `resolveIdentityContext()` 経由でこの結果を使います。

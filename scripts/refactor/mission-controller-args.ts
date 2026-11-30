@@ -14,7 +14,7 @@ import { safeExistsSync } from '@agent/core/secure-io';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { activeStance, parseStanceSelection, stanceRoot } from '@agent/core/stance-resolver';
 import { readJson } from '@agent/core/foundation/json';
-import { requireMissionScopeRegistration } from '@agent/core/mission/mission-creation';
+import { assertFactoryProjectDeliveryMissionScope, requireMissionScopeRegistration } from '@agent/core/mission/mission-creation';
 import { transitionStatus } from '@agent/core/mission/mission-status';
 import { resolveScopeResolution } from '@agent/core/scope-context';
 import { currentExecutionScope } from '@agent/core/foundation';
@@ -59,6 +59,7 @@ const TENANT_BOUND_MISSION_VERBS = new Set([
   'review-task',
   'publish-artifact',
   'reassign-project',
+  'reconcile-revert',
   'verify',
   'distill',
   'finish',
@@ -187,6 +188,7 @@ function getMissionTier(value: string | undefined): (typeof MISSION_TIERS)[numbe
 }
 
 export interface ResolvedMissionCliInput {
+  requiresFactoryProjectDelivery?: true;
   tier?: 'personal' | 'confidential' | 'public';
   tenantId?: string;
   organizationId?: string;
@@ -276,6 +278,8 @@ export function validateMissionStartCreateInput(
   argv: string[] = currentProcessArgv()
 ): ResolvedMissionCliInput {
   const input = resolveMissionStartCreateInputFromArgv(argv);
+  if (actionName === 'create' && hasCliFlag(argv, '--factory-project-delivery'))
+    input.requiresFactoryProjectDelivery = true;
   if (!missionId) return input;
   const dryRun = hasCliFlag(argv, '--dry-run');
   try {
@@ -582,6 +586,13 @@ function preflightMissionScope(
         'Confidential Mission requires a tenant. Supply --tenant-slug, bind a tenant Stance, or choose --tier public for tenant-free work.'
       );
     }
+    if (resolved.requiresFactoryProjectDelivery)
+      assertFactoryProjectDeliveryMissionScope({
+        tier: resolved.tier,
+        tenantSlug: resolved.tenantSlug,
+        organizationId: resolved.organizationId,
+        projectId: explicitProject,
+      });
     requireMissionScopeRegistration(resolved);
     if (!state)
       assertMissionNotArchived(missionId.toUpperCase(), { tenantSlug: resolved.tenantSlug });

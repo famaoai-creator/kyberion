@@ -1,3 +1,5 @@
+import { resolveLinkedProjectRoot } from './project-linked-repository.js';
+import * as workRoot from './project-work-root.js';
 import * as path from 'node:path';
 import { executionAgentId } from '../governance/execution-agent-id.js';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
@@ -13,6 +15,9 @@ import {
   loadProjectRecord,
   projectRecordPath,
   saveProjectRecord,
+  assertValidProjectDeliverableUpdate,
+  mergeScopedProjectAssetIds,
+  type ManagedProjectPatch,
   type ProjectBootstrapWorkItem,
   type ProjectRecord,
 } from './project-registry.js';
@@ -25,7 +30,12 @@ import {
   saveProjectOperationalState,
   type ProjectOperationalState,
 } from './project-operational-state-registry.js';
-import { listProjectTracksForProject, loadProjectTrackRecord } from './project-track-registry.js';
+import {
+  listProjectTracksForProject,
+  loadProjectTrackRecord,
+  projectTrackMissionChanges,
+  saveProjectTrackRecord,
+} from './project-track-registry.js';
 import { assertManagedProjectTrackScope } from './project-track-scope.js';
 
 import { missionSeedRecordPath, saveMissionSeedRecord } from '../mission/mission-seed-registry.js';
@@ -41,7 +51,7 @@ import { loadState, saveState } from '../mission/mission-state.js';
 import type { MissionState } from '../mission/mission-types.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { pathResolver } from '../path-resolver.js';
-import { defineCatalog } from '../foundation/governed-catalog.js';
+import { loadProjectOperatingSystemArtifactMap } from './project-os-artifact-map.js';
 import { nowIso } from '../foundation/time.js';
 import { validateWritePermission } from '../tier-guard.js';
 import {
@@ -62,6 +72,7 @@ import type { ArtifactOwnershipRecord } from '../workforce/artifact-registry.js'
 import { projectOperationalMissionLinkPath } from './project-operational-state-links.js';
 import {
   ACTIVE_PROJECT_MISSION_STATUSES,
+  projectMissionMembership,
   projectArchivedMissions,
   projectArtifactRecords,
   projectScopeOf,
@@ -71,7 +82,11 @@ import {
   loadOrganizationOperationalState,
   saveOrganizationOperationalState,
 } from '../organization/organization-operating-model.js';
-import { readCanonicalWorkGraph } from '../workforce/work-graph-projection.js';
+import {
+  readCanonicalProjectWorkItems,
+  readCanonicalWorkGraph,
+} from '../workforce/work-graph-projection.js';
+import { withProjectDeliveryBudgetPlanChange } from './project-delivery-budget-store.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
 import {
   assertWorkerProjectScope,
@@ -86,11 +101,12 @@ import {
   projectSessions,
   workerProjectScopeId,
 } from './project-view-scope.js';
-import { projectLineageTasks } from './project-task-view.js';
+import { projectDependencyWaits, projectLineageTasks } from './project-task-view.js';
 import { createProjectTrackMutations } from './project-track-mutations.js';
 import {
   ACTIVE_TASK_SESSION_STATUSES,
   assertProjectCanArchive,
+  projectStatusAfterRestore,
   assertProjectLifecycleOwner,
 } from './project-lifecycle-guards.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
@@ -100,8 +116,14 @@ import {
   buildManagedProjectRecord,
   normalizeId,
   sortedUnique,
+  sameIds,
   type ManagedProjectCreateInput,
 } from './project-managed-record.js';
+
+export {
+  loadProjectOperatingSystemArtifactMap,
+  type ProjectOperatingSystemArtifactMap,
+} from './project-os-artifact-map.js';
 export {
   assertManagedProjectId,
   buildManagedProjectRecord,
@@ -113,6 +135,7 @@ export interface ProjectManagementView {
   tracks: ReturnType<typeof listProjectTracksForProject>;
   tasks: ProjectBootstrapWorkItem[];
   work_items: WorkItem[];
+  dependency_waits?: ReturnType<typeof projectDependencyWaits>;
   missions: MissionState[];
   /** Finished missions of this project, read from the mission archive. */
   archived_missions: MissionState[];
@@ -155,6 +178,7 @@ export interface ProjectReconciliationIssue {
   kind:
     | 'project_active_missions'
     | 'project_active_tracks'
+    | 'track_active_missions'
     | 'project_active_task_sessions'
     | 'operational_state_missions'
     | 'operational_state_tracks'
@@ -209,7 +233,7 @@ export const { createManagedProjectTrack, updateManagedProjectTrack } = createPr
   }
 );
 
-export { assertManagedProjectTrackScope };
+export { assertManagedProjectTrackScope, projectStatusAfterRestore };
 
 function scopeKey(tier: ProjectRecord['tier'], tenantSlug?: string): string {
   return `${tier}:${tenantSlug || 'shared'}`;
@@ -272,10 +296,6 @@ function expectedForScope(
   };
 }
 
-function sameIds(left: string[] | undefined, right: string[]): boolean {
-  return JSON.stringify(sortedUnique(left)) === JSON.stringify(sortedUnique(right));
-}
-
 const PROJECT_OS_PHASE_DIRS: Record<string, string> = {
   initiate: '01_initiate',
   define: '02_define',
@@ -291,38 +311,6 @@ function assertProjectOsPathSegment(value: string, label: string): string {
     throw new Error(`[RESOURCE_PATH_SCOPE] invalid project OS ${label}: ${value}`);
   }
   return normalized;
-}
-
-export interface ProjectOperatingSystemArtifactMap {
-  concept: string;
-  layers: Array<{
-    id: string;
-    name: string;
-    scope: 'project' | 'track' | 'mixed';
-    artifacts: string[];
-  }>;
-  lifecycle: Array<{
-    phase: string;
-    scope: 'project' | 'track' | 'mixed';
-    required: string[];
-  }>;
-  dependencies: string[][];
-}
-
-const PROJECT_OS_ARTIFACT_MAP_PATH = pathResolver.knowledge(
-  'product/orchestration/project-operating-system-artifact-map.json'
-);
-const PROJECT_OS_ARTIFACT_MAP_SCHEMA_PATH = pathResolver.knowledge(
-  'product/schemas/project-operating-system-artifact-map.schema.json'
-);
-const projectOsArtifactMapCatalog = defineCatalog<ProjectOperatingSystemArtifactMap>({
-  id: 'project-operating-system-artifact-map',
-  path: PROJECT_OS_ARTIFACT_MAP_PATH,
-  schema: PROJECT_OS_ARTIFACT_MAP_SCHEMA_PATH,
-});
-
-export function loadProjectOperatingSystemArtifactMap(): ProjectOperatingSystemArtifactMap {
-  return projectOsArtifactMapCatalog.load();
 }
 
 export function ensureProjectOsScaffold(
@@ -562,42 +550,36 @@ function createManagedProjectInternal(
         ...(input.organization_id ? { organization_id: input.organization_id } : {}),
       },
     });
+    workRoot.reconcileCommittedProjectWorkRoot(record, input.rootDir);
   }
   return record;
 }
 
+export { submitProjectDeliverable } from './project-deliverable-submission.js';
+
 export function updateManagedProject(
   projectId: string,
-  patch: Partial<
-    Pick<
-      ProjectRecord,
-      | 'name'
-      | 'summary'
-      | 'status'
-      | 'primary_locale'
-      | 'metadata'
-      | 'pipeline_refs'
-      | 'objective_ids'
-    >
-  >
+  patch: ManagedProjectPatch,
+  assetScope?: { tenantSlug: string; organizationId: string }
 ): ProjectRecord {
-  return withEntityLifecycleLock(() => updateManagedProjectInternal(projectId, patch));
+  return withEntityLifecycleLock(() =>
+    withProjectDeliveryBudgetPlanChange(projectId.trim(), patch, () => {
+      if (patch.asset_ids === undefined) return updateManagedProjectInternal(projectId, patch);
+      assertProjectLifecycleOwner();
+      const project = loadProjectRecord(normalizeId(projectId, 'project_id'));
+      const assetIds = mergeScopedProjectAssetIds(project, assetScope, patch.asset_ids);
+      if (!assetIds && Object.keys(patch).length === 1) return project!;
+      return updateManagedProjectInternal(projectId, {
+        ...patch,
+        asset_ids: assetIds ?? project!.asset_ids,
+      });
+    })
+  );
 }
 
 function updateManagedProjectInternal(
   projectId: string,
-  patch: Partial<
-    Pick<
-      ProjectRecord,
-      | 'name'
-      | 'summary'
-      | 'status'
-      | 'primary_locale'
-      | 'metadata'
-      | 'pipeline_refs'
-      | 'objective_ids'
-    >
-  >,
+  patch: Parameters<typeof updateManagedProject>[1],
   restoring = false
 ): ProjectRecord {
   assertProjectLifecycleOwner();
@@ -630,6 +612,7 @@ function updateManagedProjectInternal(
     ...(patch.objective_ids ? { objective_ids: sortedUnique(patch.objective_ids) } : {}),
   } satisfies ProjectRecord;
   if (patch.objective_ids) assertProjectObjectiveLinks(next);
+  if (patch.deliverables !== undefined) assertValidProjectDeliverableUpdate(current, next);
   const stateQuery = {
     projectId: current.project_id,
     tier: current.tier,
@@ -639,7 +622,7 @@ function updateManagedProjectInternal(
   const previousStatePaths = listProjectOperationalStatePaths(stateQuery);
   try {
     saveProjectRecord(next);
-    reconcileProjectOperationalState(current.project_id, { apply: true });
+    reconcileProjectOperationalState(current.project_id, { apply: true, deferWorkRoot: true });
     for (const state of listProjectOperationalStates(stateQuery)) {
       saveProjectOperationalState({
         ...state,
@@ -672,6 +655,7 @@ function updateManagedProjectInternal(
     }
     throw error;
   }
+  workRoot.reconcileCommittedProjectWorkRoot(next);
   return loadProjectRecord(current.project_id)!;
 }
 
@@ -680,11 +664,6 @@ export function restoreManagedProject(
   reason = 'Project restored'
 ): ProjectRecord {
   return withEntityLifecycleLock(() => restoreManagedProjectUnderLock(projectId, reason));
-}
-
-export function projectStatusAfterRestore(project: ProjectRecord): 'draft' | 'active' | 'paused' {
-  const prior = project.metadata?.status_before_archive;
-  return prior === 'draft' || prior === 'active' || prior === 'paused' ? prior : 'active';
 }
 
 function restoreManagedProjectUnderLock(projectId: string, reason: string): ProjectRecord {
@@ -723,7 +702,8 @@ export function archiveManagedProject(
 
 export function getProjectManagementView(
   projectId: string,
-  rootDir = pathResolver.rootDir()
+  rootDir = pathResolver.rootDir(),
+  options: { includeDependencyWaits?: boolean } = {}
 ): ProjectManagementView {
   const normalizedProjectId = normalizeId(projectId, 'project_id');
   assertWorkerProjectScope(normalizedProjectId);
@@ -734,10 +714,15 @@ export function getProjectManagementView(
     isTrackInProjectScope(track, project)
   );
   const tasks = project.bootstrap_work_items || [];
-  const workItems = readCanonicalWorkGraph(project.project_id, {
-    tenantSlug: project.tenant_slug || null,
-    rootDir,
-  }).items;
+  const workScope = { tenantSlug: project.tenant_slug || null, rootDir };
+  const canonical =
+    options.includeDependencyWaits === false ||
+    isWorkerProjectContext() ||
+    project.status === 'archived'
+      ? undefined
+      : readCanonicalWorkGraph(project.project_id, workScope);
+  const workItems =
+    canonical?.items ?? readCanonicalProjectWorkItems(project.project_id, workScope);
   const missions = projectMissions(project.project_id, rootDir).filter((mission) =>
     isMissionInProjectScope(mission, project)
   );
@@ -770,6 +755,7 @@ export function getProjectManagementView(
     tracks,
     tasks,
     work_items: workItems,
+    dependency_waits: canonical && projectDependencyWaits(project, workItems, canonical.graph),
     missions,
     archived_missions: archivedMissions,
     artifacts,
@@ -825,7 +811,7 @@ export function getProjectManagementView(
 
 export function reconcileProjectOperationalState(
   projectId: string,
-  options: { apply?: boolean; includeCrossScopeDiagnostics?: boolean } = {}
+  options: { apply?: boolean; includeCrossScopeDiagnostics?: boolean; deferWorkRoot?: boolean } = {}
 ): ProjectReconciliationReport {
   const normalizedProjectId = normalizeId(projectId, 'project_id');
   assertWorkerProjectScope(normalizedProjectId);
@@ -900,29 +886,24 @@ export function reconcileProjectOperationalState(
   );
   const outOfScopeSessions = allSessions.filter((session) => !isInProjectScope(session, project));
   const scopedSessions = allSessions.filter((session) => isInProjectScope(session, project));
+  const membership = projectMissionMembership(scopedMissions);
+  const phaseChanges = projectTrackMissionChanges(scopedTracks, membership.activeMissionIdsByTrack);
   const expected = {
-    active_missions: scopedMissions
-      .filter((mission) => ACTIVE_MISSION_STATUSES.has(mission.status))
-      .map((mission) => mission.mission_id)
-      .sort(),
-    active_tracks: [
-      ...scopedTracks.filter((track) => track.status === 'active').map((track) => track.track_id),
-      ...scopedMissions
-        .filter((mission) => ACTIVE_MISSION_STATUSES.has(mission.status))
-        .map((mission) => mission.relationships?.track?.track_id)
+    active_missions: membership.activeMissionIds,
+    active_tracks: sortedUnique(
+      scopedTracks
         .filter(
-          (trackId): trackId is string =>
-            Boolean(trackId) && scopedTracks.some((track) => track.track_id === trackId)
-        ),
-    ]
-      .sort()
-      .filter((trackId, index, values) => values.indexOf(trackId) === index),
+          (track) =>
+            track.status === 'active' || membership.activeMissionIdsByTrack.has(track.track_id)
+        )
+        .map((track) => track.track_id)
+    ),
     active_task_sessions: scopedSessions
       .filter((session) => ACTIVE_TASK_SESSION_STATUSES.has(session.status))
       .map((session) => session.session_id)
       .sort(),
   };
-  const issues: ProjectReconciliationIssue[] = [];
+  const issues: ProjectReconciliationIssue[] = phaseChanges.map(({ issue }) => issue);
   if (outOfScopeMissions.length > 0) {
     issues.push({
       kind: 'out_of_scope_mission',
@@ -1052,6 +1033,8 @@ export function reconcileProjectOperationalState(
     };
     saveProjectRecord(nextProject);
     repairedPaths.push('project-registry');
+    for (const { track, activeMissions } of phaseChanges)
+      repairedPaths.push(saveProjectTrackRecord({ ...track, active_missions: activeMissions }));
     for (const scope of scopes.values()) {
       const scoped = expectedForScope(project.project_id, scope.tier, scope.tenant);
       const existing = listProjectOperationalStates(projectStateQuery).find(
@@ -1103,6 +1086,7 @@ export function reconcileProjectOperationalState(
       },
     });
   }
+  if (options.apply && !options.deferWorkRoot) workRoot.reconcileProjectWorkHierarchy(project);
   return {
     project_id: project.project_id,
     status: options.apply && issues.length > 0 ? 'repaired' : issues.length > 0 ? 'drift' : 'clean',
@@ -1137,26 +1121,10 @@ export async function reassignMissionToProject(input: {
   if (!targetProject) throw new Error(`Project not found: ${targetProjectId}`);
   const oldProject = state.relationships?.project;
   const oldProjectId = oldProject?.project_id;
-  const targetPath =
-    input.project_path ||
-    targetProject.repositories?.find((repo) => repo.kind === 'project-root')?.root_path ||
-    targetProject.repositories?.find((repo) => Boolean(repo.root_path))?.root_path;
-  if (!targetPath) throw new Error(`Target project has no project root path: ${targetProjectId}`);
   if (!input.force && !['planned', 'paused', 'failed'].includes(state.status)) {
     throw new Error(
       `Mission must be paused before Project reassignment (current status: ${state.status})`
     );
-  }
-  const targetLedger = resolveProjectLedgerPath(targetPath);
-  const targetGuard = validateWritePermission(targetLedger);
-  if (!input.dry_run && !targetGuard.allowed)
-    throw new Error(`Target project path is not writable: ${targetGuard.reason || targetPath}`);
-  if (oldProject?.project_path && !input.dry_run) {
-    const oldGuard = validateWritePermission(resolveProjectLedgerPath(oldProject.project_path));
-    if (!oldGuard.allowed)
-      throw new Error(
-        `Source project path is not writable: ${oldGuard.reason || oldProject.project_path}`
-      );
   }
   const targetTrack = input.track_id ? loadProjectTrackRecord(input.track_id) : null;
   if (input.track_id && (!targetTrack || targetTrack.project_id !== targetProjectId)) {
@@ -1197,6 +1165,19 @@ export async function reassignMissionToProject(input: {
           ` (${error instanceof Error ? error.message : String(error)})`
       );
     }
+  }
+  const targetPath = input.project_path || (await resolveLinkedProjectRoot(targetProject));
+  if (!targetPath) throw new Error(`Target project has no project root path: ${targetProjectId}`);
+  const targetLedger = resolveProjectLedgerPath(targetPath);
+  const targetGuard = validateWritePermission(targetLedger);
+  if (!input.dry_run && !targetGuard.allowed)
+    throw new Error(`Target project path is not writable: ${targetGuard.reason || targetPath}`);
+  if (oldProject?.project_path && !input.dry_run) {
+    const oldGuard = validateWritePermission(resolveProjectLedgerPath(oldProject.project_path));
+    if (!oldGuard.allowed)
+      throw new Error(
+        `Source project path is not writable: ${oldGuard.reason || oldProject.project_path}`
+      );
   }
   if (input.dry_run)
     return {
@@ -1497,6 +1478,7 @@ function bootstrapManagedProjectUnderLock(input: ProjectBootstrapInput): Project
       input.onCommit(result);
     }
     commitCompleted = true;
+    workRoot.reconcileProjectWorkHierarchy(nextProject, rootDir);
     auditChain.record({
       agentId: executionAgentId('project_controller'),
       action: 'project.created',

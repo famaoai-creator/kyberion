@@ -8,7 +8,7 @@ Kyberion Sovereign Mission Controller (KSMC)
 Usage: node dist/scripts/mission_controller.js <command> [args]
 
 Lifecycle Commands:
-  create   <ID>                  Create a new mission (status: planned)
+  create   <ID>                  Create a new mission (status: planned). --factory-project-delivery requires a Project delivery reservation before dispatch.
                                  ID convention: <PREFIX>-<TOPIC>-<YYYYMMDD> (e.g. MSN-LOG-OPT-20260930)
                                  repo-internal work needs --tier public (default is confidential)
   kickoff  <ID>                  One-step create+start: creates the mission if absent, then activates
@@ -158,6 +158,8 @@ Maintenance Commands:
                                  --request-approval [--requested-by <ACTOR>] creates a hash-bound human approval request
                                  --generate [--output <PATH>] scaffolds a manifest from current git state
                                  Validate and adopt verified work completed outside dispatch-workitems
+  reconcile-revert <ID> --work-item-id <ID> (--revert-commit <SHA> | --discover) [--tenant-slug <SLUG>] --apply
+                                 Verify a published revert and invalidate the matching convergence receipt.
   supersede-task <ID> <task_id> --by <new_task_id> --reason <TEXT>
                                  Close a task that can no longer complete (e.g. its customer decision
                                  is unresolvable) in favour of another task of the mission: dependents

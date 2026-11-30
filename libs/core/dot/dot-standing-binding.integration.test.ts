@@ -284,13 +284,13 @@ describe('resident dot standing binding', () => {
     );
   });
 
-  it('fails closed when the standing claim is lost and still finishes cleanly', async () => {
+  it.each([false, true])('rejects a late result after claim loss (renewal observed: %s)', async (waitForRenewal) => {
     state.grants = [grant('alpha', 20)];
     const lineage = dotStandingLineage(charter('alpha'))!;
-    await withDotStandingBinding(
+    await expect(withDotStandingBinding(
       src(charter('alpha')),
       'wake',
-      async () => {
+      async (signal) => {
         const step = listWorkItems().find(
           (item) => item.parent_item_id === lineage.issueItemId && item.status === 'in_progress'
         )!;
@@ -303,9 +303,15 @@ describe('resident dot standing binding', () => {
         expect(() => resolveTaskCredential('ANTHROPIC_API_KEY')).toThrow(
           /CREDENTIAL_BINDING_UNAVAILABLE|CREDENTIAL_ALLOCATION_DENIED/
         );
+        if (waitForRenewal) {
+          expect(signal).toBeDefined();
+          await new Promise<void>((resolve) => signal!.addEventListener('abort', () => resolve(), { once: true }));
+          expect(signal?.reason.message).toContain('DOT_STANDING_CLAIM_LOST');
+        }
+        return 'late success';
       },
-      deps
-    );
+      { ...deps, renewIntervalMs: 10 }
+    )).rejects.toThrow(waitForRenewal ? /lease is not active/ : /could not settle standing run/);
     expect(listActiveWorkLeases()).toHaveLength(0);
   });
 
@@ -461,6 +467,39 @@ describe('tenant dot wake through the standing binding', () => {
     expect(receipt.outcome).toBe('delivered');
     expect(boundInLoop).toBe('bound');
     expect(listActiveWorkLeases()).toHaveLength(0);
+  });
+
+  it('passes standing lease loss to the goal driver and suppresses delivery', async () => {
+    state.grants = [grant('alpha', 20)];
+    const loaded = loadedTenant('alpha');
+    const lineage = dotStandingLineage(loaded.charter)!;
+    const dispatch = vi.fn(() => []);
+    const pending = runAsDotCharter(loaded.charter, () => runDotWakeWithGoalDriver(loaded, {
+      rootDir: ROOT,
+      hasRole: () => true,
+      standing: { ...deps, renewIntervalMs: 10 },
+      dispatch,
+      taskBackend: () => ({
+        name: 'anthropic',
+        delegateTask: async () => 'unused',
+        generateWithTools: async () => ({ text: '', toolCalls: [] }) as never,
+      }),
+      goalDriver: (async ({ signal }: { signal: AbortSignal }) => {
+        const step = listWorkItems().find((item) => item.parent_item_id === lineage.issueItemId)!;
+        releaseWorkItem({
+          itemId: step.item_id,
+          leaseId: step.lease_id!,
+          actorPeerId: lineage.actorId,
+          nextStatus: 'blocked',
+        });
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+        expect(signal.reason.message).toContain('DOT_STANDING_CLAIM_LOST');
+        return { turnsRun: 1, goal: { budgetStats: { tokensUsed: 3 } } };
+      }) as never,
+    }));
+    await expect(pending).rejects.toThrow('DOT_STANDING_CLAIM_LOST');
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(readDotWakeLedger({ rootDir: ROOT }).map((row) => row.outcome)).toEqual(['failed']);
   });
 
   it('without the standing binding (pre-change path) a tenant wake cannot reach credentials', async () => {

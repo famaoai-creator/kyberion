@@ -1,3 +1,4 @@
+import type { ProjectManagementView } from '@agent/core/project/project-management';
 import type { OrganizationWorkLoopSummary } from '@agent/core/workforce/work-design';
 import type { RuntimeTopologySnapshot } from '../../lib/ops/runtime-topology';
 
@@ -336,7 +337,7 @@ interface ProjectTrackRecordSummary {
   };
 }
 
-interface ProjectManagementSummary {
+interface ProjectManagementSummary extends Pick<ProjectManagementView, 'dependency_waits'> {
   project: { project_id: string; name: string };
   lineage: {
     tracks: Array<{ track_id: string; name: string; status: string }>;

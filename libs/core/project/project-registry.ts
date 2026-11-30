@@ -1,7 +1,12 @@
+import { assertProjectDeliverableAcceptingActor } from './project-deliverable.js';
+import { assertProjectPlanDates, type ProjectPlan } from './project-plan.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { ProjectDeliverable } from './project-deliverable.js';
 import type { StorageDataTier } from '../storage-layout.js';
 import { t } from '../localization/t.js';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
+import { assertScopeContext } from '../foundation/scope-context-validation.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import {
   assertSafeRepositoryPath,
@@ -31,9 +36,12 @@ export interface ProjectRecord {
   }>;
   service_bindings?: string[];
   vault_refs?: string[];
+  asset_ids?: string[];
   pipeline_refs?: string[];
   /** Organization purpose objectives this project advances. */
   objective_ids?: string[];
+  deliverables?: ProjectDeliverable[];
+  plan?: ProjectPlan;
   active_missions?: string[];
   active_task_sessions?: string[];
   project_os_path?: string;
@@ -87,11 +95,76 @@ function projectRecordCatalogAtPath(filePath: string) {
 
 export function validateProjectRecord(value: unknown): value is ProjectRecord {
   try {
-    projectRecordCatalog.validate(value);
+    const record = projectRecordCatalog.validate(value);
+    if (record.plan) assertProjectPlanDates(record.plan);
     return true;
   } catch {
     return false;
   }
+}
+
+export { parseProjectDeliverableCommitments } from './project-deliverable.js';
+
+export function assertValidProjectDeliverableUpdate(
+  current: ProjectRecord,
+  next: ProjectRecord
+): void {
+  if (!validateProjectRecord(next)) throw new Error('Invalid project deliverables.');
+  const entries = next.deliverables ?? [];
+  if (entries.length) {
+    if (next.tier === 'personal') {
+      throw new Error('Project deliverables require a shared or tenant-owned project scope.');
+    }
+    assertScopeContext({
+      tier: next.tier,
+      tenant_slug: next.tenant_slug,
+      organization_id: next.organization_id,
+      project_id: next.project_id,
+    });
+  }
+  const commitments = new Map(entries.map((entry) => [entry.deliverable_id, entry]));
+  if (commitments.size !== entries.length) throw new Error('Duplicate project deliverable ID.');
+  const existingIds = new Set(current.deliverables?.map((entry) => entry.deliverable_id));
+  for (const entry of entries) {
+    if (!existingIds.has(entry.deliverable_id)) assertProjectDeliverableAcceptingActor(entry);
+  }
+  for (const existing of current.deliverables ?? []) {
+    if (!isDeepStrictEqual(existing, commitments.get(existing.deliverable_id))) {
+      throw new Error('Existing deliverable commitments must retain their ID and criteria.');
+    }
+  }
+}
+
+export type ManagedProjectPatch = Partial<
+  Pick<
+    ProjectRecord,
+    | 'name'
+    | 'summary'
+    | 'status'
+    | 'primary_locale'
+    | 'metadata'
+    | 'pipeline_refs'
+    | 'objective_ids'
+    | 'deliverables'
+    | 'plan'
+    | 'asset_ids'
+  >
+>;
+
+export function mergeScopedProjectAssetIds(
+  project: ProjectRecord | null,
+  scope: { tenantSlug: string; organizationId: string } | undefined,
+  assetIds: string[]
+): string[] | undefined {
+  if (
+    !scope ||
+    project?.tier !== 'confidential' ||
+    project.tenant_slug !== scope.tenantSlug ||
+    project.organization_id !== scope.organizationId
+  )
+    throw new Error('Project not found in the organization asset scope.');
+  const merged = [...new Set([...(project.asset_ids ?? []), ...assetIds])].sort();
+  return merged.length === (project.asset_ids?.length ?? 0) ? undefined : merged;
 }
 
 export function saveProjectRecord(
@@ -102,6 +175,7 @@ export function saveProjectRecord(
   let validated: ProjectRecord;
   try {
     validated = projectRecordCatalogAtPath(filePath).validate(record, filePath);
+    if (validated.plan) assertProjectPlanDates(validated.plan);
   } catch (error) {
     throw new Error(
       `Invalid project record: ${error instanceof Error ? error.message : String(error)}`

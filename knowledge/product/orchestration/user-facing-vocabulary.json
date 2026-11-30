@@ -3134,9 +3134,9 @@
         "qps-ploc": "⟦Ŀȧŧėşŧ ȧƈŧïőñ ŀőřė⟧"
       },
       "chronos_track": {
-        "en": "Track",
-        "ja": "トラック",
-        "qps-ploc": "⟦Ŧřȧƈķ ŀőř⟧"
+        "en": "Phase",
+        "ja": "フェーズ",
+        "qps-ploc": "⟦Ṗħȧşė ŀőř⟧"
       },
       "chronos_plan_ready": {
         "en": "Plan ready",
@@ -5913,6 +5913,86 @@
         "ja": "処理中",
         "qps-ploc": "⟦Ṗřőƈėşşïñɠ ŀőř⟧"
       },
+      "chronos_gate_profile_unavailable": {
+        "en": "Check the Phase gate profile",
+        "ja": "フェーズのゲートプロファイルを確認してください",
+        "qps-ploc": "⟦Ƈħėƈķ ŧħė Ṗħȧşė ɠȧŧė ṗřőƒïŀė ŀőřėɱ ïṗş⟧"
+      },
+      "chronos_deliverables_awaiting_acceptance": {
+        "en": "Deliverables awaiting acceptance",
+        "ja": "受入待ちの成果物",
+        "qps-ploc": "⟦Ḓėŀïṽėřȧƀŀėş ȧẇȧïŧïñɠ ȧƈƈėṗŧȧñƈė ŀőřėɱ ïṗşů⟧"
+      },
+      "chronos_dependency_predecessor": {
+        "en": "Predecessor",
+        "ja": "前段の作業",
+        "qps-ploc": "⟦Ṗřėḓėƈėşşőř ŀőř⟧"
+      },
+      "chronos_dependency_waits": {
+        "en": "Waiting on dependencies",
+        "ja": "依存先の確認待ち",
+        "qps-ploc": "⟦Ẇȧïŧïñɠ őñ ḓėṗėñḓėñƈïėş ŀőřėɱ ï⟧"
+      },
+      "chronos_dependency_predecessor_unavailable": {
+        "en": "Predecessor is unavailable in this project",
+        "ja": "このプロジェクトで前段の作業を確認できません",
+        "qps-ploc": "⟦Ṗřėḓėƈėşşőř ïş ůñȧṽȧïŀȧƀŀė ïñ ŧħïş ṗřőĵėƈŧ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "chronos_dependency_predecessor_incomplete": {
+        "en": "Predecessor has not completed",
+        "ja": "前段の作業が完了していません",
+        "qps-ploc": "⟦Ṗřėḓėƈėşşőř ħȧş ñőŧ ƈőɱṗŀėŧėḓ ŀőřėɱ ïṗş⟧"
+      },
+      "chronos_dependency_acceptance_missing": {
+        "en": "Acceptance receipt or evidence is missing",
+        "ja": "受入受領証または証跡が不足しています",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė řėƈėïṗŧ őř ėṽïḓėñƈė ïş ɱïşşïñɠ ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "chronos_dependency_convergence_missing": {
+        "en": "The change has no valid evidence of being on main",
+        "ja": "変更が main に反映されていることを示す有効な証跡がありません",
+        "qps-ploc": "⟦Ŧħė ƈħȧñɠė ħȧş ñő ṽȧŀïḓ ėṽïḓėñƈė őƒ ƀėïñɠ őñ ɱȧïñ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "chronos_dependency_convergence_reverted": {
+        "en": "The preceding change was reverted on main",
+        "ja": "前段の変更は main で取り消されました",
+        "qps-ploc": "⟦Ŧħė ṗřėƈėḓïñɠ ƈħȧñɠė ẇȧş řėṽėřŧėḓ őñ ɱȧïñ ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "chronos_dependency_review_revert": {
+        "en": "Review the revert before resuming the dependent work.",
+        "ja": "後続作業を再開する前に、取り消し内容を確認してください。",
+        "qps-ploc": "⟦Řėṽïėẇ ŧħė řėṽėřŧ ƀėƒőřė řėşůɱïñɠ ŧħė ḓėṗėñḓėñŧ ẇőřķ. ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "chronos_dependency_evidence_unverified": {
+        "en": "The recorded receipts could not be verified",
+        "ja": "記録済みの受領証を検証できませんでした",
+        "qps-ploc": "⟦Ŧħė řėƈőřḓėḓ řėƈėïṗŧş ƈőůŀḓ ñőŧ ƀė ṽėřïƒïėḓ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "chronos_dependency_check_link": {
+        "en": "Check the dependency link in the Project plan.",
+        "ja": "プロジェクト計画で依存先の指定を確認してください。",
+        "qps-ploc": "⟦Ƈħėƈķ ŧħė ḓėṗėñḓėñƈẏ ŀïñķ ïñ ŧħė Ṗřőĵėƈŧ ṗŀȧñ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "chronos_dependency_finish_predecessor": {
+        "en": "Check the status of the preceding work.",
+        "ja": "前段の作業の進捗を確認してください。",
+        "qps-ploc": "⟦Ƈħėƈķ ŧħė şŧȧŧůş őƒ ŧħė ṗřėƈėḓïñɠ ẇőřķ. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "chronos_dependency_review_delivery": {
+        "en": "Check the preceding submission and its acceptance evidence.",
+        "ja": "前段の提出物と受入証跡を確認してください。",
+        "qps-ploc": "⟦Ƈħėƈķ ŧħė ṗřėƈėḓïñɠ şůƀɱïşşïőñ ȧñḓ ïŧş ȧƈƈėṗŧȧñƈė ėṽïḓėñƈė. ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "chronos_dependency_check_merge": {
+        "en": "Check whether the change is on main or was reverted.",
+        "ja": "変更が main に反映されているか、取り消されていないかを確認してください。",
+        "qps-ploc": "⟦Ƈħėƈķ ẇħėŧħėř ŧħė ƈħȧñɠė ïş őñ ɱȧïñ őř ẇȧş řėṽėřŧėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "chronos_dependency_check_receipts": {
+        "en": "Compare the recorded receipts with the preceding delivery.",
+        "ja": "記録された受領証を前段の引き渡しと照合してください。",
+        "qps-ploc": "⟦Ƈőɱṗȧřė ŧħė řėƈőřḓėḓ řėƈėïṗŧş ẇïŧħ ŧħė ṗřėƈėḓïñɠ ḓėŀïṽėřẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
       "chronos_project_lineage": {
         "en": "Project lineage",
         "ja": "プロジェクトの構成",
@@ -5938,10 +6018,30 @@
         "ja": "解決方法",
         "qps-ploc": "⟦Řėşőŀůŧïőñ ŀőř⟧"
       },
+      "chronos_phase_proposal_stale": {
+        "en": "The Phase changed. Review a new proposal.",
+        "ja": "フェーズが更新されました。新しい提案を確認してください。",
+        "qps-ploc": "⟦Ŧħė Ṗħȧşė ƈħȧñɠėḓ. Řėṽïėẇ ȧ ñėẇ ṗřőṗőşȧŀ. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "chronos_phase_proposal_failed": {
+        "en": "Could not prepare Phase work.",
+        "ja": "フェーズの作業提案を取得できませんでした。",
+        "qps-ploc": "⟦Ƈőůŀḓ ñőŧ ṗřėṗȧřė Ṗħȧşė ẇőřķ. ŀőřėɱ ïṗş⟧"
+      },
+      "chronos_phase_proposal_confirm": {
+        "en": "Add this work to the Phase?",
+        "ja": "この作業をフェーズに追加しますか？",
+        "qps-ploc": "⟦Ȧḓḓ ŧħïş ẇőřķ ŧő ŧħė Ṗħȧşė? ŀőřėɱ ïṗ⟧"
+      },
+      "chronos_phase_proposal_added": {
+        "en": "Added to the Phase",
+        "ja": "フェーズに追加しました",
+        "qps-ploc": "⟦Ȧḓḓėḓ ŧő ŧħė Ṗħȧşė ŀőřėɱ⟧"
+      },
       "chronos_seed_next_work": {
-        "en": "Seed next work",
-        "ja": "次の作業を作成",
-        "qps-ploc": "⟦Şėėḓ ñėẋŧ ẇőřķ ŀőřė⟧"
+        "en": "Propose next work",
+        "ja": "次の作業を提案",
+        "qps-ploc": "⟦Ṗřőṗőşė ñėẋŧ ẇőřķ ŀőřėɱ⟧"
       },
       "chronos_skeleton_detail": {
         "en": "Skeleton Detail",
@@ -5969,14 +6069,14 @@
         "qps-ploc": "⟦Ŧėȧɱ ŀőř⟧"
       },
       "chronos_tracks": {
-        "en": "Tracks",
-        "ja": "トラック",
-        "qps-ploc": "⟦Ŧřȧƈķş ŀőř⟧"
+        "en": "Phases",
+        "ja": "フェーズ",
+        "qps-ploc": "⟦Ṗħȧşėş ŀőř⟧"
       },
       "chronos_tracks_description": {
-        "en": "Tracks are the SDLC and gating lanes inside a project. Focus a track to review evidence, approvals, and durable work without assuming one project equals one lifecycle.",
-        "ja": "トラックはプロジェクト内の開発・承認の流れです。トラックに絞り込むと、証跡・承認・継続中の作業を確認できます。",
-        "qps-ploc": "⟦Ŧřȧƈķş ȧřė ŧħė ŞḒĿƇ ȧñḓ ɠȧŧïñɠ ŀȧñėş ïñşïḓė ȧ ṗřőĵėƈŧ. Ƒőƈůş ȧ ŧřȧƈķ ŧő řėṽïėẇ ėṽïḓėñƈė, ȧṗṗřőṽȧŀş, ȧñḓ ḓůřȧƀŀė ẇőřķ ẇïŧħőůŧ ȧşşůɱïñɠ őñė ṗřőĵėƈŧ ėɋůȧŀş őñė ŀïƒėƈẏƈŀė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ï⟧"
+        "en": "Select a phase to review its evidence, approvals, and active work.",
+        "ja": "フェーズを選ぶと、証跡、承認、進行中の作業を確認できます。",
+        "qps-ploc": "⟦Şėŀėƈŧ ȧ ṗħȧşė ŧő řėṽïėẇ ïŧş ėṽïḓėñƈė, ȧṗṗřőṽȧŀş, ȧñḓ ȧƈŧïṽė ẇőřķ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
       },
       "chronos_ws_approval_cautions": {
         "en": "Points to check",
@@ -9506,9 +9606,9 @@
         "qps-ploc": "⟦Ɱȧñȧɠė ŧħė őřɠȧñïẑȧŧïőñ őṗėřȧŧïñɠ ɱőḓėŀ ȧñḓ řőŀėş ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
       },
       "cli_cmd_project_controller_default": {
-        "en": "Manage governed projects",
-        "ja": "governed プロジェクトを管理",
-        "qps-ploc": "⟦Ɱȧñȧɠė ɠőṽėřñėḓ ṗřőĵėƈŧş ŀőřėɱ ï⟧"
+        "en": "Manage project plans, Phase gates, Deliverable submission, and delivery budget settlement",
+        "ja": "Project の計画、Phase ゲート、成果物の提出、納品予算の精算を管理",
+        "qps-ploc": "⟦Ɱȧñȧɠė ṗřőĵėƈŧ ṗŀȧñş, Ṗħȧşė ɠȧŧėş, Ḓėŀïṽėřȧƀŀė şůƀɱïşşïőñ, ȧñḓ ḓėŀïṽėřẏ ƀůḓɠėŧ şėŧŧŀėɱėñŧ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       },
       "cli_cmd_script_pads": {
         "en": "Start the local capture pads server",
@@ -16758,6 +16858,21 @@
         "ja": "「{title}」を取りやめました。",
         "qps-ploc": "⟦Ẇïŧħḓřėẇ “{title}”. ŀőřėɱ ⟧"
       },
+      "api.outcome_accepting_party": {
+        "en": "Ask the designated reviewer to accept this deliverable.",
+        "ja": "指定された受入担当者に確認を依頼してください。",
+        "qps-ploc": "⟦Ȧşķ ŧħė ḓėşïɠñȧŧėḓ řėṽïėẇėř ŧő ȧƈƈėṗŧ ŧħïş ḓėŀïṽėřȧƀŀė. ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "api.outcome_requirements": {
+        "en": "Check the required artifacts and the evidence for each acceptance criterion, then try again.",
+        "ja": "必要な成果物と各受入基準の証拠を確認してから、もう一度お試しください。",
+        "qps-ploc": "⟦Ƈħėƈķ ŧħė řėɋůïřėḓ ȧřŧïƒȧƈŧş ȧñḓ ŧħė ėṽïḓėñƈė ƒőř ėȧƈħ ȧƈƈėṗŧȧñƈė ƈřïŧėřïőñ, ŧħėñ ŧřẏ ȧɠȧïñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñş⟧"
+      },
+      "api.outcome_already_accepted": {
+        "en": "This deliverable has already been accepted. Refresh the inbox to see its current status.",
+        "ja": "この納品物はすでに受入済みです。受信箱を更新して現在の状態を確認してください。",
+        "qps-ploc": "⟦Ŧħïş ḓėŀïṽėřȧƀŀė ħȧş ȧŀřėȧḓẏ ƀėėñ ȧƈƈėṗŧėḓ. Řėƒřėşħ ŧħė ïñƀőẋ ŧő şėė ïŧş ƈůřřėñŧ şŧȧŧůş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
       "api.outcome_not_found": {
         "en": "The outcome could not be found.",
         "ja": "該当する成果物が見つかりません。",
@@ -19178,6 +19293,11 @@
         "ja": "この成果物にはファイルがありません。",
         "qps-ploc": "⟦Ŧħėřė ȧřė ñő ƒïŀėş ïñ ŧħïş őůŧƈőɱė. ŀőřėɱ ïṗşůɱ⟧"
       },
+      "home.files_preview": {
+        "en": "Preview {name}",
+        "ja": "{name} の内容を見る",
+        "qps-ploc": "⟦Ṗřėṽïėẇ {name} ŀőřė⟧"
+      },
       "home.files_download": {
         "en": "Download {name}",
         "ja": "{name} をダウンロード",
@@ -19798,6 +19918,46 @@
         "ja": "目的",
         "qps-ploc": "⟦Ṗůřṗőşė ŀőř⟧"
       },
+      "management.project_plan": {
+        "en": "Project plan",
+        "ja": "Project 計画",
+        "qps-ploc": "⟦Ṗřőĵėƈŧ ṗŀȧñ ŀőř⟧"
+      },
+      "management.plan_start": {
+        "en": "Start date",
+        "ja": "開始日",
+        "qps-ploc": "⟦Şŧȧřŧ ḓȧŧė ŀőř⟧"
+      },
+      "management.plan_end": {
+        "en": "End date",
+        "ja": "終了日",
+        "qps-ploc": "⟦Ėñḓ ḓȧŧė ŀőř⟧"
+      },
+      "management.plan_currency": {
+        "en": "Currency code",
+        "ja": "通貨コード",
+        "qps-ploc": "⟦Ƈůřřėñƈẏ ƈőḓė ŀőřė⟧"
+      },
+      "management.plan_budget": {
+        "en": "Budget in minor units",
+        "ja": "予算（通貨の最小単位）",
+        "qps-ploc": "⟦Ƀůḓɠėŧ ïñ ɱïñőř ůñïŧş ŀőřėɱ ⟧"
+      },
+      "management.plan_parallel": {
+        "en": "Maximum parallel work items",
+        "ja": "同時に実行できる作業数",
+        "qps-ploc": "⟦Ɱȧẋïɱůɱ ṗȧřȧŀŀėŀ ẇőřķ ïŧėɱş ŀőřėɱ ïṗ⟧"
+      },
+      "management.plan_members": {
+        "en": "Member IDs, comma-separated",
+        "ja": "メンバー ID（カンマ区切り）",
+        "qps-ploc": "⟦Ɱėɱƀėř ÏḒş, ƈőɱɱȧ-şėṗȧřȧŧėḓ ŀőřėɱ ïṗ⟧"
+      },
+      "management.plan_agents": {
+        "en": "Agent IDs, comma-separated",
+        "ja": "エージェント ID（カンマ区切り）",
+        "qps-ploc": "⟦Ȧɠėñŧ ÏḒş, ƈőɱɱȧ-şėṗȧřȧŧėḓ ŀőřėɱ ïṗ⟧"
+      },
       "management.summary": {
         "en": "Summary",
         "ja": "概要",
@@ -19862,6 +20022,16 @@
         "en": "The result could not be confirmed. Retrying sends the same request ID to avoid duplicates.",
         "ja": "結果を確認できませんでした。再試行では重複を防ぐため同じリクエストIDを使用します。",
         "qps-ploc": "⟦Ŧħė řėşůŀŧ ƈőůŀḓ ñőŧ ƀė ƈőñƒïřɱėḓ. Řėŧřẏïñɠ şėñḓş ŧħė şȧɱė řėɋůėşŧ ÏḒ ŧő ȧṽőïḓ ḓůṗŀïƈȧŧėş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "management.work_root_pending": {
+        "en": "Project saved. Its work graph is pending.",
+        "ja": "プロジェクトを保存しました。作業グラフの反映を待っています。",
+        "qps-ploc": "⟦Ṗřőĵėƈŧ şȧṽėḓ. Ïŧş ẇőřķ ɠřȧṗħ ïş ṗėñḓïñɠ. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "management.retry_work_root": {
+        "en": "Retry work graph setup",
+        "ja": "作業グラフの反映を再試行",
+        "qps-ploc": "⟦Řėŧřẏ ẇőřķ ɠřȧṗħ şėŧůṗ ŀőřėɱ ï⟧"
       },
       "management.saved": {
         "en": "Changes saved.",
@@ -31267,6 +31437,36 @@
         "en": "Forget",
         "ja": "忘れる",
         "qps-ploc": "⟦Ƒőřɠėŧ ŀőř⟧"
+      },
+      "decide_accept_deliverable": {
+        "en": "Accept deliverable",
+        "ja": "納品物を受け入れる",
+        "qps-ploc": "⟦Ȧƈƈėṗŧ ḓėŀïṽėřȧƀŀė ŀőřėɱ⟧"
+      },
+      "decide_deliverable_phase": {
+        "en": "Phase",
+        "ja": "フェーズ",
+        "qps-ploc": "⟦Ṗħȧşė ŀőř⟧"
+      },
+      "decide_submitted_artifacts": {
+        "en": "Submitted artifacts",
+        "ja": "提出された成果物",
+        "qps-ploc": "⟦Şůƀɱïŧŧėḓ ȧřŧïƒȧƈŧş ŀőřėɱ ⟧"
+      },
+      "decide_acceptance_evidence": {
+        "en": "Evidence by acceptance criterion",
+        "ja": "受入基準ごとの証拠",
+        "qps-ploc": "⟦Ėṽïḓėñƈė ƀẏ ȧƈƈėṗŧȧñƈė ƈřïŧėřïőñ ŀőřėɱ ïṗşů⟧"
+      },
+      "decide_evidence_missing": {
+        "en": "Evidence has not been submitted",
+        "ja": "証拠が提出されていません",
+        "qps-ploc": "⟦Ėṽïḓėñƈė ħȧş ñőŧ ƀėėñ şůƀɱïŧŧėḓ ŀőřėɱ ïṗşů⟧"
+      },
+      "decide_commitment_unavailable": {
+        "en": "Acceptance criteria are unavailable",
+        "ja": "受入基準を取得できません",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈřïŧėřïȧ ȧřė ůñȧṽȧïŀȧƀŀė ŀőřėɱ ïṗşůɱ⟧"
       },
       "decide_receive": {
         "en": "Receive",

@@ -1,10 +1,22 @@
 'use client';
 import * as React from 'react';
 import { useConciergeI18n } from '../lib/use-concierge-i18n';
-import { createOutcomeFileDownloadController } from '../lib/outcome-file-download';
+import {
+  canPreviewOutcomeFile,
+  createOutcomeFileDownloadController,
+} from '../lib/outcome-file-download';
 import { createOutcomeFilesController } from '../lib/outcome-files-client';
 import { createOutcomeFilesFocus } from '../lib/outcome-files-focus';
-export function OutcomeFiles({ entryId, revision }: { entryId: string; revision: string }) {
+import { subscribeFrontDeskAuthRevision } from '../lib/front-desk-auth-token';
+export function OutcomeFiles({
+  entryId,
+  revision,
+  allowPreview = false,
+}: {
+  entryId: string;
+  revision: string;
+  allowPreview?: boolean;
+}) {
   const { t } = useConciergeI18n();
   const id = React.useId();
   const panelId = 'outcome-files-' + id;
@@ -30,6 +42,9 @@ export function OutcomeFiles({ entryId, revision }: { entryId: string; revision:
     controller.getSnapshot
   );
   const focus = React.useMemo(() => createOutcomeFilesFocus(), []);
+  React.useLayoutEffect(() => {
+    if (allowPreview) return subscribeFrontDeskAuthRevision(() => download.cancel());
+  }, [allowPreview, download]);
   React.useLayoutEffect(
     () => () => {
       controller.dispose();
@@ -111,18 +126,30 @@ export function OutcomeFiles({ entryId, revision }: { entryId: string; revision:
               {state.files.map((file) => (
                 <li key={file.index} data-outcome-file-index={file.index}>
                   {file.status === 'available' ? (
-                    <button
-                      type="button"
-                      className="kb-btn kb-btn--secondary"
-                      aria-disabled={state.busy || downloadState.busy}
-                      aria-busy={downloadState.busy && downloadState.index === file.index}
-                      onClick={() => {
-                        if (!controller.getSnapshot().busy && !download.getSnapshot().busy)
-                          void download.download(file);
-                      }}
-                    >
-                      {t('home.files_download', { name: file.name })}
-                    </button>
+                    <>
+                      {allowPreview && canPreviewOutcomeFile(file) ? (
+                        <button
+                          type="button"
+                          className="kb-btn kb-btn--secondary"
+                          disabled={state.busy || downloadState.busy}
+                          onClick={() => void download.preview(file)}
+                        >
+                          {t('home.files_preview', { name: file.name })}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="kb-btn kb-btn--secondary"
+                        aria-disabled={state.busy || downloadState.busy}
+                        aria-busy={downloadState.busy && downloadState.index === file.index}
+                        onClick={() => {
+                          if (!controller.getSnapshot().busy && !download.getSnapshot().busy)
+                            void download.download(file);
+                        }}
+                      >
+                        {t('home.files_download', { name: file.name })}
+                      </button>
+                    </>
                   ) : (
                     <span tabIndex={-1}>
                       {file.name ? file.name + ': ' : ''}
@@ -136,6 +163,12 @@ export function OutcomeFiles({ entryId, revision }: { entryId: string; revision:
                 </li>
               ))}
             </ul>
+            {allowPreview && downloadState.preview ? (
+              <section className="outcome-preview" aria-label={downloadState.preview.name}>
+                <p className="preview-name">{downloadState.preview.name}</p>
+                <pre className="preview-text">{downloadState.preview.text}</pre>
+              </section>
+            ) : null}
             {state.busy || downloadState.busy ? <p>{t('home.files_loading')}</p> : null}
             {state.nextCursor && !state.error ? (
               <button

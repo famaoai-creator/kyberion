@@ -416,8 +416,11 @@ CI is not green.
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
 deduplicated by the hidden `ci-triage-signature` marker), or comments on the open issue that already
-has that signature. The agent that picks up the issue fixes it on a branch from `main` and opens a
-fix PR whose body says `Fixes #<issue>`, so the merge closes the issue.
+has that signature. When the same workflow completes green on `main`, the run closes every open
+`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved;
+a recurrence opens a fresh issue under the same signature. An agent that picks up an issue still
+fixes on a branch from `main` and opens a fix PR whose body says `Fixes #<issue>` — the merge
+closes it immediately rather than waiting for the next green run.
 
 **Port main fixes to affected PRs.** A PR branched before the fix keeps failing with the same
 signature. After the fix PR merges, update each open PR whose triage shows that signature: rebase
@@ -961,6 +964,8 @@ janitor test verifies that a deletion still updates the report and emits its pat
 only at debug.
 
 ## §5 Tests: pollution and host dependencies
+
+When a test starts a child process that writes fixture files, await its exit after requesting termination and before resetting or removing the fixture directory. A signal alone does not establish that the child has stopped writing.
 
 The shared live-state test sandbox includes both the Vitest pool and run ID.
 Whole-ledger metrics fixtures also use the worker PID as their pool identifier.

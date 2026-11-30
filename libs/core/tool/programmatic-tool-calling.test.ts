@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   executeProgrammaticToolCall,
   normalizeProgrammaticRpcRequest,
@@ -77,6 +77,39 @@ describe('programmatic-tool-calling', () => {
       { op: 'system:read_file', status: 'allowed' },
       { op: 'system:read_file', status: 'succeeded' },
     ]);
+  });
+
+  it('cancels the child before it can issue another operation', async () => {
+    const controller = new AbortController();
+    const reason = new Error('tool runner authority revoked');
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<string>();
+    const invoke = vi.fn(async () => {
+      started.resolve();
+      return finish.promise;
+    });
+    const ended = vi.fn();
+    const run = executeProgrammaticToolCall({
+      runner: sourceRunner(),
+      signal: controller.signal,
+      request: {
+        code: `
+          await callOp('system:read_file', { path: 'first' });
+          await callOp('system:read_file', { path: 'second' });
+        `,
+        allowed_ops: ['system:read_file'],
+        granted_ops: ['system:read_file'],
+      },
+      invoke,
+    }).finally(ended);
+    const rejected = expect(run).rejects.toBe(reason);
+    await started.promise;
+    controller.abort(reason);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(ended).not.toHaveBeenCalled();
+    finish.resolve('late result');
+    await rejected;
+    expect(invoke).toHaveBeenCalledOnce();
   });
 
   it('rejects out-of-intersection calls before invoking the typed-op callback', async () => {

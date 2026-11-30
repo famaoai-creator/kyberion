@@ -42,6 +42,33 @@ function attachment(
     },
   });
 }
+it('previews bounded plain text without invoking the browser download', async () => {
+  const content = 'Search results';
+  const selected = { ...file, name: 'report.txt', bytes: content.length };
+  const save = vi.fn();
+  const model = createOutcomeFileDownloadController(
+    entryId,
+    async () => attachment(content, selected, { 'Content-Type': 'text/plain; charset=utf-8' }),
+    save
+  );
+  await model.preview(selected);
+  expect(model.getSnapshot().preview).toEqual({ name: selected.name, text: content });
+  expect(save).not.toHaveBeenCalled();
+  model.cancel();
+  expect(model.getSnapshot().preview).toBeUndefined();
+});
+
+it('does not expose a preview for over-limit or type-mismatched attachments', async () => {
+  const selected = { ...file, name: 'report.txt', bytes: 3 };
+  const request = vi.fn(async () => attachment('pdf', selected));
+  const model = createOutcomeFileDownloadController(entryId, request, vi.fn());
+  await model.preview({ ...selected, bytes: 256 * 1024 + 1 });
+  expect(request).not.toHaveBeenCalled();
+  await model.preview(selected);
+  expect(model.getSnapshot()).toMatchObject({ error: true });
+  expect(model.getSnapshot().preview).toBeUndefined();
+});
+
 function streamAttachment(selected = file) {
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const cancel = vi.fn();

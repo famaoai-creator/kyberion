@@ -86,6 +86,12 @@ export interface AttestCustodyProviderInput {
   custody: NonTenantCustodyOwner;
   provider: string;
   training_use: 'none' | 'used' | 'unknown';
+  /**
+   * `local-only` declares the provider never leaves this machine — installation
+   * evidence, not consent, so person custody may not make it (use
+   * `--custody system`). Needs the same approved request as `none`.
+   */
+  egress?: 'local-only';
   plan?: string;
   basis?: string;
   attested_by?: string;
@@ -127,7 +133,14 @@ function approvalScope() {
 export function custodyProviderAttestationApprovalPayload(
   input: Pick<
     AttestCustodyProviderInput,
-    'custody' | 'provider' | 'training_use' | 'plan' | 'basis' | 'attested_by' | 'valid_for_days'
+    | 'custody'
+    | 'provider'
+    | 'training_use'
+    | 'egress'
+    | 'plan'
+    | 'basis'
+    | 'attested_by'
+    | 'valid_for_days'
   >
 ): Record<string, unknown> {
   const provider = input.provider.trim();
@@ -136,6 +149,7 @@ export function custodyProviderAttestationApprovalPayload(
     custody: custodyKey(input.custody),
     provider,
     training_use: input.training_use,
+    egress: input.egress ?? '',
     plan: input.plan?.trim() || '',
     basis: input.basis?.trim() || '',
     attested_by: input.attested_by?.trim() || '',
@@ -159,7 +173,14 @@ export function custodyCliArgs(custody: NonTenantCustodyOwner): string[] {
 export function custodyProviderAttestationRequestCommand(
   input: Pick<
     AttestCustodyProviderInput,
-    'custody' | 'provider' | 'training_use' | 'plan' | 'basis' | 'attested_by' | 'valid_for_days'
+    | 'custody'
+    | 'provider'
+    | 'training_use'
+    | 'egress'
+    | 'plan'
+    | 'basis'
+    | 'attested_by'
+    | 'valid_for_days'
   >
 ): string {
   return [
@@ -172,6 +193,7 @@ export function custodyProviderAttestationRequestCommand(
     input.provider,
     '--training-use',
     input.training_use,
+    ...(input.egress !== undefined ? ['--egress', input.egress] : []),
     ...(input.plan !== undefined ? ['--plan', input.plan] : []),
     ...(input.basis !== undefined ? ['--basis', input.basis] : []),
     ...(input.attested_by !== undefined ? ['--attested-by', input.attested_by] : []),
@@ -229,6 +251,25 @@ function validateCustodyAttestationInput(input: AttestCustodyProviderInput): {
     input.training_use !== 'unknown'
   ) {
     throw new Error('[custody-attestation] training_use must be none, used or unknown.');
+  }
+  if (input.egress !== undefined) {
+    if (input.egress !== 'local-only') {
+      throw new Error("[custody-attestation] egress must be 'local-only' when declared.");
+    }
+    if (custody.kind === 'person') {
+      throw new Error(
+        `[custody-attestation] egress 'local-only' is installation evidence that the provider never leaves this machine — the person's consent cannot make that claim; declare it under --custody system.`
+      );
+    }
+    const missingEvidence = [
+      !input.basis?.trim() ? 'basis' : '',
+      !input.attested_by?.trim() ? 'attested_by' : '',
+    ].filter(Boolean);
+    if (missingEvidence.length > 0) {
+      throw new Error(
+        `[custody-attestation] egress 'local-only' requires ${missingEvidence.join(', ')} — name the loopback/no-network evidence and who verified it.`
+      );
+    }
   }
   const loaded = loadProviderEgressPolicy();
   if (loaded.status !== 'ok') {
@@ -320,9 +361,9 @@ export function requestCustodyProviderAttestationApproval(
   input: AttestCustodyProviderInput
 ): ProviderAttestationApprovalRequest {
   const { custody, provider } = validateCustodyAttestationInput(input);
-  if (input.training_use !== 'none') {
+  if (input.training_use !== 'none' && input.egress !== 'local-only') {
     throw new Error(
-      `[custody-attestation] only training_use 'none' needs an approval; '${input.training_use}' can be recorded directly.`
+      `[custody-attestation] only training_use 'none' or egress 'local-only' needs an approval; the claim can be recorded directly.`
     );
   }
   const payload = custodyProviderAttestationApprovalPayload({ ...input, custody, provider });
@@ -375,7 +416,12 @@ export function requestCustodyProviderAttestationApproval(
   const details = [
     `Custody: ${custodySubject(custody)}`,
     `Provider: ${provider}`,
-    `Training use: none (the provider does not train on material sent to it)`,
+    `Training use: ${input.training_use}${input.training_use === 'none' ? ' (the provider does not train on material sent to it)' : ''}`,
+    ...(input.egress === 'local-only'
+      ? [
+          'Egress: local-only (the provider never leaves this machine — e.g. a loopback-only runtime)',
+        ]
+      : []),
     `Plan: ${String(payload.plan)}`,
     `Basis: ${String(payload.basis)}`,
     `Attested by: ${String(payload.attested_by)}`,
@@ -542,11 +588,16 @@ export function attestCustodyProvider(
   const actor = input.actor || input.invoker?.actor || 'operator';
   let approved:
     { approval: ApprovalRequestRecord; humanDecider: string; claimId: string } | undefined;
-  if (input.training_use === 'none') {
+  const needsApproval = input.training_use === 'none' || input.egress === 'local-only';
+  if (needsApproval) {
     const requestId = input.approvalRequestId?.trim();
     if (!requestId) {
+      const claim =
+        input.egress === 'local-only'
+          ? `egress 'local-only' (declaring the provider never leaves this machine)`
+          : `training_use 'none' opens tenantless egress`;
       throw new Error(
-        `[custody-attestation] training_use 'none' opens tenantless egress and needs a human approval: request one with '${custodyProviderAttestationRequestCommand({ ...input, custody, provider })}', have a human run 'pnpm kyberion approvals --approve <id>', then re-run with --apply --accept --approval-request-id <id>.`
+        `[custody-attestation] ${claim} — it needs a human approval: request one with '${custodyProviderAttestationRequestCommand({ ...input, custody, provider })}', have a human run 'pnpm kyberion approvals --approve <id>', then re-run with --apply --accept --approval-request-id <id>.`
       );
     }
     const checked = assertCustodyAttestationApproval(requestId, { ...input, custody, provider });
@@ -563,6 +614,7 @@ export function attestCustodyProvider(
   const attestedAt = new Date();
   const entry: CustodyProviderAttestationEntry = {
     training_use: input.training_use,
+    ...(input.egress === 'local-only' ? { egress: 'local-only' as const } : {}),
     attested_at: attestedAt.toISOString(),
     ...(input.plan?.trim() ? { plan: input.plan.trim() } : {}),
     ...(input.basis?.trim() ? { basis: input.basis.trim() } : {}),
@@ -602,6 +654,7 @@ export function attestCustodyProvider(
       custody: custody.kind,
       provider,
       training_use: entry.training_use,
+      ...(entry.egress ? { egress: entry.egress } : {}),
       ...(entry.plan ? { plan: entry.plan } : {}),
       ...(entry.basis ? { basis: entry.basis } : {}),
       ...(entry.attested_by ? { attested_by: entry.attested_by } : {}),

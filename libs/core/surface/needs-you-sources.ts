@@ -15,6 +15,7 @@ import { STORAGE_DATA_TIERS, type StorageDataTier } from '../storage-layout.js';
 import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import {
+  createProjectDeliverableProjection,
   notificationMatchesScope,
   toCeoApprovalItem,
   type CeoApprovalItem,
@@ -204,6 +205,7 @@ function outcomesFor(viewer: SurfaceAuthorizationContext): NeedsYouOutcomeInput[
     ...listInboxEntries(query),
     ...viewerPersonIds(viewer).flatMap((ownerNhi) => listInboxEntries({ ...query, ownerNhi })),
   ];
+  const projectDeliverableFor = createProjectDeliverableProjection();
   return [...new Map(entries.map((entry) => [entry.entry_id, entry])).values()]
     .filter((entry) => admitsCustody(viewer, custodyOfScope(entry)))
     .filter((entry) => !entry.tier || viewer.tierAccess.includes(entry.tier))
@@ -226,21 +228,25 @@ function outcomesFor(viewer: SurfaceAuthorizationContext): NeedsYouOutcomeInput[
           ? viewer.projectIds.includes(entry.project_id)
           : entry.tier === 'personal' && viewer.projectIds.length === 0)
     )
-    .map((entry) => ({
-      entry_id: entry.entry_id,
-      title: entry.title,
-      summary: entry.summary,
-      artifact_paths: entry.artifact_paths,
-      ...(entry.mission_id ? { mission_id: entry.mission_id } : {}),
-      status: entry.status,
-      updated_at: entry.updated_at,
-      ...(entry.kind ? { kind: entry.kind } : {}),
-      ...(entry.tenant_slug ? { tenant_slug: entry.tenant_slug } : {}),
-      ...(entry.tier ? { tier: entry.tier } : {}),
-      ...(entry.organization_id ? { organization_id: entry.organization_id } : {}),
-      ...(entry.project_id ? { project_id: entry.project_id } : {}),
-      ...personCustodyFields(entry),
-    }));
+    .map((entry) => {
+      const projectDeliverable = projectDeliverableFor(entry);
+      return {
+        entry_id: entry.entry_id,
+        title: entry.title,
+        summary: entry.summary,
+        artifact_paths: entry.artifact_paths,
+        ...(projectDeliverable ? { project_deliverable: projectDeliverable } : {}),
+        ...(entry.mission_id ? { mission_id: entry.mission_id } : {}),
+        status: entry.status,
+        updated_at: entry.updated_at,
+        ...(entry.kind ? { kind: entry.kind } : {}),
+        ...(entry.tenant_slug ? { tenant_slug: entry.tenant_slug } : {}),
+        ...(entry.tier ? { tier: entry.tier } : {}),
+        ...(entry.organization_id ? { organization_id: entry.organization_id } : {}),
+        ...(entry.project_id ? { project_id: entry.project_id } : {}),
+        ...personCustodyFields(entry),
+      };
+    });
 }
 
 const FAILURE_STATUSES = new Set(['attention', 'blocked', 'failed', 'error']);

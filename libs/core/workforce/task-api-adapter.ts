@@ -69,11 +69,22 @@ export class TaskApiAdapter implements AgentAdapter {
   }
   async ask(prompt: string, askOptions?: AgentAskOptions): Promise<AgentResponse> {
     await this.boot();
-    this.controller = new AbortController();
-    const onAbort = () => this.controller?.abort();
-    if (askOptions?.signal?.aborted) this.controller.abort();
-    askOptions?.signal?.addEventListener('abort', onAbort, { once: true });
-    const signal = this.controller.signal;
+    const controller = new AbortController();
+    this.controller = controller;
+    const sources = [controller.signal, askOptions?.signal, this.options.loopOptions?.signal];
+    const signal = AbortSignal.any(sources.filter((source): source is AbortSignal => !!source));
+    const checkDependencyValidity = () => {
+      if (signal.aborted) return;
+      try {
+        this.options.runtime.assertCurrent();
+      } catch (error) {
+        controller.abort(error);
+      }
+    };
+    const monitor = this.options.runtime.monitorDependencyValidity
+      ? setInterval(checkDependencyValidity, 1_000)
+      : undefined;
+    monitor?.unref?.();
     const backend: Pick<ReasoningBackend, 'generateWithTools'> = {
       generateWithTools: async (prompt, tools, options) => {
         if (signal.aborted) throw new Error('[TASK_TOOL_CANCELLED] Task execution cancelled');
@@ -98,10 +109,15 @@ export class TaskApiAdapter implements AgentAdapter {
       return await runTaskToolLoop(this.options.runtime, backend, prompt, {
         ...this.options.loopOptions,
         systemPrompt: this.options.systemPrompt,
+        signal,
       });
+    } catch (error) {
+      if (signal.aborted)
+        throw new Error('[TASK_TOOL_CANCELLED] Task execution cancelled', { cause: signal.reason });
+      throw error;
     } finally {
-      askOptions?.signal?.removeEventListener('abort', onAbort);
-      this.controller = undefined;
+      if (monitor) clearInterval(monitor);
+      if (this.controller === controller) this.controller = undefined;
     }
   }
   async shutdown(): Promise<void> {

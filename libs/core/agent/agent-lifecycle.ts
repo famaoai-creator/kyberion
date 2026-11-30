@@ -840,8 +840,21 @@ class AgentLifecycleManagerImpl {
     // Validate the claimed task before publishing a booting runtime. A missing
     // or expired lease is a preflight refusal, not a stranded booting agent.
     registerTaskApiAdapters();
+    const projectDelivery = runtimeMetadata.work_item_id && resolvedScope?.tier === 'confidential'
+      ? await import('../mission/mission-project-delivery-dispatch.js')
+      : undefined;
     const taskToolRuntime = createRuntimeForTask(runtimeMetadata, resolvedScope, {
       actorId: agentId,
+      projectDeliveryCurrent: projectDelivery
+        ? (state, taskId, sourcePaths) =>
+            projectDelivery.assertMissionProjectDeliveryDispatchCurrent(state.mission_id, {
+              mission_id: state.mission_id,
+              tenant_slug: state.tenant_slug,
+              organization_id: state.organization_id,
+              project_id: state.relationships?.project?.project_id,
+              write_tier: state.tier,
+            }, { state, taskId, sourcePaths })
+        : undefined,
     });
     if (
       taskToolRuntime &&

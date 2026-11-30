@@ -58,6 +58,7 @@ export interface ProgrammaticToolCallInvocation {
 
 export interface ProgrammaticToolCallOptions {
   request: ProgrammaticToolCallRequest;
+  signal?: AbortSignal;
   invoke: (invocation: ProgrammaticToolCallInvocation) => Promise<unknown>;
   on_call?: (event: {
     op: string;
@@ -245,6 +246,7 @@ function parseRunnerOutput(raw: string): RunnerOutput {
 export async function executeProgrammaticToolCall(
   options: ProgrammaticToolCallOptions
 ): Promise<ProgrammaticToolCallResult> {
+  options.signal?.throwIfAborted();
   const normalized = validateRequest(options.request);
   // macOS caps AF_UNIX paths at a little over 100 bytes; keep the socket
   // path short even when the repository is checked out under a deep path.
@@ -255,6 +257,8 @@ export async function executeProgrammaticToolCall(
   const server = net.createServer();
   let ipcReady = false;
   let connection: net.Socket | undefined;
+  let operations = Promise.resolve();
+  let closed = false;
   let callCount = 0;
   const repeatAdvisor = new ToolRepeatAdvisor();
   let connectionReady: (() => void) | undefined;
@@ -276,7 +280,6 @@ export async function executeProgrammaticToolCall(
     connection = socket;
     connectionReady?.();
     let buffer = '';
-    let queue = Promise.resolve();
     socket.on('data', (chunk) => {
       buffer += String(chunk);
       let newlineIndex = buffer.indexOf('\n');
@@ -285,7 +288,8 @@ export async function executeProgrammaticToolCall(
         buffer = buffer.slice(newlineIndex + 1);
         newlineIndex = buffer.indexOf('\n');
         if (!line) continue;
-        queue = queue.then(async () => {
+        operations = operations.then(async () => {
+          if (closed || options.signal?.aborted) return;
           let request: RpcRequest;
           try {
             const parsed: unknown = parseSafeJsonInput(line, 'PTC RPC request');
@@ -344,6 +348,7 @@ export async function executeProgrammaticToolCall(
           }
           notify('allowed');
           try {
+            options.signal?.throwIfAborted();
             const result = await withTimeout(
               options.invoke({
                 op: request.op,
@@ -353,6 +358,7 @@ export async function executeProgrammaticToolCall(
               normalized.timeoutMs,
               'op timeout'
             );
+            options.signal?.throwIfAborted();
             notify('succeeded');
             writeLine(socket, { id: request.id, ok: true, result });
           } catch (error) {
@@ -381,8 +387,10 @@ export async function executeProgrammaticToolCall(
   let child: ChildProcess | undefined;
   let stdout = '';
   let stderr = '';
+  const stopChild = () => { child?.kill('SIGKILL'); };
   try {
     await listenPromise;
+    options.signal?.throwIfAborted();
     const runner = options.runner || defaultRunner();
     const childEnv: NodeJS.ProcessEnv = {
       KYBERION_PTC_CHILD: '1',
@@ -415,6 +423,7 @@ export async function executeProgrammaticToolCall(
         );
       }
     });
+    options.signal?.addEventListener('abort', stopChild, { once: true });
     const envelope: RunnerEnvelope = {
       socket_path: socketPath,
       token,
@@ -434,6 +443,7 @@ export async function executeProgrammaticToolCall(
         'child connection timeout'
       );
     } catch (error) {
+      options.signal?.throwIfAborted();
       if (stderr) {
         throw new Error(`${error instanceof Error ? error.message : String(error)}: ${stderr}`);
       }
@@ -447,6 +457,7 @@ export async function executeProgrammaticToolCall(
       normalized.timeoutMs,
       'script timeout'
     );
+    options.signal?.throwIfAborted();
     const output = parseRunnerOutput(stdout);
     if (!output.ok) throw new Error(output.error || '[PTC_RUNNER] script failed.');
     if (exit.code !== 0) {
@@ -465,9 +476,13 @@ export async function executeProgrammaticToolCall(
       effective_ops: normalized.effectiveOps,
     };
   } finally {
+    options.signal?.removeEventListener('abort', stopChild);
     child?.kill();
+    closed = true;
     connection?.destroy();
     server.close();
+    // A running operation gets its existing timeout to settle after cancellation.
+    if (options.signal?.aborted) await operations.catch(() => undefined);
     if (!isWindowsNamedPipeAddress(socketPath) && safeExistsSync(socketPath)) {
       safeUnlinkSync(socketPath);
     }

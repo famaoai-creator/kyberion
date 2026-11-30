@@ -137,6 +137,42 @@ describe('custody provider attestation store', () => {
     );
   });
 
+  it("refuses to write a 'local-only' claim without basis, attested_by or an approval basis", () => {
+    const localOnly = (overrides: Partial<CustodyProviderAttestationEntry> = {}) =>
+      validNone({ egress: 'local-only', ...overrides });
+    expect(() =>
+      asOperator(() =>
+        writeCustodyProviderAttestationEntry({ kind: 'system' }, 'claude', localOnly({ basis: '' }))
+      )
+    ).toThrow(/requires basis/);
+    expect(() =>
+      asOperator(() =>
+        writeCustodyProviderAttestationEntry(
+          { kind: 'system' },
+          'claude',
+          localOnly({ attested_by: '' })
+        )
+      )
+    ).toThrow(/requires attested_by/);
+    expect(() =>
+      asOperator(() =>
+        writeCustodyProviderAttestationEntry(
+          { kind: 'system' },
+          'claude',
+          localOnly({ approval: undefined })
+        )
+      )
+    ).toThrow(/requires an approval basis/);
+    // A written local-only entry opens the provider for the system custody owner.
+    asOperator(() =>
+      writeCustodyProviderAttestationEntry({ kind: 'system' }, 'claude', localOnly())
+    );
+    expect(evaluateProviderEgress({ provider: 'claude', dataTier: 'confidential' })).toMatchObject({
+      allowed: true,
+      basis: 'local-only',
+    });
+  });
+
   it('refuses a store file whose custody does not match its location', () => {
     const file = pathResolver.rootResolve(
       custodyProviderAttestationRelativePath({ kind: 'system' })

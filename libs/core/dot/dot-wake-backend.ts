@@ -114,56 +114,65 @@ export async function runDelegatedWake(
   charter: DotCharter,
   backend: DotWakeBackend,
   prompt: string,
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<string> {
-  // Route on the same reasoning role resolveDotWakeBackend checked for a live
-  // candidate (dotReasoningRole), so the call cannot fall to a different chain.
+  signal?.throwIfAborted();
   const role = dotReasoningRole(charter);
-  // Governed identifiers covering every failover candidate — a planner-refused
-  // chain head (e.g. codex has no no-exec mode) must not mask a
-  // planner-capable secondary nor kill the wake.
   const identifiers = advisoryCandidateIdentifiers(backend);
+  const deadline = Date.now() + timeoutMs;
+  const budgetError = () => new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`);
   let lastError: unknown;
-  // Advisory profiles strictest-first. Every failover candidate re-checks the
-  // tier inside its own adapter, so a refusal on the primary never kills the
-  // wake: the chain either serves this profile from another candidate or the
-  // all-denied aggregate falls through to the next honest advisory tier.
+  // Keep the upstream advisory fallback, bounded by one deadline and the caller's lease.
   for (const profile of ADVISORY_PERMISSION_PROFILES) {
+    signal?.throwIfAborted();
     if (identifiers.length && !anyCandidateAdmitsAdvisoryProfile(identifiers, profile)) {
       lastError = new Error(
         `[ADVISORY_BACKEND_DENIED] no failover candidate can project advisory profile "${profile}": ${identifiers.join(', ')}`
       );
       continue;
     }
-    const options = { advisory: true, profile, role } as const;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw budgetError();
     try {
       return await withSandboxPolicy(
         resolveSandboxPolicy({ mode: 'read-only', networkAccess: true }),
         async () => {
-          if (backend.delegateTaskHandle) {
-            const handle = backend.delegateTaskHandle(prompt, undefined, options);
+          signal?.throwIfAborted();
+          const controller = new AbortController();
+          const options = { advisory: true, profile, role, signal: controller.signal } as const;
+          const handle = backend.delegateTaskHandle?.(prompt, undefined, options);
+          const abort = (reason: Error) => {
+            controller.abort(reason);
+            if (handle) void handle.cancel(reason.message).catch(() => {});
+          };
+          const onAbort = () => abort(
+            signal?.reason instanceof Error ? signal.reason : new Error('delegated wake cancelled')
+          );
+          const interrupted = new Promise<never>((_resolve, reject) => {
+            controller.signal.addEventListener(
+              'abort', () => reject(controller.signal.reason), { once: true }
+            );
+          });
+          const timer = setTimeout(() => abort(budgetError()), remaining);
+          timer.unref?.();
+          try {
+            signal?.addEventListener('abort', onAbort, { once: true });
+            if (signal?.aborted) onAbort();
             return await Promise.race([
-              handle.join(),
-              new Promise<string>((_resolve, reject) =>
-                setTimeout(() => {
-                  void handle.cancel(`wall_clock budget ${timeoutMs}ms exceeded`).catch(() => {});
-                  reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`));
-                }, timeoutMs).unref?.()
-              ),
+              interrupted,
+              handle?.join() ?? (controller.signal.aborted
+                ? interrupted
+                : backend.delegateTask(prompt, undefined, options)),
             ]);
+          } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
           }
-          return await Promise.race([
-            backend.delegateTask(prompt, undefined, options),
-            new Promise<string>((_resolve, reject) =>
-              setTimeout(
-                () => reject(new Error(`delegated wake exceeded wall_clock budget ${timeoutMs}ms`)),
-                timeoutMs
-              ).unref?.()
-            ),
-          ]);
         }
       );
     } catch (error) {
+      signal?.throwIfAborted();
       if (!isAdvisoryDenialError(error)) throw error;
       lastError = error;
     }
