@@ -41,6 +41,16 @@ export interface EgressPolicyFile {
    */
   tenant_allowed_providers?: Record<string, string[]>;
   /**
+   * Staged warn→enforce rollout: a stricter mode for decisions made inside a
+   * named context. `tenant` applies when the call declares a tenant_slug —
+   * tenant-scoped egress may only ride to declared destinations (unlisted
+   * hosts deny instead of warn), while ambient/unscoped calls keep the
+   * global mode. Confidential/personal tier egress is already mode-
+   * independent deny; this tightens the *public* unlisted case under a
+   * tenant context. An `enforce` scope can only ever tighten, never relax.
+   */
+  scoped_modes?: Record<'tenant', EgressPolicyMode>;
+  /**
    * QM-11: operator policy for LINKS SHARED IN MESSAGES — deliberately
    * separate from the network-egress allowlist above (mentioning a URL to a
    * customer must not require widening actual network egress). Absent =
@@ -406,6 +416,14 @@ export function loadEgressPolicy(): EgressPolicyFile {
       parsed.tenant_allowed_providers && typeof parsed.tenant_allowed_providers === 'object'
         ? parsed.tenant_allowed_providers
         : {},
+    scoped_modes:
+      parsed.scoped_modes && typeof parsed.scoped_modes === 'object'
+        ? {
+            ...(parsed.scoped_modes.tenant === 'enforce' || parsed.scoped_modes.tenant === 'warn'
+              ? { tenant: parsed.scoped_modes.tenant }
+              : {}),
+          }
+        : {},
     ...(Array.isArray(parsed.link_allowed_domains)
       ? { link_allowed_domains: parsed.link_allowed_domains }
       : {}),
@@ -694,11 +712,20 @@ export function evaluateEgressPolicy(
     };
   }
 
+  // Scoped enforce: a tenant-scoped call may only ride to declared
+  // destinations — under `scoped_modes.tenant: enforce` an unlisted host
+  // denies instead of warn, while ambient calls keep the global mode.
+  const scopedEnforce = context?.tenant_slug && policy.scoped_modes?.tenant === 'enforce';
+  const effectiveMode = scopedEnforce ? 'enforce' : policy.mode || 'warn';
   return {
-    verdict: policy.mode === 'enforce' ? 'deny' : 'warn',
+    verdict: effectiveMode === 'enforce' ? 'deny' : 'warn',
     hostname,
-    reason: `Egress host is not allowlisted: ${hostname}. Add it to egress-policy.json or security-policy.json.`,
-    mode: policy.mode || 'warn',
+    reason: `Egress host is not allowlisted: ${hostname}. ${
+      scopedEnforce
+        ? 'Tenant-scoped egress requires a declared destination — add it to tenant_allowed_domains or the general allowlist.'
+        : 'Add it to egress-policy.json or security-policy.json.'
+    }`,
+    mode: effectiveMode,
   };
 }
 

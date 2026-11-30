@@ -118,6 +118,14 @@ entries (union) onto the governed policy:
   reads `knowledge/confidential/${KYBERION_TENANT}/`, so no grant is widened.
   A tenant-bound role without that read simply gets no overlay.
 
+Separately from overlays, `egress-policy.json` `scoped_modes.tenant` is
+`"enforce"`: any egress call that declares a `tenant_slug` — a bound wake, a
+chronos tenant run, an explicit `kyberion_egress_context` — may only reach a
+declared destination; an unlisted host denies instead of warn. Ambient calls
+(no tenant in context) keep the global `mode`. Confidential/personal tier
+egress was already mode-independent deny, so the scope switch tightens the
+remaining public unlisted case under a tenant context.
+
 When the env overlay is set (chronos tenant runner) and the scope is unbound or
 bound to the same tenant, the env overlay wins and keeps its stricter rules
 (a path outside the tenant root or a foreign-tenant entry throws).
