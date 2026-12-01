@@ -1663,9 +1663,7 @@ export async function safeExecShellScriptResultAsync(
   const { argv, execOptions } = buildShellScriptArgv(shell, script, options);
   // Keep shell argv on its own spawn site, as in the synchronous helpers.
   const result = await runGovernedExecAsync(shell, argv, execOptions, (spawnOptions) =>
-    // codeql[js/shell-command-injection-from-environment]: governed exec —
-    // the shell path resolves through SafeShell admission (login shells are
-    // enumerated, not taken from an attacker-controlled env value).
+    // codeql[js/shell-command-injection-from-environment]
     spawn(shell, argv, spawnOptions)
   );
   options.signal.throwIfAborted();
