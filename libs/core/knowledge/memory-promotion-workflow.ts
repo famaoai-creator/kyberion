@@ -298,6 +298,21 @@ function toDistillSourceType(
   return 'artifact';
 }
 
+const CURATED_FRONTMATTER_TAGS_PATTERN = /^tags:\s*\[([^\]]*)\]/m;
+
+function deriveHintTriggerPhrases(candidate: MemoryCandidate, curatedContent: string): string[] {
+  const phrases = new Set<string>();
+  const title = candidate.curation?.title?.trim();
+  if (title) phrases.add(title);
+  const tagBlock = CURATED_FRONTMATTER_TAGS_PATTERN.exec(curatedContent)?.[1];
+  for (const raw of (tagBlock || '').split(',')) {
+    const tag = raw.trim().replace(/^["']+|["']+$/g, '');
+    if (tag) phrases.add(tag);
+  }
+  if (phrases.size === 0 && candidate.summary.trim()) phrases.add(candidate.summary.trim());
+  return [...phrases];
+}
+
 function buildPromotionMetadata(candidate: MemoryCandidate): Record<string, unknown> {
   const curatedContent = candidate.curation?.content || candidate.summary;
   const base = {
@@ -344,7 +359,8 @@ function buildPromotionMetadata(candidate: MemoryCandidate): Record<string, unkn
       return {
         ...base,
         hint_scope: candidate.source_type,
-        hint_triggers: [curatedContent],
+        hint_triggers: deriveHintTriggerPhrases(candidate, curatedContent),
+        ...(curatedContent !== candidate.summary ? { hint_content: curatedContent } : {}),
       };
   }
 }
