@@ -17,6 +17,11 @@
  *                       Run one step in the active (or --session) session
  *   resume <approval_id>
  *                       Run the step its per-step approval was granted for
+ *   doctor [--json]     Diagnose native-host / extension poll readiness for
+ *                       THIS checkout (no long-running Kyberion daemon needed)
+ *   host-retarget --extension-id <id>
+ *                       Reinstall the native host so KYBERION_ROOT points at
+ *                       this checkout (fixes the common dogfood root mismatch)
  *
  *     common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--json]
  *
@@ -53,6 +58,10 @@ import {
   type BrowserBridgeControlStep,
 } from '@agent/shared-vision/browser-bridge-mailbox';
 import { ScriptExitError } from '../lib/harness.js';
+import {
+  diagnoseBrowserBridgeReadiness,
+  formatBrowserBridgeReadinessHint,
+} from '@agent/shared-vision/browser-bridge-readiness';
 import { resolveBrowserBridgeActor } from './cli-browser-bridge.js';
 
 export const BROWSER_CONTROL_USAGE = `Usage: pnpm kyberion browser control <verb> [options]
@@ -78,11 +87,17 @@ export const BROWSER_CONTROL_USAGE = `Usage: pnpm kyberion browser control <verb
           [--intent <csv>] [--approve-all]
                         Export (if session) then run the governed
                         promote-procedure path; needs an approved review
+  doctor [--json]       Diagnose host/extension readiness for this checkout
+  host-retarget --extension-id <chrome-extension-id>
+                        Point the native host at this checkout's host.js
     common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--json]
 
   Page-touching ops (snapshot/screenshot/click/fill/extract/download/upload)
   need the per-origin grant once: Side Panel "connect this tab" on a tab of
   that origin. tabs|tab|navigate work without it.
+  There is no Kyberion "bridge server" to start — Chrome launches the native
+  host on demand; if steps stay pending, run \`doctor\` (root mismatch or a
+  sleeping extension service worker are the usual causes).
   Decisions that need a human: from an agent CLI append --new-window to the
   printed approvals command — the OS opens a terminal for the person.`;
 
@@ -297,6 +312,39 @@ function printResult(out: unknown, json: boolean, print: (line: string) => void)
   }
 }
 
+/** Single unambiguous next-action shape for human approval gates. */
+function approvalPendingPayload(input: {
+  status?: 'approval_pending' | 'approval_required';
+  approval_request_id: string;
+  origin?: string;
+  agent_resume: string;
+}): Record<string, string> {
+  const human_action = `pnpm kyberion approvals --approve ${input.approval_request_id} --new-window`;
+  return {
+    status: input.status ?? 'approval_pending',
+    approval_request_id: input.approval_request_id,
+    ...(input.origin ? { origin: input.origin } : {}),
+    human_action,
+    agent_resume: input.agent_resume,
+    // Back-compat aliases (deprecated — prefer human_action / agent_resume)
+    approve: human_action,
+    then: input.agent_resume,
+  };
+}
+
+function printApprovalPending(
+  payload: Record<string, string>,
+  json: boolean,
+  print: (line: string) => void
+): void {
+  if (json) {
+    printResult(payload, true, print);
+    return;
+  }
+  print(`Human: ${payload.human_action}`);
+  print(`Agent: ${payload.agent_resume}`);
+}
+
 async function waitForApproval(approvalRequestId: string, timeout: number): Promise<void> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -323,8 +371,24 @@ async function deliverResult(
   );
   const json = parsed.options.json === true;
   if (record.status !== 'completed') {
-    printResult({ status: record.status, error: record.response?.error }, json, print);
-    throw new ScriptExitError(1, `step ${record.status}: ${record.response?.error ?? ''}`);
+    const readiness =
+      record.status === 'pending' || record.status === 'delivered'
+        ? diagnoseBrowserBridgeReadiness()
+        : null;
+    printResult(
+      {
+        status: record.status,
+        error: record.response?.error,
+        ...(readiness ? { readiness } : {}),
+      },
+      json,
+      print
+    );
+    const hint = readiness ? `\n${formatBrowserBridgeReadinessHint(readiness)}` : '';
+    throw new ScriptExitError(
+      1,
+      `step ${record.status}: ${record.response?.error ?? ''}${hint}`.trim()
+    );
   }
   const secrets = drainStepSecrets(requestId);
   printResult(
@@ -335,6 +399,50 @@ async function deliverResult(
       ...(secrets ? { secrets } : {}),
     },
     json,
+    print
+  );
+}
+
+function runDoctor(parsed: ParsedArgs, print: (line: string) => void): void {
+  // Heartbeat lives under the personal mailbox partition; read it with the same
+  // sovereign concierge context used by control steps, or doctor always false-fails.
+  const report = withExecutionContext(
+    'sovereign_concierge',
+    () => diagnoseBrowserBridgeReadiness(),
+    'sovereign'
+  );
+  printResult(report, parsed.options.json === true, print);
+  if (parsed.options.json !== true) {
+    print(formatBrowserBridgeReadinessHint(report));
+  }
+  if (report.status === 'fail') {
+    throw new ScriptExitError(1, `browser bridge not ready (${report.status})`);
+  }
+}
+
+function runHostRetarget(parsed: ParsedArgs, print: (line: string) => void): void {
+  const extensionId = str(parsed.options, 'extension-id');
+  if (!extensionId || !/^[a-p]{32}$/u.test(extensionId)) {
+    fail('host-retarget needs --extension-id <32-char id from chrome://extensions>');
+  }
+  const script = pathResolver.rootResolve('tools/adf-replay-extension/native-host/install.sh');
+  const output = safeExec('bash', [script, extensionId], {
+    cwd: pathResolver.rootDir(),
+    timeoutMs: 60_000,
+  });
+  printResult(
+    {
+      status: 'retargeted',
+      extension_id: extensionId,
+      checkout_root: pathResolver.rootDir(),
+      install_output: String(output).trim(),
+      next: [
+        'If the Native Messaging host manifest path/allowed_origins changed, fully quit and reopen Chrome.',
+        'Open the Kyberion Side Panel so the service worker starts polling this checkout.',
+        'Run `pnpm kyberion browser control doctor` — heartbeat should appear within ~1 minute.',
+      ],
+    },
+    parsed.options.json === true,
     print
   );
 }
@@ -398,14 +506,12 @@ export async function runBrowserControlCommand(
       mintCeiling = RANK[ceiling] < RANK[approvedCeiling] ? ceiling : approvedCeiling;
       approval_request_id = resumeApprovalId;
       if (parsed.options['no-wait'] === true) {
-        printResult(
-          {
-            status: 'approval_pending',
+        printApprovalPending(
+          approvalPendingPayload({
             approval_request_id,
             origin,
-            approve: `pnpm kyberion approvals --approve ${approval_request_id}`,
-            then: `pnpm kyberion browser control open ${url ?? origin} --approval ${approval_request_id}`,
-          },
+            agent_resume: `pnpm kyberion browser control open ${url ?? origin} --approval ${approval_request_id}`,
+          }),
           json,
           print
         );
@@ -422,23 +528,26 @@ export async function runBrowserControlCommand(
       approval_request_id = requested.approval_request_id;
       origin = requested.origin;
       if (parsed.options['no-wait'] === true) {
-        printResult(
-          {
-            status: 'approval_pending',
+        printApprovalPending(
+          approvalPendingPayload({
             approval_request_id,
             origin,
-            approve: `pnpm kyberion approvals --approve ${approval_request_id}`,
-            then: `pnpm kyberion browser control open ${url} --approval ${approval_request_id}`,
-          },
+            agent_resume: `pnpm kyberion browser control open ${url} --approval ${approval_request_id}`,
+          }),
           json,
           print
         );
         return;
       }
     }
-    print(
-      `waiting for operator approval: pnpm kyberion approvals --approve ${approval_request_id} ` +
-        '(from an agent CLI add --new-window — the OS opens a terminal for the human to decide)'
+    printApprovalPending(
+      approvalPendingPayload({
+        approval_request_id,
+        origin,
+        agent_resume: `pnpm kyberion browser control open ${url ?? origin} --approval ${approval_request_id}`,
+      }),
+      json,
+      print
     );
     await waitForApproval(approval_request_id, timeoutMs(parsed));
     const minted = mintSessionIfApproved(approval_request_id, {
@@ -484,6 +593,16 @@ export async function runBrowserControlCommand(
     }
     if (!session) fail(`session ${sessionId} not found`);
     printResult({ status: 'revoked', session_id: session.session_id }, json, print);
+    return;
+  }
+
+  if (verb === 'doctor') {
+    runDoctor(parsed, print);
+    return;
+  }
+
+  if (verb === 'host-retarget') {
+    runHostRetarget(parsed, print);
     return;
   }
 
@@ -674,13 +793,12 @@ export async function runBrowserControlCommand(
     'sovereign'
   );
   if (outcome.status === 'approval_required') {
-    printResult(
-      {
+    printApprovalPending(
+      approvalPendingPayload({
         status: 'approval_required',
-        approval_request_id: outcome.approval_request_id,
-        approve: `pnpm kyberion approvals --approve ${outcome.approval_request_id}`,
-        then: `pnpm kyberion browser control resume ${outcome.approval_request_id}`,
-      },
+        approval_request_id: outcome.approval_request_id!,
+        agent_resume: `pnpm kyberion browser control resume ${outcome.approval_request_id}`,
+      }),
       json,
       print
     );

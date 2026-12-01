@@ -37,13 +37,17 @@
     local_infer: 'ローカル推論の依頼',
     notify: 'お知らせ',
     control_step: 'ブラウザ操作ステップ',
+    credential_capture: 'サイト認証情報の入力',
   };
   // Level/risk are always spelled out in text — never conveyed by colour alone.
   const LEVEL_LABELS = {
     info: '情報',
     progress: '進捗',
     approval_pending: '承認待ち',
+    handoff_pending: '人手対応待ち',
   };
+  const HANDOFF_RESUME_COMMAND_PATTERN =
+    /^pnpm kyberion browser delegate handoff resume BOD-[0-9a-f-]{36} --observation ".{1,200}"$/u;
   const RISK_LABELS = {
     low: '低リスク',
     medium: '中リスク',
@@ -75,11 +79,20 @@
     return REQUEST_ID_PATTERN.test(String(value || ''));
   }
 
-  /** Items that need a person's decision: observe/infer requests and approval notices. */
+  /** Items that need a person's decision: observe/infer/credential and approval notices. */
   function isActionable(item) {
     if (!item) return false;
-    if (item.request_kind === 'observe_tab' || item.request_kind === 'local_infer') return true;
-    return item.request_kind === 'notify' && item.payload?.level === 'approval_pending';
+    if (
+      item.request_kind === 'observe_tab' ||
+      item.request_kind === 'local_infer' ||
+      item.request_kind === 'credential_capture'
+    ) {
+      return true;
+    }
+    return (
+      item.request_kind === 'notify' &&
+      (item.payload?.level === 'approval_pending' || item.payload?.level === 'handoff_pending')
+    );
   }
 
   function badgeCount(requests) {
@@ -120,10 +133,11 @@
    * View model for an inbox card. `controls` is the closed set of buttons the
    * Side Panel may render for the item:
    *   respond      — 「許可して応答」(observe_tab, local_infer)
-   *   decline      — 「拒否」(observe_tab, local_infer)
+   *   decline      — 「拒否」(observe_tab, local_infer, credential_capture)
    *   acknowledge  — 「確認」(notify info / progress)
    *   copy_command — 承認コマンドをコピー (notify approval_pending)
    *   dismiss      — 表示を閉じる (local only; never answers the request)
+   *   capture_form — Side Panel にユーザー名/パスワード入力欄を描画 (credential_capture)
    */
   function describeRequest(item, now = Date.now()) {
     const kind = item?.request_kind;
@@ -168,13 +182,17 @@
         // Display-only: deciding stays on the authenticated approval path.
         base.command = approveCommand(payload.approval_request_id);
         base.controls = base.command ? ['copy_command', 'dismiss'] : ['dismiss'];
+      } else if (level === 'handoff_pending') {
+        const cmd = String(payload.resume_command || '').trim();
+        base.command = HANDOFF_RESUME_COMMAND_PATTERN.test(cmd) ? cmd : null;
+        base.controls = base.command ? ['copy_command', 'acknowledge'] : ['acknowledge'];
       } else {
         base.controls = ['acknowledge'];
       }
     } else if (kind === 'control_step') {
       const step = payload.step || {};
-      base.title = `操作: ${String(step.op || '')}` +
-        (step.label ? `（${String(step.label)}）` : '');
+      base.title =
+        `操作: ${String(step.op || '')}` + (step.label ? `（${String(step.label)}）` : '');
       base.lines.push(
         `セッション: ${String(payload.session_id || '')}`,
         `対象オリジン: ${String(payload.origin || '')}`
@@ -182,6 +200,17 @@
       // Executes automatically under the session lease — informational only,
       // no buttons (it is usually already answered by the time it is shown).
       base.controls = ['dismiss'];
+    } else if (kind === 'credential_capture') {
+      base.title = String(payload.purpose || 'サイトログイン情報の入力');
+      base.lines.push(`対象オリジン: ${String(payload.origin || '')}`);
+      if (payload.username_hint) {
+        base.lines.push(`ユーザー名のヒント: ${String(payload.username_hint)}`);
+      }
+      if (payload.job_id) base.lines.push(`委譲ジョブ: ${String(payload.job_id)}`);
+      base.lines.push('パスワードは密封ストアへ直送され、会話には出ません。');
+      base.controls = ['capture_form', 'decline'];
+      base.captureOrigin = String(payload.origin || '');
+      base.usernameHint = String(payload.username_hint || '');
     } else {
       base.title = '未対応の依頼';
       base.controls = ['decline'];

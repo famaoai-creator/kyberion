@@ -28,7 +28,9 @@
  *   - A request never carries an executable instruction. `observe_tab` asks for
  *     per-request user consent in the extension; `local_infer` results must
  *     declare `executable: false`; `notify` is display-only and never carries
- *     page data.
+ *     page data; `credential_capture` completes only via
+ *     `registerBrowserBridgeCredentialCapture` so passwords never land in
+ *     mailbox JSON.
  *   - Responses are re-validated and re-redacted here (observation schema +
  *     `redactObservationText`), capped at 64 KiB, and only accepted while the
  *     request is pending/delivered and unexpired.
@@ -70,6 +72,10 @@ import {
   redactObservationText,
   validateBrowserExtensionObservation,
 } from '@agent/core/browser/browser-extension-bridge';
+import {
+  registerBrowserSiteCredential,
+  type BrowserSiteCredentialPublicView,
+} from './browser-site-credentials.js';
 
 export const BROWSER_BRIDGE_REQUEST_KIND = 'browser-bridge-request.v1';
 export const BROWSER_BRIDGE_MAILBOX_ROOT = PARTITIONED_RUNTIME_STATE_ROOTS.browser_bridge_mailbox;
@@ -91,10 +97,11 @@ const TENANT_OBSERVE_ORIGINS_ERROR =
 /** Schema maxLength of the free-text payload fields redaction may lengthen. */
 const PAYLOAD_TEXT_LIMITS = { purpose: 300, input: 30000, title: 120, body: 1000 } as const;
 
-export type BrowserBridgeRequestKind = 'observe_tab' | 'local_infer' | 'notify' | 'control_step';
+export type BrowserBridgeRequestKind =
+  'observe_tab' | 'local_infer' | 'notify' | 'control_step' | 'credential_capture';
 export type BrowserBridgeRequestStatus =
-  'pending' | 'delivered' | 'completed' | 'declined' | 'failed' | 'expired';
-export type BrowserBridgeResponseStatus = 'completed' | 'declined' | 'failed';
+  'pending' | 'delivered' | 'completed' | 'declined' | 'failed' | 'paused' | 'expired';
+export type BrowserBridgeResponseStatus = 'completed' | 'declined' | 'failed' | 'paused';
 export type BrowserBridgeLocalTask =
   | 'summarize'
   | 'classify'
@@ -118,12 +125,22 @@ export interface BrowserBridgeLocalInferPayload {
 }
 
 export interface BrowserBridgeNotifyPayload {
-  level: 'info' | 'progress' | 'approval_pending';
+  level: 'info' | 'progress' | 'approval_pending' | 'handoff_pending';
   title: string;
   body: string;
   approval_request_id?: string;
+  /** CLI the operator can copy for handoff_pending (MFA / host permission). */
+  resume_command?: string;
   mission_id?: string;
   progress?: { done: number; total: number };
+}
+
+/** Operator UI capture — password never appears in this payload or the response. */
+export interface BrowserBridgeCredentialCapturePayload {
+  origin: string;
+  purpose: string;
+  username_hint?: string;
+  job_id?: string;
 }
 
 /**
@@ -161,6 +178,8 @@ export type BrowserBridgeControlStep = {
   name?: string;
   text?: string;
   value?: string;
+  /** When true, `value` must not be persisted; use the fill-secret side-channel. */
+  value_secret?: boolean;
   key?: string;
   url?: string;
   checked?: boolean;
@@ -185,7 +204,8 @@ export type BrowserBridgePayload =
   | BrowserBridgeObservePayload
   | BrowserBridgeLocalInferPayload
   | BrowserBridgeNotifyPayload
-  | BrowserBridgeControlStepPayload;
+  | BrowserBridgeControlStepPayload
+  | BrowserBridgeCredentialCapturePayload;
 
 export interface BrowserBridgeScope {
   tier: StorageDataTier;
@@ -275,6 +295,7 @@ const TERMINAL_STATUSES: ReadonlySet<BrowserBridgeRequestStatus> = new Set([
   'completed',
   'declined',
   'failed',
+  'paused',
   'expired',
 ]);
 
@@ -342,8 +363,22 @@ export function validateBrowserBridgeRequest(input: unknown): {
     if (payload.level === 'approval_pending' && !payload.approval_request_id) {
       errors.push('approval_pending notify requires payload.approval_request_id');
     }
+    if (payload.level === 'handoff_pending') {
+      const cmd = String(payload.resume_command ?? '').trim();
+      if (!cmd || !/^pnpm kyberion browser delegate handoff resume /u.test(cmd)) {
+        errors.push(
+          'handoff_pending notify requires resume_command starting with pnpm kyberion browser delegate handoff resume'
+        );
+      }
+    }
     if (payload.progress && payload.progress.done > payload.progress.total) {
       errors.push('payload.progress.done must not exceed total');
+    }
+  }
+  if (value.request_kind === 'credential_capture') {
+    const payload = value.payload as BrowserBridgeCredentialCapturePayload;
+    if (canonicalHttpOrigin(payload.origin) !== payload.origin) {
+      errors.push('payload.origin must be a canonical http(s) origin');
     }
   }
   return errors.length > 0 ? { valid: false, errors } : { valid: true, errors: [], value };
@@ -603,15 +638,29 @@ function redactPayload(
   }
   if (kind === 'control_step') {
     // Bounded vocabulary only — free-text fields are redacted, the step
-    // identity/binding fields pass through untouched.
+    // identity/binding fields pass through untouched. Secret fills never keep
+    // `value` in the mailbox JSON (side-channel only).
     const control = payload as BrowserBridgeControlStepPayload;
+    const step = control.step;
+    const secretFill = step.op === 'fill_ref' && step.value_secret === true;
     return {
       ...control,
       step: {
-        ...control.step,
-        ...(control.step.name ? { name: redactAndClamp(control.step.name, 300) } : {}),
-        ...(control.step.label ? { label: redactAndClamp(control.step.label, 200) } : {}),
+        ...step,
+        ...(step.name ? { name: redactAndClamp(step.name, 300) } : {}),
+        ...(step.label ? { label: redactAndClamp(step.label, 200) } : {}),
+        ...(secretFill ? { value: undefined, value_secret: true } : {}),
       },
+    };
+  }
+  if (kind === 'credential_capture') {
+    const capture = payload as BrowserBridgeCredentialCapturePayload;
+    return {
+      ...capture,
+      purpose: redactAndClamp(capture.purpose, PAYLOAD_TEXT_LIMITS.purpose),
+      ...(capture.username_hint
+        ? { username_hint: redactAndClamp(capture.username_hint, 200) }
+        : {}),
     };
   }
   // notify: only the declared display fields survive (schema rejects extras);
@@ -626,10 +675,21 @@ function redactPayload(
 
 /** Where a step's captured secrets are moved before the response persists. */
 export const BROWSER_CONTROL_SECRET_ROOT = `${BROWSER_CONTROL_ROOT_PATH}/secrets`;
+/** Outbound fill_ref secrets — never written into mailbox JSON. */
+export const BROWSER_CONTROL_FILL_SECRET_ROOT = `${BROWSER_CONTROL_ROOT_PATH}/fill-secrets`;
 
 function controlSecretPath(requestId: string): string {
   return assertSafeRepositoryPath(
     pathResolver.rootResolve(path.posix.join(BROWSER_CONTROL_SECRET_ROOT, `${requestId}.json`)),
+    { rootDir: pathResolver.rootDir(), allowMissingLeaf: true }
+  );
+}
+
+function controlFillSecretPath(requestId: string): string {
+  return assertSafeRepositoryPath(
+    pathResolver.rootResolve(
+      path.posix.join(BROWSER_CONTROL_FILL_SECRET_ROOT, `${requestId}.json`)
+    ),
     { rootDir: pathResolver.rootDir(), allowMissingLeaf: true }
   );
 }
@@ -651,6 +711,70 @@ export function readBrowserControlSecrets(
     }
   }
   return parsed?.secrets ?? null;
+}
+
+/** Persist a fill_ref value beside the mailbox (password/username sealed fills). */
+export function writeBrowserControlFillSecret(requestId: string, value: string): void {
+  if (!REQUEST_ID_PATTERN.test(requestId)) {
+    throw new BrowserBridgeMailboxError('invalid_input', `invalid request id: ${requestId}`);
+  }
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'fill secret value is required');
+  }
+  if (value.length > 4000) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'fill secret value exceeds 4000 chars');
+  }
+  const file = controlFillSecretPath(requestId);
+  safeMkdir(path.dirname(file));
+  writeJson(file, { request_id: requestId, value });
+}
+
+export function peekBrowserControlFillSecret(requestId: string): string | null {
+  if (!REQUEST_ID_PATTERN.test(requestId)) return null;
+  const file = controlFillSecretPath(requestId);
+  if (!safeExistsSync(file)) return null;
+  const parsed = readJsonIfPresent<{ value?: string }>(file);
+  return typeof parsed?.value === 'string' ? parsed.value : null;
+}
+
+/** Read + delete outbound fill secret (after execute / respond). */
+export function takeBrowserControlFillSecret(requestId: string): string | null {
+  if (!REQUEST_ID_PATTERN.test(requestId)) return null;
+  const file = controlFillSecretPath(requestId);
+  if (!safeExistsSync(file)) return null;
+  const parsed = readJsonIfPresent<{ value?: string }>(file);
+  try {
+    safeUnlink(file);
+  } catch {
+    /* best-effort scrub */
+  }
+  return typeof parsed?.value === 'string' ? parsed.value : null;
+}
+
+/**
+ * Extension-facing view with fill_ref secrets materialized for this poll only.
+ * Mailbox JSON on disk stays value-free when `value_secret` is set.
+ */
+export function toBrowserBridgeRequestViewWithFillSecrets(
+  record: BrowserBridgeRequest
+): BrowserBridgeRequestView {
+  const view = toBrowserBridgeRequestView(record);
+  if (view.request_kind !== 'control_step') return view;
+  const payload = view.payload as BrowserBridgeControlStepPayload;
+  if (payload.step.op !== 'fill_ref' || payload.step.value_secret !== true) return view;
+  const secret = peekBrowserControlFillSecret(record.request_id);
+  if (secret == null) return view;
+  return {
+    ...view,
+    payload: {
+      ...payload,
+      step: {
+        ...payload.step,
+        value: secret,
+        value_secret: true,
+      },
+    },
+  };
 }
 
 /**
@@ -1027,10 +1151,10 @@ export function respondBrowserBridgeRequest(
       `response is ${size} bytes; the cap is ${BROWSER_BRIDGE_MAX_RESPONSE_BYTES}`
     );
   }
-  if (!response || !['completed', 'declined', 'failed'].includes(response.status)) {
+  if (!response || !['completed', 'declined', 'failed', 'paused'].includes(response.status)) {
     throw new BrowserBridgeMailboxError(
       'invalid_input',
-      'status must be completed|declined|failed'
+      'status must be completed|declined|failed|paused'
     );
   }
   const scope = findRequestScope(requestId);
@@ -1060,6 +1184,12 @@ export function respondBrowserBridgeRequest(
     }
     let record: BrowserBridgeResponseRecord;
     if (response.status === 'completed') {
+      if (current.request_kind === 'credential_capture') {
+        throw new BrowserBridgeMailboxError(
+          'invalid_response',
+          'credential_capture completes only via register_site_credential (password must not enter respond_request)'
+        );
+      }
       const raw = response.result;
       if (current.request_kind === 'notify') {
         if (raw !== undefined) {
@@ -1106,6 +1236,38 @@ export function respondBrowserBridgeRequest(
           };
         }
       }
+    } else if (response.status === 'paused') {
+      // Human gate (MFA / host permission) — not a hard failure; optional result
+      // carries pause_kind / mfa for journal + drive branching.
+      if (current.request_kind !== 'control_step') {
+        throw new BrowserBridgeMailboxError(
+          'invalid_response',
+          'paused is only valid for control_step'
+        );
+      }
+      const error = cleanString(response.error, 1000);
+      const raw = response.result;
+      let pauseResult: Record<string, unknown> | undefined;
+      if (raw !== undefined) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw new BrowserBridgeMailboxError(
+            'invalid_response',
+            'paused result must be an object when present'
+          );
+        }
+        pauseResult = normalizeControlStepResult(
+          current,
+          raw as Record<string, unknown>,
+          origin ?? undefined
+        ).result;
+      }
+      record = {
+        status: 'paused',
+        ...(error ? { error } : {}),
+        ...(pauseResult ? { result: pauseResult } : {}),
+        responded_at: now.toISOString(),
+        ...(origin ? { origin } : {}),
+      };
     } else {
       if (response.result !== undefined) {
         throw new BrowserBridgeMailboxError(
@@ -1123,7 +1285,166 @@ export function respondBrowserBridgeRequest(
     }
     const updated: BrowserBridgeRequest = { ...current, status: record.status, response: record };
     writeRequest(updated);
+    // Outbound fill secrets are single-use; scrub once the step terminals.
+    takeBrowserControlFillSecret(requestId);
     return updated;
+  });
+}
+
+/**
+ * Enqueue a Muse-style credential capture: Side Panel shows a dialog; the
+ * operator submits username/password through `registerBrowserBridgeCredentialCapture`.
+ */
+export function requestBrowserBridgeCredentialCapture(input: {
+  origin: string;
+  purpose?: string;
+  username_hint?: string;
+  job_id?: string;
+  requested_by: { actor_id: string; mission_id?: string };
+  scope?: BrowserBridgeScope;
+  ttl_ms?: number;
+}): BrowserBridgeRequest {
+  const origin = canonicalHttpOrigin(input.origin);
+  if (!origin) {
+    throw new BrowserBridgeMailboxError(
+      'invalid_input',
+      'origin must be a canonical http(s) origin'
+    );
+  }
+  const purpose = (input.purpose ?? `Login credentials for ${origin}`).trim();
+  if (!purpose) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'purpose is required');
+  }
+  return enqueueBrowserBridgeRequest({
+    request_kind: 'credential_capture',
+    payload: {
+      origin,
+      purpose: purpose.slice(0, 300),
+      ...(input.username_hint?.trim()
+        ? { username_hint: input.username_hint.trim().slice(0, 200) }
+        : {}),
+      ...(input.job_id ? { job_id: input.job_id } : {}),
+    },
+    requested_by: input.requested_by,
+    scope: input.scope ?? { tier: 'personal' },
+    ttl_ms: input.ttl_ms,
+  });
+}
+
+/**
+ * Seal username/password into a BCRD card and complete the capture request.
+ * Password is accepted only here (native-host path), never via respond_request.
+ */
+export function registerBrowserBridgeCredentialCapture(input: {
+  request_id: string;
+  username: string;
+  password: string;
+  created_by?: string;
+  now?: Date;
+}): {
+  request: BrowserBridgeRequest;
+  credential: BrowserSiteCredentialPublicView;
+} {
+  const now = input.now ?? new Date();
+  const username = input.username.trim();
+  const password = input.password;
+  if (!username) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'username is required');
+  }
+  if (!password) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'password is required');
+  }
+  if (!REQUEST_ID_PATTERN.test(String(input.request_id))) {
+    throw new BrowserBridgeMailboxError(
+      'invalid_input',
+      `invalid request id: ${String(input.request_id)}`
+    );
+  }
+  const scope = findRequestScope(input.request_id);
+  if (!scope) {
+    throw new BrowserBridgeMailboxError('not_found', `unknown request ${input.request_id}`);
+  }
+
+  return withLockSync(lockId(input.request_id), () => {
+    const current = readRequestAt(scope, input.request_id);
+    if (!current) {
+      throw new BrowserBridgeMailboxError('not_found', `unknown request ${input.request_id}`);
+    }
+    if (current.request_kind !== 'credential_capture') {
+      throw new BrowserBridgeMailboxError(
+        'invalid_input',
+        `request ${input.request_id} is ${current.request_kind}, not credential_capture`
+      );
+    }
+    if (isTerminalBrowserBridgeStatus(current.status)) {
+      throw new BrowserBridgeMailboxError(
+        current.status === 'expired' ? 'expired' : 'terminal',
+        `request ${input.request_id} is already ${current.status}`
+      );
+    }
+    if (isExpiredAt(current, now)) {
+      expireRecord(current, now);
+      throw new BrowserBridgeMailboxError('expired', `request ${input.request_id} has expired`);
+    }
+    const payload = current.payload as BrowserBridgeCredentialCapturePayload;
+    const credential = registerBrowserSiteCredential({
+      origin: payload.origin,
+      username,
+      password,
+      created_by: input.created_by ?? current.requested_by.actor_id,
+      now,
+    });
+    const response: BrowserBridgeResponseRecord = {
+      status: 'completed',
+      responded_at: now.toISOString(),
+      origin: payload.origin,
+      result: {
+        handle_id: credential.handle_id,
+        origin: credential.origin,
+        username: credential.username,
+        created_at: credential.created_at,
+        ...(payload.job_id ? { job_id: payload.job_id } : {}),
+      },
+    };
+    const updated: BrowserBridgeRequest = {
+      ...current,
+      status: 'completed',
+      response,
+    };
+    writeRequest(updated);
+    return { request: updated, credential };
+  });
+}
+
+/**
+ * Side Panel copyable handoff: MFA / host-permission / CAPTCHA resume command.
+ */
+export function requestBrowserBridgeHandoffNotify(input: {
+  title: string;
+  body: string;
+  resume_command: string;
+  requested_by: { actor_id: string; mission_id?: string };
+  scope?: BrowserBridgeScope;
+  ttl_ms?: number;
+}): BrowserBridgeRequest {
+  const resume = input.resume_command.trim();
+  if (!/^pnpm kyberion browser delegate handoff resume /u.test(resume)) {
+    throw new BrowserBridgeMailboxError(
+      'invalid_input',
+      'resume_command must start with pnpm kyberion browser delegate handoff resume'
+    );
+  }
+  return enqueueBrowserBridgeRequest({
+    request_kind: 'notify',
+    payload: {
+      level: 'handoff_pending',
+      title: input.title.trim().slice(0, 120) || 'Human actuation required',
+      body: input.body.trim().slice(0, 1000),
+      resume_command: resume.slice(0, 400),
+    },
+    requested_by: input.requested_by,
+    scope: input.scope ?? { tier: 'personal' },
+    ttl_ms: input.ttl_ms,
   });
 }
 

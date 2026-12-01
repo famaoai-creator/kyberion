@@ -4,5 +4,5 @@
   "ttl_days": 7,
   "action": "delete",
   "audit": true,
-  "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases and drained secret captures, audited to storage-retention.jsonl."
+  "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts + browser-operator-delegation.ts + browser-site-credentials.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/, and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases, drained secret captures and terminal delegation jobs, audited to storage-retention.jsonl."
 }

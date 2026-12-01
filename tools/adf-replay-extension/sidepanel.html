@@ -9,26 +9,12 @@
   <body>
     <header class="masthead">
       <p class="eyebrow">KYBERION / BROWSER BRIDGE</p>
-      <h1>Chrome の操作を、安全な下書きへ。</h1>
-      <p class="subhead">
-        ページの文章は外部データです。実行する前に、Kyberion の review と承認を通します。
-      </p>
+      <h1>この Chrome を Kyberion につなぐ</h1>
+      <p class="subhead">接続・受信・送信が主仕事。手順の記録と再生は「手順」タブへ。</p>
     </header>
 
     <nav class="tabs" aria-label="Browser Bridge sections">
-      <div class="tab-list" role="tablist" aria-label="Browser Bridge sections">
-        <button
-          class="tab"
-          id="tab-intent"
-          data-tab="intent"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-intent"
-          tabindex="-1"
-        >
-          Intent
-        </button>
+      <div class="tab-list primary-tabs" role="tablist" aria-label="Browser Bridge sections">
         <button
           class="tab is-active"
           id="tab-live"
@@ -39,7 +25,7 @@
           aria-controls="panel-live"
           tabindex="0"
         >
-          Live
+          接続
         </button>
         <button
           class="tab"
@@ -67,119 +53,20 @@
         </button>
         <button
           class="tab"
-          id="tab-record"
-          data-tab="record"
+          id="tab-procedures"
+          data-tab="procedures"
           type="button"
           role="tab"
           aria-selected="false"
-          aria-controls="panel-record"
+          aria-controls="panel-procedures"
           tabindex="-1"
         >
-          Record
-        </button>
-        <button
-          class="tab"
-          id="tab-review"
-          data-tab="review"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-review"
-          tabindex="-1"
-        >
-          Review
-        </button>
-        <button
-          class="tab"
-          id="tab-run"
-          data-tab="run"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-run"
-          tabindex="-1"
-        >
-          Run
+          手順
         </button>
       </div>
     </nav>
 
     <main>
-      <section
-        class="panel"
-        id="panel-intent"
-        data-panel="intent"
-        role="tabpanel"
-        aria-labelledby="tab-intent"
-        tabindex="0"
-      >
-        <p class="section-kicker">INTENT-DRIVEN AUTOMATION</p>
-        <h2>何をしたいか入力してください</h2>
-        <p>自然言語でやりたいことを入力すると、登録済みの手順と照合します。</p>
-        <div class="intent-input-row">
-          <input
-            id="intent-input"
-            type="text"
-            class="intent-input"
-            placeholder="例: 勤怠の承認をしておいて"
-            autocomplete="off"
-          />
-          <button id="intent-resolve-button" class="primary" type="button">解決</button>
-        </div>
-        <div class="button-row">
-          <button id="ai-scenario-button" class="secondary" type="button">
-            Chrome内蔵AIでページから候補抽出
-          </button>
-        </div>
-        <p id="ai-scenario-status" class="ai-status" aria-live="polite"></p>
-        <pre id="ai-scenario-result" class="draft-preview" hidden></pre>
-        <div class="button-row">
-          <button id="ai-scenario-use-intent-button" class="secondary" type="button" hidden>
-            候補を intent に設定
-          </button>
-        </div>
-        <div id="intent-result" class="intent-result" hidden>
-          <p id="intent-outcome-label" class="intent-outcome"></p>
-          <div id="intent-matched-info" class="intent-matched" hidden>
-            <strong id="intent-procedure-id"></strong>
-            <span id="intent-confidence"></span>
-          </div>
-          <ol id="intent-candidates" class="action-list" hidden></ol>
-          <div class="button-row" id="intent-action-row">
-            <button id="intent-execute-button" class="primary" type="button" hidden>
-              Pattern B: このまま実行
-            </button>
-            <button id="intent-record-button" class="secondary" type="button" hidden>
-              Pattern A: 新しく記録する
-            </button>
-          </div>
-          <div id="intent-inputs" class="execution-inputs" hidden>
-            <p class="section-kicker">INPUT VALUES (記録されません)</p>
-            <div id="intent-inputs-fields"></div>
-            <div class="button-row">
-              <button id="intent-run-button" class="primary" type="button">入力して実行</button>
-            </div>
-          </div>
-        </div>
-        <div id="intent-repair-status" class="intent-repair" hidden>
-          <p class="section-kicker">SELF-REPAIR</p>
-          <p id="intent-repair-reason"></p>
-          <div class="button-row">
-            <button id="intent-repair-record-button" class="secondary" type="button">
-              修正操作を記録する
-            </button>
-            <button id="ai-repair-button" class="secondary" type="button">
-              AIで対象候補を確認
-            </button>
-            <button id="intent-repair-apply-button" class="primary" type="button" hidden>
-              修正を手順に反映
-            </button>
-          </div>
-          <p id="ai-repair-status" class="ai-status" aria-live="polite"></p>
-          <pre id="ai-repair-result" class="draft-preview" hidden></pre>
-        </div>
-      </section>
-
       <section
         class="panel is-active"
         id="panel-live"
@@ -193,6 +80,9 @@
           <span id="connection-status" class="status-pill">未接続</span>
           <h2 id="connection-title">タブを接続してください</h2>
           <p id="connection-origin">http(s) の通常タブだけを接続できます。</p>
+          <p id="connection-summary" class="connection-summary">
+            未接続です。タブを接続すると、Kyberion からの操作を受けられます。
+          </p>
           <div class="button-row">
             <button id="connect-button" class="primary" type="button">このタブを接続</button>
             <button id="disconnect-button" class="secondary" type="button" disabled>
@@ -201,28 +91,23 @@
           </div>
         </div>
         <p class="notice">
-          接続は現在のタブと origin に限定されます。ページ遷移で origin
-          が変わった場合は、記録を停止して再接続します。
+          接続は現在のタブと origin に限定されます。初回は Side Panel
+          からサイトへのアクセスを一度許可してください。許可後はページ遷移でも継続できます。
         </p>
-        <div class="execution-inputs">
-          <p class="section-kicker">LOCAL BUILT-IN AI</p>
-          <p>
-            redaction 済みのページ本文を Chrome 内蔵 AI で要約します。ADF の実行判断には使いません。
-          </p>
-          <div class="button-row">
-            <button id="ai-prepare-button" class="secondary" type="button">
-              Chrome内蔵AIを準備
+        <div id="live-gate-banner" class="gate-banner is-empty" role="status" aria-live="polite">
+          <p id="live-gate-banner-text" class="gate-banner-text"></p>
+          <div class="button-row gate-banner-actions">
+            <button id="live-gate-open-live" class="secondary" type="button" hidden>
+              接続を確認
             </button>
-            <button id="ai-page-summary-button" class="secondary" type="button">
-              現在ページを要約
+            <button id="live-gate-open-inbox" class="secondary" type="button" hidden>
+              受信を開く
             </button>
           </div>
-          <p id="ai-prepare-status" class="ai-status" aria-live="polite"></p>
-          <p id="ai-page-summary-status" class="ai-status" aria-live="polite"></p>
-          <pre id="ai-page-summary" class="draft-preview" hidden></pre>
         </div>
-        <div class="execution-inputs">
-          <p class="section-kicker">PAGE DISCOVERY & INSPECTION</p>
+
+        <details class="panel-details">
+          <summary>ページ構造を CLI へ渡す</summary>
           <p>
             現在のページDOM（入力欄・ボタン・見出し・リンク）を解析し、Native Bridge 経由で待機中の
             Kyberion CLI（pnpm kyberion browser inspect --mode extension）へ送信します。
@@ -251,10 +136,28 @@
           </div>
           <p id="inspect-page-status" class="ai-status" aria-live="polite"></p>
           <pre id="inspect-page-result" class="draft-preview" hidden></pre>
-        </div>
-        <div class="execution-inputs">
-          <p class="section-kicker">WEBMCP TOOLS (READ-ONLY)</p>
-          <h3 class="subsection-title">このページが公開している AI ツール</h3>
+        </details>
+
+        <details class="panel-details">
+          <summary>Chrome 内蔵 AI で要約</summary>
+          <p>
+            redaction 済みのページ本文を Chrome 内蔵 AI で要約します。操作や承認の判断には使いません。
+          </p>
+          <div class="button-row">
+            <button id="ai-prepare-button" class="secondary" type="button">
+              Chrome内蔵AIを準備
+            </button>
+            <button id="ai-page-summary-button" class="secondary" type="button">
+              現在ページを要約
+            </button>
+          </div>
+          <p id="ai-prepare-status" class="ai-status" aria-live="polite"></p>
+          <p id="ai-page-summary-status" class="ai-status" aria-live="polite"></p>
+          <pre id="ai-page-summary" class="draft-preview" hidden></pre>
+        </details>
+
+        <details class="panel-details">
+          <summary>このページの WebMCP ツール（読取のみ）</summary>
           <p>
             ページが WebMCP
             で公開しているツールの名前・説明・入力項目名だけを表示します。ツールは呼び出しません。
@@ -270,7 +173,7 @@
             class="action-list"
             aria-label="このページが公開している AI ツール"
           ></ul>
-        </div>
+        </details>
       </section>
 
       <section
@@ -280,11 +183,12 @@
         role="tabpanel"
         aria-labelledby="tab-inbox"
         tabindex="0"
+        hidden
       >
         <p class="section-kicker">FROM KYBERION</p>
-        <h2>Kyberion からの依頼</h2>
+        <h2>Kyberion からの依頼と人手対応</h2>
         <p>
-          ページを読む依頼は、ここで「許可して応答」を押したときだけ応答します。承認は表示されたコマンドでターミナルから行います（ここでは承認できません）。
+          ページ観測・認証情報の入力・パスキー完了待ち・承認コマンドのコピーはここに集まります。ページを読む依頼は「許可して応答」を押したときだけ応答します。承認そのものはターミナルのコマンドで行います。
         </p>
         <p id="inbox-status" class="ai-status">受信箱を確認しています…</p>
         <p id="inbox-live" class="visually-hidden" role="status" aria-live="polite"></p>
@@ -299,7 +203,10 @@
         </label>
         <h3 class="subsection-title" id="inbox-requests-heading">依頼</h3>
         <ol id="inbox-requests" class="action-list" aria-labelledby="inbox-requests-heading"></ol>
-        <p id="inbox-empty" class="intent-empty">現在、依頼はありません。</p>
+        <p id="inbox-empty" class="intent-empty">
+          現在、依頼はありません。Kyberion の delegate / browser-bridge request / credential
+          capture / handoff がここに届きます。
+        </p>
         <h3 class="subsection-title" id="inbox-approvals-heading">承認待ち（表示のみ）</h3>
         <ol id="inbox-approvals" class="action-list" aria-labelledby="inbox-approvals-heading"></ol>
         <p id="inbox-approvals-empty" class="intent-empty">承認待ちはありません。</p>
@@ -312,6 +219,7 @@
         role="tabpanel"
         aria-labelledby="tab-send"
         tabindex="0"
+        hidden
       >
         <p class="section-kicker">TO KYBERION</p>
         <h2>このページを Kyberion に送る</h2>
@@ -380,150 +288,297 @@
 
       <section
         class="panel"
-        id="panel-record"
-        data-panel="record"
+        id="panel-procedures"
+        data-panel="procedures"
         role="tabpanel"
-        aria-labelledby="tab-record"
+        aria-labelledby="tab-procedures"
         tabindex="0"
+        hidden
       >
-        <p class="section-kicker">CAPTURE INTENT, NOT DATA</p>
-        <h2>操作を記録</h2>
+        <p class="section-kicker">REUSABLE PROCEDURES</p>
+        <h2>再利用手順の作成と実行</h2>
         <p>
-          入力内容は保存しません。パスワード、OTP、token、Cookie、WebAuthn は記録から除外します。
+          登録済み手順の照合、操作の記録、レビュー、実行です。日常のブラウザ操作は「接続」「受信」を使ってください。
         </p>
-        <p>
-          <strong>Alt+クリック</strong
-          >で、ページ内の要素（表・価格・記事など）を「抽出対象」としてマークできます。実行時にその位置のテキストを読み取り、分析レポートに使えます。
-        </p>
-        <div class="button-row">
-          <button id="start-recording-button" class="primary" type="button">記録を開始</button>
-          <button id="resume-recording-button" class="secondary" type="button" disabled>
-            再接続して続行
-          </button>
-          <button id="stop-recording-button" class="secondary" type="button" disabled>
-            記録を停止
-          </button>
-          <button id="extraction-mode-button" class="secondary" type="button" disabled>
-            分析対象モードを開始
-          </button>
-          <button id="conditional-mode-button" class="secondary" type="button" disabled>
-            条件付きクリック対象を選択
-          </button>
-        </div>
-        <p class="mode-help">
-          条件付きクリック対象モードでは、ページ上の要素を選ぶだけで「表示されていればクリック」として記録します。選択時にページの操作は発生しません。
-        </p>
-        <div class="recording-summary" aria-live="polite">
-          <strong id="recording-count">0 操作</strong>
-          <span id="omitted-count">秘密入力の除外: 0</span>
-        </div>
-        <ol id="recording-actions" class="action-list"></ol>
-        <button id="discard-last-button" class="text-button" type="button" disabled>
-          直前の操作を破棄
-        </button>
-      </section>
 
-      <section
-        class="panel"
-        id="panel-review"
-        data-panel="review"
-        role="tabpanel"
-        aria-labelledby="tab-review"
-        tabindex="0"
-      >
-        <p class="section-kicker">HUMAN REVIEW REQUIRED</p>
-        <h2>下書きをレビュー</h2>
-        <p id="review-summary">記録を停止すると、ここに redaction 済みの下書きが表示されます。</p>
-        <ol id="review-actions" class="action-list"></ol>
-        <div class="button-row">
-          <button id="finalize-review-button" class="primary" type="button" disabled>
-            承認済み操作を確定
-          </button>
-          <button id="reject-draft-button" class="secondary" type="button" disabled>
-            下書きを拒否
-          </button>
-        </div>
-        <pre id="draft-preview" class="draft-preview" aria-label="Browser recording draft"></pre>
-      </section>
-
-      <section
-        class="panel"
-        id="panel-run"
-        data-panel="run"
-        role="tabpanel"
-        aria-labelledby="tab-run"
-        tabindex="0"
-      >
-        <p class="section-kicker">GOVERNED EXECUTION</p>
-        <h2>次に何が起きるか</h2>
-        <p id="handoff-status">
-          Review を確定すると、承認済み操作だけを含む handoff 下書きが準備されます。
-        </p>
-        <ol id="handoff-steps" class="action-list"></ol>
-        <div id="execution-inputs" class="execution-inputs" hidden>
-          <p class="section-kicker">INPUT VALUES (記録されません)</p>
-          <div id="execution-inputs-fields"></div>
-        </div>
-        <div id="procedure-registration" class="execution-inputs" hidden>
-          <p class="section-kicker">PERSONAL SCENARIO</p>
-          <p>
-            承認済みの録音を、このブラウザだけで使う再利用シナリオとして登録します。ページの入力値は登録されません。
-          </p>
-          <label class="execution-input">
-            <span>シナリオ ID（例: attendance.approve）</span>
-            <input id="procedure-id-input" type="text" autocomplete="off" spellcheck="false" />
-          </label>
-          <label class="execution-input">
-            <span>呼び出し文（カンマまたは改行区切り）</span>
-            <textarea
-              id="intent-phrases-input"
-              rows="2"
-              autocomplete="off"
-              placeholder="勤怠を承認して\n勤怠承認"
-            ></textarea>
-          </label>
-          <button id="register-procedure-button" class="secondary" type="button" disabled>
-            個人用シナリオとして登録
-          </button>
-          <small id="procedure-registration-status"></small>
-        </div>
-        <ol id="execution-results" class="action-list"></ol>
-        <div id="observation-block" class="execution-inputs" hidden>
-          <p class="section-kicker">EXTRACTED DATA</p>
-          <p id="observation-summary"></p>
-          <ol id="observation-preview" class="action-list" aria-label="抽出データのプレビュー"></ol>
-          <label class="execution-input">
-            <span>分析の観点（空欄なら「要点・変化・傾向」の標準レポート）</span>
-            <textarea
-              id="report-question-input"
-              rows="2"
-              autocomplete="off"
-              placeholder="例: 保有銘柄の評価損益の変化を表にまとめて、大きく動いた銘柄を指摘して"
-            ></textarea>
-          </label>
-          <div class="button-row">
-            <button id="generate-report-button" class="primary" type="button">
-              レポートを生成
+        <div class="proc-tabs" aria-label="手順のステップ">
+          <div class="tab-list proc-tab-list" role="tablist" aria-label="手順のステップ">
+            <button
+              class="proc-tab is-active"
+              id="proc-tab-intent"
+              data-proc-tab="intent"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-intent"
+              tabindex="0"
+            >
+              意図
             </button>
-            <button id="ai-observation-summary-button" class="secondary" type="button">
-              Chrome内蔵AIで要約
+            <button
+              class="proc-tab"
+              id="proc-tab-record"
+              data-proc-tab="record"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-record"
+              tabindex="-1"
+            >
+              記録
+            </button>
+            <button
+              class="proc-tab"
+              id="proc-tab-review"
+              data-proc-tab="review"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-review"
+              tabindex="-1"
+            >
+              レビュー
+            </button>
+            <button
+              class="proc-tab"
+              id="proc-tab-run"
+              data-proc-tab="run"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-run"
+              tabindex="-1"
+            >
+              実行
             </button>
           </div>
-          <p id="ai-observation-summary-status" class="ai-status" aria-live="polite"></p>
-          <pre id="ai-observation-summary" class="draft-preview" hidden></pre>
-          <pre id="observation-report-body" class="draft-preview" hidden></pre>
         </div>
-        <div class="button-row">
-          <button id="preflight-button" class="secondary" type="button" disabled>
-            Kyberion preflight
+
+        <section
+          class="proc-panel is-active"
+          id="panel-intent"
+          data-proc-panel="intent"
+          role="tabpanel"
+          aria-labelledby="proc-tab-intent"
+          tabindex="0"
+        >
+          <p class="section-kicker">INTENT-DRIVEN AUTOMATION</p>
+          <h3 class="subsection-title">何をしたいか入力してください</h3>
+          <p>自然言語でやりたいことを入力すると、登録済みの手順と照合します。</p>
+          <div class="intent-input-row">
+            <input
+              id="intent-input"
+              type="text"
+              class="intent-input"
+              placeholder="例: 勤怠の承認をしておいて"
+              autocomplete="off"
+            />
+            <button id="intent-resolve-button" class="primary" type="button">解決</button>
+          </div>
+          <div class="button-row">
+            <button id="ai-scenario-button" class="secondary" type="button">
+              Chrome内蔵AIでページから候補抽出
+            </button>
+          </div>
+          <p id="ai-scenario-status" class="ai-status" aria-live="polite"></p>
+          <pre id="ai-scenario-result" class="draft-preview" hidden></pre>
+          <div class="button-row">
+            <button id="ai-scenario-use-intent-button" class="secondary" type="button" hidden>
+              候補を intent に設定
+            </button>
+          </div>
+          <div id="intent-result" class="intent-result" hidden>
+            <p id="intent-outcome-label" class="intent-outcome"></p>
+            <div id="intent-matched-info" class="intent-matched" hidden>
+              <strong id="intent-procedure-id"></strong>
+              <span id="intent-confidence"></span>
+            </div>
+            <ol id="intent-candidates" class="action-list" hidden></ol>
+            <div class="button-row" id="intent-action-row">
+              <button id="intent-execute-button" class="primary" type="button" hidden>
+                Pattern B: このまま実行
+              </button>
+              <button id="intent-record-button" class="secondary" type="button" hidden>
+                Pattern A: 新しく記録する
+              </button>
+            </div>
+            <div id="intent-inputs" class="execution-inputs" hidden>
+              <p class="section-kicker">INPUT VALUES (記録されません)</p>
+              <div id="intent-inputs-fields"></div>
+              <div class="button-row">
+                <button id="intent-run-button" class="primary" type="button">入力して実行</button>
+              </div>
+            </div>
+          </div>
+          <div id="intent-repair-status" class="intent-repair" hidden>
+            <p class="section-kicker">SELF-REPAIR</p>
+            <p id="intent-repair-reason"></p>
+            <div class="button-row">
+              <button id="intent-repair-record-button" class="secondary" type="button">
+                修正操作を記録する
+              </button>
+              <button id="ai-repair-button" class="secondary" type="button">
+                AIで対象候補を確認
+              </button>
+              <button id="intent-repair-apply-button" class="primary" type="button" hidden>
+                修正を手順に反映
+              </button>
+            </div>
+            <p id="ai-repair-status" class="ai-status" aria-live="polite"></p>
+            <pre id="ai-repair-result" class="draft-preview" hidden></pre>
+          </div>
+        </section>
+
+        <section
+          class="proc-panel"
+          id="panel-record"
+          data-proc-panel="record"
+          role="tabpanel"
+          aria-labelledby="proc-tab-record"
+          tabindex="0"
+          hidden
+        >
+          <p class="section-kicker">CAPTURE INTENT, NOT DATA</p>
+          <h3 class="subsection-title">操作を記録</h3>
+          <p>
+            入力内容は保存しません。パスワード、OTP、token、Cookie、WebAuthn は記録から除外します。
+          </p>
+          <p>
+            <strong>Alt+クリック</strong
+            >で、ページ内の要素（表・価格・記事など）を「抽出対象」としてマークできます。実行時にその位置のテキストを読み取り、分析レポートに使えます。
+          </p>
+          <div class="button-row">
+            <button id="start-recording-button" class="primary" type="button">記録を開始</button>
+            <button id="resume-recording-button" class="secondary" type="button" disabled>
+              再接続して続行
+            </button>
+            <button id="stop-recording-button" class="secondary" type="button" disabled>
+              記録を停止
+            </button>
+            <button id="extraction-mode-button" class="secondary" type="button" disabled>
+              分析対象モードを開始
+            </button>
+            <button id="conditional-mode-button" class="secondary" type="button" disabled>
+              条件付きクリック対象を選択
+            </button>
+          </div>
+          <p class="mode-help">
+            条件付きクリック対象モードでは、ページ上の要素を選ぶだけで「表示されていればクリック」として記録します。選択時にページの操作は発生しません。
+          </p>
+          <div class="recording-summary" aria-live="polite">
+            <strong id="recording-count">0 操作</strong>
+            <span id="omitted-count">秘密入力の除外: 0</span>
+          </div>
+          <ol id="recording-actions" class="action-list"></ol>
+          <button id="discard-last-button" class="text-button" type="button" disabled>
+            直前の操作を破棄
           </button>
-          <button id="request-execution-button" class="primary" type="button" disabled>
-            承認済み操作を実行
-          </button>
-          <button id="copy-draft-button" class="secondary" type="button" disabled>
-            下書きをコピー
-          </button>
-        </div>
+        </section>
+
+        <section
+          class="proc-panel"
+          id="panel-review"
+          data-proc-panel="review"
+          role="tabpanel"
+          aria-labelledby="proc-tab-review"
+          tabindex="0"
+          hidden
+        >
+          <p class="section-kicker">HUMAN REVIEW REQUIRED</p>
+          <h3 class="subsection-title">下書きをレビュー</h3>
+          <p id="review-summary">記録を停止すると、ここに redaction 済みの下書きが表示されます。</p>
+          <ol id="review-actions" class="action-list"></ol>
+          <div class="button-row">
+            <button id="finalize-review-button" class="primary" type="button" disabled>
+              承認済み操作を確定
+            </button>
+            <button id="reject-draft-button" class="secondary" type="button" disabled>
+              下書きを拒否
+            </button>
+          </div>
+          <pre id="draft-preview" class="draft-preview" aria-label="Browser recording draft"></pre>
+        </section>
+
+        <section
+          class="proc-panel"
+          id="panel-run"
+          data-proc-panel="run"
+          role="tabpanel"
+          aria-labelledby="proc-tab-run"
+          tabindex="0"
+          hidden
+        >
+          <p class="section-kicker">GOVERNED EXECUTION</p>
+          <h3 class="subsection-title">次に何が起きるか</h3>
+          <p id="handoff-status">
+            手順 → レビュー を確定すると、承認済み操作だけを含む handoff 下書きが準備されます。
+          </p>
+          <ol id="handoff-steps" class="action-list"></ol>
+          <div id="execution-inputs" class="execution-inputs" hidden>
+            <p class="section-kicker">INPUT VALUES (記録されません)</p>
+            <div id="execution-inputs-fields"></div>
+          </div>
+          <div id="procedure-registration" class="execution-inputs" hidden>
+            <p class="section-kicker">PERSONAL SCENARIO</p>
+            <p>
+              承認済みの録音を、このブラウザだけで使う再利用シナリオとして登録します。ページの入力値は登録されません。
+            </p>
+            <label class="execution-input">
+              <span>シナリオ ID（例: attendance.approve）</span>
+              <input id="procedure-id-input" type="text" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="execution-input">
+              <span>呼び出し文（カンマまたは改行区切り）</span>
+              <textarea
+                id="intent-phrases-input"
+                rows="2"
+                autocomplete="off"
+                placeholder="勤怠を承認して\n勤怠承認"
+              ></textarea>
+            </label>
+            <button id="register-procedure-button" class="secondary" type="button" disabled>
+              個人用シナリオとして登録
+            </button>
+            <small id="procedure-registration-status"></small>
+          </div>
+          <ol id="execution-results" class="action-list"></ol>
+          <div id="observation-block" class="execution-inputs" hidden>
+            <p class="section-kicker">EXTRACTED DATA</p>
+            <p id="observation-summary"></p>
+            <ol id="observation-preview" class="action-list" aria-label="抽出データのプレビュー"></ol>
+            <label class="execution-input">
+              <span>分析の観点（空欄なら「要点・変化・傾向」の標準レポート）</span>
+              <textarea
+                id="report-question-input"
+                rows="2"
+                autocomplete="off"
+                placeholder="例: 保有銘柄の評価損益の変化を表にまとめて、大きく動いた銘柄を指摘して"
+              ></textarea>
+            </label>
+            <div class="button-row">
+              <button id="generate-report-button" class="primary" type="button">
+                レポートを生成
+              </button>
+              <button id="ai-observation-summary-button" class="secondary" type="button">
+                Chrome内蔵AIで要約
+              </button>
+            </div>
+            <p id="ai-observation-summary-status" class="ai-status" aria-live="polite"></p>
+            <pre id="ai-observation-summary" class="draft-preview" hidden></pre>
+            <pre id="observation-report-body" class="draft-preview" hidden></pre>
+          </div>
+          <div class="button-row">
+            <button id="preflight-button" class="secondary" type="button" disabled>
+              Kyberion preflight
+            </button>
+            <button id="request-execution-button" class="primary" type="button" disabled>
+              承認済み操作を実行
+            </button>
+            <button id="copy-draft-button" class="secondary" type="button" disabled>
+              下書きをコピー
+            </button>
+          </div>
+        </section>
       </section>
     </main>
 

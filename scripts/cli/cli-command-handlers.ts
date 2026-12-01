@@ -168,10 +168,15 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
         await runBrowserProcedureMain(restArgs, printText);
         return;
       }
+      if (firstArg === 'delegate') {
+        const { runBrowserDelegateCommand } = await import('./cli-browser-delegate.js');
+        await runBrowserDelegateCommand(restArgs, printText);
+        return;
+      }
       if (firstArg !== 'control') {
         throw new ScriptExitError(
           1,
-          `unknown browser verb '${firstArg ?? ''}'. Usage: pnpm kyberion browser control <verb> | pnpm kyberion browser run --adf <file>`
+          `unknown browser verb '${firstArg ?? ''}'. Usage: pnpm kyberion browser control <verb> | pnpm kyberion browser delegate <verb> | pnpm kyberion browser run --adf <file>`
         );
       }
       const { runBrowserControlCommand } = await import('./cli-browser-control.js');

@@ -40,10 +40,18 @@ function bindAction(button, handler, options = {}) {
   });
 }
 
+const PRIMARY_TAB_STORAGE_KEY = 'browserBridgePrimaryTab';
+let lastGateNotice = '';
+
 const elements = {
   connectionStatus: document.querySelector('#connection-status'),
   connectionTitle: document.querySelector('#connection-title'),
   connectionOrigin: document.querySelector('#connection-origin'),
+  connectionSummary: document.querySelector('#connection-summary'),
+  liveGateBanner: document.querySelector('#live-gate-banner'),
+  liveGateBannerText: document.querySelector('#live-gate-banner-text'),
+  liveGateOpenLive: document.querySelector('#live-gate-open-live'),
+  liveGateOpenInbox: document.querySelector('#live-gate-open-inbox'),
   connectButton: document.querySelector('#connect-button'),
   disconnectButton: document.querySelector('#disconnect-button'),
   startRecordingButton: document.querySelector('#start-recording-button'),
@@ -148,28 +156,38 @@ const elements = {
   sendResult: document.querySelector('#send-result'),
 };
 
-const tabButtons = [...document.querySelectorAll('.tab')];
-tabButtons.forEach((tab, index) => {
-  tab.addEventListener('click', () => selectTab(tab.dataset.tab));
-  // WAI-ARIA tabs pattern: arrows move between tabs, Home/End jump to the ends.
-  tab.addEventListener('keydown', (event) => {
-    const last = tabButtons.length - 1;
-    const next =
-      event.key === 'ArrowRight'
-        ? (index + 1) % tabButtons.length
-        : event.key === 'ArrowLeft'
-          ? (index + last) % tabButtons.length
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null;
-    if (next === null) return;
-    event.preventDefault();
-    selectTab(tabButtons[next].dataset.tab);
-    tabButtons[next].focus();
+const PRIMARY_TABS = new Set(['live', 'inbox', 'send', 'procedures']);
+const PROCEDURE_SUBTABS = new Set(['intent', 'record', 'review', 'run']);
+const tabButtons = [...document.querySelectorAll('.primary-tabs .tab')];
+const procTabButtons = [...document.querySelectorAll('.proc-tab-list .proc-tab')];
+
+function wireTablist(buttons, onSelect) {
+  buttons.forEach((tab, index) => {
+    tab.addEventListener('click', () => onSelect(tab));
+    tab.addEventListener('keydown', (event) => {
+      const last = buttons.length - 1;
+      const next =
+        event.key === 'ArrowRight'
+          ? (index + 1) % buttons.length
+          : event.key === 'ArrowLeft'
+            ? (index + last) % buttons.length
+            : event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? last
+                : null;
+      if (next === null) return;
+      event.preventDefault();
+      onSelect(buttons[next]);
+      buttons[next].focus();
+    });
   });
-});
+}
+
+wireTablist(tabButtons, (tab) => selectTab(tab.dataset.tab));
+wireTablist(procTabButtons, (tab) => selectProcedureSubTab(tab.dataset.procTab));
+elements.liveGateOpenLive?.addEventListener('click', () => selectTab('live', { focusTab: true }));
+elements.liveGateOpenInbox?.addEventListener('click', () => selectTab('inbox', { focusTab: true }));
 
 // Intent tab wiring
 bindAction(elements.intentResolveButton, resolveIntent, {
@@ -199,7 +217,7 @@ bindAction(
         'error'
       );
     }
-    selectTab('run');
+    openProcedures('run');
     await invoke('bridge:execute-procedure', {
       procedureId,
       origin: state.current?.connected?.origin,
@@ -209,13 +227,13 @@ bindAction(
   { busyLabel: '実行中…', busyNotice: '手順を実行しています…' }
 );
 elements.intentRecordButton.addEventListener('click', () => {
-  selectTab('record');
+  openProcedures('record');
   showNotice('Pattern A: 新しい操作を記録してください。');
 });
 elements.intentRepairRecordButton.addEventListener('click', () => {
-  selectTab('record');
+  openProcedures('record');
   showNotice(
-    '修正操作を記録してください。記録停止後、Review で承認すると「修正を手順に反映」が押せます。'
+    '修正操作を記録してください。記録停止後、レビューで承認すると「修正を手順に反映」が押せます。'
   );
 });
 bindAction(
@@ -260,7 +278,7 @@ async function startProcedure(procedureId) {
     showNotice('入力値を指定して「入力して実行」を押してください。');
     return;
   }
-  selectTab('run');
+  openProcedures('run');
   await invoke('bridge:execute-procedure', {
     procedureId,
     origin: state.current?.connected?.origin,
@@ -360,11 +378,15 @@ async function withHostPermission(type) {
     );
     return null;
   }
+  if (isHostPermissionGate(lastGateNotice)) {
+    lastGateNotice = '';
+    updateLiveGateBanner('');
+  }
   return invoke(type);
 }
 bindAction(elements.stopRecordingButton, async () => {
   const result = await invoke('bridge:stop-recording');
-  if (result?.draft) selectTab('review');
+  if (result?.draft) openProcedures('review');
 });
 bindAction(elements.extractionModeButton, async () => {
   if (!(await ensureHostPermission())) {
@@ -385,7 +407,7 @@ bindAction(elements.conditionalModeButton, async () => {
 bindAction(elements.discardLastButton, () => invoke('bridge:discard-last-action'));
 bindAction(elements.finalizeReviewButton, async () => {
   const result = await invoke('bridge:finalize-review');
-  if (result?.state?.lastDraft?.review?.status === 'approved') selectTab('run');
+  if (result?.state?.lastDraft?.review?.status === 'approved') openProcedures('run');
 });
 bindAction(elements.rejectDraftButton, () => invoke('bridge:reject-draft'));
 bindAction(elements.copyDraftButton, copyApprovedDraft);
@@ -754,7 +776,8 @@ async function assessRepairTarget() {
     ? '現在ページのsnapshotが記録時と異なります。候補は参考情報として確認し、修正操作を記録してください。' +
       coverage
     : result.decision === 'match' && selected
-      ? '候補を特定しました。自動適用はせず、修正操作の記録と Review を行ってください。' + coverage
+      ? '候補を特定しました。自動適用はせず、修正操作の記録と手順 → レビュー を行ってください。' +
+        coverage
       : result.decision === 'match'
         ? '一致判定ですが候補 index がありません。自動操作は行いません。' + coverage
         : '一意な候補を特定できませんでした。自動操作は行いません。' + coverage;
@@ -840,14 +863,30 @@ function render(nextState) {
   const draft = state.current.lastDraft;
   const paused = Boolean(recording?.pausedReason);
 
-  elements.connectionStatus.textContent = paused ? '一時停止中' : connected ? '接続済み' : '未接続';
-  elements.connectionStatus.classList.toggle('is-connected', Boolean(connected) && !paused);
+  const gateText = String(lastError || state.current.notice || lastGateNotice || '');
+  const hostGate = isHostPermissionGate(gateText);
+  const mfaGate = isMfaOrHandoffGate(gateText);
+  elements.connectionStatus.textContent = paused
+    ? '一時停止中'
+    : !connected
+      ? '未接続'
+      : hostGate
+        ? '要サイト許可'
+        : mfaGate
+          ? '人手対応待ち'
+          : '操作可能';
+  elements.connectionStatus.classList.toggle(
+    'is-connected',
+    Boolean(connected) && !paused && !hostGate
+  );
+  elements.connectionStatus.classList.toggle('is-warn', hostGate || mfaGate || paused);
   elements.connectionTitle.textContent = connected
     ? connected.title || '名称のないタブ'
     : 'タブを接続してください';
   elements.connectionOrigin.textContent = connected
     ? connected.origin
     : 'http(s) の通常タブだけを接続できます。';
+  updateConnectionSummary(connected, gateText);
   elements.connectButton.textContent = paused
     ? 'このタブへ再接続'
     : connected
@@ -913,7 +952,7 @@ function renderHandoff(draft) {
   elements.procedureRegistration.hidden = !approved;
   elements.registerProcedureButton.disabled = !approved;
   // Disabled buttons swallow clicks silently — say why via tooltip.
-  const disabledReason = approved ? '' : 'Review タブで下書きを確定すると押せます';
+  const disabledReason = approved ? '' : '手順 → レビュー で下書きを確定すると押せます';
   elements.copyDraftButton.title = disabledReason;
   elements.preflightButton.title = disabledReason;
   elements.requestExecutionButton.title =
@@ -921,7 +960,7 @@ function renderHandoff(draft) {
   elements.registerProcedureButton.title = disabledReason;
   const registration = state.current?.procedureRegistration;
   elements.procedureRegistrationStatus.textContent = registration?.procedure_id
-    ? `登録済み: ${registration.procedure_id}（次回から Intent タブで呼び出せます）`
+    ? `登録済み: ${registration.procedure_id}（次回から手順 → 意図 で呼び出せます）`
     : '';
 
   renderInputFields(approvedActions);
@@ -929,9 +968,9 @@ function renderHandoff(draft) {
 
   if (!draft) {
     elements.handoffStatus.textContent =
-      'Review を確定すると、承認済み操作だけを含む handoff 下書きが準備されます。';
+      '手順 → レビュー を確定すると、承認済み操作だけを含む handoff 下書きが準備されます。';
     appendHandoffStep('1. 操作を記録', 'pending');
-    appendHandoffStep('2. Review で承認または除外', 'pending');
+    appendHandoffStep('2. 手順 → レビュー で承認または除外', 'pending');
     appendHandoffStep('3. Kyberion preflight', 'blocked');
     return;
   }
@@ -939,9 +978,9 @@ function renderHandoff(draft) {
     elements.handoffStatus.textContent =
       draft.review?.status === 'rejected'
         ? 'この下書きは拒否済みです。実行・preflight には進みません。'
-        : 'Review が未確定です。承認済み操作をまだ Kyberion へ渡しません。';
+        : '手順 → レビュー が未確定です。承認済み操作をまだ Kyberion へ渡しません。';
     appendHandoffStep(
-      '1. Review を確定',
+      '1. 手順 → レビュー を確定',
       draft.review?.status === 'rejected' ? 'rejected' : 'pending'
     );
     appendHandoffStep('2. Kyberion preflight', 'blocked');
@@ -950,7 +989,7 @@ function renderHandoff(draft) {
 
   const highRisk = approvedActions.filter((action) => action.risk === 'high').length;
   elements.handoffStatus.textContent = `${approvedActions.length} 件の操作を承認済み（高リスク ${highRisk} 件）。Native Bridge 経由で preflight → 承認 → lease → Chrome 実行へ進みます。`;
-  appendHandoffStep('1. Review 確定', 'completed');
+  appendHandoffStep('1. 手順 → レビュー 確定', 'completed');
   appendHandoffStep(
     `2. Kyberion preflight (${approvedActions.length} 操作)`,
     execution?.preflight ? 'completed' : 'ready'
@@ -976,7 +1015,7 @@ async function registerProcedure() {
   const response = await invoke('bridge:promote-procedure', { procedureId, intentPhrases });
   if (response?.registration?.procedure_id) {
     showNotice(
-      `個人用シナリオ「${response.registration.procedure_id}」を登録しました。Intent タブから呼び出せます。`,
+      `個人用シナリオ「${response.registration.procedure_id}」を登録しました。手順 → 意図 から呼び出せます。`,
       'success'
     );
   }
@@ -1132,7 +1171,9 @@ async function copyApprovedDraft() {
       '承認済み下書きをクリップボードへコピーしました。Kyberion Bridge の preflight 入力として渡せます。'
     );
   } catch {
-    showNotice('クリップボードへコピーできませんでした。Review の JSON 表示から確認してください。');
+    showNotice(
+      'クリップボードへコピーできませんでした。手順 → レビュー の JSON 表示から確認してください。'
+    );
   }
 }
 
@@ -1220,16 +1261,81 @@ function reviewMessage(status, hasPending, hasApproved) {
     : '操作をすべて除外する場合は、下書きを拒否してください。';
 }
 
-function selectTab(tabName) {
-  document.querySelectorAll('.tab').forEach((tab) => {
-    const selected = tab.dataset.tab === tabName;
+function setPanelActive(panel, active) {
+  panel.classList.toggle('is-active', active);
+  panel.hidden = !active;
+  if ('inert' in panel) panel.inert = !active;
+}
+
+function selectTab(tabName, options = {}) {
+  const name = PRIMARY_TABS.has(tabName) ? tabName : 'live';
+  tabButtons.forEach((tab) => {
+    const selected = tab.dataset.tab === name;
     tab.classList.toggle('is-active', selected);
     tab.setAttribute('aria-selected', selected ? 'true' : 'false');
     tab.tabIndex = selected ? 0 : -1;
   });
   document
-    .querySelectorAll('.panel')
-    .forEach((panel) => panel.classList.toggle('is-active', panel.dataset.panel === tabName));
+    .querySelectorAll('main > .panel')
+    .forEach((panel) => setPanelActive(panel, panel.dataset.panel === name));
+  if (options.persist !== false) {
+    try {
+      chrome.storage.session.set({ [PRIMARY_TAB_STORAGE_KEY]: name });
+    } catch (_) {
+      /* session storage may be unavailable in tests */
+    }
+  }
+  if (options.focusTab) {
+    const active = tabButtons.find((tab) => tab.dataset.tab === name);
+    active?.focus();
+  }
+}
+
+function selectProcedureSubTab(subTab, options = {}) {
+  const name = PROCEDURE_SUBTABS.has(subTab) ? subTab : 'intent';
+  procTabButtons.forEach((tab) => {
+    const selected = tab.dataset.procTab === name;
+    tab.classList.toggle('is-active', selected);
+    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  document
+    .querySelectorAll('.proc-panel')
+    .forEach((panel) => setPanelActive(panel, panel.dataset.procPanel === name));
+  if (options.focusTab) {
+    const active = procTabButtons.find((tab) => tab.dataset.procTab === name);
+    active?.focus();
+  }
+}
+
+/** Open the 手順 primary tab and a nested Intent/Record/Review/Run sub-tab. */
+function openProcedures(subTab = 'intent') {
+  selectTab('procedures');
+  selectProcedureSubTab(subTab, { focusTab: true });
+}
+
+function isHostPermissionGate(text) {
+  return /need_host_permission/i.test(text);
+}
+
+function isMfaOrHandoffGate(text) {
+  return /mfa_in_progress|handoff(?:_pending|\s+resume)?|passkey|パスキー|webauthn|セキュリティキー|security\s*key|二段階認証|ワンタイムパスワード|\bTOTP\b|authenticator app|認証アプリ|生体認証|\b(mfa|otp)\b|人手対応待ち/i.test(
+    text
+  );
+}
+
+function updateLiveGateBanner(message, kind = 'info') {
+  const text = String(message || '').trim();
+  const relevant = isHostPermissionGate(text) || isMfaOrHandoffGate(text);
+  if (relevant) lastGateNotice = text;
+  else if (!text || kind === 'success') lastGateNotice = '';
+  const shown = lastGateNotice;
+  if (elements.liveGateBannerText) elements.liveGateBannerText.textContent = shown;
+  elements.liveGateBanner?.classList.toggle('is-empty', !shown);
+  const hostGate = isHostPermissionGate(shown);
+  const mfaGate = isMfaOrHandoffGate(shown);
+  if (elements.liveGateOpenLive) elements.liveGateOpenLive.hidden = !hostGate;
+  if (elements.liveGateOpenInbox) elements.liveGateOpenInbox.hidden = !mfaGate;
 }
 
 function showNotice(message, kind = 'info') {
@@ -1237,6 +1343,30 @@ function showNotice(message, kind = 'info') {
   else lastError = null;
   elements.notice.textContent = message;
   elements.notice.className = `notice notice-${kind}${message ? '' : ' is-empty'}`;
+  // Never auto-switch tabs — banner + optional CTA keep the operator in control.
+  updateLiveGateBanner(message, kind);
+  updateConnectionSummary(state.current?.connected, String(message || lastGateNotice || ''));
+}
+
+function updateConnectionSummary(connected, noticeText = '') {
+  if (!elements.connectionSummary) return;
+  const text = String(noticeText || lastGateNotice || '');
+  if (!connected) {
+    elements.connectionSummary.textContent =
+      '未接続です。タブを接続すると、Kyberion からの操作を受けられます。';
+    return;
+  }
+  if (isHostPermissionGate(text)) {
+    elements.connectionSummary.textContent =
+      '要サイト許可: 「このタブを接続」でこの origin へのアクセスを一度許可してください。';
+    return;
+  }
+  if (isMfaOrHandoffGate(text)) {
+    elements.connectionSummary.textContent =
+      '人手対応待ち: OS のパスキー／MFA を完了し、受信タブの resume 案内を確認してください。';
+    return;
+  }
+  elements.connectionSummary.textContent = `${connected.origin} に接続中。受信の依頼や control 操作を受けられます。`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1298,6 +1428,8 @@ function connectMailboxPort() {
   });
 }
 
+let inboxPreferredOnce = false;
+
 function renderInbox(inbox, newIds = []) {
   if (!inbox) return;
   inboxState = inbox;
@@ -1306,6 +1438,11 @@ function renderInbox(inbox, newIds = []) {
   elements.inboxTabCount.textContent = count > 0 ? String(count) : '';
   if (count > 0) elements.inboxTabCount.setAttribute('aria-label', `要対応 ${count} 件`);
   else elements.inboxTabCount.removeAttribute('aria-label');
+  // Prefer 受信 on first paint when there is already something to decide.
+  if (!inboxPreferredOnce && count > 0) {
+    inboxPreferredOnce = true;
+    selectTab('inbox', { persist: true });
+  }
   elements.localInferAutoToggle.checked = inbox.localInferAuto === true;
   elements.inboxStatus.textContent = inbox.lastError
     ? `受信箱を確認できません: ${inbox.lastError}`
@@ -1434,8 +1571,98 @@ function inboxRequestCard(item) {
       );
     }
   });
+  if (view.controls.includes('capture_form')) {
+    li.append(credentialCaptureForm(item, view));
+  }
   li.append(controls);
   return li;
+}
+
+function credentialCaptureForm(item, view) {
+  const form = document.createElement('form');
+  form.className = 'credential-capture-form';
+  form.setAttribute('autocomplete', 'on');
+  const originHint = document.createElement('p');
+  originHint.className = 'credential-capture-origin';
+  originHint.textContent = `ログイン先: ${view.captureOrigin || item.payload?.origin || ''}`;
+  const userLabel = document.createElement('label');
+  userLabel.textContent = 'ユーザー名 / メール';
+  const userInput = document.createElement('input');
+  userInput.type = 'text';
+  userInput.name = 'username';
+  userInput.autocomplete = 'username';
+  userInput.required = true;
+  userInput.value = view.usernameHint || '';
+  userLabel.append(userInput);
+  const passLabel = document.createElement('label');
+  passLabel.textContent = 'パスワード';
+  const passInput = document.createElement('input');
+  passInput.type = 'password';
+  passInput.name = 'password';
+  passInput.autocomplete = 'current-password';
+  passInput.required = true;
+  passLabel.append(passInput);
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'decision-button';
+  submit.textContent = '密封して保存';
+  const status = document.createElement('small');
+  status.className = 'credential-capture-status';
+  status.setAttribute('aria-live', 'polite');
+  const next = document.createElement('div');
+  next.className = 'credential-capture-next is-empty';
+  form.append(originHint, userLabel, passLabel, submit, status, next);
+  queueMicrotask(() => userInput.focus());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const username = userInput.value.trim();
+    const password = passInput.value;
+    if (!username || !password) {
+      status.textContent = 'ユーザー名とパスワードを入力してください。';
+      return;
+    }
+    submit.disabled = true;
+    status.textContent = '密封ストアへ送信中…';
+    void invokeInbox('bridge:register-credential', {
+      requestId: item.request_id,
+      username,
+      password,
+    })
+      .then((response) => {
+        userInput.value = '';
+        passInput.value = '';
+        const handle = response?.credential?.handle_id || '';
+        const jobId = String(item.payload?.job_id || response?.credential?.job_id || '').trim();
+        status.textContent = handle ? `保存しました（${handle}）` : '保存しました。';
+        next.classList.remove('is-empty');
+        next.replaceChildren();
+        const lead = document.createElement('p');
+        lead.className = 'credential-capture-origin';
+        lead.textContent = jobId
+          ? '次: login ロールを起動して密封 fill を実行してください。'
+          : '次: delegate role spawn --as login のあと credential use で密封 fill。';
+        next.append(lead);
+        if (handle) {
+          const useCmd = jobId
+            ? `pnpm kyberion browser delegate role spawn ${jobId} --as login && pnpm kyberion browser delegate credential use ${jobId} --handle ${handle} --username-ref <ref> --password-ref <ref> --json`
+            : `pnpm kyberion browser delegate credential use <BOD-...> --handle ${handle} --username-ref <ref> --password-ref <ref> --json`;
+          const code = document.createElement('code');
+          code.className = 'inbox-command';
+          code.textContent = useCmd;
+          next.append(code);
+          next.append(
+            controlButton('次のコマンドをコピー', 'credential next', () => copyCommand(useCmd))
+          );
+        }
+        if (response?.inbox) renderInbox(response.inbox);
+      })
+      .catch((error) => {
+        submit.disabled = false;
+        status.textContent = error?.message || '保存に失敗しました。';
+        userInput.focus();
+      });
+  });
+  return form;
 }
 
 function approvalCard(approval) {
@@ -1635,7 +1862,7 @@ bindAction(
   elements.sendLoadPageButton,
   async () => {
     const origin = state.current?.connected?.origin;
-    if (!origin) throw new Error('先に Live タブから現在のページを接続してください。');
+    if (!origin) throw new Error('先に接続タブから現在のページを接続してください。');
     const source = await getRedactedAiPageSource();
     receiveSendDraft(
       {
@@ -1698,15 +1925,15 @@ function renderSendResult(result) {
       const detail = document.createElement('p');
       detail.textContent =
         result.resolution.outcome === 'matched'
-          ? '登録済みの手順が見つかりました。Intent タブから Pattern B で実行できます。'
+          ? '登録済みの手順が見つかりました。手順 → 意図 から Pattern B で実行できます。'
           : result.resolution.outcome === 'ambiguous'
-            ? '候補が複数あります。Intent タブで選んでください。'
-            : '一致する手順はありません。Intent タブから新しく記録できます。';
+            ? '候補が複数あります。手順 → 意図 で選んでください。'
+            : '一致する手順はありません。手順 → 意図 から新しく記録できます。';
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'secondary';
-      open.textContent = 'Intent タブで続ける';
-      open.addEventListener('click', () => selectTab('intent'));
+      open.textContent = '手順タブで続ける';
+      open.addEventListener('click', () => openProcedures('intent'));
       box.append(detail, open);
     }
     return;
@@ -1792,10 +2019,29 @@ setInterval(() => {
     // reconnect happens on disconnect
   }
 }, 20_000);
-chrome.runtime
-  .sendMessage({ type: 'bridge:get-inbox' })
-  .then((response) => response?.ok && renderInbox(response.inbox))
+
+async function restorePrimaryTab() {
+  try {
+    const stored = await chrome.storage.session.get(PRIMARY_TAB_STORAGE_KEY);
+    const name = stored?.[PRIMARY_TAB_STORAGE_KEY];
+    if (PRIMARY_TABS.has(name)) {
+      selectTab(name, { persist: false });
+      return;
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  selectTab('live', { persist: false });
+}
+
+void restorePrimaryTab()
+  .then(() =>
+    chrome.runtime.sendMessage({ type: 'bridge:get-inbox' }).then((response) => {
+      if (response?.ok) renderInbox(response.inbox);
+    })
+  )
   .catch(() => undefined);
+
 chrome.runtime
   .sendMessage({ type: 'bridge:get-send-draft' })
   .then((response) => {
