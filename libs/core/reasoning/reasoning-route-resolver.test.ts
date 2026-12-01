@@ -203,6 +203,29 @@ describe('reasoning-route-resolver', () => {
     expect(route.capabilities).toEqual(expect.arrayContaining(['tools', 'vision']));
   });
 
+  it('resolves an explicitly requested Anthropic runtime outside the default role candidates', () => {
+    const env = { ANTHROPIC_API_KEY: 'test-anthropic-key' };
+    expect(
+      resolveReasoningRoute({ role: 'default', requestedMode: 'anthropic', env })
+    ).toMatchObject({ profileRef: 'anthropic-default', mode: 'anthropic' });
+    expect(() =>
+      resolveReasoningRoute({
+        role: 'default',
+        requestedMode: 'anthropic',
+        requestedProfile: 'default-codex',
+        env,
+      })
+    ).toThrow(/no eligible profile uses runtime 'anthropic'/);
+    expect(() =>
+      resolveReasoningRoute({
+        role: 'default',
+        requestedMode: 'anthropic',
+        userConfig: { roles: { default: { candidates: ['default-codex'] } } },
+        env,
+      })
+    ).toThrow(/no eligible profile uses runtime 'anthropic'/);
+  });
+
   it('pins Claude default profiles and honors Anthropic model overrides', () => {
     const route = resolveReasoningRoute({
       role: 'default',
