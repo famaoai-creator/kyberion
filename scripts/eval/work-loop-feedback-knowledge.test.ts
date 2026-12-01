@@ -126,7 +126,9 @@ it('promotes a scoped lesson before delivery, attributes exact use, and deduplic
         deciderIdentitySource: 'server_resolved',
         deciderPrincipal: {
           actor: { kind: 'human', id: 'user:' + memberId },
+          source: 'oidc',
           provider: 'browser-session',
+          principalId: 'user:' + memberId,
         },
         presentedDigest: computeApprovalPresentedDigest(pending),
       });
@@ -191,7 +193,9 @@ it('promotes a scoped lesson before delivery, attributes exact use, and deduplic
       });
       withExecutionContext('mission_controller', () =>
         safeRmSync(
-          pathResolver.rootResolve(approvalStoreRoots().tenantApprovals, 'confidential', tenant),
+          pathResolver.rootResolve(
+            `${approvalStoreRoots().tenantApprovals}/confidential/${tenant}`
+          ),
           {
             recursive: true,
             force: true,
