@@ -32,6 +32,11 @@ const delegation = vi.hoisted(() => ({
   createObserveDrivePolicy: vi.fn(() => vi.fn()),
   createLoginAwareDrivePolicy: vi.fn(() => vi.fn()),
   runBrowserOperatorDrive: vi.fn(),
+  BROWSER_OPERATOR_MFA_RESUME_CHECK: 'passkey or MFA completed',
+  buildBrowserOperatorHandoffResumeCommand: vi.fn(
+    (jobId: string, observation = 'passkey or MFA completed') =>
+      `pnpm kyberion browser delegate handoff resume ${jobId} --observation "${observation}"`
+  ),
 }));
 vi.mock('@agent/shared-vision/browser-operator-delegation', () => delegation);
 vi.mock('@agent/shared-vision/browser-site-credentials', () => ({
