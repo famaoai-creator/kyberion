@@ -6,20 +6,10 @@
       "libs/actuators/system-actuator/src/system-action-helpers.ts",
       "libs/actuators/terminal-actuator/src/terminal-actuator-helpers.ts"
     ],
-    "GateResult": [
-      "libs/core/mission/requirements-draft-store.ts",
-      "libs/core/mission/sdlc-artifact-store.ts",
-      "libs/core/organization/marketing-workload.ts"
-    ],
     "MissionSummary": [
       "libs/core/mission/mission-read-model.ts",
       "presence/displays/concierge/src/app/api/ops/intelligence/intelligence-observation-data.ts",
       "presence/displays/concierge/src/components/ops/MissionIntelligenceTypes.ts"
-    ],
-    "PadTier": [
-      "scripts/lib/local-artifact-pad.ts",
-      "scripts/personal-pads/registry.ts",
-      "scripts/personal-pads/storage.ts"
     ],
     "PipelineStep": [
       "libs/actuators/network-actuator/src/network-pipeline-helpers.ts",
@@ -610,12 +600,10 @@
       "json_state_write_budget": 1
     },
     "libs/core/mission/requirements-draft-store.ts": {
-      "json_state_write_budget": 1,
-      "exported_type_name_duplication_budget": 1
+      "json_state_write_budget": 1
     },
     "libs/core/mission/sdlc-artifact-store.ts": {
-      "json_state_write_budget": 2,
-      "exported_type_name_duplication_budget": 1
+      "json_state_write_budget": 2
     },
     "libs/core/organization/company-bootstrap.ts": {
       "json_state_write_budget": 1
@@ -635,9 +623,6 @@
     },
     "libs/core/organization/deal-store.ts": {
       "json_state_write_budget": 2
-    },
-    "libs/core/organization/marketing-workload.ts": {
-      "exported_type_name_duplication_budget": 1
     },
     "libs/core/organization/member-invite.ts": {
       "json_state_write_budget": 1
@@ -1468,9 +1453,6 @@
     "scripts/kyberion.ts": {
       "bespoke_cli_parser_budget": 1
     },
-    "scripts/lib/local-artifact-pad.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
     "scripts/lib/operator-ask-scope.ts": {
       "bespoke_cli_parser_budget": 1
     },
@@ -1581,15 +1563,11 @@
     "scripts/personal-pads/migrate.ts": {
       "bespoke_cli_parser_budget": 1
     },
-    "scripts/personal-pads/registry.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
     "scripts/personal-pads/server.ts": {
       "env_direct_read_budget": 1
     },
     "scripts/personal-pads/storage.ts": {
-      "json_state_write_budget": 4,
-      "exported_type_name_duplication_budget": 1
+      "json_state_write_budget": 4
     },
     "scripts/personal-workbench/actions.ts": {
       "json_state_write_budget": 2

@@ -323,6 +323,12 @@ export interface MissionState {
 
 export type MissionRelationships = NonNullable<MissionState['relationships']>;
 
+/** Shared gate-outcome shape — artifact stores used to redeclare it locally. */
+export interface GateResult {
+  passed: boolean;
+  reasons: string[];
+}
+
 export const BOOLEAN_FLAGS = new Set([
   '--discover',
   '--generate',
