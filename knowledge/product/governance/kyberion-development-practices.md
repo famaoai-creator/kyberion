@@ -447,6 +447,17 @@ reach.
 - Anything invoking node dist/scripts/... tests the LAST build. Rebuild
   before trusting behavior. The source loader also resolves existing workspace
   dist exports, so a stale library must be rebuilt before a source CLI is tested.
+- **A fresh `git worktree` starts empty.** `node_modules/` and every `dist/`
+  are missing, so `pnpm exec vitest` / `pnpm typecheck` fail before reaching
+  your change. Run `pnpm install` first (symlinking the main checkout's
+  `node_modules` is enough for Vitest but not for package builds). Anything
+  that type-checks against `@agent/*` then needs those packages built in
+  dependency order — `pnpm --dir libs/kernel build`, `pnpm --dir libs/core
+build`, then whichever `libs/shared-*` packages the target imports —
+  because subpath imports resolve through package `exports` to `dist/` and a
+  missing dist reports `TS2307` as if your code were wrong. Per-package
+  `build` commands delegate to `pnpm build:repo` and share one lock, so run
+  them one at a time.
 - **Never mix ts-loader source imports with `@agent/core` dist imports in
   one process** — dual module registries mean two copies of every
   singleton (registered backends silently fall back to stub, opaque store
