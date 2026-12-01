@@ -14,6 +14,8 @@ import { createHash } from 'node:crypto';
 import { getFoundationIo } from './io.js';
 
 export function sha256Hex(data: string | Uint8Array): string {
+  // codeql[js/insufficient-password-hash]: generic integrity digest, not a
+  // password verifier — credential encryption uses pbkdf2/KDF call sites.
   return createHash('sha256').update(data).digest('hex');
 }
 
@@ -24,6 +26,8 @@ export function sha256Base64Url(data: string | Uint8Array): string {
 
 /** base64 sha256 — used for CSP `sha256-<digest>` source expressions. */
 export function sha256Base64(data: string | Uint8Array): string {
+  // codeql[js/insufficient-password-hash]: CSP nonces and session-token
+  // fingerprints — not password verification; see sha256Hex note.
   return createHash('sha256').update(data).digest('base64');
 }
 

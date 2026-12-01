@@ -90,6 +90,9 @@ function digest(payload: string, options: ChainHashOptions): string {
     if (!options.key) throw new Error('missing_audit_chain_key');
     return createHmac('sha256', options.key).update(payload).digest('hex');
   }
+  // codeql[js/insufficient-password-hash]: audit-chain integrity digest —
+  // passphrase-bearing payloads use hmac-sha256 above; sha256 here is a
+  // tamper-evidence checksum, not a credential verifier.
   return sha256Hex(payload);
 }
 
