@@ -38,11 +38,13 @@ import {
   BROWSER_OPERATOR_DELEGATION_ROOT,
   BROWSER_OPERATOR_SPECIALIST_ID,
   type BrowserOperatorBrief,
+  type BrowserOperatorHealthEvent,
   type BrowserOperatorJob,
   type BrowserOperatorJobStatus,
   type BrowserOperatorQuestion,
   type BrowserOperatorReport,
   type BrowserOperatorRoleId,
+  type BrowserOperatorRoleLease,
 } from './browser-operator-delegation-types.js';
 
 export * from './browser-operator-delegation-types.js';
