@@ -4,7 +4,7 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { randomUUID } from 'node:crypto';
 import { safeWriteFile, safeRmSync } from '@agent/core/secure-io';
 import type { DotCharter, LoadedDotCharter } from '@agent/core/dot/dot-charter';
-import { parseContinuousOperationsConfig } from '@agent/core/organization/continuous-operations-policy';
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN, parseContinuousOperationsConfig } from '@agent/core/organization/continuous-operations-policy';
 import { inspectContinuousCadence } from '../continuous/continuous_operations_cadence.js';
 import {
   ContinuousOperationLane,
@@ -145,6 +145,30 @@ describe('continuous resident cadence', () => {
     resolve();
     await vi.waitFor(() => expect(observation.inFlight).toBe(false));
   });
+  it('shows the scope-local hold before the first resident tick without opening a circuit', () => {
+    const reviewed = config();
+    const legacy = parseContinuousOperationsConfig({
+      ...reviewed,
+      rules: [{
+        ...reviewed.rules[0],
+        pipeline_ref: 'pipelines/continuous-managed-work.json',
+        work_plan: {
+          kind: 'project',
+          project: { name: 'Legacy', summary: 'Legacy operations' },
+          missions: [{ key: 'repair', title: 'Repair', goal: 'Restore', success_condition: 'Healthy' }],
+        },
+      }],
+    }, READ_LEGACY_CONTINUOUS_WORK_PLAN);
+    const readState = vi.fn(() => undefined);
+    expect(inspectContinuousCadence(legacy, charter, { readState })).toMatchObject({
+      status: 'awaiting_first_tick',
+      held_rules: [{ rule_id: 'errors', reason: expect.stringContaining('bounded plan') }],
+    });
+    expect(inspectContinuousCadence(legacy, { ...charter, scope: { ...charter.scope, tenant_slug: 'other' } }, {
+      readState,
+    })).not.toHaveProperty('held_rules');
+  });
+
   it('projects the same due boundary and distinguishes an attempt from a completed tick', () => {
     const readState = vi.fn(() => ({
       version: 1,

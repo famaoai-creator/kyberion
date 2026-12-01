@@ -6,7 +6,8 @@
   "properties": {
     "version": { "type": "integer", "minimum": 0 },
     "scope": { "$ref": "#/definitions/scope" },
-    "locations": { "type": "array", "items": { "$ref": "#/definitions/location" } }
+    "locations": { "type": "array", "items": { "$ref": "#/definitions/location" } },
+    "assets": { "type": "array", "items": { "$ref": "#/definitions/asset" } }
   },
   "definitions": {
     "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
@@ -18,6 +19,113 @@
         "tenant_slug": { "$ref": "#/definitions/id" },
         "organization_id": { "$ref": "#/definitions/id" },
         "project_id": { "$ref": "#/definitions/id" }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "kind", "name", "resource_refs"],
+      "properties": {
+        "asset_id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["repository", "service", "dataset", "knowledge_collection"] },
+        "name": { "type": "string", "minLength": 1 },
+        "parent_asset_id": { "$ref": "#/definitions/id" },
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "project_id",
+              "deliverable_id",
+              "delivery_receipt_id",
+              "acceptance_receipt_id",
+              "artifact_digest",
+              "artifact_refs",
+              "delivered_at"
+            ],
+            "properties": {
+              "project_id": { "$ref": "#/definitions/id" },
+              "deliverable_id": { "$ref": "#/definitions/id" },
+              "delivery_receipt_id": { "$ref": "#/definitions/id" },
+              "acceptance_receipt_id": { "$ref": "#/definitions/id" },
+              "artifact_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "artifact_refs": {
+                "type": "array",
+                "uniqueItems": true,
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "artifact_versions": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["artifact_ref", "record_sha256"],
+                  "properties": {
+                    "artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
+                    "record_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                    "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                  }
+                }
+              },
+              "dataset_artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
+              "additional_dataset_artifact_refs": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" }
+              },
+              "repository_proofs": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["repository_id", "artifact_ref", "repository_path", "branch", "commit", "blob"],
+                  "properties": {
+                    "repository_id": { "$ref": "#/definitions/id" },
+                    "artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
+                    "repository_path": { "type": "string", "minLength": 1 },
+                    "branch": { "type": "string", "minLength": 1 },
+                    "commit": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+                    "remote_url": { "type": "string", "pattern": "^https://" },
+                  "blob": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" }
+                  }
+                }
+              },
+              "delivered_at": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "resource_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "ref"],
+            "if": { "properties": { "kind": { "const": "repository" } } },
+            "else": { "not": { "required": ["repository"] } },
+            "properties": {
+              "kind": { "enum": ["repository", "service_binding", "vault"] },
+              "ref": { "type": "string", "minLength": 1 },
+              "repository": {
+                "type": "object",
+                "required": ["kind"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "type": "string", "minLength": 1 },
+                  "root_path": { "type": "string", "minLength": 1 },
+                  "default_branch": { "type": "string", "minLength": 1 },
+                  "remote_url": { "type": "string", "pattern": "^https://" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "location": {

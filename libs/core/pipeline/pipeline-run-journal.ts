@@ -317,6 +317,14 @@ const pipelineStartedFieldsSchema = z.object({
           purpose: z.string(),
           external_egress: z.enum(['allow', 'deny']).optional(),
           allowed_reasoning_backends: z.array(z.string()).optional(),
+          execution: z
+            .object({
+              mode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
+              networkAccess: z.boolean(),
+              writableRoots: z.array(z.string()).optional(),
+              networkAllowlist: z.array(z.string()).optional(),
+            })
+            .optional(),
         })
         .optional(),
       policy_env: z.record(z.string(), z.string()),

@@ -107,6 +107,10 @@ authorization`, case-insensitive) are stored as `{{key}}` placeholders at
   the human approves. Pass `--allow-unattended` so the request covers workers
   (`UNATTENDED RUNS ENABLED` on the request), or take the `--delegated-trust`
   route when a charter already delegates `pipeline_trust_grant`.
+- **Every launch is observed under the sandbox model** — each invocation
+  records an `in-process` `cooperative` substrate (`sandbox:substrate` in the
+  audit chain): the enforcement is the active scope and tenant-partitioned
+  scratch, not host isolation. Admission behavior is unchanged by the record.
 
 ## Discover without execution
 

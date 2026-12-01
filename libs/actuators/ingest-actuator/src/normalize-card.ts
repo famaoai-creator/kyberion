@@ -19,6 +19,7 @@ import {
   resolveTenant,
   type TenantRegistryPathOptions,
 } from '@agent/core/organization/tenant-registry';
+import { writeLinkedCardFrontmatter } from '@agent/core/knowledge';
 import { compileSchema, defineCatalog, nowIso } from '@agent/core/foundation';
 import type { IngestIr } from './parse-document.js';
 
@@ -168,6 +169,9 @@ function yamlValue(value: unknown): string {
 }
 
 function serializeFrontmatter(frontmatter: Record<string, unknown>): string {
+  if (Object.hasOwn(frontmatter, 'about') || Object.hasOwn(frontmatter, 'relations')) {
+    return writeLinkedCardFrontmatter(frontmatter);
+  }
   const lines = Object.entries(frontmatter)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}: ${yamlValue(value)}`);

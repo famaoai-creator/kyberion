@@ -1,3 +1,4 @@
+import { blankProjectPlan, managementProjectPlan } from '../../management/management-client';
 import { inboxHrefForApproval } from '../../../lib/inbox-links';
 
 export type CompanyStage =
@@ -9,6 +10,7 @@ export type CompanySetup = {
   verticals: string[];
   stage: CompanyStage;
   firstWork: string;
+  firstWorkRequiresProject?: boolean;
   blockers: string[];
   probePassed: boolean;
   probeSummary: string[];
@@ -36,7 +38,7 @@ export type CompanySetupState = {
   tenants: { slug: string; name: string }[];
   setup: CompanySetup | null;
   review: (CompanyReview & { action: 'register_company' | 'apply_first_work' }) | null;
-  draft: { vertical: string; firstWork: string };
+  draft: { vertical: string; firstWork: string; projectPlan?: typeof blankProjectPlan };
   busy: boolean;
   notice: CompanyNotice | null;
   needsRefresh: boolean;
@@ -50,6 +52,8 @@ export function parseCompanySetup(value: unknown, tenantSlug: string): CompanySe
   const setup = value.setup;
   if (
     setup.tenantSlug !== tenantSlug ||
+    (setup.firstWorkRequiresProject !== undefined &&
+      typeof setup.firstWorkRequiresProject !== 'boolean') ||
     !text(setup.companyName) ||
     !text(setup.organizationId) ||
     !strings(setup.verticals) ||
@@ -119,7 +123,11 @@ export function companyActionAllowed(state: CompanySetupState, action: CompanyAc
     case 'apply_activation':
       return stage === 'awaiting_approval' && activationApproval?.status === 'approved';
     case 'preview_first_work':
-      return stage === 'active';
+      return (
+        stage === 'active' &&
+        (!state.setup.firstWorkRequiresProject ||
+          Boolean(managementProjectPlan(state.draft.projectPlan ?? blankProjectPlan)))
+      );
     case 'apply_first_work':
       return stage === 'active' && state.review?.action === action;
   }

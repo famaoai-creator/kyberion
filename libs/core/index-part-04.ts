@@ -382,3 +382,4 @@ export * from './organization/organization-profile.js';
 export * from './organization/organization-operating-model.js';
 
 export * from './workforce/artifact-store.js';
+export { discardScratchWorkspace } from './workforce/scratch-promotion.js';

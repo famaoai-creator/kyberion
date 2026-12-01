@@ -29,6 +29,13 @@ const commands: SurfaceManagementCommand[] = [
   },
   {
     operation: 'project.create',
+    plan: {
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 100 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    },
     requestId: 'fixture-0003',
     organizationId: 'org-fixture',
     name: 'Fixture project',

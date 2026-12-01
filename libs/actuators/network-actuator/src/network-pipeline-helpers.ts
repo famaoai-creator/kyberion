@@ -289,6 +289,7 @@ async function opCapture(op: string, rawParams: unknown, ctx: NetworkPipelineCon
         {
           operationId: readOnly ? 'network:fetch_read' : 'network:fetch',
           effect: { params: request },
+          networkDestination: request.url,
           requiresApproval: !readOnly,
           delegable: !readOnly,
         },
@@ -334,6 +335,7 @@ async function opCapture(op: string, rawParams: unknown, ctx: NetworkPipelineCon
             {
               operationId: 'network:exposure_check',
               effect: { params: { url: endpoint, method, timeout } },
+              networkDestination: endpoint,
               requiresApproval: false,
               delegable: isDelegableExternalOperation('network:exposure_check'),
             },

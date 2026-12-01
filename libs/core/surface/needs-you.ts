@@ -265,13 +265,19 @@ function fromOutcome(item: NeedsYouOutcomeInput, now: number): NeedsYouItem {
     // accepted, with a human receipt); nothing else resolves it.
     actions: decision
       ? ['mark_handled', 'open', 'later']
-      : [
-          'approve',
-          'request_changes',
-          'reject',
-          ...(item.artifact_paths.length ? ['open' as const] : []),
-          'later',
-        ],
+      : item.project_deliverable?.can_review === false
+        ? ['later']
+        : [
+            ...(!item.project_deliverable ||
+            (item.project_deliverable.criteria.length > 0 &&
+              item.project_deliverable.criteria.every((entry) => entry.evidence_refs.length > 0))
+              ? ['approve' as const]
+              : []),
+            'request_changes',
+            'reject',
+            ...(!item.project_deliverable && item.artifact_paths.length ? ['open' as const] : []),
+            'later',
+          ],
     group_size: 1,
     outcome: item,
   };

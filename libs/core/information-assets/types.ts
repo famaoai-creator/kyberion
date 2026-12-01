@@ -1,3 +1,4 @@
+import type { DeliverableArtifactVersion } from '../project/project-deliverable-artifact.js';
 /** Pure contracts shared by information asset catalogs, collectors and intake recipes. */
 import type { StorageDataTier } from '../storage-layout.js';
 export type InformationJson =
@@ -31,10 +32,54 @@ export interface InformationAssetLocation {
   version: number;
   updated_at: string;
 }
+export interface RepositoryAssetProof {
+  repository_id: string;
+  artifact_ref: string;
+  repository_path: string;
+  branch: string;
+  commit: string;
+  blob: string;
+  remote_url?: string;
+}
+
+export interface ManagedAssetDelivery {
+  project_id: string;
+  deliverable_id: string;
+  delivery_receipt_id: string;
+  acceptance_receipt_id: string;
+  artifact_digest: string;
+  artifact_refs: string[];
+  artifact_versions?: DeliverableArtifactVersion[];
+  delivered_at: string;
+  dataset_artifact_ref?: string;
+  additional_dataset_artifact_refs?: string[];
+  repository_proofs?: RepositoryAssetProof[];
+}
+
+/** Durable resource in the catalog's organization custody. */
+export interface ManagedInformationAsset {
+  asset_id: string;
+  kind: 'repository' | 'service' | 'dataset' | 'knowledge_collection';
+  name: string;
+  parent_asset_id?: string;
+  deliveries?: ManagedAssetDelivery[];
+  /** Derived in catalog reads from visible, versioned handovers. */
+  current_delivery?: ManagedAssetDelivery;
+  resource_refs: Array<
+    | {
+        kind: 'repository';
+        ref: string;
+        repository?: { kind: string; root_path?: string; default_branch?: string; remote_url?: string };
+      }
+    | { kind: 'service_binding' | 'vault'; ref: string }
+  >;
+}
+
 export interface InformationAssetCatalog {
   version: number;
   scope: InformationAssetScope;
   locations: InformationAssetLocation[];
+  assets?: ManagedInformationAsset[];
 }
 export interface InformationAssetObservation {
   event_id: string;

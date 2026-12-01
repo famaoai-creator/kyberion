@@ -192,7 +192,8 @@ export type MemoryCandidateOriginKind =
   /** Review-only procedure distilled from a service recording (Concierge). */
   | 'service_procedure'
   /** Reuse proposal from a promoted project mission seed (Concierge). */
-  | 'mission_seed';
+  | 'mission_seed'
+  | 'ontology_revision';
 export interface MemoryCandidateOrigin {
   record_kind: MemoryCandidateOriginKind;
   /** The facade's own id (learning_id / proposal_id). */

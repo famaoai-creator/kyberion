@@ -451,7 +451,7 @@ export const ORCHESTRATOR_SESSION_LEASE_TTL_MS = 24 * 60 * 60 * 1000;
  * The deterministic work-item id backing `missionId`'s ownership claim; the
  * item itself is the mission's Issue (D1) — see mission-ownership-item.ts.
  */
-export { deriveMissionOwnershipItemId };
+export { deriveMissionOwnershipItemId, ensureMissionOwnershipWorkItem };
 
 export interface CreateOrchestratorSessionParams {
   surface: string;

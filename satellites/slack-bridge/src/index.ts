@@ -26,6 +26,7 @@ import {
   type ChannelTypingHandle,
   type RunChannelTurnOptions,
 } from '@agent/core/surface/channel-adapter';
+import { channelCapabilityRow } from '@agent/core/surface/channel-capabilities';
 import type { SurfaceConversationResult } from '@agent/core/surface/channel-surface-types';
 import { recordSlackKnowledgeReaction } from '@agent/core/knowledge/knowledge-feedback-loop';
 import {
@@ -931,6 +932,7 @@ async function start(_args: string[] = []) {
           const channelAdapter: ChannelAdapter = {
             channel: 'slack',
             actorId: message.user,
+            capabilities: channelCapabilityRow('slack')?.capabilities,
             threadContext: () =>
               collectSlackThreadContext(client, message.channel, threadTs, message.ts),
             typing: () => createSlackTypingHandle(client, message.channel, message.ts),

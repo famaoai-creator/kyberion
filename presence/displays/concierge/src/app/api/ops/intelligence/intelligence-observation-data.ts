@@ -363,14 +363,20 @@ export function filterServiceBindingsToTenant(
     tenant_slug?: string;
     project_id?: string;
   }>,
-  projects: Array<{ service_bindings?: string[] }>,
+  projects: Array<{ project_id: string; tenant_slug?: string; service_bindings?: string[] }>,
   tenantSlugs: TenantScope
 ) {
-  if (tenantSlugs === 'all') return bindings;
-  const projectBindingIds = new Set(projects.flatMap((project) => project.service_bindings || []));
+  const byId = new Map(projects.map((project) => [project.project_id, project]));
   return bindings.filter((binding) => {
-    if (binding.scope === 'project') return projectBindingIds.has(binding.binding_id);
-    return Boolean(binding.tenant_slug && tenantSlugs.includes(binding.tenant_slug));
+    if (binding.scope === 'project' || binding.project_id) {
+      const project = binding.project_id ? byId.get(binding.project_id) : undefined;
+      return Boolean(
+        binding.tenant_slug && project?.tenant_slug === binding.tenant_slug &&
+          project.service_bindings?.includes(binding.binding_id)
+      );
+    }
+    return tenantSlugs === 'all' ||
+      Boolean(binding.tenant_slug && tenantSlugs.includes(binding.tenant_slug));
   });
 }
 

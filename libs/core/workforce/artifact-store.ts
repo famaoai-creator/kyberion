@@ -1,4 +1,7 @@
 import type { StorageDataTier } from '../storage-layout.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
+import { withPromotedScratchFile } from './scratch-promotion.js';
+export { withScratchWorkspace } from './scratch-promotion.js';
 import {
   resolveGovernedArtifactPath,
   ensureRegularGovernedArtifactFile,
@@ -634,12 +637,41 @@ export function writeScopedArtifact(
   withFileAccess: (write: () => WriteScopedArtifactResult) => WriteScopedArtifactResult = (write) =>
     write()
 ): WriteScopedArtifactResult {
+  if (executionAuthorityContext.getStore()?.scratchWorkspaceId) {
+    throw new Error('[SCRATCH_PROMOTION_REQUIRED] Use the scratch artifact promotion boundary');
+  }
   return withScopedArtifactWriteLock(() =>
     withFileAccess(() => {
       const { role, ...writeInput } = input;
       const write = () => writeScopedArtifactInternal(writeInput);
       return role ? withRole(role, write) : write();
     })
+  );
+}
+
+/** Move one verified scratch file into its owner's scoped artifact store. */
+export function promoteScratchArtifact(
+  workspaceId: string,
+  source: string,
+  output: Pick<WriteScopedArtifactInput, 'name' | 'artifact_class' | 'publish'>
+): WriteScopedArtifactResult {
+  const { name, artifact_class, publish } = structuredClone(output);
+  return withPromotedScratchFile(workspaceId, source, (content, identity) =>
+    withScopedArtifactWriteLock(() =>
+      writeScopedArtifactInternal({
+        name,
+        artifact_class,
+        publish,
+        content,
+        format: 'buffer',
+        tier: identity.tier,
+        scope: identity.mission_id
+          ? { mission: identity.mission_id, task: identity.task_id, tenant: identity.tenant_slug }
+          : { session: identity.session_id },
+        create_only: true,
+        reuse_identical: true,
+      })
+    )
   );
 }
 

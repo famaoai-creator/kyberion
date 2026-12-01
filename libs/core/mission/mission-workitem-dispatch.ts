@@ -144,6 +144,13 @@ async function dispatchMissionWorkItemsRound(
     throw new Error(`Mission path not found for ${missionId}`);
   }
 
+  if (state.tier === 'confidential' || state.requires_factory_project_delivery) {
+    const { assertFactoryMissionHasDispatchReservation } = await import(
+      './mission-project-delivery-dispatch.js'
+    );
+    assertFactoryMissionHasDispatchReservation(state, missionPath);
+  }
+
   // A human decision resumes only the matching blocked task. The runtime
   // consumes the approval when the exact tool request is actually relayed.
   const approvalPort = getAgentPromptApprovalPort();
@@ -231,6 +238,7 @@ async function dispatchMissionWorkItemsRound(
   });
 
   for (const item of selectedWorkItems) {
+    options.signal?.throwIfAborted();
     const teamRole = getTeamRole(item);
     const independentReviewRequired = isIndependentReviewRequired(item);
     const executionSurfaceDecision = resolveWorkItemExecutionSurface(
@@ -464,6 +472,7 @@ async function dispatchMissionWorkItemsRound(
     // membership without conferring extra authorities. Best-effort — a grant
     // failure never blocks the dispatch itself. Revoked at
     // reflectTicketOutcome (done/blocked); lazy expiry covers the rest.
+    options.signal?.throwIfAborted();
     const grantTaskId = getWorkItemTaskId(item);
     const grantTenant = item.context?.tenant_slug || state.tenant_slug || state.tenant_id;
     const granteeNhiId = assigneePeerId
@@ -500,6 +509,7 @@ async function dispatchMissionWorkItemsRound(
         taskModelHint,
         mode,
         executionSurface: options.executionSurface,
+        signal: options.signal,
         securityScope: dispatchContext.securityScope,
         adapters,
       });
@@ -603,6 +613,7 @@ async function dispatchMissionWorkItemsRound(
         implementationScope: dispatchContext.securityScope,
         taskModelHint,
         reviewExecutionSurface: options.reviewExecutionSurface,
+        signal: options.signal,
         adapters,
       });
       reviewGatePassed = workItemReviewPasses(

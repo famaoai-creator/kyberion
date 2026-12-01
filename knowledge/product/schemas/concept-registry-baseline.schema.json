@@ -19,6 +19,14 @@
         "type": "string",
         "pattern": "^knowledge/product/architecture/.+\\.md$"
       }
+    },
+    "qualified_headings_without_registration": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)+$"
+      }
     }
   }
 }

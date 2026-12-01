@@ -1203,7 +1203,12 @@ describe('actuator playground session recording → ADF emit', () => {
         '--params',
         '{"path":"package.json"}',
       ],
-      { json: true, executeActuator, scratchDir }
+      {
+        json: true,
+        executeActuator,
+        resolveExecutable: () => '/tmp/fake-file.js',
+        scratchDir,
+      }
     );
     // The reset cleared the corrupt file; the live run then recorded its step.
     expect(readPlaygroundSession('broken-reset', scratchDir).steps).toHaveLength(1);
@@ -1232,7 +1237,12 @@ describe('actuator playground session recording → ADF emit', () => {
         '--params',
         '{"path":"missing.txt"}',
       ],
-      { json: true, executeActuator, scratchDir }
+      {
+        json: true,
+        executeActuator,
+        resolveExecutable: () => '/tmp/fake-file.js',
+        scratchDir,
+      }
     );
     expect(result?.ok).toBe(false);
     // Before: the flag vanished with no trace — no session file, no note.
@@ -1253,7 +1263,13 @@ describe('actuator playground session recording → ADF emit', () => {
         '--record',
         'check-rec',
       ],
-      { json: true, check: true, executeActuator, scratchDir }
+      {
+        json: true,
+        check: true,
+        executeActuator,
+        resolveExecutable: () => '/tmp/fake-file.js',
+        scratchDir,
+      }
     );
     expect(String(checked?.record_skipped)).toContain('not recorded');
     const dryRan = await runPlayground(
@@ -1267,7 +1283,13 @@ describe('actuator playground session recording → ADF emit', () => {
         '--record',
         'dry-rec',
       ],
-      { json: true, dryRun: true, executeActuator, scratchDir }
+      {
+        json: true,
+        dryRun: true,
+        executeActuator,
+        resolveExecutable: () => '/tmp/fake-file.js',
+        scratchDir,
+      }
     );
     expect(String(dryRan?.record_skipped)).toContain('not recorded');
     // Nothing landed in the session files.

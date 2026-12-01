@@ -3,7 +3,10 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { DotCharter } from '@agent/core/dot/dot-charter';
 import { dotStatePath } from '@agent/core/dot/dot-state-paths';
-import type { ContinuousOperationsConfig } from '@agent/core/organization/continuous-operations-policy';
+import {
+  listContinuousHeldRules,
+  type ContinuousOperationsConfig,
+} from '@agent/core/organization/continuous-operations-policy';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReadFileSnapshot } from '@agent/core/secure-io';
@@ -119,13 +122,15 @@ export function inspectContinuousCadence(
   if (!matches(charter, config)) return { ...identity, status: 'inactive' as const };
   const root = options.rootDir ?? pathResolver.rootDir();
   const checkpoint = readCheckpoint(stateFile(root, charter, config), options.readState);
-  if (!checkpoint) return { ...identity, status: 'awaiting_first_tick' as const };
+  const held_rules = listContinuousHeldRules(config);
+  if (!checkpoint) return { ...identity, status: 'awaiting_first_tick' as const, held_rules };
   const earliest = scheduledAfter(schedule, checkpoint);
   return {
     ...identity,
     status:
       (options.now ?? new Date()).getTime() < earliest ? ('waiting' as const) : ('due' as const),
     last_run_at: checkpoint.last_run_at,
+    held_rules,
     last_success_at: checkpoint.last_success_at ?? null,
     last_observation_at: checkpoint.last_observation_at ?? null,
     last_admission_error_count: checkpoint.last_admission_error_count ?? null,

@@ -21,7 +21,8 @@ vi.mock('@agent/core/governance/external-operation-store', () => ({
   reserveExternalOperation: vi.fn(),
 }));
 vi.mock('@agent/core/governance/audit-chain', () => ({ auditChain: { record: vi.fn() } }));
-vi.mock('../../../core/scope-envelope.js', () => ({
+vi.mock('../../../core/scope-envelope.js', async (original) => ({
+  ...(await original<typeof import('../../../core/scope-envelope.js')>()),
   currentScopeEnvelope: vi.fn(() => undefined),
 }));
 vi.mock('@agent/core/pipeline/op-preflight', async (original) => ({
@@ -49,6 +50,7 @@ vi.mock('@agent/core/seam', async (original) => {
 
 import { secureFetch } from '@agent/core/network';
 import { safeExec } from '@agent/core/secure-io';
+import { mintScopeEnvelope, withScopeEnvelope } from '../../../core/scope-envelope.js';
 import { retry } from '@agent/core/async-utils';
 import { enforceApprovalGate } from '@agent/core/governance/approval-gate';
 import { reserveExternalOperation } from '@agent/core/governance/external-operation-store';
@@ -90,6 +92,19 @@ describe('network external governance', () => {
       status: 'pending',
       message: 'human required',
     });
+  });
+
+  it('rejects a forbidden destination before requesting approval or starting transport', async () => {
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: { tier: 'public', session_id: 'network-denial' },
+      policy: { purpose: 'network denial', execution: { mode: 'read-only', networkAccess: false } },
+    });
+    const result = await withScopeEnvelope(envelope, () => handleAction(fetchAction('POST')));
+    expect(JSON.stringify(result)).toContain('SANDBOX_NETWORK_DENIED');
+    expect(enforceApprovalGate).not.toHaveBeenCalled();
+    expect(reserveExternalOperation).not.toHaveBeenCalled();
+    expect(secureFetch).not.toHaveBeenCalled();
   });
 
   it('keeps GET reads automatic with secureFetch and existing read retry policy', async () => {

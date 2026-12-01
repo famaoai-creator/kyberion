@@ -131,6 +131,7 @@
     "project-os:init": "node scripts/run_built.mjs dist/scripts/generate/generate_project_os.js",
     "provider-capabilities:scan": "node scripts/run_built.mjs dist/scripts/scan/scan_provider_cli_capabilities.js",
     "provider-cli:setup": "node --import ./scripts/ts-loader.mjs scripts/managed_env_setup.ts",
+    "provider:install": "node --import ./scripts/ts-loader.mjs scripts/provider_install.ts",
     "reasoning:compare": "node --import ./scripts/ts-loader.mjs scripts/reasoning/reasoning_compare.ts",
     "reasoning:config": "node scripts/run_built.mjs dist/scripts/reasoning/reasoning_config.js",
     "reasoning:setup": "node scripts/run_built.mjs dist/scripts/reasoning/reasoning_setup.js",

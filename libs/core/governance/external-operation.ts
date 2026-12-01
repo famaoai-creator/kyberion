@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentScopeEnvelope } from '../scope-envelope.js';
+import { assertSandboxNetworkAllowed } from '../shell/sandbox-policy.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import { enforceApprovalGate, type ApprovalGateResult } from './approval-gate.js';
@@ -217,6 +218,7 @@ const admittedOperations = new WeakMap<
     requiresApproval: boolean;
     tenantSlug?: string;
     effectHash: string;
+    networkDestination?: string;
     protectionHash: string;
     reservation?: ExternalOperationReservation;
     proof?: ExternalOperationCommitProof;
@@ -267,6 +269,8 @@ export interface ExternalOperation {
   tenantSlug?: string;
   /** Hash material only; raw content is never persisted in the approval/audit record. */
   effect: Record<string, unknown>;
+  /** Actual destination resolved by the trusted HTTP adapter. */
+  networkDestination?: string;
   /** Reads/local transformations remain automatic; unknown effects require admission. */
   requiresApproval: boolean;
   /** Opaque commands, auth changes and destructive actions cannot delegate. */
@@ -367,6 +371,7 @@ export function assertExternalOperationCommit(input: ExternalOperation): void {
   if (admitted.committed)
     stopExternalGovernance('[EXTERNAL_COMMIT_ALREADY_USED] An admission permits one commit only');
   assertExternalBoundaryScope(admitted.tenantSlug, admitted.authority !== undefined);
+  if (input.networkDestination !== undefined) assertSandboxNetworkAllowed(input.networkDestination);
   let current: ReturnType<typeof protectionFor>;
   try {
     current = protectionFor(input);
@@ -380,6 +385,7 @@ export function assertExternalOperationCommit(input: ExternalOperation): void {
   if (
     admitted.operationId !== input.operationId ||
     admitted.requiresApproval !== input.requiresApproval ||
+    admitted.networkDestination !== input.networkDestination ||
     admitted.tenantSlug !== (input.tenantSlug ?? admitted.authority?.tenantSlug) ||
     admitted.effectHash !== computeApprovalPayloadHash(input.effect) ||
     admitted.protectionHash !== current.hash
@@ -665,6 +671,7 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
   }
   const trustedTenant = input.tenantSlug ?? authority?.tenantSlug;
   assertExternalBoundaryScope(trustedTenant, authority !== undefined);
+  if (input.networkDestination !== undefined) assertSandboxNetworkAllowed(input.networkDestination);
   const effectHash = computeApprovalPayloadHash(input.effect);
   if (!input.requiresApproval) {
     admittedOperations.set(input, {
@@ -673,6 +680,7 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
       requiresApproval: input.requiresApproval,
       tenantSlug: trustedTenant,
       effectHash,
+      networkDestination: input.networkDestination,
       protectionHash: protection.hash,
     });
     return { allowed: true, status: 'not_required' };
@@ -749,6 +757,13 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
   const approvalPayload = {
     ...(input.approvalPolicy?.scope ? { scope: input.approvalPolicy.scope } : {}),
     effect_hash: effectHash,
+    ...(input.networkDestination
+      ? {
+          network_destination_sha256: createHash('sha256')
+            .update(input.networkDestination)
+            .digest('hex'),
+        }
+      : {}),
     interface_binding: protection.binding,
     argument_evidence_digest: protection.argumentsCheck.evidence_digest,
     rationale:
@@ -906,6 +921,7 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
     requiresApproval: input.requiresApproval,
     tenantSlug: trustedTenant,
     effectHash,
+    networkDestination: input.networkDestination,
     protectionHash: protection.hash,
     proof,
     reservation,

@@ -462,12 +462,15 @@ describe('real inter-process WorkItem races', () => {
     expect(new Set(results.map((result) => result.value?.created_at)).size).toBe(1);
   }, 60_000);
 
-  it('allows one executor even when actor and idempotency key are identical', async () => {
+  it.each([
+    ['distinct actors', ['peer-a', 'peer-b', 'peer-c', 'peer-d']],
+    ['one actor replaying the same key', Array<string>(4).fill('same-peer')],
+  ] as const)('allows exactly one executor across processes with %s', async (_scenario, actors) => {
     seedChildRoot();
     expect((await race(['return work.createWorkItemIfAbsent(initial);']))[0].ok).toBe(true);
-    const claim =
-      'return work.claimWorkItem({ itemId: initial.itemId, actorPeerId: "same-peer", purpose: "execute", idempotencyKey: "same-key", requireNewLease: true });';
-    const results = await race([claim, claim, claim, claim]);
+    const results = await race(actors.map((actor) =>
+      `return work.claimWorkItem({ itemId: initial.itemId, actorPeerId: ${JSON.stringify(actor)}, purpose: "execute", idempotencyKey: "same-key", requireNewLease: true });`
+    ));
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(
       results

@@ -353,6 +353,16 @@ Whose statement applies is decided by the material's **custody owner**
   never no-training evidence: the reasoning send's `no_training` check
   refuses it for every custody owner, while delegation keeps honouring it as
   the operator exception it is.
+- A `local-only` egress claim (`attest --custody system --egress local-only`,
+  with `--training-use none`, loopback/no-network `--basis` evidence and
+  `--attested-by`) declares that the provider never leaves this machine —
+  the same `basis: 'local-only'` the egress gate gives a policy declaration.
+  It needs the same approved human request as `none`, and it is refused for
+  person custody: a person's record is consent to send, not installation
+  evidence that nothing is sent — declare it under `--custody system`.
+  Person material still honours the claim: a person's consent reads the
+  installation's `egress` evidence the same way it reads the installation's
+  `none` attestation.
 - The stores are read through a governed reader that refuses tenant-bound
   callers: tenant material is never decided by the installation's or a
   person's statement. Installation-specific contract facts never go in the
@@ -366,6 +376,13 @@ Whose statement applies is decided by the material's **custody owner**
 --request-approval` as the next step. The endpoint-domain layer
   (`egress-policy.json` `tenant_allowed_domains['*']`) still applies to
   tenantless material.
+- `egress-policy.json` `scoped_modes` stages warn→enforce per context:
+  `tenant: "enforce"` means a call that declares a `tenant_slug` may only
+  reach declared destinations — an unlisted host denies instead of warn —
+  while ambient (unscoped) calls keep the global `mode`. Confidential and
+  personal tier egress is already mode-independent deny, so the scoped
+  switch tightens the public unlisted case under a tenant context; a scope
+  set to `"warn"` softens without touching the global mode.
 
 ## 7. Cross-Tenant Knowledge Sharing
 

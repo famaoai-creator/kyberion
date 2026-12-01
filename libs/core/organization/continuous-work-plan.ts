@@ -3,6 +3,11 @@ import type { MissionDevelopmentSpec } from '../mission/mission-development-cont
 import { resolveMissionDevelopmentBranch } from '../vcs/development-branch.js';
 import { parseExternalOperationGrant } from '../governance/external-operation-target.js';
 import {
+  parseProjectDeliverableCommitments,
+  type ProjectDeliverable,
+} from '../project/project-deliverable.js';
+import { parseProjectPlanContract, type ProjectPlan } from '../project/project-plan.js';
+import {
   TASK_SOURCE_ROOTS,
   validateTaskSourcePaths,
 } from '../foundation/task-tool-grant-validation.js';
@@ -15,11 +20,18 @@ export interface ContinuousWorkMission {
   success_condition: string;
   mission_type?: string;
   depends_on?: string[];
+  deliverable_id?: string;
   development?: MissionDevelopmentSpec;
 }
 export interface ContinuousWorkPlan {
-  kind: 'project' | 'mission' | 'mission_group';
-  project?: { name: string; summary: string; objective_ids?: string[] };
+  kind: 'project' | 'mission' | 'project_subgraph' | 'mission_group';
+  project?: {
+    name: string;
+    summary: string;
+    objective_ids?: string[];
+    plan?: ProjectPlan;
+    deliverables?: ProjectDeliverable[];
+  };
   missions: ContinuousWorkMission[];
 }
 
@@ -27,6 +39,40 @@ export const isProjectWorkPlan = (plan: Pick<ContinuousWorkPlan, 'kind'>): boole
   plan.kind === 'project';
 export const isMissionWorkPlan = (plan: Pick<ContinuousWorkPlan, 'kind'>): boolean =>
   plan.kind === 'mission';
+
+export function resolveContinuousDependencyDeliverable(predecessor: ContinuousWorkMission): string {
+  const deliveryIds = predecessor.development?.project_delivery?.deliverable_ids;
+  const deliverableId = predecessor.deliverable_id ??
+    (deliveryIds?.length === 1 ? deliveryIds[0] : undefined);
+  if (!deliverableId || (predecessor.development && !deliveryIds?.includes(deliverableId)))
+    throw new Error(`Continuous dependency ${predecessor.key} requires a single Project Deliverable for its handoff.`);
+  return deliverableId;
+}
+function assertContinuousDependencyDeliverables(missions: ContinuousWorkMission[]): void {
+  const byKey = new Map(missions.map((mission) => [mission.key, mission]));
+  for (const mission of missions)
+    for (const predecessor of mission.depends_on ?? [])
+      resolveContinuousDependencyDeliverable(byKey.get(predecessor)!);
+}
+
+export const READ_LEGACY_CONTINUOUS_WORK_PLAN = {
+  readLegacyProjectPlan: true,
+  readLegacyDependencies: true,
+  readLegacyMissionGroup: true,
+} as const;
+
+export function continuousWorkPlanHoldReason(plan?: ContinuousWorkPlan): string | undefined {
+  if (!plan) return undefined;
+  if (isProjectWorkPlan(plan) && !plan.project?.plan)
+    return 'Continuous Project requires a new approval with a bounded plan';
+  try {
+    assertContinuousDependencyDeliverables(plan.missions);
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return undefined;
+}
+
 function object(value: unknown, keys: string[], label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error(`${label} must be an object`);
@@ -79,6 +125,7 @@ function development(value: unknown): MissionDevelopmentSpec {
       'body_file',
       'max_repairs',
       'branch',
+      'project_delivery',
     ],
     'mission development'
   );
@@ -115,7 +162,37 @@ function development(value: unknown): MissionDevelopmentSpec {
     if (typeof d.branch !== 'string') throw new Error('Invalid development branch');
     resolvedBranch = resolveMissionDevelopmentBranch(d.branch);
   }
+  let projectDelivery: MissionDevelopmentSpec['project_delivery'];
+  if (d.project_delivery !== undefined) {
+    const config = object(
+      d.project_delivery,
+      ['grant_id', 'deliverable_ids', 'merge_mode', 'budget_reservation_minor'],
+      'Project delivery'
+    );
+    const deliverableIds = ids(config.deliverable_ids, 'Project delivery Deliverable ID');
+    if (
+      !deliverableIds.length ||
+      (config.merge_mode !== 'auto_low_risk' &&
+        config.merge_mode !== 'veto_window' &&
+        config.merge_mode !== 'human_only')
+    )
+      throw new Error('Project delivery requires Deliverables and an explicit merge mode');
+    const budgetReservation = config.budget_reservation_minor;
+    if (
+      typeof budgetReservation !== 'number' ||
+      !Number.isSafeInteger(budgetReservation) ||
+      budgetReservation <= 0
+    )
+      throw new Error('Project delivery needs a positive budget reservation in minor units');
+    projectDelivery = {
+      budget_reservation_minor: budgetReservation,
+      grant_id: id(config.grant_id, 'Project delivery Grant ID'),
+      deliverable_ids: deliverableIds,
+      merge_mode: config.merge_mode,
+    };
+  }
   return {
+    ...(projectDelivery ? { project_delivery: projectDelivery } : {}),
     cwd: relativePath(d.cwd, 'development repository path', true),
     repository_url: target.repository,
     source_edit_paths: validateTaskSourcePaths(d.source_edit_paths),
@@ -127,9 +204,14 @@ function development(value: unknown): MissionDevelopmentSpec {
     ...(resolvedBranch !== undefined ? { branch: resolvedBranch } : {}),
   };
 }
-export function parseContinuousWorkPlan(value: unknown): ContinuousWorkPlan {
+export function parseContinuousWorkPlan(
+  value: unknown,
+  options: { readLegacyDependencies?: boolean; readLegacyProjectPlan?: boolean; readLegacyMissionGroup?: boolean } = {}
+): ContinuousWorkPlan {
   const row = object(value, ['kind', 'project', 'missions'], 'continuous work');
-  if (!['project', 'mission', 'mission_group'].includes(String(row.kind)))
+  if (row.kind === 'mission_group' && !options.readLegacyMissionGroup)
+    throw new Error('Use project_subgraph for new work on an existing Project.');
+  if (!['project', 'mission', 'project_subgraph', 'mission_group'].includes(String(row.kind)))
     throw new Error('Invalid continuous work kind');
   if (!Array.isArray(row.missions) || row.missions.length < 1 || row.missions.length > 16)
     throw new Error('Continuous work requires 1..16 missions');
@@ -140,7 +222,7 @@ export function parseContinuousWorkPlan(value: unknown): ContinuousWorkPlan {
   const missions = row.missions.map((value): ContinuousWorkMission => {
     const m = object(
       value,
-      ['key', 'title', 'goal', 'success_condition', 'mission_type', 'depends_on', 'development'],
+      ['key', 'title', 'goal', 'success_condition', 'mission_type', 'depends_on', 'deliverable_id', 'development'],
       'mission'
     );
     if (
@@ -155,6 +237,9 @@ export function parseContinuousWorkPlan(value: unknown): ContinuousWorkPlan {
       goal: text(m.goal, 'mission goal'),
       success_condition: text(m.success_condition, 'success condition'),
       ...(m.mission_type !== undefined ? { mission_type: id(m.mission_type, 'mission type') } : {}),
+      ...(m.deliverable_id !== undefined
+        ? { deliverable_id: id(m.deliverable_id, 'mission Deliverable id') }
+        : {}),
       ...(m.depends_on !== undefined
         ? { depends_on: ids(m.depends_on, 'mission dependencies') }
         : {}),
@@ -179,12 +264,31 @@ export function parseContinuousWorkPlan(value: unknown): ContinuousWorkPlan {
     visited.add(key);
   };
   for (const key of keys) visit(key);
+  if (!options.readLegacyDependencies) assertContinuousDependencyDeliverables(missions);
   let project: ContinuousWorkPlan['project'];
   if (row.project !== undefined) {
-    const p = object(row.project, ['name', 'summary', 'objective_ids'], 'project');
+    const p = object(row.project, ['name', 'summary', 'objective_ids', 'plan', 'deliverables'], 'project');
+    const plan =
+      p.plan === undefined && options.readLegacyProjectPlan ? undefined : parseProjectPlanContract(p.plan);
+    const deliverables = p.deliverables === undefined
+      ? undefined
+      : parseProjectDeliverableCommitments(p.deliverables);
+    const declared = new Set(deliverables?.map((entry) => entry.deliverable_id));
+    if (plan) {
+      for (const mission of missions) {
+        for (const ref of [
+          ...(mission.deliverable_id ? [mission.deliverable_id] : []),
+          ...(mission.development?.project_delivery?.deliverable_ids ?? []),
+        ]) {
+          if (!declared.has(ref)) throw new Error(`New Project must declare Deliverable ${ref}.`);
+        }
+      }
+    }
     project = {
       name: text(p.name, 'project name', 160),
       summary: text(p.summary, 'project summary'),
+      ...(plan ? { plan } : {}),
+      ...(deliverables?.length ? { deliverables } : {}),
       ...(p.objective_ids !== undefined
         ? { objective_ids: ids(p.objective_ids, 'objective ids') }
         : {}),

@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { pathResolver } from '../path-resolver.js';
+import { safeMkdir, safeWriteFile } from '../secure-io.js';
 import {
   _resetEgressPolicyCacheForTests,
   evaluateEgressPolicy,
@@ -71,5 +75,79 @@ describe('egress-policy', () => {
     _resetEgressPolicyCacheForTests();
 
     expect(() => loadEgressPolicy()).toThrow('[RESOURCE_PATH_SCOPE]');
+  });
+});
+
+describe('egress-policy scoped_modes', () => {
+  const ROOT = pathResolver.sharedTmp(`egress-scoped-${randomUUID()}`);
+  const BASE = path.join(ROOT, 'egress-policy.json');
+  const saved = process.env.KYBERION_EGRESS_POLICY_PATH;
+
+  const writePolicy = (scopedModes: unknown): void => {
+    safeMkdir(path.dirname(BASE), { recursive: true });
+    safeWriteFile(
+      BASE,
+      JSON.stringify({
+        version: '1',
+        mode: 'warn',
+        manual_allowed_domains: ['api.anthropic.com'],
+        tenant_allowed_domains: { 'aster-bank': ['api.anthropic.com'] },
+        ...(scopedModes === undefined ? {} : { scoped_modes: scopedModes }),
+      })
+    );
+    process.env.KYBERION_EGRESS_POLICY_PATH = BASE;
+    _resetEgressPolicyCacheForTests();
+  };
+
+  beforeEach(() => writePolicy({ tenant: 'enforce' }));
+  afterEach(() => {
+    if (saved === undefined) delete process.env.KYBERION_EGRESS_POLICY_PATH;
+    else process.env.KYBERION_EGRESS_POLICY_PATH = saved;
+    _resetEgressPolicyCacheForTests();
+  });
+
+  it('denies unlisted hosts for tenant-scoped calls while ambient calls still warn', () => {
+    const scoped = evaluateEgressPolicy('https://unlisted.example.com/', {
+      tenant_slug: 'aster-bank',
+    });
+    expect(scoped.verdict).toBe('deny');
+    expect(scoped.mode).toBe('enforce');
+    expect(scoped.reason).toContain('Tenant-scoped egress');
+
+    expect(evaluateEgressPolicy('https://unlisted.example.com/').verdict).toBe('warn');
+  });
+
+  it('still allows tenant-approved destinations for the same tenant', () => {
+    const decision = evaluateEgressPolicy('https://api.anthropic.com/v1/messages', {
+      tier: 'confidential',
+      tenant_slug: 'aster-bank',
+    });
+    expect(decision.verdict).toBe('allow');
+  });
+
+  it('keeps an allowlisted host allowed for tenant-scoped calls', () => {
+    const decision = evaluateEgressPolicy('https://api.anthropic.com/', {
+      tenant_slug: 'aster-bank',
+    });
+    expect(decision.verdict).toBe('allow');
+  });
+
+  it('a scope set to warn softens without touching the global mode', () => {
+    writePolicy({ tenant: 'warn' });
+    expect(
+      evaluateEgressPolicy('https://unlisted.example.com/', { tenant_slug: 'aster-bank' }).verdict
+    ).toBe('warn');
+  });
+
+  it('a malformed scoped_modes fails closed — the catalog rejects it', () => {
+    writePolicy('enforce');
+    expect(() =>
+      evaluateEgressPolicy('https://unlisted.example.com/', { tenant_slug: 'aster-bank' })
+    ).toThrow('Invalid catalog');
+  });
+
+  it('unknown scope keys fail closed — additionalProperties is false', () => {
+    writePolicy({ tenant: 'enforce', mission: 'enforce' });
+    expect(() => evaluateEgressPolicy('https://unlisted.example.com/')).toThrow('Invalid catalog');
   });
 });

@@ -72,7 +72,8 @@
               "meeting",
               "credential_provider",
               "credential_ref",
-              "personal_credential_use"
+              "personal_credential_use",
+              "project_delivery"
             ]
           }
         },

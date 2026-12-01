@@ -132,6 +132,22 @@ describe('isDotToolBackendUnavailableError', () => {
 });
 
 describe('runDelegatedWake', () => {
+  it('cancels the delegate and discards its result when the standing signal aborts', async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn(async () => {});
+    const delegateTaskHandle = vi.fn(() => ({
+      cancel,
+      join: () => {
+        controller.abort(new Error('standing lease lost'));
+        return Promise.resolve('late result');
+      },
+    }));
+    await expect(runDelegatedWake(CHARTER, {
+      delegateTask: vi.fn(),
+      delegateTaskHandle: delegateTaskHandle as never,
+    }, 'wake', 1_000, controller.signal)).rejects.toThrow('standing lease lost');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('standing lease lost');
+  });
   it('routes on default when the authority role is not a reasoning role', async () => {
     const delegateTask = vi.fn(async () => 'done');
     // Unnamed port: an explicit test seam, so no provider permission profile applies.

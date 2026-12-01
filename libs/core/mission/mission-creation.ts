@@ -166,6 +166,17 @@ export function requireMissionScopeRegistration(
     );
 }
 
+export function assertFactoryProjectDeliveryMissionScope(input: {
+  tier?: StorageDataTier;
+  tenantSlug?: string;
+  organizationId?: string;
+  projectId?: string;
+}): void {
+  if (input.tier !== 'confidential' || !normalizeTenantSlug(input.tenantSlug) ||
+    !input.organizationId || !input.projectId)
+    throw new Error('Factory Project delivery requires an exact confidential Project scope.');
+}
+
 export async function createMission(args: {
   id: string;
   tier?: StorageDataTier;
@@ -192,6 +203,7 @@ export async function createMission(args: {
    * deterministic defaults below. Never read `process.argv` in this module.
    */
   ephemeral?: boolean;
+  requiresFactoryProjectDelivery?: boolean;
   /** Path to a governed intent-goal handoff file (`--intent-goal <path>`). */
   intentGoal?: string;
 }): Promise<void> {
@@ -207,9 +219,14 @@ export async function createMission(args: {
     relationships = {},
     rootDir,
     ephemeral = false,
+    requiresFactoryProjectDelivery,
     intentGoal,
   } = args;
   const tenantSlug = normalizeTenantSlug(rawTenantSlug);
+  if (requiresFactoryProjectDelivery)
+    assertFactoryProjectDeliveryMissionScope({
+      tier, tenantSlug, organizationId, projectId: relationships.project?.project_id,
+    });
   if (tier === 'confidential' && !tenantSlug) {
     const policy = getRegisteredEnvText('KYBERION_TENANT_SCOPE_REQUIRED') || 'strict';
     const message =
@@ -485,6 +502,7 @@ export async function createMission(args: {
   const missionBranch = !isEphemeral ? getCurrentBranch(missionDir) : 'ephemeral';
   const initialState: MissionState & { is_ephemeral?: boolean } = {
     mission_id: upperId,
+    ...(requiresFactoryProjectDelivery ? { requires_factory_project_delivery: true as const } : {}),
     mission_type: effectiveMissionType,
     ...(classification ? { classification } : {}),
     ...(workflowDesign

@@ -364,7 +364,7 @@ function stepIdentity(lineage: DotStandingLineage, kind: DotStandingRunKind) {
 export async function withDotStandingBinding<T>(
   loaded: LoadedDotCharter,
   kind: DotStandingRunKind,
-  run: () => Promise<T>,
+  run: (signal?: AbortSignal) => Promise<T>,
   deps: DotStandingDeps = {}
 ): Promise<T> {
   const { charter } = loaded;
@@ -417,6 +417,7 @@ export async function withDotStandingBinding<T>(
     );
   }
   const leaseMs = deps.leaseMs ?? DOT_STANDING_STEP_LEASE_MS;
+  const controller = new AbortController();
   let lost: string | undefined;
   const renew = setInterval(
     () => {
@@ -429,6 +430,7 @@ export async function withDotStandingBinding<T>(
       } catch (error) {
         lost ??= error instanceof Error ? error.message : String(error);
         clearInterval(renew);
+        controller.abort(new Error(`DOT_STANDING_CLAIM_LOST: ${lost}`));
         logger.warn(
           `[DOT_STANDING_CLAIM_LOST] lease renewal failed for dot ${charter.dot_id} — ${lost} | next: credential use in this run fails closed; the next run recovers the step | evidence: ${claimed.lease.lease_id}`
         );
@@ -437,8 +439,22 @@ export async function withDotStandingBinding<T>(
     deps.renewIntervalMs ?? Math.max(30_000, Math.floor(leaseMs / 3))
   );
   renew.unref?.();
-  let outcome: 'succeeded' | 'failed' = 'failed';
   let summary = `${kind} failed`;
+  let settled = false;
+  const settle = (outcome: 'succeeded' | 'failed') => {
+    const current = getWorkItem(step.itemId);
+    releaseWorkItem({
+      itemId: step.itemId,
+      leaseId: claimed.lease.lease_id,
+      actorPeerId: lineage.actorId,
+      ...(current ? { expectedVersion: current.version } : {}),
+      // The step returns to backlog for the next resident run.
+      nextStatus: 'backlog',
+      summary: summary.slice(0, 500),
+      metadata: { execution_status: outcome, lease_status: 'released' },
+    });
+    settled = true;
+  };
   try {
     const envelope = withScopeEnvOnly(() =>
       mintScopeEnvelope({
@@ -478,7 +494,7 @@ export async function withDotStandingBinding<T>(
           withActorContext({ actor: actor!, scope: envelope.identity, provenance: 'claim' }, () =>
             withConfiguredTaskCredentials(step.itemId, () => {
               if (lost) throw new DotStandingBindingRefusal('DOT_STANDING_CLAIM_LOST', lost);
-              return run();
+              return run(controller.signal);
             })
           )
         ),
@@ -487,8 +503,16 @@ export async function withDotStandingBinding<T>(
       lineage.organizationId,
       { missionId: lineage.missionId, taskId: step.taskId, projectId: lineage.projectId }
     );
-    outcome = 'succeeded';
+    if (lost) throw new Error(`DOT_STANDING_CLAIM_LOST: ${lost}`);
     summary = `${kind} completed`;
+    try {
+      settle('succeeded');
+    } catch (error) {
+      throw new Error(
+        'DOT_STANDING_CLAIM_LOST: could not settle standing run',
+        { cause: error }
+      );
+    }
     return result;
   } catch (error) {
     summary = error instanceof Error ? error.message : String(error);
@@ -496,18 +520,7 @@ export async function withDotStandingBinding<T>(
   } finally {
     clearInterval(renew);
     try {
-      const current = getWorkItem(step.itemId);
-      releaseWorkItem({
-        itemId: step.itemId,
-        leaseId: claimed.lease.lease_id,
-        actorPeerId: lineage.actorId,
-        ...(current ? { expectedVersion: current.version } : {}),
-        // The step returns to backlog for the next run (never `ready`: no
-        // dispatcher may pick it up); this attempt keeps the outcome.
-        nextStatus: 'backlog',
-        summary: summary.slice(0, 500),
-        metadata: { execution_status: outcome, lease_status: 'released' },
-      });
+      if (!settled) settle('failed');
     } catch (error) {
       logger.warn(
         `[DOT_STANDING_CLAIM_LOST] standing step release failed for dot ${charter.dot_id} — ${error instanceof Error ? error.message : String(error)} | next: the next run of this dot recovers the step (expired attempt, no escalation) | evidence: ${step.itemId}`

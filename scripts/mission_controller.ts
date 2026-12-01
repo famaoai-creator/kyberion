@@ -292,7 +292,7 @@ async function createMission(
   relationships: Partial<import('@agent/core/mission/mission-types').MissionRelationships> = {},
   tenantSlug?: string,
   organizationId?: string,
-  options?: { ephemeral?: boolean; intentGoal?: string }
+  options?: { ephemeral?: boolean; intentGoal?: string; requiresFactoryProjectDelivery?: boolean }
 ) {
   const { missionLifecycleService } = await import('@agent/core/mission/mission-lifecycle-service');
   const { withOrganizationContext } = await import('./refactor/organization-context.js');
@@ -1611,6 +1611,12 @@ export async function main(
   print: Print = () => undefined
 ): Promise<void> {
   const invocationArgs = [...args];
+  if (extractMissionControllerPositionalArgs(invocationArgs)[0] === 'dispatch-workitems') {
+    const { installFactoryProjectDeliveryDispatchVerifier } = await import(
+      '@agent/core/mission/mission-development-continuation'
+    );
+    installFactoryProjectDeliveryDispatchVerifier();
+  }
   await invocation.run({ args: invocationArgs, print }, () =>
     withMissionPrerequisiteIdentityProbe(inspectMissionPrerequisiteIdentity, async () => {
       const hash = getOptionValue('--expected-snapshot', invocationArgs);

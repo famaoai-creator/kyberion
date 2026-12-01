@@ -2224,6 +2224,68 @@ describe('mission controller router — archive verb (AL-03)', () => {
     );
   });
 
+  it('recognizes revert evidence flags and requires explicit apply', async () => {
+    const argv = [
+      'reconcile-revert', 'MSN-RECONCILE',
+      '--work-item-id', 'WI-IMPLEMENTATION',
+      '--revert-commit', 'a'.repeat(40),
+    ];
+    expect(extractMissionControllerPositionalArgs(argv)).toEqual(['reconcile-revert', 'MSN-RECONCILE']);
+    expect(shouldSkipReasoningBootstrap('reconcile-revert')).toBe(true);
+    await expect(missionControllerRouter.runMissionControllerAction(
+      makeRoutingContext(argv, 'reconcile-revert')
+    )).rejects.toThrow(/--apply/);
+  });
+
+  it('reports a scoped revert reconciliation only after durable audit succeeds on retry', async () => {
+    const states = await import('@agent/core/mission/mission-state');
+    const coordination = await import('@agent/core/workforce/work-coordination');
+    const reverts = await import('@agent/core/mission/mission-development-revert');
+    const { auditChain } = await import('@agent/core/governance/audit-chain');
+    const mission = {
+      mission_id: 'MSN-RECONCILE',
+      tier: 'confidential',
+      tenant_slug: 'acme',
+      organization_id: 'ORG-ACME',
+      relationships: { project: { project_id: 'PRJ-ACME' } },
+    };
+    const item = { item_id: 'WI-IMPLEMENTATION' };
+    const proof = { revert_commit: 'a'.repeat(40), publication_head: 'b'.repeat(40) };
+    const load = vi.spyOn(states, 'loadMissionStateIncludingArchive').mockReturnValue(mission as never);
+    const work = vi.spyOn(coordination, 'getWorkItem').mockReturnValue(item as never);
+    const reconcile = vi.spyOn(reverts, 'reconcilePublishedDevelopmentRevert').mockResolvedValue(proof);
+    const audit = vi.spyOn(auditChain, 'recordDurable').mockReturnValue({} as never);
+    audit.mockImplementationOnce(() => {
+      throw new Error('AUDIT_CHAIN_PERSIST_FAILED');
+    });
+    try {
+      const context = makeRoutingContext([
+        'reconcile-revert', mission.mission_id, '--tenant-slug', 'acme',
+        '--work-item-id', item.item_id, '--revert-commit', proof.revert_commit, '--apply',
+      ], 'reconcile-revert');
+      context.print = vi.fn();
+      await expect(missionControllerRouter.runMissionControllerAction(context))
+        .rejects.toThrow('AUDIT_CHAIN_PERSIST_FAILED');
+      expect(reconcile).toHaveBeenCalledTimes(1);
+      expect(context.print).not.toHaveBeenCalled();
+      await missionControllerRouter.runMissionControllerAction(context);
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      expect(audit).toHaveBeenCalledTimes(2);
+      expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({
+        action: 'mission.convergence_revert_reconciled',
+        scope: expect.objectContaining({ tenant_slug: 'acme', project_id: 'PRJ-ACME', mission_id: mission.mission_id }),
+        metadata: { work_item_id: item.item_id, ...proof },
+      }));
+      expect(audit.mock.calls[1]).toEqual(audit.mock.calls[0]);
+      expect(context.print).toHaveBeenCalledExactlyOnceWith(JSON.stringify(proof, null, 2));
+    } finally {
+      load.mockRestore();
+      work.mockRestore();
+      reconcile.mockRestore();
+      audit.mockRestore();
+    }
+  });
+
   it("'archive' and '--mission' stay out of positional argument extraction (argv contract)", () => {
     const positionalArgs = extractMissionControllerPositionalArgs([
       'node',

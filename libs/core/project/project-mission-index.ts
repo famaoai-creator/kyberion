@@ -54,16 +54,18 @@ export function deriveProjectMissionIndex(
   scope: ProjectScope,
   rootDir = pathResolver.rootDir()
 ): ProjectMissionIndex {
-  const linked = scanLinkedMissions(projectId, scope, rootDir);
+  return projectMissionMembership(scanLinkedMissions(projectId, scope, rootDir));
+}
+
+export function projectMissionMembership(linked: MissionState[]): ProjectMissionIndex {
   const active = linked.filter((mission) => ACTIVE_PROJECT_MISSION_STATUSES.has(mission.status));
   const activeMissionIdsByTrack = new Map<string, string[]>();
   for (const mission of active) {
     const trackId = mission.relationships?.track?.track_id?.trim();
     if (!trackId) continue;
-    activeMissionIdsByTrack.set(trackId, [
-      ...(activeMissionIdsByTrack.get(trackId) || []),
-      mission.mission_id,
-    ]);
+    const ids = activeMissionIdsByTrack.get(trackId);
+    if (ids) ids.push(mission.mission_id);
+    else activeMissionIdsByTrack.set(trackId, [mission.mission_id]);
   }
   for (const [trackId, ids] of activeMissionIdsByTrack) {
     activeMissionIdsByTrack.set(trackId, [...new Set(ids)].sort());
@@ -150,7 +152,9 @@ const TIERED_PATH =
   /^(?:active\/(?:missions|projects|organizations|shared\/(?:artifacts|tmp|staging|cache))\/)(personal|confidential|public)\//u;
 
 /** Tier of a record: from its tiered path when it has one, else metadata.tier. */
-function recordTierOf(record: ArtifactOwnershipRecord): string | undefined {
+export function recordTierOf(
+  record: Pick<ArtifactOwnershipRecord, 'path' | 'metadata'>
+): string | undefined {
   const fromPath = record.path?.replace(/\\/gu, '/').match(TIERED_PATH)?.[1];
   if (fromPath) return fromPath;
   if (record.path?.startsWith('knowledge/personal/')) return 'personal';

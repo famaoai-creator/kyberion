@@ -16,7 +16,16 @@ vi.mock('@agent/core/mission/mission-state', async (importOriginal) => {
 });
 
 import { approvalVisibleToScope } from './intelligence-control-data';
-import { missionVisibleToScope } from './intelligence-observation-data';
+import { filterServiceBindingsToTenant, missionVisibleToScope } from './intelligence-observation-data';
+
+it('requires the service binding tenant and Project to match the visible Project reference', () => {
+  const visible = { binding_id: 'shared-id', scope: 'project', project_id: 'A', tenant_slug: 'acme' };
+  expect(filterServiceBindingsToTenant(
+    [visible, { ...visible, tenant_slug: 'other' }, { ...visible, project_id: 'B' }],
+    [{ project_id: 'A', tenant_slug: 'acme', service_bindings: ['shared-id'] }],
+    'all'
+  )).toEqual([visible]);
+});
 
 describe('intelligence observation viewer scope', () => {
   beforeEach(() => {

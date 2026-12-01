@@ -54,7 +54,7 @@ import {
 } from './knowledge/knowledge-package.js';
 import type { WisdomContext } from './contracts/wisdom-context.js';
 import { makeWisdomReceipt, type WisdomReceipt } from './contracts/wisdom-result.js';
-import { validateWisdomRequest } from './contracts/wisdom-request.js';
+import { assertKnowledgeSearchMode, validateWisdomRequest } from './contracts/wisdom-request.js';
 import {
   parseWisdomJsonObject,
   parseWisdomReconcileStrategy,
@@ -464,28 +464,46 @@ async function opCapture(
       return { ...ctx, [params.export_as || 'history_search_results']: report };
     },
     knowledge_search: async () => {
-      const { buildScopedIndex, queryKnowledgeHybrid, DEFAULT_SCOPE } =
+      assertKnowledgeSearchMode(params);
+      const { buildScopedIndex, queryKnowledgeHybrid, queryKnowledgeByConcept, DEFAULT_SCOPE } =
         await import('@agent/core/knowledge-index');
       const securityScope =
         ctx.security_scope && typeof ctx.security_scope === 'object'
           ? (ctx.security_scope as Record<string, unknown>)
           : undefined;
       const requestedTier = params.tier ? normalizeKnowledgeTier(params.tier) : undefined;
-      const readTiers = Array.isArray(securityScope?.read_tiers)
+      const allowedTiers = Array.isArray(securityScope?.read_tiers)
         ? securityScope.read_tiers.filter((tier): tier is 'personal' | 'confidential' | 'public' =>
             KNOWLEDGE_TIER_PATTERN.test(String(tier))
           )
         : requestedTier
           ? [requestedTier]
           : DEFAULT_SCOPE.tiers;
-      if (requestedTier && !readTiers.includes(requestedTier)) {
+      if (requestedTier && !allowedTiers.includes(requestedTier)) {
         throw new Error(
           `[KNOWLEDGE_SCOPE_VIOLATION] requested tier ${requestedTier} is outside the read scope`
         );
       }
-      if (readTiers.some((tier) => tier !== 'public') && !securityScope?.tenant_id) {
+      const about = params.about === undefined ? undefined : String(resolveVars(params.about, ctx));
+      if (about !== undefined && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(about)) {
         throw new Error(
-          '[KNOWLEDGE_SCOPE_REQUIRED] tenant_id is required for non-public knowledge search'
+          '[INVALID_PARAMS] params.about must be a registered product concept ID, such as approval-request'
+        );
+      }
+      const selectedTiers = requestedTier ? [requestedTier] : allowedTiers;
+      const readTiers =
+        about === undefined ? selectedTiers : selectedTiers.filter((tier) => tier !== 'personal');
+      if (about !== undefined && !readTiers.length && selectedTiers.includes('personal')) {
+        throw new Error(
+          '[INVALID_PARAMS] concept lookup supports public and confidential tiers. Use params.query for personal knowledge'
+        );
+      }
+      if (
+        readTiers.some((tier) => tier !== 'public') &&
+        !(securityScope?.tenant_slug || securityScope?.tenant_id)
+      ) {
+        throw new Error(
+          '[KNOWLEDGE_SCOPE_REQUIRED] tenant_slug is required for non-public knowledge search'
         );
       }
       // Knowledge directories are named by slug; tenant_id is only an alias.
@@ -499,33 +517,49 @@ async function opCapture(
       // Pass the participant's containment chain so the confidential scan
       // covers its own organization/project/mission path, never siblings.
       const scopeContext =
-        tenantKey && readTiers.includes('confidential')
+        tenantKey &&
+        (readTiers.includes('confidential') ||
+          (readTiers.includes('personal') && allowedTiers.includes('confidential')))
           ? {
               tier: 'confidential' as const,
               tenant_slug: tenantKey,
               ...optionalId('organization_id'),
               ...optionalId('project_id'),
               ...optionalId('mission_id'),
+              ...optionalId('task_id'),
+              ...optionalId('session_id'),
             }
           : undefined;
       const scope = {
         tiers: readTiers,
-        ...(tenantKey ? { customerId: tenantKey } : {}),
+        ...(tenantKey && readTiers.some((tier) => tier !== 'public')
+          ? { customerId: tenantKey }
+          : {}),
         ...(scopeContext ? { scopeContext } : {}),
       };
       const scopeKey = JSON.stringify(scope);
-      let index = ctx._knowledgeIndex;
-      if (!index || ctx._knowledgeIndexScopeKey !== scopeKey) {
-        index = await buildScopedIndex(scope);
-      }
+      const index =
+        about !== undefined
+          ? await buildScopedIndex(scope, undefined, { linkedCardsOnly: true })
+          : ctx._knowledgeIndex && ctx._knowledgeIndexScopeKey === scopeKey
+            ? ctx._knowledgeIndex
+            : await buildScopedIndex(scope);
       const query = String(resolveVars(params.query ?? '', ctx));
-      const results = await queryKnowledgeHybrid(index, query, {
+      const queryOptions = {
         maxResults: Number(params.limit || params.max_results || 5),
         scope:
           securityScope?.mission_id || securityScope?.project_id
             ? String(securityScope.mission_id || securityScope.project_id)
             : undefined,
-      });
+      };
+      const results =
+        about === undefined
+          ? await queryKnowledgeHybrid(index, query, queryOptions)
+          : queryKnowledgeByConcept(
+              index,
+              { kind: 'product', id: about },
+              { ...queryOptions, scopeContext }
+            );
       const normalized = results.map((entry) => ({
         source_ref: entry.source,
         tier: entry.tier || 'public',
@@ -537,9 +571,12 @@ async function opCapture(
         title: entry.topic,
         tags: entry.tags || [],
         score: entry.confidence,
-        retrieval_reason: entry.embeddingBackend
-          ? 'scoped hybrid lexical-semantic retrieval'
-          : 'scoped lexical retrieval fallback',
+        retrieval_reason:
+          about !== undefined
+            ? 'scoped direct concept lookup'
+            : entry.embeddingBackend
+              ? 'scoped hybrid lexical-semantic retrieval'
+              : 'scoped lexical retrieval fallback',
         provenance: {
           source_ref: entry.source,
           matched_chunk_index: entry.matchedChunkIndex,
@@ -551,8 +588,9 @@ async function opCapture(
       }));
       return {
         ...ctx,
-        _knowledgeIndex: index,
-        _knowledgeIndexScopeKey: scopeKey,
+        ...(about === undefined
+          ? { _knowledgeIndex: index, _knowledgeIndexScopeKey: scopeKey }
+          : {}),
         [params.export_as || 'found_knowledge']: normalized,
       };
     },
@@ -744,6 +782,29 @@ async function opApply(
   if (forwarded) return forwarded;
 
   const handlers: Record<string, () => Promise<any>> = {
+    ontology_candidate_extract: async () => {
+      const { runIngestedOntologyCandidateExtraction } =
+        await import('./reasoning/reasoning-ops.js');
+      const assetId = resolveVars(params.asset_id, ctx);
+      const version = resolveVars(params.version, ctx);
+      if (
+        typeof assetId !== 'string' ||
+        !/^ing-[a-f0-9]{16}$/u.test(assetId) ||
+        (typeof version !== 'string' && typeof version !== 'number') ||
+        !/^[1-9][0-9]*$/u.test(String(version)) ||
+        !Number.isSafeInteger(Number(version))
+      ) {
+        throw new Error(
+          '[INVALID_PARAMS] ontology_candidate_extract requires an asset ID and positive version'
+        );
+      }
+      const result = await runIngestedOntologyCandidateExtraction({
+        assetId,
+        version: Number(version),
+      });
+      return { ...ctx, [params.export_as || 'ontology_candidate']: result };
+    },
+
     knowledge_inject: async () => {
       await runWithOperationRetry('knowledge_inject', async () => {
         const kPath = resolveVars(params.knowledge_path, ctx);

@@ -1,3 +1,5 @@
+import { verifyManagedRepositoryAsset, type RepositoryAssetVerification } from './organization_repository_asset.js';
+import { updateManagedProject } from '@agent/core/project/project-management';
 import { authorizeInformationAssetManagement } from '@agent/core/information-assets/access';
 import { withExecutionContextAsync } from '@agent/core/authority';
 import { listWorkItems } from '@agent/core/workforce/work-coordination';
@@ -5,7 +7,7 @@ import { findDotCharter } from '@agent/core/dot/dot-charter';
 import { evaluateDotFeedTriggers } from '@agent/core/dot/dot-feed-source';
 import { runAsDotCharter } from '@agent/core/dot/dot-key-results';
 import { executeServicePreset } from '@agent/core/service/service-engine';
-import { safeReadFile } from '@agent/core/secure-io';
+import { safeReadFile, safeReadFileSnapshot } from '@agent/core/secure-io';
 import {
   projectCommitments,
   renderCommitmentDigest,
@@ -19,11 +21,19 @@ import { resolveScopeContext } from '@agent/core/scope-context';
 import { readSafeJsonFile } from '../lib/json-input.js';
 import {
   listManagedInformationAssetLocations,
+  listManagedProjectAssetReferences,
+  migrateManagedProjectAssetReferences,
+  readManagedDatasetVersion,
+  recordManagedAssetDelivery,
+  saveManagedInformationAsset,
   saveManagedInformationAssetLocation,
   removeManagedInformationAssetLocation,
   resolveManagedInformationAssets,
 } from '@agent/core/information-assets/catalog';
-import type { InformationAssetLocation } from '@agent/core/information-assets/types';
+import type {
+  InformationAssetLocation,
+  ManagedInformationAsset,
+} from '@agent/core/information-assets/types';
 import {
   informationAssetCollectionStatePath,
   readInformationAssetCollectionCoverage,
@@ -41,9 +51,23 @@ export async function runOrganizationInformationAssets(
     ...argv,
   ])
     .scriptName('pnpm organization information-assets')
-    .command('$0 [action]', 'Manage scoped information asset locations', (y) =>
+    .command('$0 [action]', 'Manage organization assets and scoped information locations', (y) =>
       y.positional('action', {
-        choices: ['list', 'resolve', 'save', 'remove', 'collect', 'work', 'commitments'],
+        choices: [
+          'list',
+          'project-resources',
+          'resolve',
+          'save',
+          'save-asset',
+          'migrate-project',
+          'record-delivery',
+          'verify-dataset',
+          'verify-repository',
+          'remove',
+          'collect',
+          'work',
+          'commitments',
+        ],
         default: 'list',
       })
     )
@@ -56,6 +80,7 @@ export async function runOrganizationInformationAssets(
     .option('location-id', { type: 'string' })
     .option('expected-version', { type: 'number' })
     .option('apply', { type: 'boolean', default: false })
+    .option('cutover', { type: 'boolean', default: false })
     .option('self', {
       type: 'string',
       array: true,
@@ -67,12 +92,18 @@ export async function runOrganizationInformationAssets(
   if (!args.tenant || !args.organizationId)
     throw new Error('Select --tenant and --organization-id.');
   if (args.apply && args.dryRun) throw new Error('Choose --apply or --dry-run.');
+  if (args.cutover && (args.action !== 'migrate-project' || !args.apply))
+    throw new Error('--cutover requires migrate-project --apply.');
   const scope = {
     tenant_slug: args.tenant,
     organization_id: args.organizationId,
     ...(args.projectId ? { project_id: args.projectId } : {}),
   };
   const auth = resolveOrganizationPeopleCliAuthorization(scope.tenant_slug);
+  if (args.action === 'project-resources') {
+    print(await listManagedProjectAssetReferences(auth, scope));
+    return;
+  }
   if (args.action === 'list') {
     print(await listManagedInformationAssetLocations(auth, scope));
     return;
@@ -89,6 +120,21 @@ export async function runOrganizationInformationAssets(
         }
       )
     );
+    return;
+  }
+  if (args.action === 'verify-repository') {
+    if (!args.file) throw new Error('--file is required.');
+    const input = readSafeJsonFile<RepositoryAssetVerification>(args.file, 'Repository Asset version');
+    if (args.apply && (!Number.isInteger(args.expectedVersion) || args.expectedVersion! < 0))
+      throw new Error('--expected-version is required with --apply.');
+    print(await verifyManagedRepositoryAsset(auth, scope, input, args.apply ? args.expectedVersion : undefined));
+    return;
+  }
+  if (args.action === 'verify-dataset') {
+    if (!args.file) throw new Error('--file is required.');
+    const input = readSafeJsonFile<{ assetId: string; receiptId?: string; artifactRef?: string }>(args.file, 'Dataset version');
+    const { bytes, ...version } = await readManagedDatasetVersion(auth, { ...input, scope });
+    print({ ...version, size_bytes: bytes.byteLength });
     return;
   }
   if (args.action === 'collect' || args.action === 'work' || args.action === 'commitments') {
@@ -155,6 +201,74 @@ export async function runOrganizationInformationAssets(
   if (!Number.isInteger(args.expectedVersion) || args.expectedVersion! < 0)
     throw new Error('--expected-version must be a nonnegative integer.');
   const expectedVersion = args.expectedVersion!;
+  if (args.action === 'migrate-project') {
+    if (!scope.project_id) throw new Error('--project-id is required.');
+    const { project_id: projectId, ...organization } = scope;
+    const result = await migrateManagedProjectAssetReferences(auth, {
+      scope: organization,
+      projectId,
+      expectedVersion,
+      dryRun: !args.apply,
+      cutover: args.cutover,
+    });
+    if (args.apply && !args.cutover && result.asset_ids.length) {
+      updateManagedProject(
+        projectId,
+        { asset_ids: result.asset_ids },
+        {
+          tenantSlug: organization.tenant_slug,
+          organizationId: organization.organization_id,
+        }
+      );
+    }
+    print({ ...result, project_id: projectId, dry_run: !args.apply });
+    return;
+  }
+  if (args.action === 'record-delivery') {
+    if (!scope.project_id || !args.file) throw new Error('--project-id and --file are required.');
+    const receipt = readSafeJsonFile<{
+      assetId: string;
+      receiptId: string;
+      missionId?: string;
+      taskId?: string;
+      dataset?: { artifactRef: string; file: string };
+    }>(args.file, 'Asset delivery');
+    const { project_id: projectId, ...organization } = scope;
+    const result = await recordManagedAssetDelivery(auth, {
+      scope: organization,
+      projectId,
+      assetId: receipt.assetId,
+      receiptId: receipt.receiptId,
+      missionId: receipt.missionId,
+      taskId: receipt.taskId,
+      ...(receipt.dataset
+        ? {
+            datasetContent: {
+              artifactRef: receipt.dataset.artifactRef,
+              bytes: safeReadFileSnapshot(receipt.dataset.file, 64 * 1024 * 1024),
+            },
+          }
+        : {}),
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print({ ...result, dry_run: !args.apply });
+    return;
+  }
+  if (args.action === 'save-asset') {
+    if (!args.file) throw new Error('--file is required.');
+    const asset = readSafeJsonFile<ManagedInformationAsset>(args.file, 'Organization asset');
+    const result = await saveManagedInformationAsset(auth, {
+      scope,
+      asset,
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print(
+      args.apply ? result : { dry_run: true, asset_id: asset.asset_id, version: result.version }
+    );
+    return;
+  }
   if (args.action === 'save') {
     if (!args.file) throw new Error('--file is required.');
     const location = readSafeJsonFile<InformationAssetLocation>(
