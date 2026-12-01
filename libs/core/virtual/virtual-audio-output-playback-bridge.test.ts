@@ -19,8 +19,9 @@ import { pathResolver } from '../path-resolver.js';
 const mocks = vi.hoisted(() => {
   const createVirtualDeviceInventoryBridge = vi.fn();
   const safeExec = vi.fn();
+  const safeExecResultAsync = vi.fn();
   const safeWriteFile = vi.fn();
-  return { createVirtualDeviceInventoryBridge, safeExec, safeWriteFile };
+  return { createVirtualDeviceInventoryBridge, safeExec, safeExecResultAsync, safeWriteFile };
 });
 
 vi.mock('./virtual-device-inventory-bridge.js', () => ({
@@ -32,6 +33,7 @@ vi.mock('../secure-io.js', async () => {
   return {
     ...actual,
     safeExec: mocks.safeExec,
+    safeExecResultAsync: mocks.safeExecResultAsync,
     buildSafeExecEnv: vi.fn(() => ({})),
     safeMkdir: vi.fn(),
     safeWriteFile: vi.fn((filePath: string, data: string | Buffer) => {
@@ -142,6 +144,31 @@ describe('createVirtualAudioOutputPlaybackBridge', () => {
     );
   });
 
+  it('passes the Windows WAV source as data to native playback', async () => {
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+    mocks.safeExecResultAsync.mockResolvedValue({ status: 0, stdout: '' });
+    const { createVirtualAudioOutputPlaybackBridge } =
+      await import('./virtual-audio-output-playback-bridge.js');
+    const sourcePath = pathResolver.sharedTmp("virtual-audio-output-boundary-test/音声's.wav");
+    fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+    fs.writeFileSync(sourcePath, Buffer.from('wav-fixture'));
+    const result = await createVirtualAudioOutputPlaybackBridge().playOnOutputs(
+      ['Built-in Output'],
+      {
+        source_path: sourcePath,
+      }
+    );
+    expect(result.outputs[0]?.status).toBe('played');
+    expect(mocks.safeExecResultAsync).toHaveBeenCalledWith(
+      'powershell.exe',
+      expect.any(Array),
+      expect.objectContaining({
+        env: expect.objectContaining({ WINDOWS_DESKTOP_WAV_PATH: sourcePath }),
+      })
+    );
+    expect(mocks.safeExec).not.toHaveBeenCalled();
+  });
+
   it('rejects a source file outside the repository', async () => {
     const { createVirtualAudioOutputPlaybackBridge } =
       await import('./virtual-audio-output-playback-bridge.js');
@@ -155,11 +182,12 @@ describe('createVirtualAudioOutputPlaybackBridge', () => {
 
   it('rejects a source file that traverses a symbolic link', async () => {
     const boundaryRoot = pathResolver.sharedTmp('virtual-audio-output-boundary-test');
-    const targetPath = path.join(boundaryRoot, 'target.wav');
-    const linkedPath = path.join(boundaryRoot, 'linked.wav');
-    fs.mkdirSync(boundaryRoot, { recursive: true });
-    fs.writeFileSync(targetPath, Buffer.from('wav-fixture'));
-    fs.symlinkSync(targetPath, linkedPath);
+    const targetDir = path.join(boundaryRoot, 'target');
+    const linkedDir = path.join(boundaryRoot, 'linked');
+    const linkedPath = path.join(linkedDir, 'source.wav');
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, 'source.wav'), Buffer.from('wav-fixture'));
+    fs.symlinkSync(targetDir, linkedDir, originalPlatform === 'win32' ? 'junction' : 'dir');
 
     const { createVirtualAudioOutputPlaybackBridge } =
       await import('./virtual-audio-output-playback-bridge.js');

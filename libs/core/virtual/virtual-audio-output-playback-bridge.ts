@@ -20,6 +20,7 @@ import {
 } from '../governance/external-operation.js';
 import { withExternalOperationOccurrence } from '../governance/external-operation-occurrence.js';
 import { isDelegableExternalOperation } from '../governance/external-operation-target.js';
+import { runWindowsDesktopScript, WINDOWS_WAV_PLAYBACK_SCRIPT } from './windows-desktop-media.js';
 import {
   createVirtualDeviceInventoryBridge,
   type VirtualDeviceInventoryBridge,
@@ -84,7 +85,6 @@ export interface VirtualAudioOutputPlaybackBridge {
 }
 
 const DEFAULT_SWIFT_BIN = 'swift';
-const DEFAULT_POWERSHELL_BIN = 'powershell.exe';
 const DEFAULT_TONE_FREQUENCY_HZ = 880;
 const DEFAULT_TONE_DURATION_MS = 300;
 const DEFAULT_TONE_VOLUME = 0.18;
@@ -108,17 +108,11 @@ class WindowsAudioPlaybackAdapter implements AudioPlaybackBackendAdapter {
   platforms = ['win32'] as const;
   warning =
     'Windows playback uses the current default output; per-device endpoint switching requires an external audio router.';
-  play({ source_path: filePath, options }: AudioOutputPlaybackBackendRequest): string {
-    const escapedPath = filePath.replace(/'/g, "''");
-    return safeExec(
-      options.powershell_bin ?? DEFAULT_POWERSHELL_BIN,
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `$p=New-Object System.Media.SoundPlayer('${escapedPath}');$p.PlaySync();$p.Dispose()`,
-      ],
-      { env: buildSafeExecEnv(), timeoutMs: 120000 }
+  play({ source_path: filePath, options }: AudioOutputPlaybackBackendRequest): Promise<string> {
+    return runWindowsDesktopScript(
+      WINDOWS_WAV_PLAYBACK_SCRIPT,
+      { WINDOWS_DESKTOP_WAV_PATH: filePath },
+      { executable: options.powershell_bin, timeoutMs: 120_000 }
     );
   }
 }

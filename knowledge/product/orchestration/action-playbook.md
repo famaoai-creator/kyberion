@@ -65,6 +65,14 @@ They are **not duplicates**; their action sets do not overlap.
   `record_video` session flag — no explicit `browser:record` op yet, by design:
   a recording needs session open → navigate → close lifecycle, which is a
   control-flow op of its own, not a thin capture wrapper).
+- On Windows 10 (1703+) and Windows 11, static desktop and foreground-window
+  captures use Windows PowerShell and Win32 in the interactive desktop session.
+  Desktop capture uses the virtual screen in physical pixels. Foreground
+  capture asks the active window to render itself and fails if Windows cannot
+  resolve or render it. Screen recording retains its separate media backend.
+  Application inventory uses Windows process information. The desktop audio
+  driver uses installed System.Speech voices and plays WAV files through the
+  current default output device.
 - **Microphone and camera** are `system:record_audio` / `system:capture_photo` /
   `system:record_camera` (camera video is photo-per-frame, low fps by
   construction). Reachable as `pnpm kyberion capture [--screen|--window|--camera]`
