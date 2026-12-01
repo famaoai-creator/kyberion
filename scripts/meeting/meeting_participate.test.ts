@@ -12,8 +12,25 @@ import {
   resolveMeetingParticipationVoiceProfile,
   shouldResolveMeetingParticipationVoiceProfile,
   extractFirstJson,
+  formatMeetingHumanActuationPause,
 } from './meeting_participate.js';
 import { resolveMeetingParticipationRuntimePlan } from '@agent/core';
+
+describe('meeting_participate consent pause (MEET-01)', () => {
+  it('prints the pause kind and the consent resume command', () => {
+    const lines = formatMeetingHumanActuationPause({
+      kind: 'recording_consent',
+      reason: 'voice-consent.json missing',
+      resume_check: 'voice-consent.json consent=granted',
+      resume_command: 'pnpm meeting:consent grant --mission MSN-1 --operator <handle>',
+      requested_at: '2026-12-01T00:00:00.000Z',
+    });
+    expect(lines[0]).toContain('awaiting_human_actuation: recording_consent');
+    expect(lines).toContain(
+      '   resume: pnpm meeting:consent grant --mission MSN-1 --operator <handle>'
+    );
+  });
+});
 
 describe('meeting_participate bootstrap gate', () => {
   it('bounds the private caption buffer and avoids processing empty meetings', async () => {

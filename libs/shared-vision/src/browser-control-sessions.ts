@@ -175,7 +175,15 @@ export type SessionAdmission =
 export function admitControlStep(
   sessionId: string,
   step: { op: string; [key: string]: unknown },
-  now: Date = new Date()
+  now: Date = new Date(),
+  options: {
+    /**
+     * A browser-operator job confirm already authorizes this exact step (BR-P2-02):
+     * skip the per-step approval without persisting the hash, so the authority
+     * stays single-use.
+     */
+    confirmedByJob?: boolean;
+  } = {}
 ): SessionAdmission {
   let session: BrowserControlSession | null;
   try {
@@ -203,7 +211,7 @@ export function admitControlStep(
       detail: `op ${step.op} exceeds the observe-only ceiling of session ${sessionId}`,
     };
   }
-  if (HIGH_RISK_OPERATIONS.has(step.op as never)) {
+  if (HIGH_RISK_OPERATIONS.has(step.op as never) && !options.confirmedByJob) {
     const hash = hashControlStep(step);
     if (!session.approved_step_hashes.includes(hash)) {
       return {

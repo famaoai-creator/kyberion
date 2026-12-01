@@ -72,6 +72,9 @@ function standingGrantRemedy(capability: string, context: GrantResolveContext): 
   const tenant = context.tenant_slug ?? '<tenant>';
   if (capability === 'factory.project_delivery')
     return `pnpm kyberion grants grant --capability ${capability} --tenant ${tenant} --project-delivery '<scope-json>' --purpose "<purpose>" --request-approval`;
+  // Tenant-only capability: no meeting selector in the remedy.
+  if (capability === 'browser.control.observe' || capability === 'browser.credential.cross_job')
+    return `pnpm kyberion grants grant --capability ${capability} --tenant ${tenant} --purpose "<purpose>" --request-approval`;
   const meeting = context.meeting?.series_id
     ? ` --meeting-series ${context.meeting.series_id}`
     : context.meeting?.url
@@ -176,7 +179,9 @@ export function resolveStandingGrant(
   if (active) return { allowed: true, source: 'standing', grant_id: active.grant_id };
   const scopeLabel = policy.scope_keys.includes('project_delivery')
     ? 'this Project'
-    : 'this meeting';
+    : policy.scope_keys.includes('meeting')
+      ? 'this meeting'
+      : 'this tenant';
   if (matching.some((record) => grantStatusAt(record, now) === 'active')) {
     return {
       allowed: false,

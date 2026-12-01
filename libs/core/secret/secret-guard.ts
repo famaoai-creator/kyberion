@@ -65,6 +65,36 @@ const _rememberActiveSecret = (key: string, value: string): void => {
   names.add(key);
   _activeSecretNames.set(value, names);
 };
+// Values held by `registerScopedActiveSecret`: hold count + whether the value was already registered.
+const _scopedSecretHolds = new Map<string, { count: number; preexisting: boolean }>();
+/**
+ * Mask `value` in every host-log / output-exit redaction for the duration of a
+ * sink (SEC-05). Returns the release function; the value leaves the masker when
+ * the last holder releases it, unless something else had registered it first.
+ */
+export const registerScopedActiveSecret = (name: string, value: string): (() => void) => {
+  if (!value) return () => undefined;
+  const hold = _scopedSecretHolds.get(value) ?? {
+    count: 0,
+    preexisting: _activeSecrets.has(value),
+  };
+  hold.count += 1;
+  _scopedSecretHolds.set(value, hold);
+  _rememberActiveSecret(name, value);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current = _scopedSecretHolds.get(value);
+    if (!current) return;
+    current.count -= 1;
+    if (current.count > 0) return;
+    _scopedSecretHolds.delete(value);
+    if (current.preexisting) return;
+    _activeSecrets.delete(value);
+    _activeSecretNames.delete(value);
+  };
+};
 const _cachedPersonalSecrets = new Map<string, string>();
 // Keep these as lazy wrappers: secure-io and audit-chain have a pre-existing
 // import cycle, so the mediation function cannot be invoked during module load.

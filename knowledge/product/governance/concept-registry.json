@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/concept-registry.schema.json",
   "manifest_version": 1,
-  "last_reviewed": "2026-11-13",
+  "last_reviewed": "2026-12-01",
   "purpose": "One registered definition, canonical document, glossary entry and owner per high-confusion Kyberion term. A term or alias may belong to exactly one entry; a homonym is declared through `senses`. The concept-registry gate (scripts/check/check_concept_registry.ts) enforces this file against docs/GLOSSARY.md, docs/documentation-source-map.json and doc_status frontmatter. Workflow: knowledge/product/governance/concept-registry-workflow.md.",
   "terms": [
     {
@@ -825,6 +825,36 @@
       "canonical_doc": "knowledge/product/architecture/pipeline-run-manifest-model.md",
       "owner_modules": ["libs/core/pipeline/run-principal.ts"],
       "not_to_confuse_with": ["member-role", "credential-custody"]
+    },
+    {
+      "id": "human-actuation",
+      "term": "Human Actuation",
+      "category": "governance",
+      "definition": "A first-class pause where an operator must act outside the agent (CAPTCHA, MFA, OS permission, consent) before work resumes; not a failure.",
+      "glossary_anchor": "human-actuation",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/contracts/human-actuation.ts"],
+      "not_to_confuse_with": ["approval-request", "grant"]
+    },
+    {
+      "id": "readiness-report",
+      "term": "Operator Readiness Report",
+      "category": "surface",
+      "definition": "A shared ok|warn|fail doctor projection for operator surfaces (bridge, permissions, voice, terminal, chat bridges) with remediating next steps.",
+      "glossary_anchor": "operator-readiness-report",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/contracts/readiness-report.ts"],
+      "not_to_confuse_with": ["grant"]
+    },
+    {
+      "id": "sealed-handle",
+      "term": "Sealed Handle",
+      "category": "governance",
+      "definition": "An opaque reference to secret material that can be opened only inside an onMaterial sink; plaintext never returns on the caller's stack.",
+      "glossary_anchor": "sealed-handle",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/secret/sealed-material.ts"],
+      "not_to_confuse_with": ["grant", "lease"]
     }
   ]
 }

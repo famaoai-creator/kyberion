@@ -10,6 +10,9 @@
  *   pnpm terminal serve                          # resident daemon (foreground)
  *   pnpm terminal <action> --params '<json>'     # client; auto-starts daemon
  *   pnpm terminal status | stop                  # daemon management
+ *   pnpm terminal doctor [--json]                # ok/warn/fail readiness (pidfile, socket, ping)
+ *   pnpm terminal secret-stage [--ttl-ms <n>]    # stage a PTY secret (stdin, hidden) → channel_id
+ *   pnpm terminal resume <sessionId> [--observation <text>]  # clear a secret_prompt pause once the prompt is gone
  *
  * Socket, pidfile, and startup log live under
  * active/shared/runtime/terminal-daemon/ — durable runtime state per
@@ -31,6 +34,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getRegisteredEnv, nowIso } from '@agent/core/foundation';
 import { isWindowsNamedPipeAddress, resolveLocalIpcAddress } from '@agent/core/local-ipc';
 import { restrictWindowsNamedPipeAcl } from '@agent/core/windows-named-pipe-security';
+import { readinessExitCode } from '@agent/core/contracts/readiness-report';
+import { writeSecretSideChannel } from '@agent/core/secret/secret-side-channel';
+import {
+  buildTerminalDoctorReport,
+  formatTerminalDoctorReport,
+  type TerminalDoctorFacts,
+} from './terminal_doctor.js';
 import {
   defineScript,
   isDirectScript,
@@ -60,6 +70,12 @@ const REQUEST_TIMEOUT_MS = Number(
 );
 /** Serve-loop requests get this long before the daemon fails the waiter. */
 const ACTUATOR_REQUEST_TIMEOUT_MS = 120_000;
+
+// Must equal TERMINAL_SECRET_CHANNEL_PURPOSE in the terminal actuator's
+// terminal-secret-prompt.ts (the only purpose a PTY sealed write accepts); the
+// CLI boots without actuator imports, so terminal_session_cli.test.ts asserts
+// the two stay in sync.
+export const TERMINAL_SECRET_CHANNEL_PURPOSE = 'terminal:write';
 
 let clientSeq = 0;
 
@@ -96,6 +112,36 @@ export function parseServeResultLine(line: string): Record<string, unknown> | nu
 
 export function uniqueRequestId(): string {
   return `r${process.pid}-${Date.now().toString(36)}-${++clientSeq}`;
+}
+
+/**
+ * PTY-03: `pnpm terminal resume <sessionId> [--observation <text>]` → actuator
+ * `resume` action. The actuator verifies the prompt is gone before clearing.
+ */
+export function buildResumeInput(argv: string[]): {
+  action: 'resume';
+  params: Record<string, unknown>;
+} {
+  const positional: string[] = [];
+  let observation: string | undefined;
+  for (let i = 1; i < argv.length; i += 1) {
+    const arg = argv[i] as string;
+    if (arg === '--observation') {
+      observation = argv[i + 1];
+      if (observation === undefined) throw new Error('--observation requires a value');
+      i += 1;
+    } else if (arg === '--timeout-ms') {
+      i += 1;
+    } else if (!arg.startsWith('--')) {
+      positional.push(arg);
+    }
+  }
+  const sessionId = positional[0];
+  if (!sessionId) throw new Error('usage: pnpm terminal resume <sessionId> [--observation <text>]');
+  return {
+    action: 'resume',
+    params: { sessionId, ...(observation !== undefined ? { observation } : {}) },
+  };
 }
 
 /** Shape the actuator `input` payload for a CLI invocation. */
@@ -484,10 +530,160 @@ async function stopDaemon(): Promise<Record<string, unknown>> {
   return { stopped: !stillRunning, pid };
 }
 
+/** Gather doctor facts. Paths are overridable so tests can point at a stub daemon. */
+export async function collectTerminalDoctorFacts(
+  overrides: Partial<{
+    sock: string;
+    pidfile: string;
+    actuator: string;
+    logfile: string;
+    pingTimeoutMs: number;
+  }> = {}
+): Promise<TerminalDoctorFacts> {
+  const sock = overrides.sock ?? SOCK;
+  const pidfile = overrides.pidfile ?? PIDFILE;
+  const actuator = overrides.actuator ?? ACTUATOR;
+  const logfile = overrides.logfile ?? LOGFILE;
+  const filesystemSocket = !isWindowsNamedPipeAddress(sock);
+
+  let pid: number | null = null;
+  try {
+    const parsed = Number((safeReadFile(pidfile, { encoding: 'utf8' }) as string).trim());
+    pid = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    pid = null;
+  }
+  const alive = pid !== null && pidAlive(pid);
+  const socketPresent = filesystemSocket ? existsSync(sock) : false;
+
+  let ping: TerminalDoctorFacts['ping'] = null;
+  if (socketPresent || alive || !filesystemSocket) {
+    try {
+      const res = await requestOn(
+        sock,
+        { action: 'list', params: {} },
+        overrides.pingTimeoutMs ?? 3000
+      );
+      const result = res.result as { sessions?: unknown } | undefined;
+      ping =
+        res.ok === true
+          ? {
+              ok: true,
+              ...(Array.isArray(result?.sessions) ? { sessions: result.sessions.length } : {}),
+            }
+          : { ok: false, error: typeof res.error === 'string' ? res.error : 'not ok' };
+    } catch (err) {
+      // A named pipe with no daemon behind it is simply "nothing listening".
+      ping = !filesystemSocket && !alive ? null : { ok: false, error: errMsg(err) };
+    }
+  }
+
+  return {
+    pid,
+    pidAlive: alive,
+    socketIsFilesystem: filesystemSocket,
+    socketPresent: filesystemSocket ? socketPresent : ping?.ok === true,
+    ping,
+    actuatorBundlePresent: existsSync(actuator),
+    paths: {
+      pidfile,
+      socket: sock,
+      actuator,
+      logfile: existsSync(logfile) ? logfile : null,
+    },
+  };
+}
+
+async function runDoctor(json: boolean): Promise<void> {
+  const report = buildTerminalDoctorReport(await collectTerminalDoctorFacts());
+  if (json) emit(report);
+  else process.stdout.write(`${formatTerminalDoctorReport(report)}\n`);
+  setProcessExitCode(readinessExitCode(report.status));
+}
+
+/** Read a secret without echo (TTY) or from piped stdin. Never logged. */
+async function readSecretInput(): Promise<string> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stdin) chunks.push(Buffer.from(chunk as Buffer));
+    return Buffer.concat(chunks)
+      .toString('utf8')
+      .replace(/\r?\n$/u, '');
+  }
+  process.stderr.write('Secret (input hidden, Enter to stage): ');
+  return new Promise<string>((resolve, reject) => {
+    let value = '';
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    const finish = (fn: () => void): void => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.removeListener('data', onData);
+      process.stderr.write('\n');
+      fn();
+    };
+    const onData = (chunk: string): void => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') return finish(() => resolve(value));
+        if (ch === '\u0003') return finish(() => reject(new Error('secret staging cancelled')));
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+/** PTY-02: stage a secret in the take-once side-channel; prints only the channel id. */
+async function runSecretStage(ttlMs: number | undefined): Promise<void> {
+  const value = await readSecretInput();
+  if (!value) throw new Error('empty secret; nothing staged');
+  const staged = writeSecretSideChannel({
+    purpose: TERMINAL_SECRET_CHANNEL_PURPOSE,
+    value,
+    ...(ttlMs !== undefined && Number.isFinite(ttlMs) ? { ttl_ms: ttlMs } : {}),
+  });
+  emit({
+    ok: true,
+    channel_id: staged.channel_id,
+    expires_at: staged.expires_at,
+    purpose: TERMINAL_SECRET_CHANNEL_PURPOSE,
+    next: `pnpm terminal write --params '{"sessionId":"<id>","secret_channel_id":"${staged.channel_id}"}'`,
+  });
+}
+
 /* ------------------------------------------------------------------ */
 
 async function run(argv: string[]): Promise<void> {
   const cmd = argv[0];
+
+  const flagValue = (name: string): string | undefined => {
+    const idx = argv.indexOf(name);
+    return idx >= 0 ? argv[idx + 1] : undefined;
+  };
+  const hasFlag = (name: string): boolean => argv.includes(name);
+
+  // CU-01 / native_help: never start the daemon just to print usage.
+  if (hasFlag('--help') || hasFlag('-h') || cmd === 'help') {
+    emit({
+      usage:
+        'pnpm terminal serve|status|stop|doctor [--json]|secret-stage [--ttl-ms <n>]|resume <sessionId> [--observation <text>]|<action> [--params <json>] [--raw <json>] [--timeout-ms <n>]',
+      actions: [
+        'spawn',
+        'poll',
+        'write',
+        'resize',
+        'kill',
+        'resume',
+        'list',
+        'shell_command',
+        'llm_decide',
+      ],
+    });
+    return;
+  }
 
   if (cmd === 'serve') {
     await startDaemon();
@@ -501,20 +697,42 @@ async function run(argv: string[]): Promise<void> {
     emit(await stopDaemon());
     return;
   }
+  if (cmd === 'doctor') {
+    await runDoctor(hasFlag('--json'));
+    return;
+  }
 
-  const flagValue = (name: string): string | undefined => {
-    const idx = argv.indexOf(name);
-    return idx >= 0 ? argv[idx + 1] : undefined;
-  };
+  if (cmd === 'secret-stage') {
+    const ttl = flagValue('--ttl-ms');
+    await runSecretStage(ttl !== undefined ? Number(ttl) : undefined);
+    return;
+  }
   const timeout = flagValue('--timeout-ms');
+  if (cmd === 'resume') {
+    await ensureDaemon();
+    emit(
+      await request(buildResumeInput(argv), timeout !== undefined ? Number(timeout) : undefined)
+    );
+    return;
+  }
   const paramsRaw = flagValue('--params');
   const raw = flagValue('--raw');
 
   if (!cmd) {
     emit({
       usage:
-        'pnpm terminal serve|status|stop|<action> [--params <json>] [--raw <json>] [--timeout-ms <n>]',
-      actions: ['spawn', 'poll', 'write', 'resize', 'kill', 'list', 'shell_command', 'llm_decide'],
+        'pnpm terminal serve|status|stop|doctor [--json]|secret-stage [--ttl-ms <n>]|resume <sessionId> [--observation <text>]|<action> [--params <json>] [--raw <json>] [--timeout-ms <n>]',
+      actions: [
+        'spawn',
+        'poll',
+        'write',
+        'resize',
+        'kill',
+        'resume',
+        'list',
+        'shell_command',
+        'llm_decide',
+      ],
     });
     return;
   }

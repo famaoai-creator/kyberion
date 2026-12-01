@@ -1,6 +1,6 @@
 {
   "actuator_id": "meeting-actuator",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Layered online-meeting bridge: session transport (Zoom/Teams/Meet join-leave-speak-listen-chat-status) plus intelligence (action items, facilitation, reminders), target resolution, and guided dialogue. Single-op `{ op, params }`, legacy `{ action, params }`, and pipeline envelopes are all accepted.",
   "contract_schema": "knowledge/product/schemas/meeting-action.schema.json",
   "resilience_tier": "adaptive_retry",
@@ -24,7 +24,7 @@
     { "op": "leave", "platforms": ["darwin", "linux", "win32"], "effect": "write" },
     {
       "op": "speak",
-      "description": "Speak text (voice-consent gated)",
+      "description": "Speak text (voice-consent + meeting-speak lease gated)",
       "platforms": ["darwin", "linux", "win32"],
       "effect": "write"
     },

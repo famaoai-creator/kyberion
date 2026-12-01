@@ -339,3 +339,48 @@ describe('cookie-store', () => {
     expect(() => cookiePathFor('../outside')).toThrow(/single safe path segment/);
   });
 });
+
+describe('observeLobbyWait (MEET-03)', () => {
+  const pageWith = (...bodies: string[]) => {
+    let call = 0;
+    return {
+      locator: () => ({
+        innerText: async () => bodies[Math.min(call++, bodies.length - 1)] ?? '',
+      }),
+    };
+  };
+
+  it('returns the signal id when the post-join page shows a waiting-room notice', async () => {
+    const { observeLobbyWait } = await import('./meeting-browser-driver-helpers.js');
+    await expect(
+      observeLobbyWait(pageWith('Asking to be let in…\nSomeone will let you in soon'), {
+        timeoutMs: 0,
+      })
+    ).resolves.toBe('someone_will_let_you_in');
+  });
+
+  it('polls until the notice appears and gives up as not waiting', async () => {
+    const { observeLobbyWait } = await import('./meeting-browser-driver-helpers.js');
+    await expect(
+      observeLobbyWait(pageWith('Joining…', 'Waiting for the host'), {
+        timeoutMs: 1_000,
+        pollMs: 5,
+      })
+    ).resolves.toBe('waiting_for_host');
+    await expect(
+      observeLobbyWait(pageWith('You are in the meeting'), { timeoutMs: 20, pollMs: 5 })
+    ).resolves.toBeNull();
+  });
+
+  it('treats an unreadable page as not waiting', async () => {
+    const { observeLobbyWait } = await import('./meeting-browser-driver-helpers.js');
+    const broken = {
+      locator: () => ({
+        innerText: async () => {
+          throw new Error('page closed');
+        },
+      }),
+    };
+    await expect(observeLobbyWait(broken, { timeoutMs: 0 })).resolves.toBeNull();
+  });
+});

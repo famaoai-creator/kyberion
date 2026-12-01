@@ -1,0 +1,41 @@
+{
+  "action": "pipeline",
+  "name": "browser-operator-recheck-scheduled",
+  "version": "1.0.0",
+  "description": "BR-P5-09: scheduled observe-only recheck of finished browser-operator jobs. Runs `browser delegate recheck <job> --session <BCS> --automatic` per target, unattended — it needs a live browser.control.observe standing grant for the tenant, skips suspended / backed-off / refused jobs, and surfaces a recheck that reaches a human pause through the Side Panel and the needs-you queue. Copy it, fill targets, enable the schedule.",
+  "_migration_note": "Layered: the typed op core:run_browser_operator_recheck (scripts/browser/browser_recheck_scheduled.ts) owns authority, skip classification and per-target isolation; this pipeline is only wiring. targets is a list of {job_id: BOD-…, session_id: BCS-…}; a BCS session is minted by a person (pnpm kyberion browser control) — a schedule never creates one. Grant once: pnpm kyberion grants grant --capability browser.control.observe --tenant <slug> --purpose '…' --request-approval.",
+  "schedule": {
+    "id": "browser-operator-recheck-scheduled",
+    "cron": "0 */6 * * *",
+    "timezone": "Asia/Tokyo",
+    "enabled": false
+  },
+  "context": {
+    "tenant_slug": "",
+    "targets": []
+  },
+  "steps": [
+    {
+      "id": "recheck_targets",
+      "role": "source",
+      "op": "core:run_browser_operator_recheck",
+      "produces": {
+        "channel": "recheck_report",
+        "type": "Json"
+      },
+      "params": {
+        "tenant_slug": "{{tenant_slug}}",
+        "targets": "{{targets}}"
+      }
+    },
+    {
+      "id": "log_report",
+      "role": "sink",
+      "op": "system:log",
+      "consumes": "recheck_report",
+      "params": {
+        "message": "Browser recheck: {{recheck_report.ran}} ran, {{recheck_report.paused}} waiting on a person, {{recheck_report.skipped}} skipped, {{recheck_report.failed}} failed (of {{recheck_report.total}})."
+      }
+    }
+  ]
+}

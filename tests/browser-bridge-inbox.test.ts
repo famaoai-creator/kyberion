@@ -1,6 +1,6 @@
 import { safeReadFile } from '@agent/core/secure-io';
 import * as path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 // Pure inbox / send helpers shared by the Side Panel and the service worker
 // (tools/adf-replay-extension/bridge-inbox.js). They decide which controls an
@@ -152,6 +152,77 @@ describe('Browser Bridge inbox model', () => {
     ).toBe(false);
   });
 
+  describe('gate kinds (APPR-04)', () => {
+    it('classifies by request_kind / level / approval gate_kind, never by text', () => {
+      expect(model.GATE_KINDS).toEqual([
+        'browser_operator_confirm',
+        'credential_capture',
+        'handoff_pending',
+        'approval_pending',
+      ]);
+      expect(model.gateKindOf(request('credential_capture', { origin: 'https://x.test' }))).toBe(
+        'credential_capture'
+      );
+      expect(model.gateKindOf(request('notify', { level: 'handoff_pending' }))).toBe(
+        'handoff_pending'
+      );
+      expect(model.gateKindOf(request('notify', { level: 'approval_pending' }))).toBe(
+        'approval_pending'
+      );
+      expect(
+        model.gateKindOf(request('notify', { level: 'info', title: 'mfa passkey' }))
+      ).toBeNull();
+      expect(model.gateKindOf(request('observe_tab', { purpose: 'approval' }))).toBeNull();
+      expect(model.gateKindOfApproval({ gate_kind: 'browser_operator_confirm' })).toBe(
+        'browser_operator_confirm'
+      );
+      expect(model.gateKindOfApproval({ title: 'browser-operator-confirm' })).toBe(
+        'approval_pending'
+      );
+      expect(
+        model.describeApproval({ request_id: 'A', gate_kind: 'browser_operator_confirm' }).gateKind
+      ).toBe('browser_operator_confirm');
+    });
+
+    it('counts open gates once: an approval announced by a notify is not counted twice', () => {
+      const gates = model.openGates(
+        [
+          request('notify', {
+            level: 'approval_pending',
+            approval_request_id: 'APR-1',
+            title: 't',
+          }),
+          request('notify', {
+            level: 'approval_pending',
+            approval_request_id: 'APR-2',
+            title: 't',
+          }),
+          request('credential_capture', { origin: 'https://x.test' }),
+          // Expired requests never count.
+          request(
+            'credential_capture',
+            { origin: 'https://x.test' },
+            { expires_at: '2020-01-01T00:00:00.000Z' }
+          ),
+        ],
+        [
+          { request_id: 'APR-1', gate_kind: 'browser_operator_confirm' },
+          { request_id: 'APR-2' },
+          { request_id: 'APR-3' },
+        ]
+      );
+      expect(gates.map((g: { kind: string; count: number }) => [g.kind, g.count])).toEqual([
+        ['browser_operator_confirm', 1],
+        ['credential_capture', 1],
+        ['approval_pending', 2],
+      ]);
+      expect(model.gateBannerText(gates)).toBe(
+        '受信で対応待ち: ブラウザ操作の確認待ち 1 件 / サイト認証情報の入力待ち 1 件 / 承認待ち 2 件'
+      );
+      expect(model.gateBannerText([])).toBe('');
+    });
+  });
+
   it('auto-responds only to local_infer, and only when opted in', () => {
     const infer = request('local_infer', { task: 'summarize', input: 'x' });
     const observe = request('observe_tab', { purpose: 'p', mode: 'text' });
@@ -260,8 +331,158 @@ describe('Browser Bridge side panel inbox wiring', () => {
     expect(source).toContain("chrome.runtime.connect({ name: 'sidepanel' })");
   });
 
-  it('never auto-switches tabs on gate notices and restores the primary tab from session storage', () => {
-    expect(source).toContain('Never auto-switch tabs');
+  /**
+   * Evaluate the real notice / gate-banner functions from sidepanel.js against
+   * stub DOM elements and spies, so "never auto-switch tabs" is observed
+   * behaviour rather than a comment in the source.
+   */
+  function loadNoticeHarness() {
+    const extract = (name: string): string => {
+      const start = source.indexOf(`function ${name}(`);
+      expect(start, `function ${name} present`).toBeGreaterThanOrEqual(0);
+      const end = source.indexOf('\n}\n', start);
+      return source.slice(start, end + 3);
+    };
+    const el = () => ({
+      textContent: '',
+      className: '',
+      hidden: false,
+      classList: { toggle: vi.fn() },
+    });
+    const elements = {
+      notice: el(),
+      liveGateBanner: el(),
+      liveGateBannerText: el(),
+      liveGateOpenLive: el(),
+      liveGateOpenInbox: el(),
+      connectionSummary: el(),
+    };
+    const spies = {
+      selectTab: vi.fn(),
+      openProcedures: vi.fn(),
+      tabsUpdate: vi.fn(),
+      windowsUpdate: vi.fn(),
+      focus: vi.fn(),
+    };
+    const factory = new Function(
+      'elements',
+      'state',
+      'spies',
+      `let lastGateNotice = '';
+       let structuredGateText = '';
+       let lastError = null;
+       const InboxModel = globalThis.KyberionBridgeInbox;
+       const selectTab = (...a) => spies.selectTab(...a);
+       const openProcedures = (...a) => spies.openProcedures(...a);
+       const chrome = { tabs: { update: spies.tabsUpdate }, windows: { update: spies.windowsUpdate } };
+       ${[
+         'isHostPermissionGate',
+         'isMfaOrHandoffGate',
+         'updateLiveGateBanner',
+         'updateStructuredGateBanner',
+         'showNotice',
+         'updateConnectionSummary',
+       ]
+         .map(extract)
+         .join('\n')}
+       return { showNotice, updateStructuredGateBanner, getGate: () => lastGateNotice, getError: () => lastError };`
+    );
+    const api = factory(
+      elements,
+      { current: { connected: { origin: 'https://example.com' } } },
+      spies
+    ) as {
+      showNotice: (message: string, kind?: string) => void;
+      updateStructuredGateBanner: (requests: unknown[], approvals: unknown[]) => void;
+      getGate: () => string;
+      getError: () => string | null;
+    };
+    return { api, elements, spies };
+  }
+
+  it('never auto-switches tabs on gate notices: banner + CTA only (APPR-03)', () => {
+    const { api, elements, spies } = loadNoticeHarness();
+
+    api.showNotice('need_host_permission: https://example.com', 'error');
+    expect(elements.liveGateBannerText.textContent).toContain('need_host_permission');
+    expect(elements.liveGateOpenLive.hidden).toBe(false);
+    expect(elements.liveGateOpenInbox.hidden).toBe(true);
+    expect(elements.connectionSummary.textContent).toContain('要サイト許可');
+
+    api.showNotice('mfa_in_progress: waiting for the passkey', 'info');
+    expect(elements.liveGateOpenInbox.hidden).toBe(false);
+    expect(elements.liveGateOpenLive.hidden).toBe(true);
+    expect(elements.connectionSummary.textContent).toContain('人手対応待ち');
+
+    // The gate banner survives an unrelated notice and clears only on success.
+    api.showNotice('saved', 'info');
+    expect(api.getGate()).toContain('mfa_in_progress');
+    api.showNotice('done', 'success');
+    expect(api.getGate()).toBe('');
+    expect(elements.liveGateBannerText.textContent).toBe('');
+
+    for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('banner covers approval, confirm, sign-in and handoff by structured kind, no tab switch (APPR-04)', () => {
+    const { api, elements, spies } = loadNoticeHarness();
+    const requests = [
+      // Text that would fool a regex: the kind comes from request_kind / level only.
+      request('notify', {
+        level: 'info',
+        title: 'passkey MFA handoff need_host_permission',
+        body: '',
+      }),
+      request('credential_capture', { origin: 'https://shop.example', purpose: 'sign in' }),
+      request('notify', {
+        level: 'handoff_pending',
+        title: 'Resume',
+        body: '',
+        resume_command: 'pnpm kyberion browser delegate handoff resume BOD-x --observation "x"',
+      }),
+      request('notify', {
+        level: 'approval_pending',
+        title: 'Submit',
+        body: '',
+        approval_request_id: 'APR-confirm',
+      }),
+    ];
+    const approvals = [
+      { request_id: 'APR-confirm', title: 'Submit', gate_kind: 'browser_operator_confirm' },
+      { request_id: 'APR-plain', title: 'handoff resume passkey' },
+    ];
+    api.updateStructuredGateBanner(requests, approvals);
+    const text = elements.liveGateBannerText.textContent;
+    expect(text).toContain('ブラウザ操作の確認待ち 1 件');
+    expect(text).toContain('サイト認証情報の入力待ち 1 件');
+    expect(text).toContain('人手対応待ち 1 件');
+    expect(text).toContain('承認待ち 1 件');
+    // Opt-in CTA only: the inbox button is shown, nothing switched tabs.
+    expect(elements.liveGateOpenInbox.hidden).toBe(false);
+    expect(elements.liveGateOpenLive.hidden).toBe(true);
+    for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+
+    // Gates resolved → the banner empties.
+    api.updateStructuredGateBanner([], []);
+    expect(elements.liveGateBannerText.textContent).toBe('');
+    expect(elements.liveGateOpenInbox.hidden).toBe(true);
+  });
+
+  it('a text gate (host permission) outranks the structured banner and clears back to it', () => {
+    const { api, elements } = loadNoticeHarness();
+    api.updateStructuredGateBanner(
+      [request('credential_capture', { origin: 'https://x.test', purpose: 'p' })],
+      []
+    );
+    expect(elements.liveGateBannerText.textContent).toContain('サイト認証情報の入力待ち');
+    api.showNotice('need_host_permission: https://x.test', 'error');
+    expect(elements.liveGateBannerText.textContent).toContain('need_host_permission');
+    expect(elements.liveGateOpenLive.hidden).toBe(false);
+    api.showNotice('done', 'success');
+    expect(elements.liveGateBannerText.textContent).toContain('サイト認証情報の入力待ち');
+  });
+
+  it('restores the primary tab from session storage and keeps inert panels out of the tab order', () => {
     expect(source).toContain("PRIMARY_TAB_STORAGE_KEY = 'browserBridgePrimaryTab'");
     expect(source).toContain('chrome.storage.session.set');
     expect(source).toContain('chrome.storage.session.get(PRIMARY_TAB_STORAGE_KEY)');

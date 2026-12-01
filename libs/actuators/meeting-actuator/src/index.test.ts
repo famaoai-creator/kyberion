@@ -14,6 +14,11 @@ import {
   safeWriteFile,
 } from '@agent/core/secure-io';
 import { handleAction } from './index.js';
+import {
+  overrideMeetingSpeakLeaseRootForTests,
+  releaseMeetingSpeakLease,
+  spawnMeetingSpeakLease,
+} from './meeting-speak-lease.js';
 import { parseMeetingActionInput, parseMeetingActionResult } from './meeting-actuator-helpers.js';
 
 // These transport/consent fixtures exercise the real execution and trace path.
@@ -322,6 +327,12 @@ describe('meeting-actuator', () => {
   });
 });
 
+type PausedResult = {
+  status: string;
+  allowed?: boolean;
+  human_actuation?: { kind: string; resume_command?: string };
+};
+
 describe('meeting-actuator voice-consent gate', () => {
   const FIX_MISSION = 'MSN-MEETING-CONSENT-FIXTURE-001';
   const ROOT = pathResolver.rootDir();
@@ -331,7 +342,17 @@ describe('meeting-actuator voice-consent gate', () => {
   let savedPersona: string | undefined;
   let savedTenant: string | undefined;
 
+  const LEASE_ROOT = 'active/shared/tmp/vitest-meeting-actuator-speak-leases';
+  let activeLeaseId: string | undefined;
+  /** A live `meeting-speak` lease for the fixture mission (one speaker per mission). */
+  const speakLeaseId = (): string => {
+    activeLeaseId ??= spawnMeetingSpeakLease({ mission_id: FIX_MISSION }).lease_id;
+    return activeLeaseId;
+  };
+
   beforeEach(() => {
+    overrideMeetingSpeakLeaseRootForTests(LEASE_ROOT);
+    activeLeaseId = undefined;
     savedMission = process.env.MISSION_ID;
     savedSudo = process.env.KYBERION_SUDO;
     savedPersona = process.env.KYBERION_BASE_ROLE;
@@ -353,7 +374,9 @@ describe('meeting-actuator voice-consent gate', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    overrideMeetingSpeakLeaseRootForTests(null);
     try {
+      safeRmSync(path.join(ROOT, LEASE_ROOT), { recursive: true, force: true });
       safeRmSync(MISSION_DIR, { recursive: true, force: true });
     } catch {
       /* ignore */
@@ -368,17 +391,31 @@ describe('meeting-actuator voice-consent gate', () => {
     else process.env.KYBERION_TENANT = savedTenant;
   });
 
-  it('denies speak() when voice-consent.json is missing', async () => {
+  it('pauses speak() (awaiting_human_actuation, not denied) when voice-consent.json is missing', async () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello' },
+      params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
     });
-    expect(result.status).toBe('denied');
+    expect(result.status).toBe('awaiting_human_actuation');
     expect(result.message).toMatch(/voice-consent.json missing/);
+    expect((result as PausedResult).human_actuation).toMatchObject({
+      kind: 'voice_consent',
+      resume_command: `pnpm meeting:consent grant --mission ${FIX_MISSION} --operator <handle>`,
+    });
     expect(result.audit_event_id).toBeTruthy();
     expect((result as any).trace_persisted_path).toBeTruthy();
-    expect((result as any).trace_summary?.errors).toBeGreaterThan(0);
+  });
+
+  it('check_consent reports the missing-consent pause with its resume command', async () => {
+    const { handleAction } = await import('./index.js');
+    const result = (await handleAction({
+      action: 'check_consent',
+      params: { platform: 'auto' },
+    })) as unknown as PausedResult;
+    expect(result.status).toBe('awaiting_human_actuation');
+    expect(result.allowed).toBe(false);
+    expect(result.human_actuation?.kind).toBe('voice_consent');
   });
 
   it('denies speak() when consent != "granted"', async () => {
@@ -389,7 +426,7 @@ describe('meeting-actuator voice-consent gate', () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello' },
+      params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
     });
     expect(result.status).toBe('denied');
     expect(result.message).toMatch(/consent != 'granted'/);
@@ -403,7 +440,7 @@ describe('meeting-actuator voice-consent gate', () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello' },
+      params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
     });
     expect(result.status).toBe('denied');
     expect(result.message).toMatch(/malformed/);
@@ -422,7 +459,7 @@ describe('meeting-actuator voice-consent gate', () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello' },
+      params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
     });
     expect(result.status).toBe('denied');
     expect(result.message).toMatch(/expired/);
@@ -452,13 +489,13 @@ describe('meeting-actuator voice-consent gate', () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello' },
+      params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
     });
     expect(result.status).toBe('denied');
     expect(result.message).toMatch(/tenant_slug/);
   });
 
-  it('denies join/listen without recording consent but never gates leave', async () => {
+  it('pauses join/listen without recording consent but never gates leave', async () => {
     const { handleAction } = await import('./index.js');
     for (const action of [
       {
@@ -472,12 +509,17 @@ describe('meeting-actuator voice-consent gate', () => {
       { action: 'listen', params: { platform: 'auto', duration_sec: 0 } },
     ] as const) {
       const result = await handleAction(action);
-      expect(result.status).toBe('denied');
+      expect(result.status).toBe('awaiting_human_actuation');
       expect(String(result.message)).toMatch(/recording consent missing/);
+      expect((result as PausedResult).human_actuation).toMatchObject({
+        kind: 'recording_consent',
+        resume_command: `pnpm meeting:consent grant --mission ${FIX_MISSION} --operator <handle>`,
+      });
       expect(result.audit_event_id).toBeTruthy();
     }
     const leave = await handleAction({ action: 'leave', params: { platform: 'auto' } });
     expect(leave.status).not.toBe('denied');
+    expect(leave.status).not.toBe('awaiting_human_actuation');
   });
 
   it('allows join/listen once the mission grants recording consent', async () => {
@@ -534,6 +576,89 @@ describe('meeting-actuator voice-consent gate', () => {
     expect(String(conflicting.message)).toMatch(/differs from MISSION_ID/);
   });
 
+  describe('MEET-04 speak lease', () => {
+    const grantConsent = () =>
+      safeWriteFile(
+        path.join(MISSION_DIR, 'evidence/voice-consent.json'),
+        JSON.stringify({
+          consent: 'granted',
+          mission_id: FIX_MISSION,
+          operator_handle: 'operator',
+          granted_at: '2026-05-07T00:00:00.000Z',
+        })
+      );
+
+    it('refuses speak() with no lease even when consent is granted (nothing reaches the bridge)', async () => {
+      grantConsent();
+      const record = vi
+        .spyOn(auditChain, 'record')
+        .mockReturnValue({ id: 'lease-denied' } as never);
+      const { handleAction } = await import('./index.js');
+      const secret = 'SPOKEN-PAYLOAD-MUST-NOT-LEAK';
+      const result = await handleAction({
+        action: 'speak',
+        params: { platform: 'auto', text: secret },
+      });
+      expect(result.status).toBe('denied');
+      expect(result.message).toMatch(/MEETING_SPEAK_LEASE_REQUIRED/);
+      expect(result.message).not.toContain(secret);
+      const entry = record.mock.calls
+        .map((call) => call[0])
+        .find((e) => e.action === 'meeting.speak_denied');
+      expect(entry?.metadata).toMatchObject({ speech_chars: secret.length });
+      expect(JSON.stringify(entry)).not.toContain(secret);
+    });
+
+    it.each(['planner', 'listener'])(
+      'refuses the %s role even holding a live lease',
+      async (role) => {
+        grantConsent();
+        const { handleAction } = await import('./index.js');
+        const result = await handleAction({
+          action: 'speak',
+          params: {
+            platform: 'auto',
+            text: 'hello',
+            speak_lease_id: speakLeaseId(),
+            speaker_role: role,
+          },
+        });
+        expect(result.status).toBe('denied');
+        expect(result.message).toMatch(new RegExp(`MEETING_SPEAK_ROLE_DENIED.*${role}`));
+      }
+    );
+
+    it('refuses a released lease and a lease spawned for another mission', async () => {
+      grantConsent();
+      const { handleAction } = await import('./index.js');
+      const lease = spawnMeetingSpeakLease({ mission_id: FIX_MISSION });
+      expect(releaseMeetingSpeakLease(lease.lease_id)).toBe(true);
+      const released = await handleAction({
+        action: 'speak',
+        params: { platform: 'auto', text: 'hello', speak_lease_id: lease.lease_id },
+      });
+      expect(released.status).toBe('denied');
+      expect(released.message).toMatch(/MEETING_SPEAK_LEASE_RELEASED/);
+
+      const other = spawnMeetingSpeakLease({ mission_id: 'MSN-SOMEONE-ELSE-001' });
+      const foreign = await handleAction({
+        action: 'speak',
+        params: { platform: 'auto', text: 'hello', speak_lease_id: other.lease_id },
+      });
+      expect(foreign.status).toBe('denied');
+      expect(foreign.message).toMatch(/MEETING_SPEAK_LEASE_SCOPE/);
+    });
+
+    it('a live lease reaches the consent gate (still pauses without consent)', async () => {
+      const { handleAction } = await import('./index.js');
+      const result = await handleAction({
+        action: 'speak',
+        params: { platform: 'auto', text: 'hello', speak_lease_id: speakLeaseId() },
+      });
+      expect(result.status).toBe('awaiting_human_actuation');
+    });
+  });
+
   it('allows speak() after consent is granted and emits a meeting audit entry', async () => {
     safeWriteFile(
       path.join(MISSION_DIR, 'evidence/voice-consent.json'),
@@ -554,7 +679,7 @@ describe('meeting-actuator voice-consent gate', () => {
     const { handleAction } = await import('./index.js');
     const result = await handleAction({
       action: 'speak',
-      params: { platform: 'auto', text: 'hello world' },
+      params: { platform: 'auto', text: 'hello world', speak_lease_id: speakLeaseId() },
     });
 
     expect(result.status).not.toBe('denied');

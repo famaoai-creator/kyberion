@@ -5,8 +5,10 @@ import {
   NEEDS_YOU_OVERDUE_AFTER_MS,
   buildNeedsYouQueue,
   narrowNeedsYouItem,
+  needsYouItemGateKind,
   pageNeedsYou,
   summarizeNeedsYou,
+  type NeedsYouOperatorGateInput,
   type NeedsYouSourceData,
 } from './needs-you.js';
 import { invokeSurfaceOperation } from './surface-operation-registry.js';
@@ -446,5 +448,159 @@ describe('needs-you registry operations', () => {
       { viewer, needsYou: data }
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('needs-you browser-operator gates (APPR-05)', () => {
+  const gate = (
+    status: NeedsYouOperatorGateInput['status'],
+    overrides: Partial<NeedsYouOperatorGateInput> = {}
+  ): NeedsYouOperatorGateInput => ({
+    job_id: `BOD-${status}`,
+    status,
+    title: 'Check the donation page',
+    detail: `gate ${status}`,
+    updated_at: iso(-HOUR),
+    ...overrides,
+  });
+  const queue = (gates: NeedsYouOperatorGateInput[], extra: Partial<NeedsYouSourceData> = {}) =>
+    buildNeedsYouQueue({ ...EMPTY, ...extra, operator_gates: gates }, { viewer: ALL, now: NOW });
+
+  it('maps question / awaiting_human_actuation to clarification and awaiting_confirm to approval', () => {
+    const items = queue([
+      gate('question'),
+      gate('awaiting_human_actuation', {
+        kind: 'captcha',
+        resume_command:
+          'pnpm kyberion browser delegate handoff resume BOD-x --observation "captcha solved"',
+      }),
+      gate('awaiting_confirm', { approval_request_id: 'APR-1' }),
+    ]);
+    const byId = Object.fromEntries(items.map((item) => [item.id, item]));
+    expect(byId['operator-gate:BOD-question']?.reason).toBe('clarification');
+    expect(byId['operator-gate:BOD-awaiting_human_actuation']?.reason).toBe('clarification');
+    expect(byId['operator-gate:BOD-awaiting_confirm']?.reason).toBe('approval');
+    for (const item of items) {
+      // The queue points at the gate; it never offers a write of its own.
+      expect(item.actions).toEqual(['later']);
+      expect(item.operator_gate).toBeDefined();
+      expect(item.requester.agent).toBe(true);
+      expect(item.title).toEqual({ text: 'Check the donation page' });
+    }
+    expect(byId['operator-gate:BOD-awaiting_human_actuation']?.operator_gate?.kind).toBe('captcha');
+    expect(summarizeNeedsYou(items)).toMatchObject({
+      total: 3,
+      byReason: { approval: 1, clarification: 2 },
+    });
+  });
+
+  it('counts a confirm gate once when its approval is already queued', () => {
+    const items = queue([gate('awaiting_confirm', { approval_request_id: 'APR-1' })], {
+      approvals: [approval('APR-1')],
+    });
+    expect(items.map((item) => item.id)).toEqual(['approval:external-operation/APR-1']);
+  });
+
+  it('keeps the confirm gate when its approval is no longer open', () => {
+    const items = queue([gate('awaiting_confirm', { approval_request_id: 'APR-1' })], {
+      approvals: [approval('APR-1', { brief: brief({ state: 'expired' }) })],
+    });
+    expect(items.map((item) => item.id)).toEqual(['operator-gate:BOD-awaiting_confirm']);
+  });
+
+  it('flags a stale pause or a long wait as overdue', () => {
+    const [fresh] = queue([gate('question')]);
+    expect(fresh?.overdue).toBe(false);
+    const [stale] = queue([gate('awaiting_human_actuation', { stale: true })]);
+    expect(stale?.overdue).toBe(true);
+    const [old] = queue([gate('question', { updated_at: iso(-NEEDS_YOU_OVERDUE_AFTER_MS - 1) })]);
+    expect(old?.overdue).toBe(true);
+  });
+
+  it('applies the viewer scope: an untenanted gate needs the system view, a tenanted one its tenant', () => {
+    const company: SurfaceAuthorizationContext = { ...ALL, tenantSlugs: ['acme'] };
+    const systemView: SurfaceAuthorizationContext = {
+      ...ALL,
+      tenantSlugs: [],
+      includeUntenanted: true,
+    };
+    const gates = [gate('question'), gate('awaiting_human_actuation', { tenant_slug: 'acme' })];
+    const ids = (viewer: SurfaceAuthorizationContext) =>
+      buildNeedsYouQueue({ ...EMPTY, operator_gates: gates }, { viewer, now: NOW })
+        .map((item) => item.id)
+        .sort();
+    expect(ids(company)).toEqual(['operator-gate:BOD-awaiting_human_actuation']);
+    expect(ids(systemView)).toEqual(['operator-gate:BOD-question']);
+    expect(ids(ALL)).toHaveLength(2);
+  });
+
+  it('is optional: queues without operator_gates are unchanged', () => {
+    expect(buildNeedsYouQueue(EMPTY, { viewer: ALL, now: NOW })).toEqual([]);
+  });
+
+  describe('structured gate kind (BR-P2-07 / APPR-04)', () => {
+    it('derives the kind from item fields, never from display text', () => {
+      const items = queue(
+        [
+          gate('awaiting_confirm', { title: 'handoff resume captcha mfa', detail: 'passkey' }),
+          gate('awaiting_human_actuation', { kind: 'captcha', title: 'approval needed' }),
+          gate('awaiting_human_actuation', { kind: 'secure_input', job_id: 'BOD-secure' }),
+          gate('awaiting_human_actuation', { kind: 'platform_sign_in', job_id: 'BOD-signin' }),
+          gate('awaiting_human_actuation', { job_id: 'BOD-nokind' }),
+          gate('question'),
+        ],
+        { approvals: [approval('APR-1')] }
+      );
+      const kinds = Object.fromEntries(items.map((item) => [item.id, needsYouItemGateKind(item)]));
+      expect(kinds['operator-gate:BOD-awaiting_confirm']).toBe('browser_operator_confirm');
+      expect(kinds['operator-gate:BOD-awaiting_human_actuation']).toBe('handoff_pending');
+      expect(kinds['operator-gate:BOD-secure']).toBe('credential_capture');
+      expect(kinds['operator-gate:BOD-signin']).toBe('credential_capture');
+      expect(kinds['operator-gate:BOD-nokind']).toBe('handoff_pending');
+      expect(kinds['operator-gate:BOD-question']).toBe('human_actuation');
+      expect(kinds['approval:external-operation/APR-1']).toBe('approval_pending');
+    });
+
+    it('is null for items that are not approval-class gates', () => {
+      expect(needsYouItemGateKind({ reason: 'review' })).toBeNull();
+      expect(needsYouItemGateKind({ reason: 'failure' })).toBeNull();
+      expect(needsYouItemGateKind({ reason: 'clarification' })).toBeNull();
+    });
+
+    it('the summary counts open items by gate kind, omitting empty kinds', () => {
+      const summary = summarizeNeedsYou(
+        queue(
+          [
+            gate('awaiting_confirm'),
+            gate('awaiting_confirm', { job_id: 'BOD-confirm-2' }),
+            gate('awaiting_human_actuation', { kind: 'mfa' }),
+          ],
+          { approvals: [approval('APR-1')] }
+        )
+      );
+      expect(summary.total).toBe(4);
+      expect(summary.byGateKind).toEqual({
+        approval_pending: 1,
+        browser_operator_confirm: 2,
+        handoff_pending: 1,
+      });
+      expect(summarizeNeedsYou([]).byGateKind).toBeUndefined();
+    });
+
+    it('a confirm already in the approval store is one gate, not two (dedupe)', () => {
+      const summary = summarizeNeedsYou(
+        queue([gate('awaiting_confirm', { approval_request_id: 'APR-dup' })], {
+          approvals: [
+            approval('APR-dup', {
+              channel: 'browser-operator-confirm',
+              storage_channel: 'browser-operator-confirm',
+              title: 'Looks like an ordinary approval',
+            }),
+          ],
+        })
+      );
+      expect(summary.total).toBe(1);
+      expect(summary.byGateKind).toEqual({ browser_operator_confirm: 1 });
+    });
   });
 });

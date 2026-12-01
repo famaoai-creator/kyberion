@@ -3,6 +3,8 @@ import {
   formatVoiceSetupReport,
   runVoiceSetupScript,
   summarizeVoiceSetupStatus,
+  voiceSetupReadiness,
+  voiceSetupRowSeverity,
   type VoiceSetupRow,
 } from './voice_setup.js';
 
@@ -13,6 +15,31 @@ describe('voice setup report', () => {
       'ready'
     );
   });
+  it('maps setup statuses onto the shared readiness scale (VOICE-03)', () => {
+    expect(voiceSetupRowSeverity('ready')).toBe('ok');
+    expect(voiceSetupRowSeverity('needs_install')).toBe('warn');
+    expect(voiceSetupRowSeverity('unsupported')).toBe('ok');
+
+    expect(voiceSetupReadiness([{ toolId: 'mlx_audio', status: 'ready' }]).status).toBe('ok');
+    expect(
+      voiceSetupReadiness([
+        { toolId: 'mlx_audio', status: 'ready' },
+        { toolId: 'faster_whisper', status: 'needs_install' },
+      ])
+    ).toEqual({
+      status: 'warn',
+      rows: [
+        { toolId: 'mlx_audio', severity: 'ok' },
+        { toolId: 'faster_whisper', severity: 'warn' },
+      ],
+    });
+    // Nothing usable on this host is a failure of the surface.
+    expect(
+      voiceSetupReadiness([{ toolId: 'faster_whisper', status: 'needs_install' }]).status
+    ).toBe('fail');
+    expect(voiceSetupReadiness([{ toolId: 'ten_vad', status: 'unsupported' }]).status).toBe('fail');
+  });
+
   it('formats recovery guidance without direct process output', () => {
     const row: VoiceSetupRow = {
       toolId: 'mlx_audio',

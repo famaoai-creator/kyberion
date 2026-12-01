@@ -94,6 +94,7 @@ describe('actuator-op-registry', () => {
       'run_auto_checkpoint',
       'run_backup_create',
       'run_backup_restore_drill',
+      'run_browser_operator_recheck',
       'run_campaign_suite',
       'run_catalog_integrity',
       'run_compliance_scan',
@@ -119,7 +120,7 @@ describe('actuator-op-registry', () => {
     ];
     expect(captureOps).toHaveLength(18);
     expect(transformOps).toHaveLength(3);
-    expect(applyOps).toHaveLength(40);
+    expect(applyOps).toHaveLength(41);
     for (const op of captureOps) expect(determineActuatorStepType('core', op)).toBe('capture');
     for (const op of transformOps) expect(determineActuatorStepType('core', op)).toBe('transform');
     for (const op of applyOps) expect(determineActuatorStepType('core', op)).toBe('apply');
@@ -128,7 +129,7 @@ describe('actuator-op-registry', () => {
       ...(registeredCoreOps.capture || []),
       ...(registeredCoreOps.transform || []),
       ...(registeredCoreOps.apply || []),
-    ]).toHaveLength(61);
+    ]).toHaveLength(62);
   });
 
   it('prefers apply semantics when provider ops overlap', () => {

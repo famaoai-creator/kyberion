@@ -503,6 +503,7 @@ for the state of a specific resource.
 - Use `pnpm project archive <id> --dry-run` or `pnpm project restore <id> --dry-run` to inspect the target and current state. Apply evaluates eligibility and reports the resulting status.
 - `pnpm kyberion account status` reports credential registration generation. `account consent-revoke` reports local usage-grant withdrawal. Provider revocation requires a separate check.
 - Surface stop output reports whether the managed process record was absent, retained, or removed. If the process is still present after the signal, `stop_requested` retains its record. A live process without a verifiable start marker also retains its record. Use `pnpm surfaces status` to check endpoint health.
+- `pnpm surfaces doctor [--surface slack|imessage] [--json]` reports each messaging surface as `ok | warn | fail` across binding (credentials or local send adapter), connection (enabled, running, health) and allowlist (explicit, open, or invalid). It exits 1 only on `fail`; an unset allowlist or a disabled surface is a `warn`.
 
 ## Inspect managed tool runtimes
 

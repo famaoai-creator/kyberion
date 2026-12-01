@@ -1,0 +1,8 @@
+{
+  "path": "active/shared/runtime/secret-side-channel",
+  "artifact_class": "tmp",
+  "ttl_days": 1,
+  "action": "delete",
+  "audit": true,
+  "note": "Write-once / take-once secret side-channel (libs/core/secret/secret-side-channel.ts): SCH-* JSON files mode 0600 used for fill_ref / PTY sealed write / desktop fill. Default TTL is 120s and take deletes the file; the 1d sweep clears crash leftovers. Never durable vault storage."
+}

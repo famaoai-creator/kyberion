@@ -1,0 +1,8 @@
+{
+  "path": "active/shared/runtime/operator-gates",
+  "artifact_class": "tmp",
+  "ttl_days": 7,
+  "action": "delete",
+  "audit": true,
+  "note": "Cross-surface GateNotice ledger (operator-gate-store.ts) for Concierge projection of desktop/meeting/voice/terminal pauses. Cleared notices may linger until TTL."
+}

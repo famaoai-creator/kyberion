@@ -1246,3 +1246,58 @@ body {
   align-items: center;
   gap: var(--kb-ui-space-2) var(--kb-ui-space-4);
 }
+
+/* APPR-02 / ONB-01: the shell gate banner — a polite status strip, never a modal. */
+.gate-notice-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-ui-space-2);
+  margin-bottom: var(--kb-ui-space-3);
+}
+
+.gate-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--kb-ui-space-2) var(--kb-ui-space-4);
+  padding: var(--kb-ui-space-2) var(--kb-ui-space-3);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-md);
+  background: var(--kb-ui-surface-sunken);
+  color: var(--kb-ui-text);
+}
+
+.gate-notice[data-severity='warn'] {
+  border-color: var(--kb-ui-warning-border);
+  background: var(--kb-ui-warning-bg);
+  color: var(--kb-ui-warning-fg);
+}
+
+.gate-notice[data-severity='critical'] {
+  border-color: var(--kb-ui-danger-border);
+  background: var(--kb-ui-danger-bg);
+  color: var(--kb-ui-danger-fg);
+}
+
+.gate-notice__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kb-ui-space-1);
+  max-width: 100%;
+  padding: var(--kb-ui-space-1) var(--kb-ui-space-2);
+  border: 1px solid var(--kb-ui-border);
+  border-radius: var(--kb-ui-radius-sm);
+  background: var(--kb-ui-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gate-notice__copy code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(42rem, 70vw);
+}

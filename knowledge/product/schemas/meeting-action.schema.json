@@ -27,6 +27,14 @@
         },
         "passcode": { "type": "string" },
         "text": { "type": "string" },
+        "speak_lease_id": {
+          "type": "string",
+          "description": "speak only: live MSL-… lease of the meeting-speak role (MEET-04)."
+        },
+        "speaker_role": {
+          "type": "string",
+          "description": "speak only: role the caller acts as; planner and listener are refused."
+        },
         "duration_sec": { "type": "integer" }
       }
     }

@@ -59,6 +59,20 @@ They are **not duplicates**; their action sets do not overlap.
 | Mobile device            | `android-actuator` / `ios-actuator`                                                                                                   | `launch_app`, `open_deep_link`, taps, `capture_screen`                                                                                                                                                                                                                                                              |
 | A document to hand over  | `pnpm kyberion write <brief.json> --out <file>`                                                                                       | pptx / docx / xlsx / pdf from a semantic brief (`media:generate_document`); the inverse of `read`                                                                                                                                                                                                                   |
 
+- **Terminal password prompts are pauses, not failures.** When a `terminal-actuator`
+  poll ends at a password-class prompt (`[sudo] password for …:`, `Enter passphrase
+for key …:`), it returns `status: awaiting_human_actuation` with
+  `pause_kind: secret_prompt` and keeps the session alive. Stage the value with
+  `pnpm terminal secret-stage` (hidden stdin → a take-once `channel_id`), then
+  `pnpm terminal write --params '{"sessionId":"…","secret_channel_id":"SCH-…"}'`
+  (or `secret_handle_id` for a sealed handle scoped to target `terminal-pty`). The
+  value never appears in params, poll output or audit — only the channel id does.
+  If the prompt was answered some other way, `pnpm terminal resume <sessionId>
+[--observation "<terminal tail>"]` clears the pause only after the prompt is
+  verified gone (observation or live buffer tail); a drained buffer with no
+  observation stays paused.
+  `pnpm terminal doctor [--json]` reports the daemon (pidfile, socket, ping) as
+  `ok | warn | fail`.
 - **Screen capture** is `system:screenshot` / `system:record_screen` — they apply
   screen-frame redaction. The `media-generation` / `vision` capture ops only forward
   there. Page captures: `browser:screenshot` (page video stays on the
@@ -128,6 +142,11 @@ without creating an image. An app can report a window even when it is
 currently off-screen and unavailable for capture.
 Run `pnpm kyberion permissions status` to check Accessibility for window
 discovery and Screen Recording for image capture under the current host app.
+Run `pnpm kyberion permissions doctor` for a pass/warn/fail readiness report across
+Accessibility, Screen Recording, Automation, microphone and camera (exit 1 when a
+desktop-control grant is denied). A denial hit mid-action returns
+`awaiting_human_actuation` (`pause_kind: tcc_*`), not a failure: grant the host app in
+System Settings, confirm with `permissions doctor`, then resume the step.
 
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory

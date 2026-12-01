@@ -4,7 +4,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ACTUATOR_SERVE_RESULT_PREFIX } from '@agent/core/cli-utils';
 import { resolveLocalIpcAddress } from '@agent/core/local-ipc';
+import { TERMINAL_SECRET_CHANNEL_PURPOSE as ACTUATOR_SECRET_PURPOSE } from '../../libs/actuators/terminal-actuator/src/terminal-secret-prompt.js';
 import {
+  buildResumeInput,
+  TERMINAL_SECRET_CHANNEL_PURPOSE,
   inputForCli,
   parseServeResultLine,
   requestOn,
@@ -56,6 +59,10 @@ describe('terminal_session_cli serve framing', () => {
     expect('@@kyberion-actuator-result@@').toBe(ACTUATOR_SERVE_RESULT_PREFIX);
   });
 
+  it('stages secrets under the purpose the actuator accepts for sealed PTY writes', () => {
+    expect(TERMINAL_SECRET_CHANNEL_PURPOSE).toBe(ACTUATOR_SECRET_PURPOSE);
+  });
+
   it('extracts a framed response line and ignores actuator log noise', () => {
     const framed = `${ACTUATOR_SERVE_RESULT_PREFIX}{"id":"r1","ok":true,"result":{"sessions":[]}}`;
     expect(parseServeResultLine(framed)).toEqual({
@@ -91,6 +98,26 @@ describe('terminal_session_cli input shaping', () => {
 
   it('rejects a missing action when no raw input is given', () => {
     expect(() => inputForCli(undefined, {}, undefined)).toThrow('missing terminal action');
+  });
+});
+
+describe('terminal_session_cli resume (PTY-03)', () => {
+  it('shapes `resume <sessionId> --observation <text>` into the actuator resume action', () => {
+    expect(buildResumeInput(['resume', 'pty-1', '--observation', 'build ok\n$ '])).toEqual({
+      action: 'resume',
+      params: { sessionId: 'pty-1', observation: 'build ok\n$ ' },
+    });
+  });
+
+  it('omits observation when not given and requires a session id', () => {
+    expect(buildResumeInput(['resume', 'pty-1'])).toEqual({
+      action: 'resume',
+      params: { sessionId: 'pty-1' },
+    });
+    expect(() => buildResumeInput(['resume'])).toThrow('usage: pnpm terminal resume');
+    expect(() => buildResumeInput(['resume', 'pty-1', '--observation'])).toThrow(
+      '--observation requires a value'
+    );
   });
 });
 

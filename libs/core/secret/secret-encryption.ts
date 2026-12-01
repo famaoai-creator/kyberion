@@ -136,6 +136,17 @@ function getEncryptionKey(createIfMissing = false): Buffer {
   return cachedKey;
 }
 
+/**
+ * 32-byte AES key for sealed-material when `KYBERION_SECRET_ENCRYPTION=keychain`.
+ * Returns null in `none` mode so callers can keep a checkout-local file key.
+ */
+export function resolveSecretEncryptionKeyForSeal(
+  options: { createIfMissing?: boolean; env?: Record<string, string | undefined> } = {}
+): Buffer | null {
+  if (resolveSecretEncryptionMode(options.env) !== 'keychain') return null;
+  return getEncryptionKey(options.createIfMissing ?? false);
+}
+
 // ─── Envelope codec ──────────────────────────────────────────────────────────
 
 export function encryptConnectionDocument(

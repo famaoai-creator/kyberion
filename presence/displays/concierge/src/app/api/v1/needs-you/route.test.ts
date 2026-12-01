@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   hygiene: vi.fn(),
   memory: vi.fn(),
   failures: vi.fn(),
+  gates: vi.fn(),
 }));
 
 vi.mock('../../../../lib/viewer-context', async (importOriginal) => ({
@@ -15,6 +16,10 @@ vi.mock('../../../../lib/viewer-context', async (importOriginal) => ({
 }));
 vi.mock('../../../../lib/headless-projections', () => ({ readConciergeHome: mocks.readHome }));
 vi.mock('../../../../lib/hygiene-server', () => ({ listHygieneInquiries: mocks.hygiene }));
+// Browser-operator jobs live on disk; keep the route suite hermetic.
+vi.mock('../../../../lib/operator-gates-server', () => ({
+  listConciergeOperatorGates: mocks.gates,
+}));
 vi.mock('@agent/core/organization/tenant-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@agent/core/organization/tenant-registry')>()),
   listTenantProfileSlugs: () => ['acme', 'famao-ai'],
@@ -88,6 +93,7 @@ beforeEach(() => {
   mocks.hygiene.mockReturnValue([]);
   mocks.memory.mockReturnValue([]);
   mocks.failures.mockReturnValue([]);
+  mocks.gates.mockReturnValue([]);
   // A reader that returns too much: the builder must still drop what the viewer cannot see.
   mocks.readHome.mockReturnValue({
     approval_queue: [
@@ -116,6 +122,7 @@ describe('GET /api/v1/needs-you/summary', () => {
       overdue: 0,
       oldestWaitingSince: '2026-11-05T10:00:00.000Z',
       byReason: { approval: 1, decision: 0, review: 0, knowledge: 0, clarification: 0, failure: 0 },
+      byGateKind: { approval_pending: 1 },
     });
     expect(mocks.readHome.mock.calls[0]![0].tenantSlugs).toEqual(['famao-ai']);
   });
@@ -147,6 +154,73 @@ describe('GET /api/v1/needs-you/summary', () => {
     const response = await SUMMARY(request('/summary'));
     expect(response.status).toBe(401);
     expect(mocks.readHome).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v1/needs-you — browser-operator gates (APPR-05)', () => {
+  const gates = [
+    {
+      job_id: 'BOD-11111111-1111-4111-8111-111111111111',
+      status: 'awaiting_human_actuation',
+      title: 'Check the donation page',
+      detail: 'captcha_challenge (widget)',
+      kind: 'captcha',
+      resume_command:
+        'pnpm kyberion browser delegate handoff resume BOD-11111111-1111-4111-8111-111111111111 --observation "captcha solved"',
+      updated_at: '2026-11-05T11:00:00.000Z',
+    },
+    {
+      job_id: 'BOD-22222222-2222-4222-8222-222222222222',
+      status: 'question',
+      title: 'Ask which region',
+      detail: 'Which region?',
+      updated_at: '2026-11-05T11:30:00.000Z',
+    },
+  ];
+
+  it('lists paused jobs as needs-you items for the system / all-company view, once each', async () => {
+    mocks.gates.mockReturnValue(gates);
+    mocks.resolveViewer.mockReturnValue({ context: viewer('all') });
+    const body = await (await LIST(request('?reason=clarification'))).json();
+    // The personal view reads four views; each job still counts once.
+    expect(body.items.map((item: { id: string }) => item.id).sort()).toEqual([
+      'operator-gate:BOD-11111111-1111-4111-8111-111111111111',
+      'operator-gate:BOD-22222222-2222-4222-8222-222222222222',
+    ]);
+    const captcha = body.items.find(
+      (item: { operator_gate: { kind?: string } }) => item.operator_gate.kind === 'captcha'
+    );
+    expect(captcha.actions).toEqual(['later']);
+    expect(captcha.operator_gate.resume_command).toMatch(/handoff resume/);
+    const summary = await (await SUMMARY(request('/summary'))).json();
+    expect(summary.byReason.clarification).toBe(2);
+    // BR-P2-07 / APPR-04: the same gates by structured kind, for the shell banner.
+    expect(summary.byGateKind).toMatchObject({ handoff_pending: 1, human_actuation: 1 });
+  });
+
+  it('projects a confirm gate as browser_operator_confirm in the summary', async () => {
+    mocks.gates.mockReturnValue([
+      {
+        job_id: 'BOD-33333333-3333-4333-8333-333333333333',
+        status: 'awaiting_confirm',
+        title: 'Submit the form',
+        detail: 'Confirm required',
+        approval_request_id: 'APR-confirm',
+        updated_at: '2026-11-05T11:45:00.000Z',
+      },
+    ]);
+    mocks.resolveViewer.mockReturnValue({ context: viewer('all') });
+    const summary = await (await SUMMARY(request('/summary'))).json();
+    expect(summary.byGateKind.browser_operator_confirm).toBe(1);
+    // The two stored approvals plus the confirm gate (an approval-class item).
+    expect(summary.byReason.approval).toBe(3);
+  });
+
+  it('keeps untenanted jobs out of a single-company viewer', async () => {
+    mocks.gates.mockReturnValue(gates);
+    mocks.resolveViewer.mockReturnValue({ context: viewer(['famao-ai']) });
+    const body = await (await SUMMARY(request('/summary'))).json();
+    expect(body.byReason.clarification).toBe(0);
   });
 });
 

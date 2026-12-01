@@ -47,7 +47,29 @@
       "ttl_days": 7,
       "action": "delete",
       "audit": true,
-      "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts + browser-operator-delegation.ts + browser-site-credentials.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/, and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases, drained secret captures and terminal delegation jobs, audited to storage-retention.jsonl."
+      "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts + browser-operator-delegation.ts + browser-site-credentials.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/ (a card carries its `bound_job_id` / `allowed_job_ids`, never a value), and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases, drained secret captures and terminal delegation jobs (including observe-only recheck jobs: `recheck_of`, `health[]`, `recheck_suspension` and `recheck_authority` live on the ordinary BOD-* job record under delegations/ — there is no separate recheck store), audited to storage-retention.jsonl."
+    },
+    {
+      "path": "active/shared/runtime/sealed-material",
+      "artifact_class": "state",
+      "action": "review_required",
+      "note": "Generic sealed-handle cards (libs/core/secret/sealed-material.ts): SMAT-* AES-256-GCM envelopes under cards/ plus the checkout-local .seal-key. Plaintext is opened only inside withSealedMaterial (audited, masked); cards may carry expires_at. Never age-delete: the .seal-key is written once, so a TTL sweep would remove it and orphan every live handle (BCRD site logins, PTY / desktop passwords). Retire a handle with `pnpm kyberion secret handles revoke <SMAT-id>` or through explicit retention review."
+    },
+    {
+      "path": "active/shared/runtime/secret-side-channel",
+      "artifact_class": "tmp",
+      "ttl_days": 1,
+      "action": "delete",
+      "audit": true,
+      "note": "Write-once / take-once secret side-channel (libs/core/secret/secret-side-channel.ts): SCH-* JSON files mode 0600 used for fill_ref / PTY sealed write / desktop fill. Default TTL is 120s and take deletes the file; the 1d sweep clears crash leftovers. Never durable vault storage."
+    },
+    {
+      "path": "active/shared/runtime/operator-gates",
+      "artifact_class": "tmp",
+      "ttl_days": 7,
+      "action": "delete",
+      "audit": true,
+      "note": "Cross-surface GateNotice ledger (operator-gate-store.ts) for Concierge projection of desktop/meeting/voice/terminal pauses. Cleared notices may linger until TTL."
     },
     {
       "path": "active/shared/runtime/customer-decision-invites",
@@ -1055,7 +1077,7 @@
       "path": "active/shared/runtime/meeting",
       "artifact_class": "report",
       "action": "review_required",
-      "note": "Per-mission meeting briefs (scripts/meeting/meeting_orchestrator.ts)."
+      "note": "Per-mission meeting briefs (scripts/meeting/meeting_orchestrator.ts) and speak-leases/ (MSL-* `meeting-speak` leases, libs/actuators/meeting-actuator/src/meeting-speak-lease.ts): authority-only records (mission id, role, expiry; no speech text) kept as evidence of who could speak, never age-deleted — release or expiry ends the authority, a human reviews the records."
     },
     {
       "path": "active/shared/runtime/mission-seeds",

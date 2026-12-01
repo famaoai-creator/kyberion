@@ -1,0 +1,5 @@
+---
+category: Added
+---
+
+- **Meeting / voice consent is a pause, plus `voice doctor`** — a mission with no recording or voice consent yet now yields `awaiting_human_actuation` (`pause_kind: recording_consent | voice_consent`, resume `pnpm meeting:consent grant --mission <ID> --operator <handle>`) from the meeting participation coordinator, the meeting actuator (`join` / `listen` / `speak` / `check_consent`), the realtime voice loop and `meeting:participate`, instead of `denied`. Revoked, expired, malformed or cross-tenant consent, rejected evidence paths and a missing mission remain true denials. `meeting:preflight` reports a missing `voice.consent` as `operator_action_required` (readiness `warn`). `pnpm kyberion voice doctor [--json] [--mission <ID>]` reports voice runtime, profile, microphone and consent as ok / warn / fail. `doctor --runtime browser` now reports Browser Bridge readiness instead of the meeting manifest, and a boundary test pins that Meet Copilot and the meeting drivers never import the Browser Bridge mailbox or `adf-replay-extension`.

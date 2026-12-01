@@ -20,6 +20,7 @@ import {
 } from './company-fanout-reader';
 import { libraryHrefForKnowledgeCandidate } from './inbox-links';
 import { listHygieneInquiries } from './hygiene-server';
+import { listConciergeOperatorGates } from './operator-gates-server';
 import { memoryCandidateVisibleToViewer } from './memory-candidate-visibility';
 import { resolveConciergeSelectedViewer, type ConciergeSelectedViewer } from './selected-tenant';
 import { PERSONAL_SELECTION, SYSTEM_SELECTION } from './tenant-context';
@@ -82,6 +83,7 @@ export function readConciergeNeedsYou(
     ),
     clarifications: listHygieneInquiries(viewer),
     knowledge: listConciergeMemoryQueue(viewer),
+    operator_gates: listConciergeOperatorGates(),
   };
 }
 
@@ -97,6 +99,7 @@ export function readConciergeNeedsYouViews(
     failures: parts.flatMap((part) => part.failures),
     clarifications: parts.flatMap((part) => part.clarifications),
     knowledge: parts.flatMap((part) => part.knowledge),
+    operator_gates: parts.flatMap((part) => part.operator_gates ?? []),
   };
 }
 

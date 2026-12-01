@@ -1,7 +1,13 @@
 import { externalApprovalFixture } from '../../../../tests/helpers/external-approval-fixture.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentActor } from '@agent/core/actor';
 import type { ExternalOperationAuthority } from '@agent/core/governance/external-operation';
+import { pathResolver } from '@agent/core/path-resolver';
+import { safeExistsSync, safeRmSync } from '@agent/core/secure-io';
+import {
+  overrideOperatorGateRootForTests,
+  resetOperatorGateStoreForTests,
+} from '@agent/core/surface/operator-gate-store';
 
 vi.mock('@agent/core/governance/approval-gate', () => ({ enforceApprovalGate: vi.fn() }));
 vi.mock('@agent/core/governance/audit-chain', () => ({ auditChain: { record: vi.fn() } }));
@@ -28,6 +34,8 @@ vi.mock('./meeting-session.js', async (original) => ({
   checkRecordingConsent: vi.fn(),
   recordMeetingEvent: vi.fn(() => 'audit-test'),
 }));
+// The speak lease has its own tests; these cases isolate the consent gate.
+vi.mock('./meeting-speak-lease.js', () => ({ assertMeetingSpeakLease: vi.fn() }));
 vi.mock('./meeting-op-dispatch.js', async (original) => ({
   ...(await original<typeof import('./meeting-op-dispatch.js')>()),
   dispatchMeetingIntelligenceOp: vi.fn(async () => ({ status: 'success' })),
@@ -61,9 +69,12 @@ const authority: ExternalOperationAuthority = {
   },
 };
 const options: MeetingExecutionOptions = { externalAuthority: () => authority };
+const GATE_ROOT = 'active/shared/tmp/vitest-meeting-ext-gov-gates';
 
 describe('meeting external operation boundary', () => {
   beforeEach(() => {
+    overrideOperatorGateRootForTests(GATE_ROOT);
+    resetOperatorGateStoreForTests();
     vi.clearAllMocks();
     vi.mocked(runOpPreflight).mockImplementation(
       async ({ params }) => ({ decision: 'allow', input: params }) as never
@@ -76,6 +87,13 @@ describe('meeting external operation boundary', () => {
     vi.mocked(runPythonBridge).mockResolvedValue({ status: 'success' });
     vi.mocked(checkSpeakConsent).mockReturnValue({ allowed: true });
     vi.mocked(checkRecordingConsent).mockReturnValue({ allowed: true });
+  });
+
+  afterEach(() => {
+    resetOperatorGateStoreForTests();
+    overrideOperatorGateRootForTests(null);
+    const abs = pathResolver.rootResolve(GATE_ROOT);
+    if (safeExistsSync(abs)) safeRmSync(abs, { recursive: true, force: true });
   });
 
   it.each(['join', 'listen', 'speak', 'chat'] as const)(
@@ -211,6 +229,112 @@ describe('meeting external operation boundary', () => {
         metadata: expect.objectContaining({ outcome: 'unknown' }),
       })
     );
+  });
+
+  describe('MEET-03 lobby admission', () => {
+    const approved = () =>
+      vi.mocked(enforceApprovalGate).mockReturnValue({
+        allowed: true,
+        status: 'approved',
+        requestId: 'exact-fixture-approval',
+      } as never);
+    const join = (join_backend?: string) =>
+      handleAction(
+        {
+          action: 'join',
+          params: {
+            platform: 'meet',
+            url: 'https://meet.google.com/abc-defg-hij',
+            ...(join_backend ? { join_backend } : {}),
+          },
+        },
+        options
+      );
+
+    it.each([
+      'Asking to join... Someone will let you in soon',
+      'Waiting for the host to let you in',
+      'You are in the waiting room',
+    ])('turns bridge join text %j into a lobby_admission pause', async (message) => {
+      approved();
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        message,
+      });
+      const result = await join();
+      expect(result).toMatchObject({
+        status: 'awaiting_human_actuation',
+        partial_state: true,
+        human_actuation: { kind: 'lobby_admission' },
+      });
+      expect(result.human_actuation?.expires_at).toBeTruthy();
+      expect(auditChain.record).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ outcome: 'unknown' }) })
+      );
+    });
+
+    it('honors the transport lobby_pending flag and driver session status', async () => {
+      approved();
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        lobby_pending: true,
+        message: 'asked to join',
+      });
+      expect((await join()).human_actuation?.kind).toBe('lobby_admission');
+
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        session_status: 'Waiting room',
+      });
+      expect((await join()).human_actuation?.kind).toBe('lobby_admission');
+
+      vi.mocked(runRegisteredJoinDriver).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        lobby_pending: true,
+      });
+      const viaDriver = await join('auto');
+      expect(viaDriver).toMatchObject({
+        status: 'awaiting_human_actuation',
+        human_actuation: { kind: 'lobby_admission' },
+      });
+      expect(runPythonBridge).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves an admitted join as success; status confirms or re-pauses lobby', async () => {
+      approved();
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        message: 'joined and left meet',
+      });
+      expect((await join()).status).toBe('success');
+
+      // CTA advertises meeting:status — still-waiting must re-pause, not leave success.
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        message: 'someone will let you in soon',
+      });
+      expect(
+        await handleAction({ action: 'status', params: { platform: 'auto' } }, options)
+      ).toMatchObject({
+        status: 'awaiting_human_actuation',
+        human_actuation: { kind: 'lobby_admission' },
+      });
+
+      // Admitted status clears the pause path (and the Concierge ledger).
+      vi.mocked(runPythonBridge).mockResolvedValue({
+        status: 'success',
+        platform: 'meet',
+        message: 'in the call',
+      });
+      expect(
+        (await handleAction({ action: 'status', params: { platform: 'auto' } }, options)).status
+      ).toBe('success');
+    });
   });
 
   it('retains independent recording consent before joining after external approval', async () => {

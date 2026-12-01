@@ -39,6 +39,7 @@
 import type { CeoApprovalItem, CeoExceptionItem, CeoOutcomeItem } from './ceo-surface-summary.js';
 import { compareDecisionUrgency, groupByDecision } from './decision-brief.js';
 import type { DisplayText } from './display-humanize.js';
+import { BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL, type GateNoticeKind } from './gate-notice.js';
 import {
   admitsCustody,
   admitsScopeAudience,
@@ -121,6 +122,34 @@ export interface NeedsYouClarificationInput {
   waiting_since?: string;
 }
 
+/**
+ * A paused browser-operator job (BOD) that is waiting on a person (APPR-05).
+ * Mapped onto existing reasons so no card, filter or count vocabulary changes:
+ * `awaiting_confirm` → `approval`; `awaiting_human_actuation` / `question` →
+ * `clarification`. BODs carry no tenant of their own unless the job does, so
+ * an untenanted gate is admitted only by the system / all-company view.
+ */
+export interface NeedsYouOperatorGateInput {
+  job_id: string;
+  status: 'awaiting_confirm' | 'awaiting_human_actuation' | 'question';
+  /** The job's goal — the card title. */
+  title: string;
+  /** Pause reason, open question text or confirm summary. */
+  detail: string;
+  /** Human-actuation pause kind (`captcha`, `mfa`, …). */
+  kind?: string;
+  /** Copyable command that clears the gate; never auto-run. */
+  resume_command?: string;
+  /** Confirm gate: the approval already in the approval store (deduped against it). */
+  approval_request_id?: string;
+  updated_at: string;
+  /** Pause `expires_at` passed without a resume. */
+  stale?: boolean;
+  tenant_slug?: string;
+  organization_id?: string;
+  mission_id?: string;
+}
+
 export type NeedsYouOutcomeInput = CeoOutcomeItem & { owner_nhi?: string };
 export type NeedsYouFailureInput = CeoExceptionItem & { tenant_slug?: string; owner_nhi?: string };
 
@@ -131,6 +160,8 @@ export interface NeedsYouSourceData {
   knowledge: readonly NeedsYouKnowledgeInput[];
   clarifications: readonly NeedsYouClarificationInput[];
   failures: readonly NeedsYouFailureInput[];
+  /** Optional: only readers that can see browser-operator jobs supply it. */
+  operator_gates?: readonly NeedsYouOperatorGateInput[];
 }
 
 export interface NeedsYouItem {
@@ -162,9 +193,17 @@ export interface NeedsYouItem {
   knowledge?: NeedsYouKnowledgeInput;
   clarification?: NeedsYouClarificationInput;
   failure?: NeedsYouFailureInput;
+  operator_gate?: NeedsYouOperatorGateInput;
 }
 
 export type NeedsYouByReason = Record<NeedsYouReason, number>;
+
+/**
+ * Open items by structured gate kind (`GateNoticeKind`), derived from the
+ * item's own fields (reason, operator-gate status / pause kind) — never from
+ * display text. Only kinds with at least one open item are present.
+ */
+export type NeedsYouByGateKind = Partial<Record<GateNoticeKind, number>>;
 
 export interface NeedsYouSummary {
   ok: true;
@@ -172,6 +211,8 @@ export interface NeedsYouSummary {
   overdue: number;
   oldestWaitingSince?: string;
   byReason: NeedsYouByReason;
+  /** Omitted when no open item maps to a gate kind. */
+  byGateKind?: NeedsYouByGateKind;
 }
 
 /** Client narrowing. It can only remove items; it never widens the viewer. */
@@ -338,6 +379,26 @@ function fromFailure(item: NeedsYouFailureInput, now: number): NeedsYouItem {
   };
 }
 
+function fromOperatorGate(item: NeedsYouOperatorGateInput, now: number): NeedsYouItem {
+  return {
+    id: `operator-gate:${item.job_id}`,
+    reason: item.status === 'awaiting_confirm' ? 'approval' : 'clarification',
+    title: text(item.title, 'ia_inbox_clarification_title'),
+    requester: AGENT,
+    ...(item.mission_id ? { mission_id: item.mission_id } : {}),
+    ...(item.tenant_slug ? { tenant_slug: item.tenant_slug } : {}),
+    ...(item.organization_id ? { organization_id: item.organization_id } : {}),
+    waiting_since: item.updated_at,
+    // An expired pause has waited longer than the job's own patience.
+    overdue: item.stale === true || isOverdue(undefined, item.updated_at, now),
+    // The gate clears through its own governed path (approval decision,
+    // `handoff resume`, `answer`); the queue only points at it.
+    actions: ['later'],
+    group_size: 1,
+    operator_gate: item,
+  };
+}
+
 function within(allowed: readonly string[] | 'all', value: string | undefined): boolean {
   return allowed === 'all' || !value || allowed.includes(value);
 }
@@ -437,6 +498,14 @@ export function buildNeedsYouQueue(
       .map((item) => fromKnowledge(item, now)),
     ...data.clarifications.map((item) => fromClarification(item, now)),
     ...data.failures.map((item) => fromFailure(item, now)),
+    ...(data.operator_gates ?? [])
+      // A confirm gate's approval is already queued as an approval; one item, not two.
+      .filter(
+        (gate) =>
+          !gate.approval_request_id ||
+          !approvals.some((item) => item.approval?.id === gate.approval_request_id)
+      )
+      .map((item) => fromOperatorGate(item, now)),
   ].filter(keep);
 
   const seen = new Set<string>();
@@ -449,13 +518,50 @@ export function emptyNeedsYouByReason(): NeedsYouByReason {
   return Object.fromEntries(NEEDS_YOU_REASONS.map((reason) => [reason, 0])) as NeedsYouByReason;
 }
 
+/**
+ * Human-actuation pause kinds that are a sign-in / secure-input the person must
+ * provide (the credential-capture gate); every other pause is a handoff.
+ */
+const CREDENTIAL_PAUSE_KINDS: ReadonlySet<string> = new Set(['secure_input', 'platform_sign_in']);
+
+/**
+ * The structured gate kind of one item, from its fields only (APPR-04):
+ * a browser-operator confirm → `browser_operator_confirm`; a paused job →
+ * `credential_capture` (sign-in / secure-input pause) or `handoff_pending`;
+ * an open job question → `human_actuation`; the approval record of a
+ * browser-operator confirm (by its channel) → `browser_operator_confirm`; any
+ * other approval → `approval_pending`. Other reasons are not gates (`null`).
+ */
+export function needsYouItemGateKind(
+  item: Pick<NeedsYouItem, 'reason' | 'operator_gate' | 'approval'>
+): GateNoticeKind | null {
+  const gate = item.operator_gate;
+  if (gate) {
+    if (gate.status === 'awaiting_confirm') return 'browser_operator_confirm';
+    if (gate.status === 'question') return 'human_actuation';
+    return gate.kind && CREDENTIAL_PAUSE_KINDS.has(gate.kind)
+      ? 'credential_capture'
+      : 'handoff_pending';
+  }
+  if (item.reason !== 'approval') return null;
+  // The confirm's approval is queued as an ordinary approval (the gate itself
+  // is deduped against it); its channel says it is the confirm gate.
+  const confirmApproval =
+    item.approval?.channel === BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL ||
+    item.approval?.storage_channel === BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL;
+  return confirmApproval ? 'browser_operator_confirm' : 'approval_pending';
+}
+
 /** The summary every count on every surface comes from. */
 export function summarizeNeedsYou(items: readonly NeedsYouItem[]): NeedsYouSummary {
   const byReason = emptyNeedsYouByReason();
+  const byGateKind: NeedsYouByGateKind = {};
   let overdue = 0;
   let oldest: string | undefined;
   for (const item of items) {
     byReason[item.reason] += 1;
+    const gateKind = needsYouItemGateKind(item);
+    if (gateKind) byGateKind[gateKind] = (byGateKind[gateKind] ?? 0) + 1;
     if (item.overdue) overdue += 1;
     const waits = [item.waiting_since, ...(item.group ?? []).map((other) => other.waiting_since)];
     for (const since of waits) {
@@ -469,6 +575,7 @@ export function summarizeNeedsYou(items: readonly NeedsYouItem[]): NeedsYouSumma
     overdue,
     ...(oldest ? { oldestWaitingSince: oldest } : {}),
     byReason,
+    ...(Object.keys(byGateKind).length > 0 ? { byGateKind } : {}),
   };
 }
 

@@ -425,9 +425,10 @@ export async function dispatchReasoningLeaf(
       }
     );
   };
-  const rawResponse = opts.assertExecutionCurrent || opts.executionSignal
-    ? await runWithPipelineAuthority(opts, runReasoning)
-    : await runReasoning();
+  const rawResponse =
+    opts.assertExecutionCurrent || opts.executionSignal
+      ? await runWithPipelineAuthority(opts, runReasoning)
+      : await runReasoning();
   const postCallBudgetError = isReasoningBudgetExceeded(
     stepPolicy,
     prompt,
@@ -463,45 +464,54 @@ export async function dispatchProgrammaticToolCall(
   const allowedOps = resolveList(params.allowed_ops ?? params.allowedOps);
   const grantedOps = resolveList(params.granted_ops ?? params.grantedOps ?? ctx.__ptc_granted_ops);
   const { executeProgrammaticToolCall } = await import('@agent/core/programmatic-tool-calling');
-  const execute = (signal?: AbortSignal) => executeProgrammaticToolCall({
-    signal,
-    request: {
-      code: String(params.code || ''),
-      allowed_ops: allowedOps.map(String),
-      granted_ops: grantedOps.map(String),
-      ...(params.max_calls === undefined ? {} : { max_calls: Number(params.max_calls) }),
-      ...(params.timeout_ms === undefined ? {} : { timeout_ms: Number(params.timeout_ms) }),
-      ...(params.max_stdout_chars === undefined
-        ? {}
-        : { max_stdout_chars: Number(params.max_stdout_chars) }),
-    },
-    invoke: async ({ op, params: callParams, call_index }) => {
-      const normalizedOp = normalizePipelineOp(op);
-      if (normalizedOp === 'core:ptc' || normalizedOp === 'core:programmatic_tool_call') {
-        throw new Error('[PTC_POLICY] Nested PTC calls are not allowed.');
-      }
-      const exportKey = `__ptc_result_${call_index}`;
-      const callStep = {
-        id: `ptc-call-${call_index}`,
-        op: normalizedOp,
-        type: resolveStepType({ op: normalizedOp, params: callParams }),
-        params: { ...callParams, export_as: exportKey },
-      } as PipelineAdfStep;
-      const nextContext = await dispatchLeafOp(callStep, ctx, rootDir, shellBin, { ...opts, executionSignal: signal }, stepPolicy);
-      return Object.hasOwn(nextContext, exportKey) ? nextContext[exportKey] : null;
-    },
-    on_call: (event) => {
-      opts.trace?.addEvent('ptc.op_call', {
-        op: event.op,
-        call_index: event.call_index,
-        status: event.status,
-        ...(event.error ? { error: event.error.slice(0, 500) } : {}),
-      });
-    },
-  });
-  const result = opts.assertExecutionCurrent || opts.executionSignal
-    ? await runWithPipelineAuthority(opts, execute)
-    : await execute();
+  const execute = (signal?: AbortSignal) =>
+    executeProgrammaticToolCall({
+      signal,
+      request: {
+        code: String(params.code || ''),
+        allowed_ops: allowedOps.map(String),
+        granted_ops: grantedOps.map(String),
+        ...(params.max_calls === undefined ? {} : { max_calls: Number(params.max_calls) }),
+        ...(params.timeout_ms === undefined ? {} : { timeout_ms: Number(params.timeout_ms) }),
+        ...(params.max_stdout_chars === undefined
+          ? {}
+          : { max_stdout_chars: Number(params.max_stdout_chars) }),
+      },
+      invoke: async ({ op, params: callParams, call_index }) => {
+        const normalizedOp = normalizePipelineOp(op);
+        if (normalizedOp === 'core:ptc' || normalizedOp === 'core:programmatic_tool_call') {
+          throw new Error('[PTC_POLICY] Nested PTC calls are not allowed.');
+        }
+        const exportKey = `__ptc_result_${call_index}`;
+        const callStep = {
+          id: `ptc-call-${call_index}`,
+          op: normalizedOp,
+          type: resolveStepType({ op: normalizedOp, params: callParams }),
+          params: { ...callParams, export_as: exportKey },
+        } as PipelineAdfStep;
+        const nextContext = await dispatchLeafOp(
+          callStep,
+          ctx,
+          rootDir,
+          shellBin,
+          { ...opts, executionSignal: signal },
+          stepPolicy
+        );
+        return Object.hasOwn(nextContext, exportKey) ? nextContext[exportKey] : null;
+      },
+      on_call: (event) => {
+        opts.trace?.addEvent('ptc.op_call', {
+          op: event.op,
+          call_index: event.call_index,
+          status: event.status,
+          ...(event.error ? { error: event.error.slice(0, 500) } : {}),
+        });
+      },
+    });
+  const result =
+    opts.assertExecutionCurrent || opts.executionSignal
+      ? await runWithPipelineAuthority(opts, execute)
+      : await execute();
   const exportKey = String(params.export_as || 'ptc_stdout');
   return { ...ctx, [exportKey]: result.stdout };
 }
@@ -1060,6 +1070,11 @@ const INLINE_OP_HANDLERS: Record<string, InlineOpHandler> = {
     const { step, params, ctx } = dctx;
 
     return (await domainOps()).runInlineHealthDegradationWatch(step, params, ctx);
+  },
+  'core:run_browser_operator_recheck': async (dctx) => {
+    const { step, params, ctx } = dctx;
+
+    return (await domainOps()).runInlineBrowserOperatorRecheck(step, params, ctx);
   },
   'core:run_meeting_readiness_check': async (dctx) => {
     const { step, params, ctx } = dctx;

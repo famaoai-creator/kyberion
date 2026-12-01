@@ -324,7 +324,7 @@ describe('MeetingParticipationCoordinator (stub end-to-end)', () => {
     expect(summary.spans).toBeGreaterThanOrEqual(2);
   });
 
-  it('refuses recording before opening the audio bus when mission consent is missing', async () => {
+  it('pauses for the operator (not denied) before opening the audio bus when mission consent is missing', async () => {
     fs.mkdirSync(path.join(CONSENT_MISSION_DIR, 'evidence'), { recursive: true });
     fs.writeFileSync(
       path.join(CONSENT_MISSION_DIR, 'mission-state.json'),
@@ -366,10 +366,79 @@ describe('MeetingParticipationCoordinator (stub end-to-end)', () => {
           audio_format: FORMAT,
         }
       )
-    ).rejects.toThrow(/voice-consent\.json missing/);
+    ).rejects.toMatchObject({
+      name: 'MeetingHumanActuationRequired',
+      status: 'awaiting_human_actuation',
+      message: expect.stringMatching(/voice-consent\.json missing/),
+      pause: {
+        kind: 'recording_consent',
+        resume_command: `pnpm meeting:consent grant --mission ${CONSENT_MISSION} --operator <handle>`,
+      },
+    });
 
     expect(openSpy).not.toHaveBeenCalled();
-    expect(JSON.stringify(trace.finalize())).toContain('meeting_participation.recording_denied');
+    const traced = JSON.stringify(trace.finalize());
+    expect(traced).toContain('meeting_participation.recording_awaiting_human_actuation');
+    expect(traced).not.toContain('meeting_participation.recording_denied');
+  });
+
+  it('keeps a revoked recording consent a true denial, not a pause', async () => {
+    writeVoiceConsent({
+      consent: 'revoked',
+      mission_id: CONSENT_MISSION,
+      operator_handle: 'operator',
+    });
+    const bus = new StubAudioBus();
+    const openSpy = vi.spyOn(bus, 'open');
+    const run = new MeetingParticipationCoordinator({
+      driver: new StubMeetingJoinDriver(),
+      bus,
+      stt: new StubStreamingSpeechToTextBridge(1),
+      tts: new StubStreamingTextToSpeechBridge(),
+      vad: new EnergyVad(),
+      agent: { onUtterance: async () => ({}) },
+    }).run(
+      { url: 'https://meet.google.com/test-test-test', platform: 'meet' },
+      {
+        mission_id: CONSENT_MISSION,
+        max_minutes: 1,
+        voice_profile_id: 'operator-default-v1',
+        audio_format: FORMAT,
+      }
+    );
+    const error = await run.then(
+      () => undefined,
+      (err: unknown) => err
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).name).not.toBe('MeetingHumanActuationRequired');
+    expect((error as Error).message).toMatch(/consent != 'granted'/);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('pauses with a voice_consent resume command when voice consent is missing before speech', () => {
+    fs.mkdirSync(path.join(CONSENT_MISSION_DIR, 'evidence'), { recursive: true });
+    fs.writeFileSync(
+      path.join(CONSENT_MISSION_DIR, 'mission-state.json'),
+      JSON.stringify({
+        mission_id: CONSENT_MISSION,
+        tier: 'confidential',
+        org_role: 'ecosystem_architect',
+      })
+    );
+    const result = checkMeetingParticipationConsent({
+      mission_id: CONSENT_MISSION,
+      purpose: 'voice',
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.pause).toMatchObject({
+      kind: 'voice_consent',
+      resume_command: `pnpm meeting:consent grant --mission ${CONSENT_MISSION} --operator <handle>`,
+    });
+    // No mission at all is a configuration denial, never a pause.
+    const noMission = checkMeetingParticipationConsent({ purpose: 'voice' });
+    expect(noMission.allowed).toBe(false);
+    expect(noMission.pause).toBeUndefined();
   });
 
   it('fails closed before reading consent through an invalid mission id or symlinked evidence dir', () => {

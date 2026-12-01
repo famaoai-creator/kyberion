@@ -36,7 +36,10 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { logger } from '@agent/core/core';
 import { nowIso } from '@agent/core/foundation/time';
-import { checkMeetingParticipationConsent } from '@agent/core/meeting/meeting-participation-coordinator';
+import {
+  MeetingHumanActuationRequired,
+  checkMeetingParticipationConsent,
+} from '@agent/core/meeting/meeting-participation-coordinator';
 import { startMicCapture, type MicCaptureOptions } from '@agent/core/mic-capture';
 import { pcmToWav } from '@agent/core/foundation/pcm-wav';
 import { playAudioFile, type PlaybackHandle } from '@agent/core/voice/audio-playback';
@@ -437,7 +440,10 @@ export async function startRealtimeVoiceLoop(
       purpose: 'recording',
     });
     if (!consent.allowed) {
-      throw new Error(`[realtime-voice-loop] recording consent missing: ${consent.reason}`);
+      const message = `[realtime-voice-loop] recording consent missing: ${consent.reason}`;
+      // Not granted yet is a pause the operator can clear (VOICE-01), not a denial.
+      if (consent.pause) throw new MeetingHumanActuationRequired(consent.pause, message);
+      throw new Error(message);
     }
   }
 

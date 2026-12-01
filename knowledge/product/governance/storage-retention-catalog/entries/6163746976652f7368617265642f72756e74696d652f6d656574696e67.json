@@ -2,5 +2,5 @@
   "path": "active/shared/runtime/meeting",
   "artifact_class": "report",
   "action": "review_required",
-  "note": "Per-mission meeting briefs (scripts/meeting/meeting_orchestrator.ts)."
+  "note": "Per-mission meeting briefs (scripts/meeting/meeting_orchestrator.ts) and speak-leases/ (MSL-* `meeting-speak` leases, libs/actuators/meeting-actuator/src/meeting-speak-lease.ts): authority-only records (mission id, role, expiry; no speech text) kept as evidence of who could speak, never age-deleted — release or expiry ends the authority, a human reviews the records."
 }

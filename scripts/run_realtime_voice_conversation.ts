@@ -13,7 +13,12 @@ import {
 } from '@agent/core/secure-io';
 import { pcmToWav } from '@agent/core/foundation/pcm-wav';
 import { loadVoiceTurnTakingLexicon } from '@agent/core/voice/voice-turn-taking-lexicon';
-import { checkMeetingParticipationConsent } from '@agent/core/meeting/meeting-participation-coordinator';
+import {
+  MeetingHumanActuationRequired,
+  checkMeetingParticipationConsent,
+  isMeetingHumanActuationRequired,
+} from '@agent/core/meeting/meeting-participation-coordinator';
+import { HUMAN_ACTUATION_STATUS } from '@agent/core/contracts/human-actuation';
 import { createStandardYargs } from '@agent/core/cli-utils';
 import { createVoiceActuatorServeClient } from '@agent/core/actuator/actuator-serve-client';
 import {
@@ -474,10 +479,12 @@ export async function runRealtimeVoiceConversationInteractive(
     purpose: 'recording',
   });
   if (!consent.allowed) {
-    throw new Error(
+    const message =
       `[realtime-voice-cli] recording consent missing: ${consent.reason || 'not granted'}. ` +
-        'Grant it with: pnpm meeting:consent grant --mission <MISSION_ID>'
-    );
+      'Grant it with: pnpm meeting:consent grant --mission <MISSION_ID>';
+    // Not granted yet is a pause the operator can clear (VOICE-01), not a denial.
+    if (consent.pause) throw new MeetingHumanActuationRequired(consent.pause, message);
+    throw new Error(message);
   }
   const runTurn = deps.runTurn ?? runRealtimeVoiceConversationTurn;
   if (!deps.recordTurnAudio && options.recorder === 'vad') {
@@ -1503,17 +1510,27 @@ export async function main(
   if (getSpeechToTextBridge().name === 'stub') {
     installAppleSpeechFileToTextBridgeIfAvailable();
   }
-  if (options.interactive) {
-    // VAD mode runs the full-duplex loop; 'fixed' keeps the legacy
-    // press-Enter / fixed-duration turn recorder.
-    if (options.recorder === 'vad') {
-      await runRealtimeVoiceConversationLoop(options, print);
+  try {
+    if (options.interactive) {
+      // VAD mode runs the full-duplex loop; 'fixed' keeps the legacy
+      // press-Enter / fixed-duration turn recorder.
+      if (options.recorder === 'vad') {
+        await runRealtimeVoiceConversationLoop(options, print);
+        return;
+      }
+      await runRealtimeVoiceConversationInteractive(options, {}, print);
       return;
     }
-    await runRealtimeVoiceConversationInteractive(options, {}, print);
-    return;
+    await runOneShotConversation(options, print);
+  } catch (error) {
+    if (!isMeetingHumanActuationRequired(error)) throw error;
+    // Consent not granted yet: surface the pause + resume command, exit 0.
+    print({
+      status: HUMAN_ACTUATION_STATUS,
+      human_actuation: error.pause,
+      message: error.message,
+    });
   }
-  await runOneShotConversation(options, print);
 }
 
 const runRealtimeVoiceConversationScript = defineScript({

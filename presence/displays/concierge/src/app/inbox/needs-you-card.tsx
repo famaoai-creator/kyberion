@@ -481,6 +481,22 @@ export function NeedsYouCard({
         {later}
       </>
     );
+  } else if (item.operator_gate) {
+    // APPR-05: a paused browser job. Read-only — the gate clears through its own
+    // governed path (approval decision / `handoff resume` / `answer`), so the card
+    // shows what is waiting and the copyable command, and offers only "later".
+    const gate = item.operator_gate;
+    body = (
+      <div className="decide-column">
+        <p className="decide-column-body">{gate.detail}</p>
+        {gate.resume_command ? (
+          <p className="decide-column-body">
+            <code>{gate.resume_command}</code>
+          </p>
+        ) : null}
+      </div>
+    );
+    actions = later;
   } else {
     body = <KindBriefBlock brief={kindBrief('exception')} locale={locale} />;
     actions = later;
