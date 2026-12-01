@@ -54,6 +54,10 @@ It is a conceptual ordering, not a linear script: scope, authority and outcome c
 
 These are not competing state machines. Existing WorkItems, mission state, approval-store, execution receipts and memory-promotion records retain their ownership. Link them rather than adding another loop ledger. Historical comparisons in older concept documents are not current readiness evidence.
 
+The monthly-close feedback rehearsal links the original run, effective rule revision, and immutable evidence reference to two proposals with different effects. Continuous Operations evaluates a current-case response for Dot. Process review replay evaluates a future rule change against the same labeled cases and binds the case set to the proposal identity. Follow-up measurement requires the same scope, a new run, and separate trusted approval and application readbacks for the proposed revision. The read-only ontology view resolves those records and the received knowledge usage record with their scoped evidence revisions. Catalog review and Charter admission remain the existing points of authority.
+
+Run the rehearsal with `node --import ./scripts/ts-loader.mjs scripts/eval/work-loop-feedback.ts` after building core. Use `--json` for exact evidence references. The CLI exercises synthetic approval and application records and the Dot settlement and Continuous Operations evaluators. Run `pnpm exec vitest run scripts/eval/work-loop-feedback-knowledge.test.ts` to exercise the same observation through the real candidate, promotion, delivery and usage paths in isolated fixtures. [Implementation plan](../../../docs/developer/improvement-plans-2026-11/MEMORY_LOOP_CLOSURE_PLAN_2026-11-10.ja.md#実行結果から次の手順を改善する計画2026-12-01).
+
 ### 2.2 Shared judgment envelope, distinct decisions
 
 Retain original intent, success criterion, work identity/revision, canonical context, evidence, policy/approval references, proposed effect, accountable owner and verification requirement. Reuse existing typed contracts; this is not a new all-purpose decision store.
