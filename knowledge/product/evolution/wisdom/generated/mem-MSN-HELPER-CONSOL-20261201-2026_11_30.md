@@ -26,39 +26,34 @@ mission
 
 ## Trigger Phrases
 
----
+- Consolidating shared helpers with review gates
+- development
+- shared-helpers
+- JSONL
+- SHA-256
+- tenant-slugs
+- CI
 
-title: "Consolidating shared helpers with review gates"
-category: Evolution
-tags: ["development", "shared-helpers", "JSONL", "SHA-256", "tenant-slugs", "CI"]
-importance: 4
-source_mission: MSN-HELPER-CONSOL-20261201
-author: Kyberion Mission Distiller
-last_updated: 2026-11-30
-distillation_mode: llm
-llm_used: true
----
+## Content
 
-# Consolidating shared helpers with review gates
-
-## Summary
+### Summary
 
 The mission consolidated SHA-256, JSONL, and tenant slug helpers and extended duplicate-detection gates. Verification recorded 97 passing CI gates and a passing repository typecheck after blocking review findings were resolved.
 
-## Key Learnings
+### Key Learnings
 
 - Define canonical helper contracts before migrating callers, and preserve helpers whose similar names hide different semantics.
 - Treat a requested-changes review as a blocking gate; record the resolution and obtain approval before verification.
 
-## Patterns Discovered
+### Patterns Discovered
 
 - The work moved from canonical helper definitions to gate metrics, domain migrations, documentation, and verification.
 
-## Failures & Recoveries
+### Failures & Recoveries
 
 - Artifact review requested changes after an earlier self-approval; blocking findings were resolved, the review was approved, and verification then passed. The mission status did not record a failed-to-active transition.
 
-## Reusable Artifacts
+### Reusable Artifacts
 
 - foundation/hash
 - readJsonlFile
@@ -66,7 +61,7 @@ The mission consolidated SHA-256, JSONL, and tenant slug helpers and extended du
 - Duplicate-detection CI gate metrics
 - evidence/REVIEW-execution-implement.md
 
-## What Each Change Did
+### What Each Change Did
 
 - **foundation/hash** (confounded): Established a canonical SHA-256 helper and migrated callers. — observed: The combined consolidation passed verification, but the record does not isolate this component's effect.
 - **readJsonlFile** (confounded): Established a guarded JSONL reader and migrated callers. — observed: The combined consolidation passed verification, but the record does not isolate this component's effect.
