@@ -5,7 +5,7 @@
  * `withLoginCredentialMaterial`. Planner status projections never see values.
  * Checkout / browser roles cannot open the seal.
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { readJsonIfPresent, writeJson } from '@agent/core/foundation/json';
 import { BROWSER_CONTROL_ROOT_PATH } from '@agent/core/foundation/runtime-state-roots';
@@ -202,8 +202,9 @@ export function withBrowserSiteCredentialMaterial<T>(
   try {
     return run(material);
   } finally {
-    // Best-effort: overwrite local string retention is limited in JS; avoid logging.
-    createHash('sha256').update(material.password).digest();
+    // JS strings are immutable so the plaintext cannot be overwritten; drop the
+    // reference so the material object no longer holds it.
+    material.password = '';
   }
 }
 
@@ -217,6 +218,6 @@ export async function withBrowserSiteCredentialMaterialAsync<T>(
   try {
     return await run(material);
   } finally {
-    createHash('sha256').update(material.password).digest();
+    material.password = '';
   }
 }

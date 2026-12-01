@@ -34,7 +34,7 @@ export function buildBrowserOperatorHandoffResumeCommand(
   jobId: string,
   observation: string = BROWSER_OPERATOR_MFA_RESUME_CHECK
 ): string {
-  const safeObs = observation.replace(/"/g, '\\"');
+  const safeObs = observation.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return `pnpm kyberion browser delegate handoff resume ${jobId} --observation "${safeObs}"`;
 }
 
