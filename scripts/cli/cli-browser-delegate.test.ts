@@ -9,18 +9,20 @@ const delegation = vi.hoisted(() => ({
   cancelBrowserOperatorJob: vi.fn(),
   listBrowserOperatorJobs: vi.fn(() => []),
   loadBrowserOperatorJob: vi.fn(),
-  projectBrowserOperatorStatus: vi.fn((job: { job_id: string; status: string; goal: string }) => ({
-    job_id: job.job_id,
-    specialist_id: 'browser-operator',
-    status: job.status,
-    goal: job.goal,
-    allowed_origins: ['https://example.com'],
-    session_bound: Boolean((job as { session_id?: string }).session_id),
-    active_role: 'browser',
-    open_questions: [],
-    credential_use_count: 0,
-    updated_at: '2026-12-01T00:00:00.000Z',
-  })),
+  projectBrowserOperatorStatus: vi.fn(
+    (job: { job_id: string; status: string; goal: string; session_id?: string }) => ({
+      job_id: job.job_id,
+      specialist_id: 'browser-operator',
+      status: job.status,
+      goal: job.goal,
+      allowed_origins: ['https://example.com'],
+      session_bound: Boolean(job.session_id),
+      active_role: 'browser',
+      open_questions: [] as string[],
+      credential_use_count: 0,
+      updated_at: '2026-12-01T00:00:00.000Z',
+    })
+  ),
   proposeBrowserOperatorConfirm: vi.fn(),
   releaseBrowserOperatorRole: vi.fn(),
   reportBrowserOperatorJob: vi.fn(),
@@ -96,7 +98,9 @@ beforeEach(() => {
       goal: job.goal,
       allowed_origins: ['https://example.com'],
       session_bound: Boolean(job.session_id),
-      open_questions: [],
+      active_role: 'browser',
+      open_questions: [] as string[],
+      credential_use_count: 0,
       updated_at: '2026-12-01T00:00:00.000Z',
       ...(job.status === 'done'
         ? {
