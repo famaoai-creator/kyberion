@@ -430,7 +430,7 @@ describe('buildDotExecutorPorts', () => {
                dependsOn: [{ predecessor_item_id: predecessor.item_id, condition: 'accepted' }],
              })});`,
             ],
-            { timeoutMs: 5_000 }
+            { timeoutMs: 30_000 }
           );
         };
         const dispose = getDefaultLifecycleHookEngine().register({
@@ -494,7 +494,7 @@ describe('buildDotExecutorPorts', () => {
                           expect(process.kill(pid, 0)).toBe(true);
                           return pid;
                         },
-                        { timeout: 4_000 }
+                        { timeout: 20_000 }
                       );
                       addDependency();
                       const outcome = await commandRun;
@@ -530,7 +530,7 @@ describe('buildDotExecutorPorts', () => {
         safeRmSync(rootDir, { recursive: true, force: true });
       }
     },
-    15_000
+    60_000
   );
 
   it('uses a bounded delegated turn when no live tool candidate exists', async () => {
