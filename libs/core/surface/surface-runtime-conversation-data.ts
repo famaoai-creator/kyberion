@@ -660,7 +660,16 @@ export async function handleTaskSessionRoute(
       status: intent.requirements?.missing?.length ? 'collecting_requirements' : 'planning',
       intentId: intent.intentId,
       goal: intent.goal,
-      projectContext: intent.projectContext,
+      projectContext: context.input.scope
+        ? {
+            ...intent.projectContext,
+            tier: context.input.scope.tier,
+            scope_verified: true,
+            tenant_slug: context.input.scope.tenant_slug,
+            organization_id: context.input.scope.organization_id,
+            project_id: context.input.scope.project_id,
+          }
+        : intent.projectContext,
       requirements: intent.requirements,
       payload:
         context.input.conversationKey === undefined

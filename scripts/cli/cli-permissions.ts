@@ -21,7 +21,7 @@ import { ScriptExitError } from '../lib/harness.js';
 
 export const PERMISSIONS_USAGE = `Usage: pnpm kyberion permissions <status|warmup> [options]
 
-  status [--json]                 Show microphone / camera / screen recording state (never prompts)
+  status [--json]                 Show capture and desktop-control permissions (never prompts)
   warmup [--only <kinds>] [--json]
                                   Ask macOS for permissions that are still undetermined.
                                   <kinds>: comma list of ${PERMISSION_WARMUP_KINDS.join(' / ')}
@@ -66,6 +66,8 @@ export function renderPermissionsStatus(
     microphone: probe.microphone ?? 'unknown',
     camera: probe.camera ?? 'unknown',
     screen_recording: probe.screen_recording,
+    accessibility: probe.accessibility,
+    system_events_automation: probe.automation,
   };
   if (json)
     return JSON.stringify(
@@ -89,6 +91,18 @@ export function renderPermissionsStatus(
     ]),
   ];
   if (probe.reason) lines.push('', `> [permissions] ${probe.reason}`);
+  if (kinds.accessibility === 'denied') {
+    lines.push(
+      '',
+      '> [permissions] Enable the host app in System Settings > Privacy & Security > Accessibility to list windows or inspect documents.'
+    );
+  }
+  if (kinds.screen_recording === 'denied') {
+    lines.push(
+      '',
+      '> [permissions] Enable Screen Recording for the host app in System Settings to capture a window.'
+    );
+  }
   if (Object.values(kinds).includes('not_determined'))
     lines.push(
       '',

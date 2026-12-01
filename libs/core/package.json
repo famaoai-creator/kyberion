@@ -6936,6 +6936,10 @@
       "types": "./dist/task/task-session.d.ts",
       "default": "./dist/task/task-session.js"
     },
+    "./task/task-session-tracking": {
+      "types": "./dist/task/task-session-tracking.d.ts",
+      "default": "./dist/task/task-session-tracking.js"
+    },
     "./team-decision-support-metrics": {
       "types": "./dist/organization/team-decision-support-metrics.d.ts",
       "default": "./dist/organization/team-decision-support-metrics.js"

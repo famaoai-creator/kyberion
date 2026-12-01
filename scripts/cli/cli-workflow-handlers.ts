@@ -14,6 +14,7 @@ import {
 import { t as coreT } from '@agent/core/t';
 import type { VocabularyKey } from '@agent/core/t';
 import { offboardScope } from '@agent/core/scope-offboarding';
+import { currentScope } from '@agent/core/scope-context';
 import {
   buildProductivityTaskPlan,
   validateProductivityTaskPlan,
@@ -389,6 +390,7 @@ export async function handleTaskCommand(
   const missing = [
     ...new Set([...(classified?.requirements?.missing || []), ...plan.missing_inputs]),
   ];
+  const scope = currentScope();
   const session = createTaskSession({
     surface: 'terminal',
     taskType: composite ? 'analysis' : classified?.taskType || 'analysis',
@@ -406,6 +408,14 @@ export async function handleTaskCommand(
     requirements: {
       missing,
       collected: classified?.requirements?.collected || {},
+    },
+    projectContext: {
+      ...classified?.projectContext,
+      tier: scope.tier,
+      scope_verified: true,
+      ...(scope.tenant_slug ? { tenant_slug: scope.tenant_slug } : {}),
+      ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
+      ...(scope.project_id ? { project_id: scope.project_id } : {}),
     },
     payload: composite
       ? {

@@ -101,6 +101,7 @@ export interface TaskSessionHistoryEntry {
 
 export interface TaskSession {
   session_id: string;
+  work_item_id?: string;
   correlation_id?: string;
   surface: TaskSessionSurface;
   task_type: TaskSessionType;
@@ -116,6 +117,8 @@ export interface TaskSession {
     track_id?: string;
     track_name?: string;
     tenant_slug?: string;
+    organization_id?: string;
+    scope_verified?: boolean;
     tier?: StorageDataTier;
     service_bindings?: string[];
     locale?: string;
@@ -1371,7 +1374,7 @@ export function reopenTaskSession(
 
 export function updateTaskSession(
   sessionId: string,
-  patch: Partial<TaskSession> | ((session: TaskSession) => Partial<TaskSession>)
+  patch: Partial<TaskSession> | ((session: TaskSession) => Partial<TaskSession> | null)
 ): TaskSession | null {
   const rootDir = pathResolver.rootDir();
   let filePath: string;
@@ -1383,9 +1386,11 @@ export function updateTaskSession(
   return withLockSync(`task-session:${filePath}`, () => {
     const session = loadTaskSession(sessionId, { rootDir });
     if (!session) return null;
+    const changes = typeof patch === 'function' ? patch(session) : patch;
+    if (changes === null) return session;
     const next: TaskSession = {
       ...session,
-      ...(typeof patch === 'function' ? patch(session) : patch),
+      ...changes,
       session_id: session.session_id,
       updated_at: nowIso(),
     };
