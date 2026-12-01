@@ -61,13 +61,6 @@ const operations = {
   loop_id: 'monthly-close-feedback',
   dot_id: dot,
   scope: { tier: 'confidential', tenant_slug: tenant, organization_id: organization },
-  sources: [
-    {
-      source_id: 'close-metrics',
-      path: 'active/shared/runtime/confidential/close-feedback-pilot/close-metrics.json',
-      max_age_seconds: 60,
-    },
-  ],
   rules: [
     {
       rule_id: 'recover-variance-evidence',
@@ -85,7 +78,7 @@ const operations = {
   enabled: true,
   max_proposals_per_run: 1,
   cooldown_seconds: 600,
-} satisfies ContinuousOperationsConfig;
+} satisfies Omit<ContinuousOperationsConfig, 'sources'>;
 
 function snapshots(value: number, at: Date, ref: string) {
   return [
@@ -168,7 +161,8 @@ export async function simulateWorkLoopFeedback(tenantSlug = tenant) {
     scope: { ...operations.scope, tenant_slug: tenantSlug },
     sources: [
       {
-        ...operations.sources[0]!,
+        source_id: 'close-metrics',
+        max_age_seconds: 60,
         path: storageFloorRelativePath(
           'cache',
           { kind: 'tier', tier: 'confidential', tenant: tenantSlug },
