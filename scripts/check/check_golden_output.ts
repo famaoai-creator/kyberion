@@ -38,6 +38,7 @@ import { nowIso } from '@agent/core/foundation';
 import { withExecutionContext } from '@agent/core/governance';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import { sha256Hex } from '@agent/core/foundation/hash';
+import { canonicalJson } from '@agent/core/foundation/canonical-json';
 
 const ROOT = pathResolver.rootDir();
 const REGISTRY_PATH = path.join(ROOT, 'tests', 'golden', 'pipelines.json');
@@ -104,17 +105,8 @@ export function normalizeGoldenOutputResult(result: unknown, ignorePaths: string
   return cloned;
 }
 
-function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(canonicalize).join(',') + ']';
-  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-    a.localeCompare(b)
-  );
-  return '{' + entries.map(([k, v]) => JSON.stringify(k) + ':' + canonicalize(v)).join(',') + '}';
-}
-
 function hashResult(result: unknown): string {
-  return sha256Hex(canonicalize(result));
+  return sha256Hex(canonicalJson(result));
 }
 
 async function runPipeline(

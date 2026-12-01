@@ -612,6 +612,8 @@ function candidateJournalPaths(runId: string): string[] {
   return [...new Set(candidates)];
 }
 
+// Byte-frozen: hashPipelineOutput writes the persisted `sha256` of run outputs —
+// the literal-"undefined" nested-value quirk is part of recorded bytes.
 function stableValue(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableValue).join(',')}]`;

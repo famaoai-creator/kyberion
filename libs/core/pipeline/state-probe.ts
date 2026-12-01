@@ -74,23 +74,25 @@ export interface StateProbeDeps {
 
 export const STATE_PROBE_TYPES = ['file', 'service_preset'] as const;
 
-function stableSerialize(value: unknown): string {
+// Byte-frozen: probe fingerprints are compared against persisted previousFingerprint
+// values — this serialization must never change shape.
+function probeFingerprintSerialize(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map(probeFingerprintSerialize).join(',')}]`;
   const record = value as Record<string, unknown>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${probeFingerprintSerialize(record[key])}`)
     .join(',')}}`;
 }
 
 export function probeValueFingerprint(value: unknown): string {
-  return sha256Hex(stableSerialize(value)).slice(0, 24);
+  return sha256Hex(probeFingerprintSerialize(value)).slice(0, 24);
 }
 
 /** Stable identity of a probe spec — the caller's state-bucket key. */
 export function probeSpecId(spec: StateProbeSpec): string {
-  return sha256Hex(stableSerialize(spec)).slice(0, 16);
+  return sha256Hex(probeFingerprintSerialize(spec)).slice(0, 16);
 }
 
 function safeResolve(rel: string, rootDir: string | undefined): string {
@@ -185,9 +187,10 @@ async function evaluateServicePresetProbe(
     };
   }
   let matched = true;
-  if ('equals' in expect) matched = stableSerialize(value) === stableSerialize(expect.equals);
+  if ('equals' in expect)
+    matched = probeFingerprintSerialize(value) === probeFingerprintSerialize(expect.equals);
   if (matched && 'not_equals' in expect) {
-    matched = stableSerialize(value) !== stableSerialize(expect.not_equals);
+    matched = probeFingerprintSerialize(value) !== probeFingerprintSerialize(expect.not_equals);
   }
   return { matched, value, fingerprint };
 }

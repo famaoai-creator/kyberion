@@ -70,7 +70,8 @@ export interface OrganizationCadenceDeps {
   audit?: (entry: Parameters<typeof auditChain.record>[0]) => void;
 }
 
-export function truncateText(value: string, max = MAX_TEXT_CHARS): string {
+/** Standup text: whitespace-normalized, grapheme-aware slice + ellipsis. Differs from foundation truncateText (hard cut). */
+export function truncateStandupText(value: string, max = MAX_TEXT_CHARS): string {
   const chars = [...value.replace(/\s+/gu, ' ').trim()];
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('');
 }
@@ -230,7 +231,7 @@ export function buildOrganizationStandup(
     .map((row) => ({
       dot_id: row.dot_id,
       status: row.status,
-      summary: truncateText(row.summary),
+      summary: truncateStandupText(row.summary),
       at: row.completed_at,
     }))
     .sort((a, b) => a.at.localeCompare(b.at));
@@ -244,7 +245,7 @@ export function buildOrganizationStandup(
     .map((row) => ({
       dot_id: row.dot_id,
       status: row.status,
-      title: truncateText(row.title),
+      title: truncateStandupText(row.title),
       at: row.at,
     }))
     .sort((a, b) => a.at.localeCompare(b.at));
@@ -262,7 +263,7 @@ export function buildOrganizationStandup(
     .filter((entry) => PENDING_DECISION_STATUSES.has(entry.status))
     .map((entry) => ({
       decision_id: entry.decision_id,
-      title: truncateText(entry.title),
+      title: truncateStandupText(entry.title),
       due_at: entry.due_at,
     }))
     .sort((a, b) => a.due_at.localeCompare(b.due_at));
@@ -277,7 +278,7 @@ export function buildOrganizationStandup(
         item.context?.organization_id === scope.organizationId &&
         item.context?.tenant_slug === tenant
     )
-    .map((item) => ({ item_id: item.item_id, title: truncateText(item.title) }));
+    .map((item) => ({ item_id: item.item_id, title: truncateStandupText(item.title) }));
 
   const objectiveChanges = objectiveProgressChanges(scope, since, deps).filter(
     (change) => change.delta !== undefined && change.delta !== 0

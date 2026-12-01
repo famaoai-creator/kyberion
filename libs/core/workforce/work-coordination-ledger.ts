@@ -1,5 +1,4 @@
 /** Work-coordination append-only ledger internals: roots, mutation fence, JSONL/state writers. */
-import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { appendJsonLine, writeJson } from '../foundation/json.js';
 import { streamJsonLines, type JsonlReadOptions } from '../storage/jsonl-read.js';
@@ -51,9 +50,8 @@ export function withCoordinationRoot<T>(rootDir: string | undefined, fn: () => T
   }
 }
 
-export function randomId(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
-}
+import { randomId } from '../foundation/id.js';
+export { randomId };
 
 export function coordinationNamespace(): string {
   const configured =

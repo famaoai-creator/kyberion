@@ -41,7 +41,7 @@ import { parseSafeJsonInput, parseSafeJsonObjectValue } from '../foundation/safe
 import { readTextFile } from '../foundation/text.js';
 import { streamTextLines } from './jsonl-read.js';
 import {
-  copyTree,
+  copyScopedTree,
   listDirEntries,
   readJsonRecord,
   safeOptionalRepositoryPath,
@@ -1479,7 +1479,7 @@ function performOffboarding(input: OffboardScopeInput): OffboardScopeResult {
       if (!safeExistsSync(absolute)) {
         continue;
       }
-      copyTree(
+      copyScopedTree(
         assertSafeRepositoryPath(absolute),
         path.join(exportDirAbs, ...target.path.split('/'))
       );

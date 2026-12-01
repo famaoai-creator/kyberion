@@ -97,6 +97,8 @@ export interface PublicationRoleMigrationPlan {
   changes: PublicationRoleMigrationChange[];
 }
 const hash = (value: string): string => sha256Hex(value);
+// Byte-frozen: the migration plan digest is persisted — localeCompare ordering
+// must not change to codepoint order (canonicalJson differs for mixed-case keys).
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (value && typeof value === 'object')

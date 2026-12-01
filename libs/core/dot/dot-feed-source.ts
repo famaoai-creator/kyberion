@@ -142,13 +142,15 @@ export interface DotFeedCoverage {
   detail: string;
 }
 
-function stableSerialize(value: unknown): string {
+// Byte-frozen: feedSpecId determines persisted cursor identity — changing this
+// serialization would orphan every existing feed cursor.
+function feedIdentitySerialize(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null);
-  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map(feedIdentitySerialize).join(',')}]`;
   const record = value as Record<string, unknown>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${feedIdentitySerialize(record[key])}`)
     .join(',')}}`;
 }
 
@@ -168,7 +170,7 @@ export function feedSpecId(trigger: DotFeedTrigger): string {
     cursor_path: trigger.cursor_path ?? trigger.item_id_path ?? 'id',
     event_type: trigger.event_type ?? 'feed',
   };
-  return sha256Hex(stableSerialize(identity)).slice(0, 16);
+  return sha256Hex(feedIdentitySerialize(identity)).slice(0, 16);
 }
 
 function absolute(rel: string, deps: DotRuntimeDeps): string {

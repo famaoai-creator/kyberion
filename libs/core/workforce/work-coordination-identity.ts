@@ -1,7 +1,7 @@
 /** WorkItem creation identity and replay guards; mutation fencing stays in the store facade. */
-import { randomUUID } from 'node:crypto';
 import type { ValidateFunction } from 'ajv';
 import { compileSchema } from '../foundation/ajv.js';
+import { randomId } from '../foundation/id.js';
 import { pathResolver } from '../path-resolver.js';
 import { isDeepStrictEqual } from 'node:util';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
@@ -18,10 +18,6 @@ import type {
   WorkItemStatus,
   WorkLease,
 } from './work-coordination-types.js';
-
-function randomId(prefix: string): string {
-  return `${prefix}-${randomUUID().slice(0, 8)}`;
-}
 
 export function normalizeWorkItemContext(
   input: WorkItemContext,

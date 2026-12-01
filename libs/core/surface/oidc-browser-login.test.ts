@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { sha256Base64Url } from '../foundation/hash.js';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir, safeRmSync, safeWriteFile, safeExistsSync } from '../secure-io.js';
 import {
@@ -326,7 +327,7 @@ describe('OIDC browser login (mock IdP)', () => {
     // PKCE verifier must have been sent, and matches the challenge.
     const tokenCall = idp.state.calls.find((c) => c.url === `${ISSUER}/token`)!;
     expect(tokenCall.form?.client_secret).toBe('client-secret');
-    expect(createHash('sha256').update(tokenCall.form!.code_verifier!).digest('base64url')).toBe(
+    expect(sha256Base64Url(tokenCall.form!.code_verifier!)).toBe(
       url.searchParams.get('code_challenge')
     );
     expect(tokenCall.form?.redirect_uri).toBe('https://desk.example.com/auth/callback');

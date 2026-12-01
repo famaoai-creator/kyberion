@@ -14,6 +14,7 @@
  */
 
 import { sha256Hex } from '../foundation/hash.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 
 export interface ToolCallRepeatGovernorConfig {
   /** Streak length that triggers the first gentle reminder. */
@@ -180,20 +181,10 @@ export function createToolCallRepeatGovernorState(): ToolCallRepeatGovernorState
  */
 export function canonicalizeToolCallArgs(args: unknown): string {
   try {
-    return JSON.stringify(sortValue(args)) ?? 'undefined';
+    return canonicalJson(args) ?? 'undefined';
   } catch {
     return String(args);
   }
-}
-
-function sortValue(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') return value ?? null;
-  if (Array.isArray(value)) return value.map((entry) => sortValue(entry));
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-    sorted[key] = sortValue((value as Record<string, unknown>)[key]);
-  }
-  return sorted;
 }
 
 export function buildToolCallSignature(tool: string, args: unknown): string {

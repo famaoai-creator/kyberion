@@ -14,7 +14,13 @@ import * as path from 'node:path';
 import { createLogger } from '../logger.js';
 import { readJsonIfPresent } from '../foundation/json.js';
 import { sha256FileDigest as canonicalSha256FileDigest } from '../foundation/hash.js';
-import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '../secure-io.js';
+import {
+  assertSafeRepositoryPath,
+  safeExistsSync,
+  safeLstat,
+  safeReadFileRange,
+  safeStat,
+} from '../secure-io.js';
 import {
   GateAiAssessmentSchema,
   GateDecisionRecordSchema,
@@ -137,7 +143,11 @@ const DIGEST_CHUNK_SIZE = 1024 * 1024;
  * videoArtifactDigest.
  */
 export function sha256FileDigest(filePath: string): string {
-  return canonicalSha256FileDigest(filePath, { chunkBytes: DIGEST_CHUNK_SIZE });
+  return canonicalSha256FileDigest(filePath, {
+    chunkBytes: DIGEST_CHUNK_SIZE,
+    readRange: safeReadFileRange,
+    stat: safeStat,
+  });
 }
 
 function resolveAssessmentEvidencePath(entryPath: string, missionDir: string): string | undefined {

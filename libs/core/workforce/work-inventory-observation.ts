@@ -433,13 +433,16 @@ export function deriveObservationDigest(
   };
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+// BYTE-FROZEN: localeCompare key order + explicit undefined filtering —
+// recording_hash values persisted on inventory records are computed over
+// this exact byte stream. foundation/canonical-json sorts by codepoint.
+function inventoryRecordingJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(inventoryRecordingJson).join(',')}]`;
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, v]) => v !== undefined)
       .sort(([a], [b]) => a.localeCompare(b));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${inventoryRecordingJson(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
 }
@@ -448,7 +451,7 @@ function canonicalJson(value: unknown): string {
 export function inventoryRecordingHash(recording: InventoryRecording): string {
   if (!isBrowserRecording(recording)) return recording.recording_hash;
   const { review: _review, ...body } = recording;
-  return sha256Hex(canonicalJson(body));
+  return sha256Hex(inventoryRecordingJson(body));
 }
 
 // ---------------------------------------------------------------------------

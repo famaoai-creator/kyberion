@@ -99,6 +99,8 @@ const MAX_RECORD_BYTES = 32 * 1024;
 const MAX_RECORD_SNAPSHOT_ATTEMPTS = 8;
 
 /** Sort keys recursively so property insertion order never changes semantic identity. */
+// Byte-frozen: feeds the persisted request digest — array `undefined` joins as
+// "" (not "null"), differing from canonicalJson; recorded bytes must not shift.
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value !== null && typeof value === 'object')

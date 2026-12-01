@@ -38,10 +38,6 @@ let fixtureRoot = '';
 let options: { rootDir: string; env: NodeJS.ProcessEnv };
 const savedEnv: Record<string, string | undefined> = {};
 
-function sha256Hex(text: string): string {
-  return sha256Hex(text);
-}
-
 function card(sourceId: string, markdown: string): NormalizeCardResult {
   return normalizeCard({
     ir: {

@@ -23,7 +23,7 @@ import * as pathResolver from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
 import { readJson } from '../foundation/json.js';
-import { nowIso } from '../foundation/time.js';
+import { nowIso, sleepSync } from '../foundation/time.js';
 import { isRecord } from '../foundation/text.js';
 import {
   assertSafeRepositoryPath,
@@ -193,10 +193,6 @@ function writeRateLimitLeaf(
         leaf
       )
   );
-}
-
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function isStaleLock(lockPath: string): boolean {

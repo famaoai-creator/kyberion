@@ -8,6 +8,7 @@
  * by these checks, never by an agent's own "done".
  */
 import { sha256Hex } from '../foundation/hash.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import * as path from 'node:path';
 import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 import { isRecord } from '../foundation/primitives.js';
@@ -229,15 +230,6 @@ function ledgerTaskActors(missionDir: string, suffix: string): Set<string> {
 }
 
 /** JSON with object keys sorted, so formatting and key order do not change a hash. */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (isRecord(value))
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(',')}}`;
-  return JSON.stringify(value) ?? 'null';
-}
 
 /**
  * Sampling seed: the hash of the spec ledger's canonical JSON, so neither the author nor the

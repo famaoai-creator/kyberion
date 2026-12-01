@@ -17,6 +17,16 @@ export function sha256Hex(data: string | Uint8Array): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
+/** base64url sha256 — the RFC 7636 PKCE `code_challenge` encoding. */
+export function sha256Base64Url(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('base64url');
+}
+
+/** base64 sha256 — used for CSP `sha256-<digest>` source expressions. */
+export function sha256Base64(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('base64');
+}
+
 export const SHA256_FILE_CHUNK_BYTES = 1024 * 1024;
 
 /** Byte source for chunked digests: reads `length` bytes at `position`. */
@@ -37,6 +47,12 @@ export interface Sha256FileDigestOptions {
    * callers that already resolved the size under their own admission rules.
    */
   size?: number;
+  /**
+   * Stat override for the changed-mid-read guard (ignored when `size` is
+   * given). Default: the foundation I/O bridge stat. Domains whose tests or
+   * admission rules mock secure-io inject `safeStat` here.
+   */
+  stat?: (filePath: string) => { size: number; mtimeMs: number };
 }
 
 function defaultRangeReader(filePath: string, position: number, length: number): Buffer {
@@ -53,7 +69,8 @@ function defaultRangeReader(filePath: string, position: number, length: number):
 export function sha256FileDigest(filePath: string, options: Sha256FileDigestOptions = {}): string {
   const chunkBytes = options.chunkBytes ?? SHA256_FILE_CHUNK_BYTES;
   const readRange = options.readRange ?? defaultRangeReader;
-  const before = options.size !== undefined ? undefined : getFoundationIo().stat(filePath);
+  const stat = options.stat ?? ((p: string) => getFoundationIo().stat(p));
+  const before = options.size !== undefined ? undefined : stat(filePath);
   const size = options.size ?? before!.size;
   const hash = createHash('sha256');
   let position = 0;
@@ -67,7 +84,7 @@ export function sha256FileDigest(filePath: string, options: Sha256FileDigestOpti
     throw new Error(`file changed during digest: ${filePath}`);
   }
   if (before) {
-    const after = getFoundationIo().stat(filePath);
+    const after = stat(filePath);
     if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
       throw new Error(`file changed during digest: ${filePath}`);
     }

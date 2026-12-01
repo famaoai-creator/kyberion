@@ -36,10 +36,10 @@
  * append to a staging inode after its last read. The repo's appenders reopen
  * the path per record, so the window is nil in practice.
  */
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { logger } from '../core.js';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Base64 } from '../foundation/hash.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import {
   DEFAULT_JSONL_CHUNK_BYTES,
@@ -599,7 +599,7 @@ export function mergeCompactionCopies(
   let fileSeen = new Set<string>();
   let currentFile = -1;
   const dropped = new Set<number>();
-  const digest = (text: string): string => createHash('sha256').update(text).digest('base64');
+  const digest = (text: string): string => sha256Base64(text);
   const result = rewriteParked(
     filePath,
     {

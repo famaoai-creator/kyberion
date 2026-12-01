@@ -43,6 +43,8 @@ export function getInformationAssetCollector(id: string): InformationAssetCollec
   if (!collector) throw new Error('information_asset_collector_unknown:' + id);
   return collector;
 }
+// Byte-frozen: feeds persisted asset hashes — localeCompare ordering and the
+// undefined-throw are part of recorded bytes. Domain-named by convention.
 export function canonicalInformationJson(value: unknown): string {
   if (value === undefined) throw new Error('information_asset_undefined_json');
   if (value === null || typeof value !== 'object') return JSON.stringify(value);

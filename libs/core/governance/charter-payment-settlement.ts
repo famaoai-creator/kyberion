@@ -5,6 +5,7 @@
  */
 import * as path from 'node:path';
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import { assertSafeRepositoryPath, safeMkdir } from '../secure-io.js';
 import { runCharterGate, type CharterGateRequest } from './approval-gate-charter.js';
 import {
@@ -83,14 +84,6 @@ function paymentKey(scope: CharterScope, paymentId: string): string {
       isOrganizationCharterScope(scope) ? scope.tenant_slug : null,
       paymentId,
     ])
-  );
-}
-
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : item
   );
 }
 

@@ -29,7 +29,7 @@
  * caller injects `deps.fetchJson`. The id_token is never stored.
  */
 
-import { createHash, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 
 import {
   AuthnError,
@@ -44,6 +44,7 @@ import {
 } from '../authn/authn-providers.js';
 import { withExecutionContext } from '../authority.js';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
+import { sha256Base64Url } from '../foundation/hash.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { linkMemberExternalIdentity } from '../organization/member-identity-link.js';
 import {
@@ -467,7 +468,7 @@ export async function startOidcLogin(
   const state = randomBytes(18).toString('base64url');
   const nonce = randomBytes(18).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const challenge = sha256Base64Url(verifier);
   const redirectUri = `${origin}/auth/callback`;
   const authorize = new URL(discovery.authorization_endpoint);
   authorize.searchParams.set('response_type', 'code');

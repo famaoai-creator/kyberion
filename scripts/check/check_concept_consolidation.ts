@@ -18,6 +18,12 @@ export const METRICS = [
   'jsonl_helper_budget',
   'sha256_digest_budget',
   'slug_pattern_literal_budget',
+  'canonical_json_impl_budget',
+  'copy_tree_impl_budget',
+  'is_pid_alive_impl_budget',
+  'text_truncation_impl_budget',
+  'sleep_sync_impl_budget',
+  'random_id_impl_budget',
 ] as const;
 export type ConceptMetric = (typeof METRICS)[number];
 export type ConceptCounts = Record<ConceptMetric, number>;
@@ -58,7 +64,39 @@ const CANONICAL: Partial<Record<ConceptMetric, readonly string[]>> = {
   // re-exports it. Member-id and tenant-template patterns are separate
   // grammars and stay outside this literal family.
   slug_pattern_literal_budget: ['libs/core/foundation/scope.ts'],
+  canonical_json_impl_budget: [
+    'libs/core/foundation/canonical-json.ts',
+    'libs/core/decision-ledger/model.ts',
+  ],
+  copy_tree_impl_budget: ['libs/core/foundation/fs-tree.ts'],
+  is_pid_alive_impl_budget: ['libs/core/workforce/workspace-process-identity.ts'],
+  text_truncation_impl_budget: ['libs/core/foundation/text-truncation.ts'],
+  sleep_sync_impl_budget: ['libs/core/foundation/time.ts'],
+  random_id_impl_budget: ['libs/core/foundation/id.ts'],
 };
+/**
+ * File-local helper declarations whose name marks them as a re-implementation
+ * of a canonical foundation/workforce helper. Re-exports do not declare a
+ * function, so delegation wrappers stay uncounted.
+ */
+const NAME_IMPL_BUDGETS: ReadonlyArray<{ metric: ConceptMetric; names: ReadonlySet<string> }> = [
+  {
+    metric: 'canonical_json_impl_budget',
+    names: new Set([
+      'canonicalJson',
+      'canonicalize',
+      'canonicalizeJson',
+      'stableStringify',
+      'stableSerialize',
+      'stableJsonStringify',
+    ]),
+  },
+  { metric: 'copy_tree_impl_budget', names: new Set(['copyTree']) },
+  { metric: 'is_pid_alive_impl_budget', names: new Set(['isPidAlive']) },
+  { metric: 'text_truncation_impl_budget', names: new Set(['truncateText']) },
+  { metric: 'sleep_sync_impl_budget', names: new Set(['sleepSync']) },
+  { metric: 'random_id_impl_budget', names: new Set(['randomId']) },
+];
 const SLUG_PATTERN_LITERALS = new Set([
   '^[a-z][a-z0-9-]{1,30}$',
   '^[a-z0-9][a-z0-9-]{0,62}$',
@@ -198,7 +236,7 @@ export function countConcepts(source: string, filename = 'input.ts'): ConceptCou
         ts.isPropertyAccessExpression(node.expression) &&
         node.arguments[0] &&
         ts.isStringLiteralLike(node.arguments[0]) &&
-        /^hex$/i.test(node.arguments[0].text) &&
+        /^(hex|base64|base64url)$/i.test(node.arguments[0].text) &&
         isSha256HexChain(node.expression.expression)
       )
         result.sha256_digest_budget++;
@@ -259,6 +297,28 @@ export function countConcepts(source: string, filename = 'input.ts'): ConceptCou
       SLUG_PATTERN_LITERALS.has(node.text.replace(/^\/(.*)\/[a-z]*$/s, '$1'))
     )
       result.slug_pattern_literal_budget++;
+    if (
+      ts.isNewExpression(node) &&
+      node.expression.getText(file) === 'RegExp' &&
+      node.arguments?.[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      SLUG_PATTERN_LITERALS.has(node.arguments[0].text)
+    )
+      result.slug_pattern_literal_budget++;
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isMethodDeclaration(node) ||
+        (ts.isVariableDeclaration(node) &&
+          node.initializer &&
+          (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))) &&
+      node.name
+    ) {
+      // `.text` covers identifiers AND string-literal member names
+      // (`{ 'canonicalJson'() {} }`); getText would keep the quotes.
+      const declaredName = 'text' in node.name ? node.name.text : node.name.getText(file);
+      for (const { metric, names } of NAME_IMPL_BUDGETS)
+        if (names.has(declaredName)) result[metric]++;
+    }
     ts.forEachChild(node, visit);
   };
   visit(file);

@@ -6,6 +6,7 @@ import { logger } from '../core.js';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
+import { randomId } from '../foundation/id.js';
 import { streamJsonLinesAcrossCompaction } from '../storage/jsonl-parked-read.js';
 import {
   maintainStoreAfterAppend,
@@ -259,10 +260,6 @@ function peerNetworkCatalogFor(catalogPath: string): GovernedCatalog<PeerNetwork
   });
   peerNetworkCatalogs.set(catalogPath, catalog);
   return catalog;
-}
-
-function randomId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
 function normalizeEnvelope<TPayload>(

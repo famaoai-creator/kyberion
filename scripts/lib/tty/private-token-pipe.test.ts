@@ -168,6 +168,7 @@ async function childPipe(mode: 'pipe' | 'file' | 'cancel' | 'missing') {
   const source = `
         import { readPrivateTokenPipe } from ${JSON.stringify(new URL('./private-token-pipe.ts', import.meta.url).href)};
     import { safeCloseFd } from '@agent/core/secure-io';
+    import { sha256Hex } from '@agent/core/foundation/hash';
     const pending = readPrivateTokenPipe({ timeoutMs: 2000 });
     ${mode === 'cancel' ? "setImmediate(() => process.emit('SIGTERM'));" : ''}
     let result;

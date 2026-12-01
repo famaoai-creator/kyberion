@@ -1,16 +1,6 @@
-import { withRetry } from './retry-utils.js';
+import { withRetry, type RetryOptions } from './retry-utils.js';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
-
-interface RetryOptions {
-  maxRetries?: number;
-  initialDelayMs?: number;
-  maxDelayMs?: number;
-  factor?: number;
-  jitter?: boolean;
-  onRetry?: (error: Error, attempt: number) => void;
-  shouldRetry?: (error: Error) => boolean;
-}
 
 export async function retry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
   return withRetry(fn, options);

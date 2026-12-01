@@ -125,6 +125,7 @@ describe('runtime recovery replay across abrupt process termination', () => {
     f.killed(
       'plugin-interrupted',
       `       import { safeMkdir, safeWriteFile, safeMoveSync } from ${f.source('secure-io')};
+       import { sha256Hex } from ${f.source('foundation/hash')};
        const target = ${JSON.stringify(target)}, transaction = ${JSON.stringify(transaction)};
        safeMkdir(target, { recursive: true });
        safeWriteFile(target + '/code.txt', 'previous-code-and-approval');
@@ -141,6 +142,7 @@ describe('runtime recovery replay across abrupt process termination', () => {
       `import assert from 'node:assert/strict';
               import { recoverPluginPublication, withPluginPublicationLock } from ${f.source('plugin/plugin-publication')};
        import { safeReadFile, safeExistsSync } from ${f.source('secure-io')};
+       import { sha256Hex } from ${f.source('foundation/hash')};
        const target = ${JSON.stringify(target)};
        const fingerprint = dir => sha256Hex(String(safeReadFile(dir + '/code.txt')));
        for (let i = 0; i < 2; i++) withPluginPublicationLock(target, () => recoverPluginPublication(target, fingerprint));

@@ -1,4 +1,7 @@
 export * from './ajv.js';
+export * from './canonical-json.js';
+export * from './fs-tree.js';
+export * from './id.js';
 export * from './config.js';
 export * from './env.js';
 export * from './governed-catalog.js';

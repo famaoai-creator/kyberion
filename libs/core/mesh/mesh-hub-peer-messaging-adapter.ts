@@ -1,5 +1,5 @@
-import * as crypto from 'node:crypto';
 import { getRegisteredEnvText } from '../foundation/env.js';
+import { randomId } from '../foundation/id.js';
 import { readJsonlFile } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
 import { isRecord, sanitizeIdSegment } from '../foundation/text.js';
@@ -127,10 +127,6 @@ function proposalDecisionsPath(
 
 function eventsPath(namespace: string | undefined, tenantId: string, peerId: string): string {
   return `${meshHubObservabilityRoot(namespace, tenantId)}/adapters/${peerId}/events.jsonl`;
-}
-
-function randomId(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
 function appendRecord(role: GovernedArtifactRole, logicalPath: string, record: unknown): string {

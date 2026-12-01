@@ -17,7 +17,7 @@ import { readSafeJsonFile } from '../lib/json-input.js';
 
 type Print = (value: unknown) => void;
 
-function copyTree(srcDir: string, dstDir: string): void {
+function copyRepositoryTree(srcDir: string, dstDir: string): void {
   const rootDir = pathResolver.rootDir();
   const safeSourceDir = assertSafeRepositoryPath(srcDir, { rootDir });
   const safeDestinationDir = assertSafeRepositoryPath(dstDir, {
@@ -33,7 +33,7 @@ function copyTree(srcDir: string, dstDir: string): void {
     });
     const stat = safeLstat(src);
     if (stat.isDirectory()) {
-      copyTree(src, dst);
+      copyRepositoryTree(src, dst);
       continue;
     }
     if (stat.isSymbolicLink()) {
@@ -100,7 +100,7 @@ export function migratePersonalStance(slug: string): string {
   for (const dirName of ['connections', 'tenants', 'voice']) {
     const srcDir = path.join(personalRoot, dirName);
     if (safeExistsSync(srcDir) && safeLstat(srcDir).isDirectory()) {
-      copyTree(srcDir, path.join(stanceRoot, dirName));
+      copyRepositoryTree(srcDir, path.join(stanceRoot, dirName));
     }
   }
 

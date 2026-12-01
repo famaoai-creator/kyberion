@@ -25,6 +25,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import { currentResourceAccessScope } from '../foundation/resource-access-scope.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { nowIso } from '../foundation/time.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
@@ -111,19 +112,6 @@ const NON_PAYLOAD_OPTION_KEYS: ReadonlySet<string> = new Set([
   'prompt_visibility',
 ]);
 
-function canonicalize(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return typeof value === 'function' || typeof value === 'symbol' ? undefined : value;
-  }
-  if (Array.isArray(value)) return value.map((entry) => canonicalize(entry) ?? null);
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-    const entry = canonicalize((value as Record<string, unknown>)[key]);
-    if (entry !== undefined) output[key] = entry;
-  }
-  return output;
-}
-
 /** sha256 of the normalized instruction, context and execution-relevant options. */
 export function computeDelegationPayloadHash(input: {
   instruction: string;
@@ -134,12 +122,13 @@ export function computeDelegationPayloadHash(input: {
   for (const [key, value] of Object.entries(input.options ?? {})) {
     if (!NON_PAYLOAD_OPTION_KEYS.has(key)) options[key] = value;
   }
-  const normalized = canonicalize({
-    instruction: String(input.instruction ?? ''),
-    context: input.context ? String(input.context) : '',
-    options,
-  });
-  return sha256Hex(JSON.stringify(normalized));
+  return sha256Hex(
+    canonicalJson({
+      instruction: String(input.instruction ?? ''),
+      context: input.context ? String(input.context) : '',
+      options,
+    })
+  );
 }
 
 /**

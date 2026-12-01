@@ -11,7 +11,6 @@ import * as path from 'node:path';
 import {
   assertGovernedExec,
   assertSafeRepositoryPath,
-  safeCopyFileSync,
   safeReadFile,
   safeRmSync,
   safeExecResult,
@@ -84,16 +83,8 @@ export interface RunOutcome {
   recorded_at: string;
 }
 
-export function copyTree(src: string, dst: string): void {
-  safeMkdir(dst, { recursive: true });
-  for (const entry of safeReaddir(src)) {
-    const s = path.join(src, entry);
-    const d = path.join(dst, entry);
-    const stat = safeLstat(s);
-    if (stat.isDirectory()) copyTree(s, d);
-    else if (stat.isFile()) safeCopyFileSync(s, d);
-  }
-}
+import { copyTree } from '../foundation/fs-tree.js';
+export { copyTree };
 
 /**
  * copyTree that returns a sha256 manifest of the bytes AS READ. Use this

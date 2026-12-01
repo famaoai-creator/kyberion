@@ -42,22 +42,7 @@
  *    never from inside a turn.
  */
 
-/** Deterministic, key-sorted JSON — the same "canonical JSON" shape KC-01's
- * `tool-loop-guardrail.ts` uses for tool-call signatures, so the two
- * invariants agree on what "the same shape" means. Kept local rather than
- * imported to avoid coupling an unrelated guardrail module to this contract. */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
-  }
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-      a < b ? -1 : a > b ? 1 : 0
-    );
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-}
+import { canonicalJson } from '../foundation/canonical-json.js';
 
 export interface StablePrefixSnapshot {
   /** System prompt blocks (or a plain string) exactly as sent to the provider. */
