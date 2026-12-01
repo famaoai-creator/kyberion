@@ -390,12 +390,12 @@ export async function handleTaskCommand(
   const missing = [
     ...new Set([...(classified?.requirements?.missing || []), ...plan.missing_inputs]),
   ];
+  const scope = currentScope();
   const session = createTaskSession({
     surface: 'terminal',
     taskType: composite ? 'analysis' : classified?.taskType || 'analysis',
     status: missing.length
       ? 'collecting_requirements'
-  const scope = currentScope();
       : plan.approval.required
         ? 'awaiting_confirmation'
         : 'planning',
@@ -409,7 +409,6 @@ export async function handleTaskCommand(
       missing,
       collected: classified?.requirements?.collected || {},
     },
-    payload: composite
     projectContext: {
       ...classified?.projectContext,
       tier: scope.tier,
@@ -418,6 +417,7 @@ export async function handleTaskCommand(
       ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
       ...(scope.project_id ? { project_id: scope.project_id } : {}),
     },
+    payload: composite
       ? {
           productivity_plan_kind: plan.kind,
           detected_domains: plan.domains,
