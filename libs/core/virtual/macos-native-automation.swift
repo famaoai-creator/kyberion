@@ -41,6 +41,17 @@ func ax(_ value: CFTypeRef?) -> AXUIElement? {
   guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
   return (value as! AXUIElement)
 }
+func localDocumentURL(_ value: CFTypeRef?) -> URL? {
+  let url: URL?
+  if let path = value as? String {
+    url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: path)
+  } else {
+    url = value as? URL
+  }
+  guard let url, url.isFileURL,
+        url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
+  return url.standardizedFileURL
+}
 func runningApplications(named name: String) -> [NSRunningApplication] {
   NSWorkspace.shared.runningApplications.filter {
     $0.localizedName == name || $0.bundleIdentifier == name
@@ -84,6 +95,50 @@ case "windows":
     titles.append(contentsOf: windows.map { text($0,kAXTitleAttribute) })
   }
   emit(["windows": titles])
+case "document":
+  guard AXIsProcessTrusted() else {
+    emit(["status": "unavailable", "reason": "accessibility_denied"])
+    exit(0)
+  }
+  guard let path = p["path"] as? String, path.hasPrefix("/"), path.utf8.count <= 4096 else { fail() }
+  let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+  guard let handler = NSWorkspace.shared.urlForApplication(toOpen: target),
+        let bundle = Bundle(url: handler)?.bundleIdentifier else {
+    emit(["status": "unavailable", "reason": "default_handler_unavailable"])
+    exit(0)
+  }
+  let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+  guard !apps.isEmpty else {
+    emit(["status": "unavailable", "application": bundle, "reason": "handler_not_running"])
+    exit(0)
+  }
+  var observable = false
+  var complete = true
+  for app in apps {
+    let element = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(element, 1)
+    guard let windows = attr(element, kAXWindowsAttribute) as? [AXUIElement],
+          windows.count <= 100 else {
+      complete = false
+      continue
+    }
+    for window in windows {
+      guard let document = localDocumentURL(attr(window, kAXDocumentAttribute)) else {
+        complete = false
+        continue
+      }
+      observable = true
+      if document.path == target.path || document.path == path {
+        emit(["status": "observed", "application": bundle])
+        exit(0)
+      }
+    }
+  }
+  if observable && complete {
+    emit(["status": "not_observed", "application": bundle])
+  } else {
+    emit(["status": "unavailable", "application": bundle, "reason": "no_document_evidence"])
+  }
 case "capture-window-id":
   guard #available(macOS 10.15, *), CGPreflightScreenCaptureAccess() else {
     emit(["error": "screen_recording_unavailable"])

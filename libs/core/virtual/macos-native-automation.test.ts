@@ -33,6 +33,7 @@ import {
   _resetMacOSNativeCompilerCacheForTests,
   getMacOSFocusedInput,
   listMacOSAXWindows,
+  observeMacOSDocument,
   performMacOSMouseOperation,
   probeMacOSNativeAutomation,
   resolveMacOSCaptureWindowId,
@@ -89,8 +90,39 @@ describe('macOS native automation', () => {
     expect(probeMacOSNativeAutomation().accessibility).toBe('unsupported');
     performMacOSMouseOperation({ type: 'move', x: 1, y: 2 });
     expect(listMacOSAXWindows('Finder')).toEqual([]);
+    expect(observeMacOSDocument('/tmp/report.pdf')).toEqual({
+      status: 'unavailable',
+      reason: 'unsupported_platform',
+    });
     expect(getMacOSFocusedInput().editable).toBe(false);
     expect(io.safeExecResult).not.toHaveBeenCalled();
+  });
+  it('accepts exact document evidence and never returns arbitrary native output fields', () => {
+    io.safeExecResult.mockReturnValue(
+      response({ status: 'observed', application: 'com.apple.Preview', title: 'Private title' })
+    );
+    expect(observeMacOSDocument('/tmp/report.pdf')).toEqual({
+      status: 'observed',
+      application: 'com.apple.Preview',
+    });
+    expect(io.safeExecResult.mock.calls.at(-1)?.[1]).toEqual([
+      'document',
+      JSON.stringify({ path: '/tmp/report.pdf' }),
+    ]);
+  });
+  it('does not treat missing or malformed AX evidence as a confirmed document', () => {
+    io.safeExecResult.mockReturnValueOnce(
+      response({ status: 'unavailable', reason: 'no_document_evidence' })
+    );
+    expect(observeMacOSDocument('/tmp/report.pdf')).toEqual({
+      status: 'unavailable',
+      reason: 'no_document_evidence',
+    });
+    io.safeExecResult.mockReturnValueOnce(response({ status: 'observed' }));
+    expect(observeMacOSDocument('/tmp/report.pdf')).toEqual({
+      status: 'unavailable',
+      reason: 'native_observation_failed',
+    });
   });
   it('reports actual denial independently of helper availability and blocks input', () => {
     io.safeExecResult.mockReturnValue(

@@ -39161,6 +39161,30 @@
           ]
         },
         {
+          "op": "macos_observe_document",
+          "kind": "capture",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "export_as": {
+                "type": "string"
+              }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "path": "docs/OPERATOR_UX_GUIDE.md"
+            }
+          ]
+        },
+        {
           "op": "window_list",
           "kind": "capture",
           "input_schema": {

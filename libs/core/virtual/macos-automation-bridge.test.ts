@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const nativeProbe = vi.hoisted(() => vi.fn());
 const safeExec = vi.hoisted(() => vi.fn());
-vi.mock('./macos-native-automation.js', () => ({ probeMacOSNativeAutomation: nativeProbe }));
+vi.mock('./macos-native-automation.js', () => ({
+  probeMacOSNativeAutomation: nativeProbe,
+  observeMacOSDocument: vi.fn(),
+}));
 vi.mock('../secure-io.js', () => ({ safeExec }));
 
 const originalPlatform = process.platform;

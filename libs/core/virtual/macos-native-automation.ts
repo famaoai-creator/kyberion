@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { rootResolve } from '../path-resolver.js';
 import { resolveStorageFloor, SYSTEM_PARTITION } from '../storage-layout.js';
 import {
@@ -147,7 +148,7 @@ export function runMacOSNativeBinary(
   return parsed as Record<string, unknown>;
 }
 function run(
-  command: 'probe' | 'mouse' | 'windows' | 'capture-window-id' | 'focused' | 'screen',
+  command: 'probe' | 'mouse' | 'windows' | 'document' | 'capture-window-id' | 'focused' | 'screen',
   payload: unknown = {}
 ): Record<string, unknown> {
   return runMacOSNativeBinary(ensureBinary(), [command, JSON.stringify(payload)], 5000);
@@ -307,6 +308,44 @@ export function listMacOSAXWindows(appName: string): string[] {
   }
   return value;
 }
+
+export interface MacOSDocumentObservation {
+  status: 'observed' | 'not_observed' | 'unavailable';
+  application?: string;
+  reason?: string;
+}
+
+export function observeMacOSDocument(filePath: string): MacOSDocumentObservation {
+  if (!isMacOS()) return { status: 'unavailable', reason: 'unsupported_platform' };
+  if (!filePath || filePath.includes('\0')) {
+    throw new Error('invalid_document_path');
+  }
+  const absolutePath = path.resolve(filePath);
+  if (Buffer.byteLength(absolutePath) > 4096) throw new Error('invalid_document_path');
+  try {
+    const result = run('document', { path: absolutePath });
+    const { status, application, reason } = result;
+    if (status !== 'observed' && status !== 'not_observed' && status !== 'unavailable') {
+      throw new Error('native_response_invalid');
+    }
+    if (status !== 'unavailable' && typeof application !== 'string') {
+      throw new Error('native_response_invalid');
+    }
+    return {
+      status,
+      ...(typeof application === 'string' ? { application } : {}),
+      ...(reason === 'accessibility_denied' ||
+      reason === 'default_handler_unavailable' ||
+      reason === 'handler_not_running' ||
+      reason === 'no_document_evidence'
+        ? { reason }
+        : {}),
+    };
+  } catch {
+    return { status: 'unavailable', reason: 'native_observation_failed' };
+  }
+}
+
 export function getMacOSFocusedInput(): FocusedInputState {
   if (!isMacOS()) return emptyInput();
   try {
