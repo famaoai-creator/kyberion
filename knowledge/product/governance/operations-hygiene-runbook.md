@@ -2,7 +2,7 @@
 title: 'Operations Hygiene Runbook: keeping fixed operational gaps fixed'
 tags:
   [governance, operations, ci, retention, daemons, tests, recurrence-prevention, secure-io, symlink]
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 ---
 
 # Operations Hygiene Runbook
@@ -431,6 +431,17 @@ supersedes the old one and is expected. Otherwise re-run just that job with
 cancelled _after_ steps ran is different — read the last step's log before retrying. The triage
 classifier already maps the `needs.<job>.result` echo (`build-and-smoke=abandoned`, `…=cancelled`)
 in summarize-job logs to `infra` with these commands.
+
+**Recurring environmental signatures.** Some red CI repeats across unrelated PRs without a code
+cause. `scripts/dot/dot_executor_step.test.ts` — `stops a Pipeline wait/command … after a
+separate process adds a dependency` (15 s timeout, then a `status: 0` assertion) recurs on PRs
+that touch neither `scripts/dot` nor Pipeline execution: rerun just that job
+(`gh run rerun --job <job-id>`) and treat the flake as a test-timing defect to fix with an
+explicit clock — not as a signal to keep retrying. A mass `Install CJK fonts` failure
+(`apt-get` timeouts against `archive.ubuntu.com` / `security.ubuntu.com`) means the
+runner↔mirror path is down — every job installing `fonts-noto-cjk` fails identically, so wait
+for connectivity and rerun rather than diagnosing each job. Neither signature unblocks on
+retry alone.
 
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
