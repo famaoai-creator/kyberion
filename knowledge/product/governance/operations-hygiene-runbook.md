@@ -434,14 +434,15 @@ in summarize-job logs to `infra` with these commands.
 
 **Recurring environmental signatures.** Some red CI repeats across unrelated PRs without a code
 cause. `scripts/dot/dot_executor_step.test.ts` — `stops a Pipeline wait/command … after a
-separate process adds a dependency` (15 s timeout, then a `status: 0` assertion) recurs on PRs
-that touch neither `scripts/dot` nor Pipeline execution: rerun just that job
-(`gh run rerun --job <job-id>`) and treat the flake as a test-timing defect to fix with an
-explicit clock — not as a signal to keep retrying. A mass `Install CJK fonts` failure
-(`apt-get` timeouts against `archive.ubuntu.com` / `security.ubuntu.com`) means the
-runner↔mirror path is down — every job installing `fonts-noto-cjk` fails identically, so wait
-for connectivity and rerun rather than diagnosing each job. Neither signature unblocks on
-retry alone.
+separate process adds a dependency` (timeout, then a `status: 0` assertion) recurred on PRs
+that touched neither `scripts/dot` nor Pipeline execution: the children are the subject
+(cross-process store mutation), so the fix was aligning their subprocess budgets to suite
+convention, not mocking them. If the signature recurs on main past that fix, the defect is
+deeper — investigate rather than retry. A mass `Install CJK fonts` failure (`apt-get` timeouts
+against `archive.ubuntu.com` / `security.ubuntu.com`) means the runner↔mirror path is down —
+every job installing `fonts-noto-cjk` fails identically, so wait for connectivity and rerun
+rather than diagnosing each job. A cancelled job with empty `runner_name` is hosted-runner
+capacity — rerun the job, not the diagnosis.
 
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
