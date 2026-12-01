@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  canStartEvidenceBackedReview,
   planMonthlyCloseReview,
   resolveMonthlyCloseReviewDesign,
 } from './monthly-close-review-prototype.js';
@@ -16,8 +17,8 @@ export interface ProcessReplayCase {
 export interface ReviewReadinessPlan {
   workflowId: string;
   stepId: string;
+  predecessorStepId: string;
   requiredEvidence: readonly string[];
-  canStart: (done: boolean, hasEvidence: (path: string) => Promise<boolean>) => Promise<boolean>;
 }
 
 export function planMonthlyCloseReplay(requiredEvidence?: readonly string[]): ReviewReadinessPlan {
@@ -42,12 +43,22 @@ export async function replayProcessReview(
     throw new Error('Replay requires a nonempty set of uniquely identified cases');
   }
   const revision = createHash('sha256')
-    .update(JSON.stringify([plan.workflowId, plan.stepId, [...plan.requiredEvidence].sort()]))
+    .update(
+      JSON.stringify([
+        'evidence-backed-review:v1',
+        plan.workflowId,
+        plan.stepId,
+        plan.predecessorStepId,
+        [...plan.requiredEvidence].sort(),
+      ])
+    )
     .digest('hex');
   const results = [];
   for (const sample of cases) {
-    const ready = await plan.canStart(sample.predecessorDone, async (path) =>
-      sample.evidence.has(path)
+    const ready = await canStartEvidenceBackedReview(
+      plan.requiredEvidence,
+      sample.predecessorDone,
+      async (path) => sample.evidence.has(path)
     );
     results.push({
       caseId: sample.caseId,
@@ -59,6 +70,7 @@ export async function replayProcessReview(
   return {
     workflowId: plan.workflowId,
     stepId: plan.stepId,
+    predecessorStepId: plan.predecessorStepId,
     requiredEvidence: plan.requiredEvidence,
     revision,
     results,
@@ -73,8 +85,12 @@ export async function compareProcessReviewRevisions(
   candidate: ReviewReadinessPlan,
   cases: readonly ProcessReplayCase[]
 ) {
-  if (current.workflowId !== candidate.workflowId || current.stepId !== candidate.stepId) {
-    throw new Error('Replay comparison requires the same workflow and review step');
+  if (
+    current.workflowId !== candidate.workflowId ||
+    current.stepId !== candidate.stepId ||
+    current.predecessorStepId !== candidate.predecessorStepId
+  ) {
+    throw new Error('Replay comparison requires the same workflow, predecessor and review step');
   }
   const [baseline, proposed] = await Promise.all([
     replayProcessReview(current, cases),

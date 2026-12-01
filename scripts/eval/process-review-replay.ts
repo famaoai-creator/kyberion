@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createStandardYargs } from '@agent/core/cli-utils';
-import { safeReadFile } from '@agent/core/secure-io';
+import { safeReadFileSnapshot } from '@agent/core/secure-io';
+import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import {
   compareProcessReviewRevisions,
   planMonthlyCloseReplay,
@@ -34,7 +35,10 @@ export const runProcessReviewReplay = defineScript({
       .option('expected-revision', { type: 'string' })
       .conflicts('candidate-evidence', 'expected-revision')
       .parseSync();
-    const input = JSON.parse(String(safeReadFile(options.cases)));
+    const input = parseSafeJsonInput(
+      safeReadFileSnapshot(options.cases, 10 * 1024 * 1024).toString('utf8'),
+      options.cases
+    );
     const cases = casesSchema.parse(input).map((sample) => ({
       ...sample,
       evidence: new Set(sample.evidence),

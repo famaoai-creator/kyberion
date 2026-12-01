@@ -7,6 +7,18 @@ import {
   type MissionWorkflowDesign,
 } from '../mission/mission-workflow-catalog.js';
 
+export async function canStartEvidenceBackedReview(
+  requiredEvidence: readonly string[],
+  predecessorDone: boolean,
+  hasEvidence: (path: string) => Promise<boolean>
+): Promise<boolean> {
+  if (!predecessorDone) return false;
+  for (const path of requiredEvidence) {
+    if (!(await hasEvidence(path))) return false;
+  }
+  return true;
+}
+
 export function resolveMonthlyCloseReviewDesign(): MissionWorkflowDesign {
   return resolveMissionWorkflowDesign({
     missionClass: 'finance_and_accounting',
@@ -66,16 +78,12 @@ export function planEvidenceBackedReview(
   return {
     workflowId: design.workflow_id,
     stepId: review.task_id,
+    predecessorStepId: predecessor.task_id,
     requiredEvidence,
     review,
     predecessor,
     evidencePath,
-    canStart: async (predecessorDone: boolean, hasEvidence: (path: string) => Promise<boolean>) => {
-      if (!predecessorDone) return false;
-      for (const path of requiredEvidence) {
-        if (!(await hasEvidence(path))) return false;
-      }
-      return true;
-    },
+    canStart: (predecessorDone: boolean, hasEvidence: (path: string) => Promise<boolean>) =>
+      canStartEvidenceBackedReview(requiredEvidence, predecessorDone, hasEvidence),
   };
 }
