@@ -1,21 +1,15 @@
 # Kyberion Browser Bridge
 
-Chrome の現在タブで操作意図を記録し、Kyberion が review できる `browser-recording.v1` 下書きを作る Manifest V3 extension です。
+Kyberion がオペレータの実 Chrome を操作するための Manifest V3 extension です。Side Panel の主仕事は **接続・受信（人手対応）・送信** です。操作記録から再利用手順を作る導線は **手順** タブに集約しています。
 
 ## 現在の機能
 
-- Side Panel から現在タブを接続し、クリック、選択、入力項目、送信を記録
-- 接続解除と、同一 origin のページ遷移後の再接続・記録続行
-- 入力値、password、OTP、token、Cookie、WebAuthn credential、raw CSS selector、contenteditable の本文を保存しない
-- 記録した各操作を承認または除外し、承認済み操作だけを review 用の JSON 下書きに残す
-- 操作の直後に `role="status"` の完了表示（例：「保存しました」）が出て落ち着くと、それを待つ `wait_for_ref` ステップとして自動で記録（Review で承認/除外できます）。手順の golden シナリオはこの表示を成功条件に使うため、実行後に本当に成功したかを判定できます。記録の対象外：`role="alert"`、操作前から出ていた表示、PII 除去で伏せ字になった文言
-- Native Messaging host 経由で Kyberion の preflight / 承認 / lease 発行 / Chrome 実行 / receipt 生成に接続
-- preflight は browser-actuator の `browser` パイプライン step `op: extension_session`（`actuator-op-registry.json`）で検証
-- Chrome 138 以降で利用可能な Built-in AI（Prompt API〔トークン残量の確認・ストリーミング・中断に対応〕、Summarizer、Translator、LanguageDetector、および機能検出できる場合のみ Writer / Rewriter / Proofreader と画像入力）による、redaction 済みページ本文・抽出観測のローカル要約とシナリオ候補抽出（候補は実行不可）
-- シナリオ候補の目的を確認して intent 入力へ渡し、既存の Pattern B（照合・承認・実行）または Pattern A（記録・Review）へ進む導線
-- **受信タブ**: Kyberion からの依頼（ページ観測・ローカル推論・お知らせ）と承認待ちを表示。ページ観測は「許可して応答」を押したときだけ応答
-- **送信タブ / 右クリック「Kyberion に送る」**: ページ本文または選択範囲を、PII 除去済みで intent またはナレッジとして送る（右クリックは下書きを入れるだけで、自動送信しない）
-- **このページが公開している AI ツール（WebMCP）**: ツール名・説明・入力項目名だけを表示（呼び出しはしない）
+- **接続**: Side Panel から現在タブを接続し、origin へのアクセスを一度許可する（以降の control / delegate 操作の土台）。接続カードは未接続 / 操作可能 / 要許可・人手対応待ちのサマリを出す
+- **受信**: Kyberion からの依頼（ページ観測・ローカル推論・お知らせ・認証情報入力・handoff）と承認待ちを表示。ページ観測は「許可して応答」を押したときだけ応答。サイト許可や MFA の案内はタブを強制切替せず、接続パネルの banner / CTA と受信バッジで知らせる
+- **送信** / 右クリック「Kyberion に送る」: ページ本文または選択範囲を、PII 除去済みで intent またはナレッジとして送る（右クリックは下書きを入れるだけで、自動送信しない）
+- **手順**（意図 / 記録 / レビュー / 実行）: クリック等の記録、承認済み操作だけの下書き、Native Messaging 経由の preflight / lease / 実行 / receipt。入力値・password・OTP・token・Cookie・WebAuthn は記録しない。主タブ選択は session に記憶し、未処理の受信があるときは受信を優先復元する
+- Chrome Built-in AI による redaction 済みページ本文のローカル要約とシナリオ候補抽出（候補は実行不可）。接続タブの折りたたみ、または手順 → 意図から利用
+- **WebMCP（読取のみ）**: ツール名・説明・入力項目名だけを表示（呼び出しはしない）
 
 > 注: pipeline 上の operation 名は `browser` action 内の step `op: "extension_session"` です（`browser:extension_session` という単独 op ではありません）。
 
@@ -25,7 +19,7 @@ Kyberion から拡張への連絡は、拡張が Native Messaging host に問い
 
 - 1 分ごとに問い合わせます（`chrome.alarms`）。Side Panel を開いている間は 5 秒ごとです。
 - 要対応の件数を拡張アイコンのバッジに出します。新しいページ観測の依頼と承認待ちは Chrome の通知でも知らせます。
-- **ページ観測**（`observe_tab`）: 依頼元・目的・対象サイト・残り時間を確認し、「許可して応答」で、Live タブで接続中の現在タブを PII 除去して返します。対象サイトが指定されている依頼は、そのサイトのタブでしか応答できません。押さなければ何も返しません。
+- **ページ観測**（`observe_tab`）: 依頼元・目的・対象サイト・残り時間を確認し、「許可して応答」で、接続タブで接続中の現在タブを PII 除去して返します。対象サイトが指定されている依頼は、そのサイトのタブでしか応答できません。押さなければ何も返しません。
 - **ローカル推論**（`local_infer`）: Chrome 内蔵 AI でこの端末内で処理し、結果だけを返します。既定ではクリックが必要です。「ローカル推論依頼を自動応答」をオンにすると、このブラウザを閉じるまでローカル推論だけ自動で応答します（ページ観測には適用しません）。内蔵 AI が使えない場合は、理由を添えて失敗として返します。
   - 結果の `output` は文字列かオブジェクトです。`summarize` / `rewrite` / `write` は文字列、`translate` は `{ text, translated, source_language, target_language }`、`detect_language` は `{ language, confidence }`、`proofread` は `{ text, corrections }`、`classify` / `extract` はタスクごとの値です。上限（約 48 KB）を超える出力は切り詰めて `truncated: true` を付け、それでも送れない場合は失敗として返します。
 - **お知らせ**（`notify`）: 情報・進捗は「確認」で既読にします。承認待ちは表示だけです。拡張では承認できず、表示されたコマンド（`pnpm kyberion approvals --approve <id>`）をコピーしてターミナルで実行します。
@@ -36,14 +30,14 @@ Kyberion から拡張への連絡は、拡張が Native Messaging host に問い
 ## Kyberion に送る（送信タブ）
 
 1. ページ上で右クリック →「Kyberion に送る」（選択中ならその範囲、なければページ本文）、または送信タブの「接続中のページを取り込む」。
-2. 送信方法を選ぶ: **intent**（やりたいことを書くと登録済み手順と照合し、見つかれば Intent タブから Pattern B で実行できます）または **knowledge**（ナレッジとして取り込みます）。
+2. 送信方法を選ぶ: **intent**（やりたいことを書くと登録済み手順と照合し、見つかれば 手順 → 意図から Pattern B で実行できます）または **knowledge**（ナレッジとして取り込みます）。
 3. 保存先の区分を選ぶ: personal（既定）/ confidential（テナント slug が必要）/ public（「公開してよい内容です」の確認が必要）。
 4. PII 除去済みのプレビューを確認して「Kyberion に送信」。
 
 ## ページ構造を Kyberion CLI へ渡す
 
 1. ターミナルで `pnpm kyberion browser inspect --mode extension` を実行します（保存先の区分は `--tier personal|confidential|public`、confidential は `--tenant <slug>` が必要。既定は personal、待ち時間は `--timeout` ミリ秒で最大 10 分。`--origin https://example.com` を付けるとその origin 以外は受け付けません）。CLI に 6 文字の **ペアリングコード** が表示されます。
-2. Live タブで対象ページを接続し、「ページ構造を解析」を押します。
+2. 接続タブで対象ページを接続し、「ページ構造を解析」を押します。
 3. 表示された入力欄にペアリングコードを入れて「Kyberion CLIへ送信」を押します。
 4. 送信は native host（`submit_inspection`）経由です。ポートの設定はありません。コードが一致する待機中の CLI にだけ届き、コードがない・一致しない場合は送信が拒否されます。入力欄の値は送らず、URL のクエリと fragment は落とします。
 
@@ -71,14 +65,14 @@ Kyberion から拡張への連絡は、拡張が Native Messaging host に問い
 
 サイトへのアクセス（`optional_host_permissions`）は従来どおり、接続時に明示的に許可したサイトだけです。新しい host permission は追加していません。
 
-## 実行フロー（Run タブ）
+## 実行フロー（手順 → 実行）
 
-1. Review を確定（承認済み操作のみ）
+1. 手順 → レビュー で承認済み操作のみを確定
 2. `Kyberion preflight` — schema / policy / capability を検証
 3. `承認済み操作を実行` — Native Bridge が承認を強制し、高リスク操作は approval-gate で承認待ちに。承認後に短命の execution lease を発行
 4. lease 範囲内で承認済み操作だけを再 snapshot しながら実行し、対象が曖昧なら停止。結果を receipt 化
 
-`fill_ref` の入力値は記録されないため、実行時に Run タブのフォームで都度入力します（その値も保存されません）。
+`fill_ref` の入力値は記録されないため、実行時に手順 → 実行 のフォームで都度入力します（その値も保存されません）。
 
 ## 明示的な制限
 

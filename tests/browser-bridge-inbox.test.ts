@@ -77,6 +77,33 @@ describe('Browser Bridge inbox model', () => {
     expect(unsafe.controls).toEqual(['dismiss']);
   });
 
+  it('shows copyable handoff resume for handoff_pending', () => {
+    const cmd =
+      'pnpm kyberion browser delegate handoff resume BOD-00000000-0000-4000-8000-000000000099 --observation "passkey or MFA completed"';
+    const view = model.describeRequest(
+      request('notify', {
+        level: 'handoff_pending',
+        title: 'パスキー／MFA の完了待ち',
+        body: 'OS ダイアログを完了してから resume',
+        resume_command: cmd,
+      })
+    );
+    expect(view.command).toBe(cmd);
+    expect(view.controls).toEqual(['copy_command', 'acknowledge']);
+    expect(view.levelLabel).toBe('人手対応待ち');
+
+    const bad = model.describeRequest(
+      request('notify', {
+        level: 'handoff_pending',
+        title: 't',
+        body: 'b',
+        resume_command: 'rm -rf /',
+      })
+    );
+    expect(bad.command).toBeNull();
+    expect(bad.controls).toEqual(['acknowledge']);
+  });
+
   it('acknowledges info / progress notices and spells out their level', () => {
     const progress = model.describeRequest(
       request('notify', {
@@ -100,6 +127,29 @@ describe('Browser Bridge inbox model', () => {
     });
     expect(view.controls).toEqual(['copy_command']);
     expect(view.riskLabel).toBe('高リスク');
+  });
+
+  it('offers capture form + decline for credential_capture (never auto)', () => {
+    const view = model.describeRequest(
+      request('credential_capture', {
+        origin: 'https://www.satofull.jp',
+        purpose: 'さとふるログイン',
+        username_hint: 'donor@example.com',
+      })
+    );
+    expect(view.kindLabel).toBe('サイト認証情報の入力');
+    expect(view.controls).toEqual(['capture_form', 'decline']);
+    expect(view.captureOrigin).toBe('https://www.satofull.jp');
+    expect(view.usernameHint).toBe('donor@example.com');
+    expect(
+      model.isActionable(request('credential_capture', { origin: 'https://x.test', purpose: 'p' }))
+    ).toBe(true);
+    expect(
+      model.shouldAutoRespond(
+        request('credential_capture', { origin: 'https://x.test', purpose: 'p' }),
+        true
+      )
+    ).toBe(false);
   });
 
   it('auto-responds only to local_infer, and only when opted in', () => {
@@ -208,6 +258,17 @@ describe('Browser Bridge side panel inbox wiring', () => {
 
   it('opens a sidepanel port so the service worker can fast-poll', () => {
     expect(source).toContain("chrome.runtime.connect({ name: 'sidepanel' })");
+  });
+
+  it('never auto-switches tabs on gate notices and restores the primary tab from session storage', () => {
+    expect(source).toContain('Never auto-switch tabs');
+    expect(source).toContain("PRIMARY_TAB_STORAGE_KEY = 'browserBridgePrimaryTab'");
+    expect(source).toContain('chrome.storage.session.set');
+    expect(source).toContain('chrome.storage.session.get(PRIMARY_TAB_STORAGE_KEY)');
+    expect(source).toMatch(/panel\.hidden = !active/);
+    expect(source).toMatch(/panel\.inert = !active/);
+    expect(source).toContain('function openProcedures');
+    expect(source).toContain('function updateConnectionSummary');
   });
 });
 

@@ -95,6 +95,9 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   'browser-control': {
     decision: 'interactive browser control session lease + per-step high-risk approval',
   },
+  'browser-operator-confirm': {
+    decision: 'browser-operator checkout content-hash confirm (irreversible step gate)',
+  },
   operator: { decision: 'operator-directed approvals (dot executor, mission admission)' },
   slack: { decision: 'slack-surfaced approvals' },
   inbox: { decision: 'inbox-surfaced approvals' },

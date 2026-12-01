@@ -798,6 +798,23 @@
       ]
     },
     {
+      "id": "operator-cli.browser.delegate",
+      "command": "browser delegate",
+      "noun": "browser",
+      "verb": "delegate",
+      "entry": "operator-cli",
+      "audience": "operator",
+      "description": "cli_cmd_operator_cli_browser_delegate",
+      "group": "operate",
+      "effect": "connection",
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
+    },
+    {
       "id": "operator-cli.grants",
       "command": "grants",
       "noun": "grants",
@@ -1473,6 +1490,7 @@
         "browser-bridge wait",
         "browser",
         "browser control",
+        "browser delegate",
         "grants",
         "grants list",
         "grants check",

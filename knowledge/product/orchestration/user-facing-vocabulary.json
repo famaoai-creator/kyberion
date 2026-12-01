@@ -9395,6 +9395,11 @@
         "ja": "セッションリース承認のもとでブラウザを対話操作(open/snapshot/click/fill/press/extract)",
         "qps-ploc": "⟦Ïñŧėřȧƈŧïṽė ƀřőẇşėř ƈőñŧřőŀ ůñḓėř ȧ şėşşïőñ ŀėȧşė (őṗėñ/şñȧṗşħőŧ/ƈŀïƈķ/ƒïŀŀ/ṗřėşş/ėẋŧřȧƈŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       },
+      "cli_cmd_operator_cli_browser_delegate": {
+        "en": "Muse-style browser-operator briefs with login/checkout roles, sealed credentials, confirms, and human handoffs",
+        "ja": "Muse型ブラウザ担当: login/checkout役・密封資格情報・確定ゲート・人間引き継ぎ",
+        "qps-ploc": "⟦Ɱůşė-şŧẏŀė ƀřőẇşėř-őṗėřȧŧőř ƀřïėƒş ẇïŧħ ŀőɠïñ/ƈħėƈķőůŧ řőŀėş, şėȧŀėḓ ƈřėḓėñŧïȧŀş, ƈőñƒïřɱş, ȧñḓ ħůɱȧñ ħȧñḓőƒƒş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
+      },
       "cli_cmd_operator_cli_grants": {
         "en": "Manage standing grants (consents decided ahead of time)",
         "ja": "常設の許可(事前に決める同意)を管理",

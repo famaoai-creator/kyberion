@@ -78,7 +78,7 @@
       },
       "status": "active",
       "sources": ["runtime-state-roots"],
-      "note": "Interactive browser-control sessions (BCS-*/LCS-* leases, step journals, pending-step approvals) and the extract_text_ref secret side-channel under secrets/. Operator-local coordination state; not tenant-partitioned. Root is the handwritten BROWSER_CONTROL_ROOT_PATH alias."
+      "note": "Interactive browser-control sessions (BCS-*/LCS-* leases, step journals, pending-step approvals), browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/, and the extract_text_ref secret side-channel under secrets/. Operator-local coordination state; not tenant-partitioned. Root is the handwritten BROWSER_CONTROL_ROOT_PATH alias."
     },
     {
       "id": "customer-decision-invites",

@@ -1,7 +1,7 @@
 ---
 title: Agent-facing actuator discovery and usage
 tags: [actuator, agent, browser-use, computer-use, discovery, cli]
-last_updated: 2026-11-29
+last_updated: 2026-12-01
 role_affinity: [implementer, operator, worker]
 phase_affinity: [alignment, execution]
 ---
@@ -25,6 +25,7 @@ governed boundary. Pick the route by the shape of the request:
 | One-shot governed call from the CLI                         | `pnpm kyberion run` (shares the playground's wrap/validate machinery)                 |
 | Cowork / external MCP client                                | `kyberion.capability.list` / `.search` → `kyberion.actuator.invoke` (allowlist-gated) |
 | Reading files / images / audio / video, speaking, drawing   | Sense verbs — `pnpm kyberion read                                                     | see | listen | watch | speak | draw`, not the playground |
+| Async browser work with a planner/executor split            | `pnpm kyberion browser delegate` (brief in) + `browser control` (hands)               |
 
 Selection rule: repeatable work belongs in a pipeline step; interactive
 discovery belongs in the playground (or `kyberion run`); MCP clients see the
@@ -46,12 +47,13 @@ Verified by dogfooding on 2026-11-28 (report:
 An agent session has `humanPresence: false` — anything needing a human decision
 fails closed with `[HUMAN_REQUIRED]`. The working exits:
 
-| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too                                    |
-| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free                                                                                                                                                                     |
-| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only** unless the request was opened with `--allow-unattended` (`pnpm playground -- --emit-adf <s> --request-trust --allow-unattended` opens one covering workers), or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip entirely |
-| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                                                   |
+| Boundary needed                     | Working route                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Decide an existing approval request | `pnpm kyberion approvals --approve <id> --new-window` — macOS/Windows opens a real terminal the agent cannot read; the human types the code it prints. Running `--approve` without `--new-window` inside an agent session is refused (`[APPROVAL_HUMAN_PROOF_REQUIRED]`). A signed-in Concierge/Chronos session decides it too                                                                                             |
+| Agent-driven browsing               | `pnpm kyberion browser control …` — `open` waits on a human-decidable request; page ops need the per-origin grant once (Side Panel "connect this tab"), then navigate/click/snapshot run free. If steps stay `pending`, run `browser control doctor` (no bridge daemon — usual causes are host `KYBERION_ROOT` mismatch or a sleeping extension SW; `host-retarget --extension-id <id>` rebinds the host to this checkout) |
+| Planner/executor browser handoff    | `pnpm kyberion browser delegate submit\|bind\|run\|status\|role\|handoff\|report` — brief in; `run` does observe-drive (snapshot→stop_conditions→report, pauses on host-permission/approval); ad-hoc steps stay on `browser control`; planner sees structured reports only (`browser-operator-brief.schema.json`)                                                                                                          |
+| Run a scratch ADF                   | `pnpm pipeline` requires trust resolution; project-trust approvals bind to **terminal runs only** unless the request was opened with `--allow-unattended` (`pnpm playground -- --emit-adf <s> --request-trust --allow-unattended` opens one covering workers), or a charter delegating `pipeline_trust_grant` (`--delegated-trust`) skips the round-trip entirely                                                          |
+| Read-only web fetch                 | `network-actuator fetch` with GET runs approval-free (writes and credentialed surfaces still ask); use it for static pages instead of a browser                                                                                                                                                                                                                                                                            |
 
 The traps, all now handled:
 

@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 import { withLockSync } from '@agent/core/foundation/lock-utils';
@@ -14,12 +15,18 @@ import {
   listDeliverableBrowserBridgeRequests,
   listPendingApprovalsForBridge,
   loadBrowserBridgeRequest,
+  registerBrowserBridgeCredentialCapture,
+  requestBrowserBridgeCredentialCapture,
   respondBrowserBridgeRequest,
   toBrowserBridgeRequestView,
   validateBrowserBridgeRequest,
   type BrowserBridgeRequest,
   type EnqueueBrowserBridgeRequestInput,
 } from './browser-bridge-mailbox.js';
+import {
+  BROWSER_SITE_CREDENTIAL_ROOT,
+  overrideBrowserSiteCredentialKeyForTests,
+} from './browser-site-credentials.js';
 
 // Pass-through spy: lets the poll test prove terminal records skip the lock.
 vi.mock('@agent/core/foundation/lock-utils', async (importOriginal) => {
@@ -28,12 +35,18 @@ vi.mock('@agent/core/foundation/lock-utils', async (importOriginal) => {
 });
 
 const ROOT = pathResolver.rootResolve(BROWSER_BRIDGE_MAILBOX_ROOT);
+const CREDS = pathResolver.rootResolve(BROWSER_SITE_CREDENTIAL_ROOT);
 const T0 = new Date('2026-10-31T00:00:00.000Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
 const allowTenant = () => undefined;
 
+beforeEach(() => {
+  overrideBrowserSiteCredentialKeyForTests(randomBytes(32));
+});
+
 afterEach(() => {
   safeRmSync(ROOT, { recursive: true, force: true });
+  safeRmSync(CREDS, { recursive: true, force: true });
 });
 
 function observe(overrides: Partial<EnqueueBrowserBridgeRequestInput> = {}) {
@@ -524,6 +537,71 @@ describe('respondBrowserBridgeRequest', () => {
       respondBrowserBridgeRequest(note.request_id, { status: 'completed' }, { now: at(1000) })
         .status
     ).toBe('completed');
+  });
+});
+
+describe('control_step paused', () => {
+  it('accepts paused with mfa pause_kind without treating it as failed', () => {
+    const queued = enqueueBrowserBridgeRequest({
+      request_kind: 'control_step',
+      payload: {
+        session_id: 'BCS-00000000-0000-4000-8000-000000000001',
+        lease_id: 'LCS-00000000-0000-4000-8000-000000000001',
+        origin: 'https://www.satofull.jp',
+        step: { step_id: 's1', op: 'snapshot' },
+      },
+      requested_by: { actor_id: 'agent:test' },
+      scope: { tier: 'personal' },
+    });
+    const paused = respondBrowserBridgeRequest(queued.request_id, {
+      status: 'paused',
+      error: 'mfa_in_progress: waiting for OS dialog',
+      origin: 'https://www.satofull.jp',
+      result: {
+        step: { step_id: 's1', op: 'snapshot' },
+        pause_kind: 'mfa_in_progress',
+        mfa: { status: 'mfa_in_progress', kind: 'webauthn' },
+      },
+    });
+    expect(paused.status).toBe('paused');
+    expect(paused.response?.status).toBe('paused');
+    expect(paused.response?.result?.pause_kind).toBe('mfa_in_progress');
+  });
+});
+
+describe('credential_capture', () => {
+  it('seals via register path and refuses password through respond_request', () => {
+    const queued = requestBrowserBridgeCredentialCapture({
+      origin: 'https://www.satofull.jp',
+      purpose: 'Login for satofull',
+      username_hint: 'donor@example.com',
+      requested_by: { actor_id: 'agent:test' },
+    });
+    expect(queued.request_kind).toBe('credential_capture');
+    expect(JSON.stringify(queued)).not.toMatch(/password/i);
+
+    expect(() =>
+      respondBrowserBridgeRequest(queued.request_id, {
+        status: 'completed',
+        result: { handle_id: 'nope', password: 'leak' },
+      })
+    ).toThrow(/register_site_credential/);
+
+    const sealed = registerBrowserBridgeCredentialCapture({
+      request_id: queued.request_id,
+      username: 'donor@example.com',
+      password: 'not-for-chat',
+      created_by: 'extension:sidepanel',
+      now: at(1000),
+    });
+    expect(sealed.credential.handle_id).toMatch(/^BCRD-/);
+    expect(JSON.stringify(sealed.request.response)).not.toContain('not-for-chat');
+    expect(sealed.request.response?.result).toMatchObject({
+      handle_id: sealed.credential.handle_id,
+      origin: 'https://www.satofull.jp',
+      username: 'donor@example.com',
+    });
+    expect(loadBrowserBridgeRequest(queued.request_id)?.status).toBe('completed');
   });
 });
 

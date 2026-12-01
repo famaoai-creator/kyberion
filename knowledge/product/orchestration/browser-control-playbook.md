@@ -1,7 +1,7 @@
 ---
 title: Browser control playbook (interactive extension control)
 tags: [browser, extension, control, cli, approvals]
-last_updated: 2026-11-22
+last_updated: 2026-12-01
 ---
 
 # Browser control playbook
@@ -130,13 +130,39 @@ runtime, not the live operator tab.
 
 - Single-operator channel: one allowlisted extension, one bound tab per
   session. Not a remote-control surface for other principals.
-- `fill <ref> <value>` persists the value in the mailbox record — do not
-  pass credentials as `value`; ask the operator to type them, or use an
-  approved `credential_submit` step where the human completes the form.
+- There is **no long-running Kyberion bridge daemon** to start. Chrome launches
+  the native host (`com.kyberion.browser_bridge`) on demand; the host reads
+  this checkout's mailbox. If CLI steps stay `pending`, the usual causes are a
+  native host still bound to another `KYBERION_ROOT`, or a sleeping extension
+  service worker (open the Side Panel). Diagnose with
+  `pnpm kyberion browser control doctor`; retarget with
+  `pnpm kyberion browser control host-retarget --extension-id <id>` (id from
+  `chrome://extensions`). Every successful `poll_requests` writes a heartbeat
+  at `active/shared/runtime/browser-bridge-mailbox/personal/shared/_host-heartbeat.json`.
+- `fill <ref> <value>` may persist a non-secret value in the mailbox record —
+  do **not** pass credentials as `value`. Login credentials use
+  `delegate credential use`, which enqueues `fill_ref` with `value_secret`
+  and the fill-secret side-channel (mailbox JSON stays value-free; the host
+  materializes the value only on `poll_requests`). Or use Side Panel
+  `credential_capture` / `credential_submit` where the human types.
+- Passkey / WebAuthn on the real Chrome path is **human-only**: the extension
+  surfaces mailbox status `paused` + `mfa_in_progress` (same pause family as
+  `need_host_permission`, not a hard `failed`). Complete the OS dialog, then
+  resume the delegate handoff (`done` / `パスキー完了` aliases work) — there is
+  no automatic passkey injection here (Playwright virtual authenticator is a
+  separate `browser-actuator` pipeline path).
+  - **Procedure Run** (recording replay): waits through the OS dialog and
+    continues automatically after success.
+  - **Control / delegate**: requires `handoff resume` (Side Panel shows a
+    copyable command on `handoff_pending` notify). Stale WebAuthn markers
+    expire after ~90s so later steps are not poisoned.
 - Page-touching ops (snapshot, clicks, fills, extract) need the per-origin
-  extension grant: connect the tab once in the side panel ("このタブを接続")
-  or the step fails with a permission hint. `tabs`/`tab`/`navigate` work
-  without it.
+  extension grant **once**. After Side Panel ("このタブを接続") grants host
+  access, control steps auto-inject and sync Live connection on
+  open_tab/navigate/select_tab/snapshot — no second panel click per page.
+  First grant still requires a user gesture in the Side Panel (Chrome rule).
+  Failures carry `need_host_permission` so CLI/drive can pause for the human.
+  `tabs`/`tab`/`navigate` work without the grant.
 - Mailbox delivery is hinted, not polled: the extension holds a persistent
   native port and the host pushes `mailbox_hint` when request files change
   (~1-2 s pickup, first step included). If the push channel is down the alarm

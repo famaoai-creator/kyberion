@@ -39,6 +39,7 @@ import {
   canonicalHttpOrigin,
   enqueueBrowserBridgeRequest,
   readBrowserControlSecrets,
+  writeBrowserControlFillSecret,
   type BrowserBridgeControlStep,
   type BrowserBridgeRequest,
   type BrowserBridgeScope,
@@ -217,8 +218,28 @@ export function enqueueSessionStep(input: {
   actor: BrowserControlActor;
   scope?: BrowserBridgeScope;
   ttl_ms?: number;
+  /**
+   * Sealed fill value for `fill_ref`. Never written into mailbox JSON — only
+   * the fill-secret side-channel + ephemeral native-host poll materialization.
+   */
+  fill_secret?: string;
 }): EnqueueStepResult {
-  const { session_id, step } = input;
+  const { session_id } = input;
+  let step = input.step;
+  let fillSecret = input.fill_secret;
+  if (fillSecret !== undefined) {
+    if (step.op !== 'fill_ref') {
+      return { status: 'denied', reason: 'fill_secret is only valid for fill_ref' };
+    }
+    step = {
+      ...step,
+      value: undefined,
+      value_secret: true,
+    };
+  } else if (step.op === 'fill_ref' && step.value_secret === true && step.value !== undefined) {
+    fillSecret = step.value;
+    step = { ...step, value: undefined, value_secret: true };
+  }
   const admission = admitControlStep(session_id, step);
   if (admission.ok === false) {
     journalStep(session_id, `step.denied.${admission.reason}`, step, {
@@ -306,7 +327,13 @@ export function enqueueSessionStep(input: {
       },
     }
   );
-  journalStep(session_id, 'step.enqueued', step, { request_id: request.request_id });
+  if (fillSecret !== undefined) {
+    writeBrowserControlFillSecret(request.request_id, fillSecret);
+  }
+  journalStep(session_id, 'step.enqueued', step, {
+    request_id: request.request_id,
+    ...(step.value_secret ? { value_secret: true } : {}),
+  });
   return { status: 'queued', request_id: request.request_id };
 }
 

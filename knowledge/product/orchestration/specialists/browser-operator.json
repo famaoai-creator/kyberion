@@ -3,10 +3,32 @@
   "specialists": {
     "browser-operator": {
       "label": "Browser Operator",
-      "description": "Handles browser navigation and step-by-step interactive actions.",
+      "description": "Owns the browser-control actuator boundary for Muse-style planner/executor splits. Accepts a self-contained brief, binds a BCS session, spawns nested login/checkout roles as needed, and returns structured question/awaiting_confirm/awaiting_human_actuation/blocked/done reports. Does not hold credentials itself.",
       "conversation_agent": "presence-surface-agent",
       "team_roles": ["surface_liaison", "operator"],
-      "capabilities": ["browser_navigation", "browser_step", "confirmation"]
+      "capabilities": [
+        "browser_navigation",
+        "browser_step",
+        "confirmation",
+        "browser_delegate_brief",
+        "browser_delegate_report",
+        "browser_role_spawn",
+        "browser_human_handoff"
+      ],
+      "actuator_boundary": {
+        "primary": "browser-control",
+        "cli": "pnpm kyberion browser control",
+        "delegation_cli": "pnpm kyberion browser delegate",
+        "nested_roles": ["browser-login-operator", "browser-checkout-operator"],
+        "forbidden": ["credential_vault_read", "password_echo"]
+      },
+      "report_contract": [
+        "question",
+        "awaiting_confirm",
+        "awaiting_human_actuation",
+        "blocked",
+        "done"
+      ]
     }
   }
 }

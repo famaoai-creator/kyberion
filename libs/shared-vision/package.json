@@ -26,6 +26,10 @@
       "types": "./dist/browser-bridge-mailbox.d.ts",
       "default": "./dist/browser-bridge-mailbox.js"
     },
+    "./browser-bridge-readiness": {
+      "types": "./dist/browser-bridge-readiness.d.ts",
+      "default": "./dist/browser-bridge-readiness.js"
+    },
     "./browser-control-recording": {
       "types": "./dist/browser-control-recording.d.ts",
       "default": "./dist/browser-control-recording.js"
@@ -37,6 +41,14 @@
     "./browser-control-sessions": {
       "types": "./dist/browser-control-sessions.d.ts",
       "default": "./dist/browser-control-sessions.js"
+    },
+    "./browser-operator-delegation": {
+      "types": "./dist/browser-operator-delegation.d.ts",
+      "default": "./dist/browser-operator-delegation.js"
+    },
+    "./browser-site-credentials": {
+      "types": "./dist/browser-site-credentials.d.ts",
+      "default": "./dist/browser-site-credentials.js"
     },
     "./browser-conversation-session": {
       "types": "./dist/browser-conversation-session.d.ts",

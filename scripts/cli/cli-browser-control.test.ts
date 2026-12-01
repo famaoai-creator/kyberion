@@ -55,6 +55,28 @@ vi.mock('./cli-browser-bridge.js', () => ({
   resolveBrowserBridgeActor: () => 'agent:test',
 }));
 
+const readiness = vi.hoisted(() => ({
+  diagnoseBrowserBridgeReadiness: vi.fn(() => ({
+    status: 'fail',
+    checkout_root: '/repo',
+    host_js_present: true,
+    heartbeat: null,
+    checks: [
+      {
+        id: 'heartbeat',
+        severity: 'fail',
+        summary: 'No extension poll heartbeat in this checkout',
+        next: 'Open the Side Panel',
+      },
+    ],
+    next_steps: ['Open the Side Panel'],
+  })),
+  formatBrowserBridgeReadinessHint: vi.fn(
+    () => '[browser-bridge] readiness=fail\n- heartbeat: No extension poll heartbeat'
+  ),
+}));
+vi.mock('@agent/shared-vision/browser-bridge-readiness', () => readiness);
+
 function capture() {
   const lines: string[] = [];
   return { lines, print: (line: string) => lines.push(line) };
@@ -231,8 +253,22 @@ describe('browser control open --approval resume', () => {
     );
     const printed = JSON.parse(out.lines.join('\n')) as Record<string, string>;
     expect(printed.status).toBe('approval_pending');
+    expect(printed.human_action).toContain('--approve APR-new');
+    expect(printed.human_action).toContain('--new-window');
+    expect(printed.agent_resume).toContain('--approval APR-new');
     expect(printed.then).toContain('--approval APR-new');
     expect(service.mintSessionIfApproved).not.toHaveBeenCalled();
+  });
+
+  it('prints Human/Agent lines in non-JSON pending mode', async () => {
+    service.requestBrowserControlSession.mockReturnValue({
+      approval_request_id: 'APR-human',
+      origin: 'https://example.com',
+    });
+    const out = capture();
+    await runBrowserControlCommand(['open', 'https://example.com', '--no-wait'], out.print);
+    expect(out.lines[0]).toMatch(/^Human: .*--approve APR-human --new-window/);
+    expect(out.lines[1]).toMatch(/^Agent: .*--approval APR-human/);
   });
 });
 
@@ -298,5 +334,47 @@ describe('browser control promote', () => {
     expect(args).toContain('my-proc');
     expect(args).toContain('--mission-id');
     expect(args).toContain('MSN-X');
+  });
+});
+
+describe('browser control doctor / pending diagnostics', () => {
+  it('prints readiness and exits non-zero when doctor finds a fail', async () => {
+    const out = capture();
+    await expect(runBrowserControlCommand(['doctor', '--json'], out.print)).rejects.toThrow(
+      /browser bridge not ready/
+    );
+    const printed = JSON.parse(out.lines.join('\n')) as { status: string };
+    expect(printed.status).toBe('fail');
+    expect(readiness.diagnoseBrowserBridgeReadiness).toHaveBeenCalled();
+  });
+
+  it('attaches readiness when a step stays pending', async () => {
+    sessions.listBrowserControlSessions.mockReturnValue([
+      {
+        session_id: 'BCS-11111111-2222-3333-4444-555555555555',
+        status: 'active',
+        created_at: '2026-12-01T00:00:00.000Z',
+      },
+    ]);
+    service.awaitStepResult.mockResolvedValue({ status: 'pending' });
+    const out = capture();
+    await expect(
+      runBrowserControlCommand(
+        ['tabs', '--session', 'BCS-11111111-2222-3333-4444-555555555555', '--json'],
+        out.print
+      )
+    ).rejects.toThrow(/readiness=fail/);
+    const printed = JSON.parse(out.lines.join('\n')) as {
+      status: string;
+      readiness?: { status: string };
+    };
+    expect(printed.status).toBe('pending');
+    expect(printed.readiness?.status).toBe('fail');
+  });
+
+  it('rejects host-retarget without a valid extension id', async () => {
+    await expect(runBrowserControlCommand(['host-retarget'], () => {})).rejects.toThrow(
+      /--extension-id/
+    );
   });
 });

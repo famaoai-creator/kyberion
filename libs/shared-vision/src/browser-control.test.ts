@@ -3,12 +3,15 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReadFile, safeRmSync } from '@agent/core/secure-io';
 import {
   BROWSER_BRIDGE_MAILBOX_ROOT,
+  BROWSER_CONTROL_FILL_SECRET_ROOT,
   BROWSER_CONTROL_SECRET_ROOT,
   browserBridgeMailboxSignature,
   enqueueBrowserBridgeRequest,
   loadBrowserBridgeRequest,
+  peekBrowserControlFillSecret,
   readBrowserControlSecrets,
   respondBrowserBridgeRequest,
+  toBrowserBridgeRequestViewWithFillSecrets,
   type BrowserBridgeControlStepPayload,
 } from './browser-bridge-mailbox.js';
 import {
@@ -33,6 +36,7 @@ import { loadBrowserExtensionRecordingAtPath } from '@agent/core/browser/browser
 
 const SESSION_ROOT = pathResolver.rootResolve(BROWSER_CONTROL_SESSION_ROOT);
 const SECRET_ROOT = pathResolver.rootResolve(BROWSER_CONTROL_SECRET_ROOT);
+const FILL_SECRET_ROOT = pathResolver.rootResolve(BROWSER_CONTROL_FILL_SECRET_ROOT);
 const MAILBOX_ROOT = pathResolver.rootResolve(BROWSER_BRIDGE_MAILBOX_ROOT);
 const T0 = new Date('2026-11-22T00:00:00.000Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
@@ -40,6 +44,7 @@ const at = (ms: number) => new Date(T0.getTime() + ms);
 afterEach(() => {
   safeRmSync(SESSION_ROOT, { recursive: true, force: true });
   safeRmSync(SECRET_ROOT, { recursive: true, force: true });
+  safeRmSync(FILL_SECRET_ROOT, { recursive: true, force: true });
   safeRmSync(MAILBOX_ROOT, { recursive: true, force: true });
 });
 
@@ -503,5 +508,33 @@ describe('browser control journal → recording export', () => {
       .map((line) => JSON.parse(line) as Record<string, unknown>)
       .find((line) => line.event === 'step.enqueued');
     expect((entry?.step as Record<string, unknown>).value_redacted).toBe(true);
+  });
+
+  it('keeps fill_secret out of mailbox JSON while poll view can materialize it', () => {
+    const session = mint({ now: new Date() });
+    const enqueued = enqueueSessionStep({
+      session_id: session.session_id,
+      step: {
+        step_id: 's-secret-fill',
+        op: 'fill_ref',
+        ref: '@password_1',
+        label: 'password',
+        value_secret: true,
+      },
+      fill_secret: 'hunter2-super-secret',
+      actor: { actor_id: 'agent:test', mission_id: 'MSN-TEST-1' },
+    });
+    expect(enqueued.status).toBe('queued');
+    if (enqueued.status !== 'queued') return;
+    const stored = loadBrowserBridgeRequest(enqueued.request_id);
+    expect(JSON.stringify(stored)).not.toContain('hunter2-super-secret');
+    expect((stored?.payload as { step?: { value_secret?: boolean } }).step?.value_secret).toBe(
+      true
+    );
+    expect(peekBrowserControlFillSecret(enqueued.request_id)).toBe('hunter2-super-secret');
+    const view = toBrowserBridgeRequestViewWithFillSecrets(stored!);
+    expect((view.payload as { step?: { value?: string } }).step?.value).toBe(
+      'hunter2-super-secret'
+    );
   });
 });
