@@ -6,7 +6,7 @@ import {
   compareProcessReviewRevisions,
   planMonthlyCloseReplay,
   replayProcessReview,
-} from '@agent/core/process-improvement-replay';
+} from '@agent/core/workforce';
 import { defineScript, isDirectScript, stripSharedScriptFlags } from '../lib/harness.js';
 
 const casesSchema = z
@@ -57,4 +57,9 @@ export const runProcessReviewReplay = defineScript({
   },
 });
 
-if (isDirectScript(import.meta.url, 'process-review-replay.ts')) void runProcessReviewReplay();
+if (
+  isDirectScript(import.meta.url, 'process-review-replay.ts') ||
+  isDirectScript(import.meta.url, 'process-review-replay.js')
+) {
+  void runProcessReviewReplay();
+}

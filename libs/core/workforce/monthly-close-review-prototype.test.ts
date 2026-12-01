@@ -127,4 +127,16 @@ describe('monthly close review prototype', () => {
       plan.canStart(true, async (path) => path === 'evidence/reconciliation-report.md')
     ).resolves.toBe(false);
   });
+
+  it('refuses a review with another prerequisite that this adapter cannot verify', () => {
+    const design = structuredClone(resolveMonthlyCloseReviewDesign());
+    const execution = design.phase_specs!.find(({ id }) => id === 'execution')!;
+    const tasks = execution.default_tasks!;
+    tasks.push({
+      ...tasks[0]!,
+      task_id_suffix: 'separate-adjustment',
+      deliverable: 'evidence/adjustment.md',
+    });
+    expect(() => planMonthlyCloseReview(runId, design)).toThrow(/matching predecessor/);
+  });
 });

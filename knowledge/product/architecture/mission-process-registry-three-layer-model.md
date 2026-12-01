@@ -16,7 +16,7 @@ Kyberion separates process definitions into three deliberately different layers:
 
 ## Monthly close Work prototype
 
-The monthly close prototype reads the existing Mission catalog to obtain the variance review's predecessor and the evidence required by the execution exit gate. Work readiness requires both a completed reconciliation and a reconciliation report in the current run. Changing the report path in the Mission definition also changes the Work input. A mismatch between the producer's deliverable and the gate fails planning.
+The monthly close prototype reads the existing Mission catalog to obtain the variance review's predecessor and the evidence required by the execution exit gate. Work readiness requires both a completed reconciliation and a reconciliation report in the current run. Changing the report path in the Mission definition also changes the Work input. Planning fails if the deliverable and gate disagree or if the review requires more than one predecessor.
 
 The integration tests exercise the same planner for monthly close and vendor procurement using actual files and the Work Coordination store. Evidence in another run, a directory in place of the report, and an unfinished predecessor each prevent creation. Replaying the same intake creates one review WorkItem per run. Production adoption still requires wiring the intake and enforcing tenant scope using product authorization. Evidence presence establishes readiness for review. Approval and deliverable quality remain separate checks.
 

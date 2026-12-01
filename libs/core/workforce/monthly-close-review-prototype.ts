@@ -56,7 +56,8 @@ export function planEvidenceBackedReview(
     !review ||
     !predecessor ||
     predecessor.phase !== 'execution' ||
-    !review.dependencies.includes(predecessor.task_id) ||
+    review.dependencies.length !== 1 ||
+    review.dependencies[0] !== predecessor.task_id ||
     gate?.checks.length !== 1 ||
     check?.kind !== 'evidence_exists' ||
     typeof evidencePath !== 'string' ||
