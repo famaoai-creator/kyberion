@@ -12,7 +12,7 @@ import { pathResolver } from '../path-resolver.js';
 import { nowIso } from '../foundation/time.js';
 import type { VideoFrame } from '../meeting/meeting-session-types.js';
 import type { VideoFrameBus } from '../video/video-frame-bus.js';
-import { platform } from '../platform.js';
+import { platform, type WindowCaptureTarget } from '../platform.js';
 import { takeScreenshot } from './os-automation.js';
 import { coreSeamCatalog, createSeam, type SeamProviderMetadata } from '../seam.js';
 import { savedSeamDefaultFor } from '../provider/seam-provider-selection.js';
@@ -75,6 +75,7 @@ export interface ScreenCaptureRequest {
   save_path?: string;
   display_index?: number;
   capture_mode?: 'screen' | 'focused_window';
+  window_target?: WindowCaptureTarget;
   subject_hint?: string;
 }
 
@@ -326,6 +327,22 @@ export class ScreenCaptureBridgeImpl implements ScreenCaptureBridge {
     );
     const captureMode = normalizeCaptureMode(input.capture_mode);
     const displayIndex = normalizeDisplayIndex(input.display_index);
+    if (input.window_target) {
+      if (this.opts.preferred_backend && this.opts.preferred_backend !== 'platform') {
+        throw new Error('named_window_capture_requires_platform');
+      }
+      if (!platform.captureNamedWindow) throw new Error('named_window_capture_unavailable');
+      safeMkdir(path.dirname(savePath), { recursive: true });
+      await platform.captureNamedWindow(savePath, input.window_target);
+      return {
+        bridge_id: SCREEN_CAPTURE_BRIDGE_ID,
+        platform: process.platform,
+        backend: 'platform',
+        save_path: savePath,
+        capture_mode: 'focused_window',
+        subject_hint: input.subject_hint,
+      };
+    }
     const selection = await resolveScreenCaptureBackend(this.opts.preferred_backend, {
       output_path: savePath,
       display_index: displayIndex,
@@ -367,6 +384,7 @@ export class ScreenCaptureBridgeImpl implements ScreenCaptureBridge {
           save_path: tempPath,
           display_index: input.display_index,
           capture_mode: input.capture_mode,
+          window_target: input.window_target,
           subject_hint: input.subject_hint,
         });
         if (!safeLstat(result.save_path).isFile()) {

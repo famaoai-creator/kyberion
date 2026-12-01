@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runPermissionsCommand, type PermissionsDeps } from './cli-permissions.js';
-import { renderPermissionsWarmup } from './cli-permissions.js';
+import { renderPermissionsStatus, renderPermissionsWarmup } from './cli-permissions.js';
 
 function deps(): PermissionsDeps & { warmup: ReturnType<typeof vi.fn> } {
   return {
@@ -33,6 +33,8 @@ describe('cli permissions', () => {
     expect(out).toContain('| microphone | not_determined |');
     expect(out).toContain('host app: com.apple.Terminal');
     expect(out).toContain('permissions warmup');
+    expect(out).toContain('| accessibility | granted |');
+    expect(out).toContain('Enable Screen Recording');
     expect(d.warmup).not.toHaveBeenCalled();
   });
 
@@ -42,7 +44,22 @@ describe('cli permissions', () => {
       microphone: 'not_determined',
       camera: 'granted',
       screen_recording: 'denied',
+      accessibility: 'granted',
+      system_events_automation: 'unknown',
     });
+  });
+
+  it('explains Accessibility denial separately from capture consent', () => {
+    const out = renderPermissionsStatus(
+      {
+        ...deps().probe(),
+        accessibility: 'denied',
+        screen_recording: 'granted',
+      },
+      false
+    );
+    expect(out).toContain('Privacy & Security > Accessibility');
+    expect(out).not.toContain('Enable Screen Recording');
   });
 
   it('warmup defaults to the microphone and prints the remedy for denied kinds', async () => {
