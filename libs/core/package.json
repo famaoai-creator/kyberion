@@ -4708,6 +4708,10 @@
       "types": "./dist/governance/process-definition-registry.d.ts",
       "default": "./dist/governance/process-definition-registry.js"
     },
+    "./process-improvement-replay": {
+      "types": "./dist/workforce/process-improvement-replay.d.ts",
+      "default": "./dist/workforce/process-improvement-replay.js"
+    },
     "./process-guards": {
       "types": "./dist/daemon/process-guards.d.ts",
       "default": "./dist/daemon/process-guards.js"

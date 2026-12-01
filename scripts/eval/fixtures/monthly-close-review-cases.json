@@ -1,0 +1,23 @@
+[
+  {
+    "caseId": "returned-for-missing-support",
+    "predecessorDone": true,
+    "evidence": ["evidence/reconciliation-report.md"],
+    "expectedReady": false,
+    "outcomeReason": "Reviewer returned the report because variance support was absent"
+  },
+  {
+    "caseId": "review-accepted",
+    "predecessorDone": true,
+    "evidence": ["evidence/reconciliation-report.md", "evidence/variance-basis.md"],
+    "expectedReady": true,
+    "outcomeReason": "Reviewer confirmed the supporting variance analysis"
+  },
+  {
+    "caseId": "reconciliation-open",
+    "predecessorDone": false,
+    "evidence": ["evidence/reconciliation-report.md", "evidence/variance-basis.md"],
+    "expectedReady": false,
+    "outcomeReason": "Reconciliation was still in progress"
+  }
+]
