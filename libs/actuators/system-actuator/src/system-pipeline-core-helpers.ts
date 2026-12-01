@@ -37,10 +37,8 @@ import { createVirtualAudioInputRecordingBridge } from '@agent/core/virtual/virt
 import { createVirtualInputDeviceInventoryBridge } from '@agent/core/virtual/virtual-input-device-inventory-bridge';
 import { createScreenCaptureBridge } from '@agent/core/virtual/screen-capture-bridge';
 import { createScreenRecordingBridge } from '@agent/core/virtual/screen-recording-bridge';
-import {
-  redactScreenVideoFrame,
-  redactScreenCaptureFile,
-} from '@agent/core/virtual/screen-frame-redaction';
+import { redactScreenVideoFrame } from '@agent/core/virtual/screen-frame-redaction';
+import { captureAndRedactSystemScreenshot } from './system-screenshot.js';
 import { createScreenDisplayInventoryBridge } from '@agent/core/virtual/screen-display-inventory-bridge';
 import { listToolRuntimeInventory } from '@agent/core/tool/tool-runtime-registry';
 import { listServiceRuntimeInventory } from '@agent/core/service/service-runtime-registry';
@@ -286,14 +284,19 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
     };
   },
   screenshot: async ({ params, ctx, resolve }) => {
-    const displaySelection = await systemDisplayHelpers.resolveScreenDisplaySelection(
-      params,
-      resolve
-    );
     const application = typeof params.application === 'string' ? params.application.trim() : '';
     const windowTitle = typeof params.window_title === 'string' ? params.window_title.trim() : '';
     const windowMatchPolicy =
       typeof params.window_match_policy === 'string' ? params.window_match_policy : 'strict';
+    const windowTarget = systemDisplayHelpers.namedMacOSWindowTarget(
+      params.application,
+      params.window_title,
+      windowMatchPolicy
+    );
+    const displaySelection = await systemDisplayHelpers.resolveScreenDisplaySelection(
+      params,
+      resolve
+    );
     let captureMode: 'screen' | 'focused_window' =
       params.capture_mode === 'focused_window' ? 'focused_window' : 'screen';
     const screenshotPath = resolveCanonicalScreenCapturePath(params, resolve);
@@ -303,15 +306,15 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
     if (!safeExistsSync(path.dirname(screenshotPath))) {
       safeMkdir(path.dirname(screenshotPath), { recursive: true });
     }
-    if (application) {
+    if (!windowTarget && application) {
       activateApplication(application);
       captureMode = 'focused_window';
     }
     let windowCandidates: string[] | undefined;
-    if (application) {
+    if (!windowTarget && application) {
       windowCandidates = getWindowList(application);
     }
-    if (windowTitle) {
+    if (!windowTarget && windowTitle) {
       activateWindowByTitle(
         application || 'Google Chrome',
         windowTitle,
@@ -319,16 +322,11 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
       );
       captureMode = 'focused_window';
     }
-    const bridge = createScreenCaptureBridge();
-    const captureResult = await bridge.captureScreenshot({
-      save_path: rawScreenshotPath,
+    await captureAndRedactSystemScreenshot(rawScreenshotPath, screenshotPath, {
       display_index: displaySelection.display_index,
-      capture_mode: captureMode,
-      application: application || undefined,
-      window_title: windowTitle || undefined,
-      window_match_policy: windowMatchPolicy,
-    } as never);
-    await redactScreenCaptureFile(captureResult.save_path || rawScreenshotPath, screenshotPath);
+      capture_mode: windowTarget ? 'focused_window' : captureMode,
+      window_target: windowTarget,
+    });
     return {
       ...ctx,
       [String(params.export_as ?? 'screenshot_path')]: screenshotPath,

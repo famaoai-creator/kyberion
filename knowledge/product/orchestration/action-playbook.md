@@ -103,6 +103,24 @@ executor: `browser:goto` (a page), `system` `activate_application` / `open_path`
 `activate_tab_by_url` (a desktop app, file or tab), `ios` / `android` `launch_app` /
 `open_deep_link` (an app screen). Physical movement (robotics, GPS) does not exist.
 
+On macOS, a `system:screenshot` with an application or window title captures
+only one matching on-screen window. An application can be specified by its
+name or bundle identifier. Add the window title when the app has multiple
+windows. If the target is unavailable, ambiguous, or screen recording
+permission is unavailable, the operation fails before capturing the display.
+Exact matching checks titles reported by macOS. Prefix and contains matching
+also require titles for every candidate window of the application.
+
+From the CLI, use `pnpm kyberion capture --window --app com.apple.finder
+--title "Reports" --out active/shared/tmp/reports.png`. Omit `--title`
+when the app has one capturable window.
+Use `pnpm kyberion capture --window --app com.apple.finder --list-windows`
+to discover a title. This reads the requested app's Accessibility window list
+without creating an image. An app can report a window even when it is
+currently off-screen and unavailable for capture.
+Run `pnpm kyberion permissions status` to check Accessibility for window
+discovery and Screen Recording for image capture under the current host app.
+
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory
 in Finder. Both accept a local path, including names with spaces or Japanese

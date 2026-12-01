@@ -2363,59 +2363,48 @@ describe('system-actuator new OS automation ops (pipeline mode)', () => {
       expect(createScreenDisplayInventoryBridge).toHaveBeenCalled();
     });
 
-    it('screenshot: activates application and captures the focused window', async () => {
-      const { handleAction } = await import('./index');
-      const core = testCore;
-      vi.mocked(core.safeExistsSync).mockReturnValue(true);
+    it.each([
+      { title: undefined, matchPolicy: 'strict' },
+      { title: 'Downloads', matchPolicy: 'contains' },
+    ])(
+      'screenshot: resolves a native Finder window without activating it ($title)',
+      async ({ title, matchPolicy }) => {
+        mockDarwinPlatform();
+        const { handleAction } = await import('./index');
+        const core = testCore;
+        vi.mocked(core.safeExistsSync).mockReturnValue(true);
 
-      const result = await handleAction({
-        action: 'pipeline',
-        steps: [
-          {
-            type: 'capture',
-            op: 'screenshot',
-            params: { export_as: 'shot', application: 'Finder' },
-          },
-        ],
-      } as any);
-
-      expect(result.status).toBe('succeeded');
-      expect(activateApplication).toHaveBeenCalledWith('Finder');
-      const screenFactory = vi.mocked(createScreenCaptureBridge).mock.results.at(-1)?.value;
-      expect(screenFactory?.captureScreenshot).toHaveBeenCalledWith(
-        expect.objectContaining({ capture_mode: 'focused_window' })
-      );
-      expect(result.context.screenshot_application).toBe('Finder');
-    });
-
-    it('screenshot: selects a named application window when window_title is provided', async () => {
-      const { handleAction } = await import('./index');
-      const core = testCore;
-      vi.mocked(core.safeExistsSync).mockReturnValue(true);
-
-      const result = await handleAction({
-        action: 'pipeline',
-        steps: [
-          {
-            type: 'capture',
-            op: 'screenshot',
-            params: {
-              export_as: 'shot',
-              application: 'Finder',
-              window_title: 'Downloads',
-              window_match_policy: 'contains',
+        const result = await handleAction({
+          action: 'pipeline',
+          steps: [
+            {
+              type: 'capture',
+              op: 'screenshot',
+              params: {
+                export_as: 'shot',
+                application: 'Finder',
+                window_title: title,
+                window_match_policy: matchPolicy,
+              },
             },
-          },
-        ],
-      } as any);
+          ],
+        } as any);
 
-      expect(result.status).toBe('succeeded');
-      expect(activateApplication).toHaveBeenCalledWith('Finder');
-      expect(activateWindowByTitle).toHaveBeenCalledWith('Finder', 'Downloads', 'contains');
-      expect(result.context.screenshot_window_selection_source).toBe('window_title');
-      expect(result.context.screenshot_window_title).toBe('Downloads');
-      expect(result.context.screenshot_window_candidates).toContain('Window 1');
-    });
+        expect(result.status).toBe('succeeded');
+        expect(activateApplication).not.toHaveBeenCalled();
+        expect(activateWindowByTitle).not.toHaveBeenCalled();
+        const screenFactory = vi.mocked(createScreenCaptureBridge).mock.results.at(-1)?.value;
+        expect(screenFactory?.captureScreenshot).toHaveBeenCalledWith(
+          expect.objectContaining({
+            capture_mode: 'focused_window',
+            window_target: { application: 'Finder', title, matchPolicy },
+          })
+        );
+        expect(result.context.screenshot_window_selection_source).toBe(
+          title ? 'window_title' : 'application'
+        );
+      }
+    );
 
     it('record_screen: writes a bounded MP4 through the canonical recording bridge', async () => {
       const { handleAction } = await import('./index');

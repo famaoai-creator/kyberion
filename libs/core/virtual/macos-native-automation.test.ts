@@ -35,6 +35,7 @@ import {
   listMacOSAXWindows,
   performMacOSMouseOperation,
   probeMacOSNativeAutomation,
+  resolveMacOSCaptureWindowId,
 } from './macos-native-automation.js';
 const originalPlatform = process.platform;
 const stat = { isFile: () => true, isSymbolicLink: () => false, size: 50, mode: 0o755 };
@@ -62,6 +63,27 @@ describe('macOS native automation', () => {
     io.safeLstat.mockReturnValue(stat);
   });
   afterEach(() => platform(originalPlatform));
+  it('rejects window title discovery when the app selector matches multiple processes', () => {
+    io.safeExecResult.mockReturnValue(response({ error: 'window_target_ambiguous' }));
+    expect(() => listMacOSAXWindows('Finder')).toThrow('window_target_ambiguous');
+  });
+  it('resolves a unique capture window without exposing other window metadata', () => {
+    io.safeExecResult.mockReturnValue(response({ windowId: 42 }));
+
+    expect(resolveMacOSCaptureWindowId('com.apple.finder', 'Reports', 'strict')).toBe(42);
+    expect(io.safeExecResult.mock.calls.at(-1)?.[1]).toEqual([
+      'capture-window-id',
+      JSON.stringify({ application: 'com.apple.finder', title: 'Reports', matchPolicy: 'strict' }),
+    ]);
+  });
+
+  it.each(['window_target_unavailable', 'window_target_ambiguous', 'screen_recording_unavailable'])(
+    'reports %s without inventing a window ID',
+    (error) => {
+      io.safeExecResult.mockReturnValue(response({ error }));
+      expect(() => resolveMacOSCaptureWindowId('Finder', undefined, 'strict')).toThrow(error);
+    }
+  );
   it('does not launch processes on unsupported platforms', () => {
     platform('linux');
     expect(probeMacOSNativeAutomation().accessibility).toBe('unsupported');

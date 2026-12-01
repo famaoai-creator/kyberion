@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { isMacOS } from '@agent/core/platform-facts';
 import * as path from 'node:path';
 import { pathResolver, safeWriteFile, safeStat } from '@agent/core';
 import {
@@ -8,6 +9,11 @@ import {
   renderCaptureResult,
   runCaptureCommand,
 } from './cli-capture.js';
+
+vi.mock('@agent/core/platform-facts', async (original) => ({
+  ...(await original<typeof import('@agent/core/platform-facts')>()),
+  isMacOS: vi.fn(() => true),
+}));
 
 function pngHeader(width: number, height: number): Buffer {
   const buffer = Buffer.alloc(33);
@@ -115,6 +121,111 @@ describe('pnpm kyberion capture', () => {
     const output: string[] = [];
     await runCaptureCommand(['--help'], (t) => output.push(t));
     expect(output[0]).toBe(CAPTURE_USAGE);
+  });
+
+  it('passes a named window as an exact app and title selector', async () => {
+    const out = 'active/shared/tmp/capture-named-window-test.png';
+    const capture = vi.fn(async () => {
+      const target = pathResolver.rootResolve(out);
+      safeWriteFile(target, pngHeader(640, 480));
+      return { status: 'succeeded', context: { screenshot_path: target } };
+    });
+    await runCaptureCommand(
+      ['--window', '--app', 'com.apple.finder', '--title', 'Project Files', '--out', out],
+      () => {},
+      { capture }
+    );
+    expect(capture).toHaveBeenCalledExactlyOnceWith({
+      action: 'pipeline',
+      steps: [
+        {
+          type: 'capture',
+          op: 'screenshot',
+          params: {
+            capture_mode: 'focused_window',
+            application: 'com.apple.finder',
+            window_title: 'Project Files',
+            path: pathResolver.rootResolve(out),
+            export_as: 'screenshot_path',
+          },
+        },
+      ],
+    });
+  });
+
+  it('refuses incomplete targets or an unsupported platform before capture', async () => {
+    const capture = vi.fn();
+    for (const args of [
+      ['--app', 'Finder'],
+      ['--window', '--title', 'Project Files'],
+      ['--window', '--app', ' '],
+    ]) {
+      await expect(runCaptureCommand(args, () => {}, { capture })).rejects.toThrow();
+    }
+    vi.mocked(isMacOS).mockReturnValueOnce(false);
+    await expect(
+      runCaptureCommand(['--window', '--app', 'Finder'], () => {}, { capture })
+    ).rejects.toThrow('requires macOS');
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('explains how to refine a window selection when the app is ambiguous', async () => {
+    await expect(
+      runCaptureCommand(['--window', '--app', 'Finder'], () => {}, {
+        async capture() {
+          return { status: 'failed', results: [{ error: 'window_target_ambiguous' }] };
+        },
+      })
+    ).rejects.toThrow(/window_target_ambiguous.*--title/);
+  });
+
+  it('lists the requested app titles without taking a screenshot', async () => {
+    const output: string[] = [];
+    const capture = vi.fn(async () => ({
+      status: 'succeeded',
+      context: { window_list: ['Reports', ''] },
+    }));
+    await runCaptureCommand(
+      ['--window', '--app', 'com.apple.finder', '--list-windows', '--json'],
+      (line) => output.push(line),
+      { capture }
+    );
+    expect(capture).toHaveBeenCalledExactlyOnceWith({
+      action: 'pipeline',
+      steps: [{ type: 'capture', op: 'window_list', params: { application: 'com.apple.finder' } }],
+    });
+    expect(JSON.parse(output.join('\n'))).toEqual({
+      application: 'com.apple.finder',
+      windows: ['Reports'],
+    });
+  });
+
+  it('rejects an output path when only listing windows', async () => {
+    const capture = vi.fn();
+    await expect(
+      runCaptureCommand(
+        ['--window', '--app', 'Finder', '--list-windows', '--out', 'out.png'],
+        () => {},
+        { capture }
+      )
+    ).rejects.toThrow('does not take --title or --out');
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('escapes terminal controls in window titles and preserves exact JSON values', async () => {
+    const title = 'Reports\n\u001b[2J\u009b';
+    const args = ['--window', '--app', 'Finder', '--list-windows'];
+    const deps = {
+      async capture() {
+        return { status: 'succeeded', context: { window_list: [title] } };
+      },
+    };
+    const output: string[] = [];
+    await runCaptureCommand(args, (line) => output.push(line), deps);
+    await runCaptureCommand([...args, '--json'], (line) => output.push(line), deps);
+    expect(output[0]).toBe('Reports\\u000a\\u001b[2J\\u009b');
+    expect(output[1]).not.toContain('\u009b');
+    expect(JSON.parse(output[1]).windows).toEqual([title]);
   });
 
   it('surfaces actuator failures and unreadable outputs as governed errors', async () => {
