@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import {
   parseFrontDeskExecutionBinding,
   type FrontDeskExecutionBinding,
 } from './front-desk-execution-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** An immutable human recovery decision, never execution/approval authority. */
 export interface FrontDeskExecutionRecoveryReceipt {
@@ -31,9 +31,7 @@ export function recoveryEvidenceHash(value: unknown): string {
               .map(([key, item]) => [key, normalize(item)])
           )
         : entry;
-  return createHash('sha256')
-    .update(JSON.stringify(normalize(value)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(normalize(value)));
 }
 export function parseFrontDeskExecutionRecoveryReceipt(
   value: unknown

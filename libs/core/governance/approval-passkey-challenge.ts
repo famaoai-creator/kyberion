@@ -21,8 +21,9 @@
  * unconsumed challenge for the same member, request, decision and digest is
  * refused.
  */
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Base64Url } from '../foundation/hash.js';
 import type { ApprovalStoreRole } from './approval-store-role.js';
 import {
   approvalPasskeyChallengesLogicalDirAt,
@@ -82,7 +83,7 @@ export function approvalPasskeyChallengeBinding(binding: ChallengeBinding): stri
 }
 
 export function encodeApprovalPasskeyChallenge(binding: ChallengeBinding): string {
-  return createHash('sha256').update(approvalPasskeyChallengeBinding(binding)).digest('base64url');
+  return sha256Base64Url(approvalPasskeyChallengeBinding(binding));
 }
 
 function refuse(reason: string, evidence: string): never {

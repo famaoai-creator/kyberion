@@ -103,6 +103,24 @@ executor: `browser:goto` (a page), `system` `activate_application` / `open_path`
 `activate_tab_by_url` (a desktop app, file or tab), `ios` / `android` `launch_app` /
 `open_deep_link` (an app screen). Physical movement (robotics, GPS) does not exist.
 
+On macOS, a `system:screenshot` with an application or window title captures
+only one matching on-screen window. An application can be specified by its
+name or bundle identifier. Add the window title when the app has multiple
+windows. If the target is unavailable, ambiguous, or screen recording
+permission is unavailable, the operation fails before capturing the display.
+Exact matching checks titles reported by macOS. Prefix and contains matching
+also require titles for every candidate window of the application.
+
+From the CLI, use `pnpm kyberion capture --window --app com.apple.finder
+--title "Reports" --out active/shared/tmp/reports.png`. Omit `--title`
+when the app has one capturable window.
+Use `pnpm kyberion capture --window --app com.apple.finder --list-windows`
+to discover a title. This reads the requested app's Accessibility window list
+without creating an image. An app can report a window even when it is
+currently off-screen and unavailable for capture.
+Run `pnpm kyberion permissions status` to check Accessibility for window
+discovery and Screen Recording for image capture under the current host app.
+
 On macOS, use `computer_interaction` with `open_path` to open a file in its default
 app or a directory in Finder. Use `reveal_path` to select the file or directory
 in Finder. Both accept a local path, including names with spaces or Japanese
@@ -114,6 +132,16 @@ command can return a structured failure receipt and a nonzero exit code together
 For example, `TOOL_UNAVAILABLE` identifies a missing runtime and includes its
 recovery strategy. After opening or revealing a file, an independent observation
 of the target window is needed to confirm what the user sees.
+
+For a local document, `pnpm kyberion system macos_observe_document --params
+'{"path":"active/shared/tmp/report.pdf"}'` uses the default app's macOS
+accessibility metadata. It reports an exact file match when the app exposes
+one. A match means a window exposed the document path during the scan.
+When window enumeration or document metadata is incomplete, the result
+states that observation was unavailable. A completed scan with no match
+means the path was absent from the default app's observed windows. The
+command outputs only the observation status, handler identifier, and any
+availability reason.
 
 ## 4. Converse (会話する)
 

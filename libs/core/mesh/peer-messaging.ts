@@ -6,6 +6,7 @@ import { logger } from '../core.js';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
+import { randomId } from '../foundation/id.js';
 import { streamJsonLinesAcrossCompaction } from '../storage/jsonl-parked-read.js';
 import {
   maintainStoreAfterAppend,
@@ -17,7 +18,7 @@ import { nowIso } from '../foundation/time.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { isRecord } from '../foundation/text.js';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -259,10 +260,6 @@ function peerNetworkCatalogFor(catalogPath: string): GovernedCatalog<PeerNetwork
   });
   peerNetworkCatalogs.set(catalogPath, catalog);
   return catalog;
-}
-
-function randomId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
 function normalizeEnvelope<TPayload>(
@@ -739,24 +736,24 @@ function observabilityLogicalPath(tenantId: string, peerId: string, segment: str
   return logicalPath;
 }
 
-function appendRuntimeJsonl(
+function appendRuntimeEventRow(
   role: GovernedArtifactRole,
   tenantId: string,
   peerId: string,
   segment: string,
   record: unknown
 ): string {
-  return appendGovernedArtifactJsonl(role, runtimeLogicalPath(tenantId, peerId, segment), record);
+  return appendGovernedArtifactRow(role, runtimeLogicalPath(tenantId, peerId, segment), record);
 }
 
-function appendObservabilityJsonl(
+function appendObservabilityEventRow(
   role: GovernedArtifactRole,
   tenantId: string,
   peerId: string,
   segment: string,
   record: unknown
 ): string {
-  return appendGovernedArtifactJsonl(
+  return appendGovernedArtifactRow(
     role,
     observabilityLogicalPath(tenantId, peerId, segment),
     record
@@ -835,7 +832,7 @@ export function compactPeerLedgerAfterAppend(
   );
 }
 
-function readJsonlRecords<T>(logicalPath: string, map: (value: unknown) => T): T[] {
+function readPeerStoreRows<T>(logicalPath: string, map: (value: unknown) => T): T[] {
   return Array.from(streamPeerStoreRecords<T>(logicalPath, map));
 }
 
@@ -847,7 +844,7 @@ export function listPeerInboxRecords(
 ): Array<Record<string, unknown>> {
   const normalizedTenantId = normalizeTenantId(tenantId);
   const normalizedPeerId = normalizePeerId(peerId);
-  return readJsonlRecords(
+  return readPeerStoreRows(
     runtimeLogicalPath(normalizedTenantId, normalizedPeerId, 'inbox.jsonl'),
     (value) => parsePeerInboxRecord(value, normalizedTenantId, normalizedPeerId)
   );
@@ -859,7 +856,7 @@ export function listPeerOutboxRecords(
 ): Array<Record<string, unknown>> {
   const normalizedTenantId = normalizeTenantId(tenantId);
   const normalizedPeerId = normalizePeerId(peerId);
-  return readJsonlRecords(
+  return readPeerStoreRows(
     runtimeLogicalPath(normalizedTenantId, normalizedPeerId, 'outbox.jsonl'),
     (value) => parsePeerOutboxRecord(value, normalizedTenantId, normalizedPeerId)
   );
@@ -885,7 +882,7 @@ export function streamPeerOutboxRecords(
 
 export function listPeerEvents(tenantId: string, peerId: string): Array<Record<string, unknown>> {
   const normalizedPeerId = normalizePeerId(peerId);
-  return readJsonlRecords(
+  return readPeerStoreRows(
     observabilityLogicalPath(tenantId, normalizedPeerId, 'events.jsonl'),
     (value) => parsePeerEventRecord(value, normalizedPeerId)
   );
@@ -915,7 +912,7 @@ function recordPeerEvent(
   event: Record<string, unknown>,
   role: GovernedArtifactRole = DEFAULT_EVENT_ROLE
 ): string {
-  return appendObservabilityJsonl(role, tenantId, peerId, 'events.jsonl', {
+  return appendObservabilityEventRow(role, tenantId, peerId, 'events.jsonl', {
     ts: nowIso(),
     peer_id: peerId,
     ...event,
@@ -928,7 +925,7 @@ function recordInbox(
   envelope: PeerMessageEnvelope,
   role: GovernedArtifactRole = DEFAULT_INBOX_ROLE
 ): string {
-  return appendRuntimeJsonl(role, tenantId, peerId, 'inbox.jsonl', {
+  return appendRuntimeEventRow(role, tenantId, peerId, 'inbox.jsonl', {
     received_at: nowIso(),
     envelope,
   });
@@ -956,7 +953,7 @@ function recordOutbox(
   > = {},
   role: GovernedArtifactRole = DEFAULT_INBOX_ROLE
 ): string {
-  return appendRuntimeJsonl(role, tenantId, peerId, 'outbox.jsonl', {
+  return appendRuntimeEventRow(role, tenantId, peerId, 'outbox.jsonl', {
     sent_at: nowIso(),
     destination_url: destinationUrl,
     status,

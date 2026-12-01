@@ -104,14 +104,18 @@ function normalizePartition(input: { partition?: string; tier?: KnowledgeTier })
 }
 
 /** Deterministic JSON: object keys sorted recursively so verification is order-independent. */
-function canonicalJson(value: unknown): string {
+// BYTE-FROZEN: this serialization — including its quirk of rendering an
+// undefined object value as the literal string "undefined" — is the exact
+// byte stream HMAC-signed into issued capability tokens. Do not substitute
+// foundation/canonical-json (drops undefined values, different bytes).
+function capabilityTokenSigningJson(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(',')}]`;
+    return `[${value.map(capabilityTokenSigningJson).join(',')}]`;
   }
   if (isRecord(value)) {
     const entries = Object.keys(value)
       .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+      .map((key) => `${JSON.stringify(key)}:${capabilityTokenSigningJson(value[key])}`);
     return `{${entries.join(',')}}`;
   }
   return JSON.stringify(value);
@@ -130,7 +134,7 @@ function resolveTokenSecret(options?: MemoryCapabilityTokenOptions): string {
 }
 
 function signPayload(payload: MemoryCapabilityTokenPayload, secret: string): string {
-  return createHmac('sha256', secret).update(canonicalJson(payload)).digest('hex');
+  return createHmac('sha256', secret).update(capabilityTokenSigningJson(payload)).digest('hex');
 }
 
 function signaturesEqual(left: string, right: string): boolean {

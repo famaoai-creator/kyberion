@@ -8,7 +8,6 @@
  * unissuable charter or a resumed run simply leaves the run unbound: every
  * external step then asks for its own approval exactly as before.
  */
-import { createHash } from 'node:crypto';
 import { readTextFile } from '../foundation/text.js';
 import { isRecord } from '../foundation/primitives.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
@@ -47,6 +46,7 @@ import {
   type RunPrincipalMode,
 } from './run-principal.js';
 import { deriveRunScope, type RunScope } from './run-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** The part of a RunScope the manifest needs. */
 export type RunManifestFileScope = Pick<RunScope, 'input_path' | 'tier' | 'tenant_slug'>;
@@ -74,7 +74,7 @@ export function compilePipelineFileRunManifest(input: {
 }): RunManifest {
   return compileRunManifest(Array.isArray(input.pipeline.steps) ? input.pipeline.steps : [], {
     inputPath: input.scope.input_path,
-    contentSha256: createHash('sha256').update(input.sourceText).digest('hex'),
+    contentSha256: sha256Hex(input.sourceText),
     scope: {
       tier: input.scope.tier,
       ...(input.scope.tenant_slug ? { tenantSlug: input.scope.tenant_slug } : {}),

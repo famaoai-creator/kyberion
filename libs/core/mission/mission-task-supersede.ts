@@ -26,7 +26,7 @@
  * `evidence/task-supersede/<task>.json`. The task's customer-decision consumer
  * lock is marked superseded (never released or re-held afterwards).
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as nodePath from 'node:path';
 import {
   approvalRequesterActorId,
@@ -144,7 +144,7 @@ function assertMissionControllerAuthority(): void {
 }
 
 function sha256Text(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
+  return sha256Hex(value);
 }
 
 function normalizeInput(input: MissionTaskSupersedeInput): MissionTaskSupersedeInput {

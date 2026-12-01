@@ -41,6 +41,22 @@ func ax(_ value: CFTypeRef?) -> AXUIElement? {
   guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
   return (value as! AXUIElement)
 }
+func localDocumentURL(_ value: CFTypeRef?) -> URL? {
+  let url: URL?
+  if let path = value as? String {
+    url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : URL(string: path)
+  } else {
+    url = value as? URL
+  }
+  guard let url, url.isFileURL,
+        url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
+  return url.standardizedFileURL
+}
+func runningApplications(named name: String) -> [NSRunningApplication] {
+  NSWorkspace.shared.runningApplications.filter {
+    $0.localizedName == name || $0.bundleIdentifier == name
+  }
+}
 func number(_ p: [String: Any], _ key: String) -> Double {
   guard let v = p[key] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue.isFinite, abs(v.doubleValue) <= 100000 else { fail() }
   return v.doubleValue
@@ -66,14 +82,106 @@ case "screen":
   emit(["width": bounds.width, "height": bounds.height])
 case "windows":
   guard AXIsProcessTrusted(), let name = p["application"] as? String, !name.isEmpty, name.count <= 256 else { fail() }
+  let applications = runningApplications(named: name)
+  guard applications.count <= 1 else {
+    emit(["error": "window_target_ambiguous"])
+    exit(0)
+  }
   var titles: [String] = []
-  for app in NSWorkspace.shared.runningApplications where app.localizedName == name || app.bundleIdentifier == name {
+  for app in applications {
     let element = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(element, 1)
     guard let windows = attr(element,kAXWindowsAttribute) as? [AXUIElement], windows.count <= 1000 else { fail() }
     titles.append(contentsOf: windows.map { text($0,kAXTitleAttribute) })
   }
   emit(["windows": titles])
+case "document":
+  guard AXIsProcessTrusted() else {
+    emit(["status": "unavailable", "reason": "accessibility_denied"])
+    exit(0)
+  }
+  guard let path = p["path"] as? String, path.hasPrefix("/"), path.utf8.count <= 4096 else { fail() }
+  let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+  guard let handler = NSWorkspace.shared.urlForApplication(toOpen: target),
+        let bundle = Bundle(url: handler)?.bundleIdentifier else {
+    emit(["status": "unavailable", "reason": "default_handler_unavailable"])
+    exit(0)
+  }
+  let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+  guard !apps.isEmpty else {
+    emit(["status": "unavailable", "application": bundle, "reason": "handler_not_running"])
+    exit(0)
+  }
+  var observable = false
+  var complete = true
+  for app in apps {
+    let element = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(element, 1)
+    guard let windows = attr(element, kAXWindowsAttribute) as? [AXUIElement],
+          windows.count <= 100 else {
+      complete = false
+      continue
+    }
+    for window in windows {
+      guard let document = localDocumentURL(attr(window, kAXDocumentAttribute)) else {
+        complete = false
+        continue
+      }
+      observable = true
+      if document.path == target.path || document.path == path {
+        emit(["status": "observed", "application": bundle])
+        exit(0)
+      }
+    }
+  }
+  if observable && complete {
+    emit(["status": "not_observed", "application": bundle])
+  } else {
+    emit(["status": "unavailable", "application": bundle, "reason": "no_document_evidence"])
+  }
+case "capture-window-id":
+  guard #available(macOS 10.15, *), CGPreflightScreenCaptureAccess() else {
+    emit(["error": "screen_recording_unavailable"])
+    exit(0)
+  }
+  guard let application = p["application"] as? String, !application.isEmpty,
+        let policy = p["matchPolicy"] as? String, ["strict", "prefix", "contains"].contains(policy) else { fail() }
+  let title = p["title"] as? String
+  let owners = Set(runningApplications(named: application).map { Int($0.processIdentifier) })
+  guard owners.count == 1 else {
+    emit(["error": owners.isEmpty ? "window_target_unavailable" : "window_target_ambiguous"])
+    exit(0)
+  }
+  guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    emit(["error": "window_target_unavailable"])
+    exit(0)
+  }
+  let candidates = windows.filter { window in
+    guard let owner = window[kCGWindowOwnerPID as String] as? Int else { return false }
+    return owners.contains(owner) && window[kCGWindowLayer as String] as? Int == 0
+  }
+  guard candidates.allSatisfy({ window in
+    window[kCGWindowNumber as String] is Int &&
+    (title == nil || policy == "strict" || window[kCGWindowName as String] is String)
+  }) else {
+    emit(["error": "window_target_unavailable"])
+    exit(0)
+  }
+  let matches = candidates.compactMap { window -> Int? in
+    guard let id = window[kCGWindowNumber as String] as? Int else { return nil }
+    guard let title else { return id }
+    guard let name = window[kCGWindowName as String] as? String else { return nil }
+    switch policy {
+      case "prefix": return name.hasPrefix(title) ? id : nil
+      case "contains": return name.contains(title) ? id : nil
+      default: return name == title ? id : nil
+    }
+  }
+  guard matches.count == 1, let id = matches.first else {
+    emit(["error": matches.isEmpty ? "window_target_unavailable" : "window_target_ambiguous"])
+    exit(0)
+  }
+  emit(["windowId": id])
 case "focused":
   guard AXIsProcessTrusted() else { fail() }
   guard let app = NSWorkspace.shared.frontmostApplication else {

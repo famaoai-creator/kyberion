@@ -1,6 +1,5 @@
 /** Read-only revision outcomes from the engine's existing protected run journal. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeReaddir } from '../secure-io.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
@@ -11,6 +10,7 @@ import {
 import { pipelineRunJournalPath, readPipelineRunJournal } from './pipeline-run-journal.js';
 import { loadApprovalRequest } from '../governance/approval-store-reader.js';
 import type { PipelineRunJournalState } from './pipeline-run-journal.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function observedHumanIntervention(
   journal: PipelineRunJournalState,
@@ -123,7 +123,7 @@ export function inspectPipelineReuse(input: {
         !journal.events.some((event) => event.event === 'node_failed') &&
         started.step_ids.every((id) => journal.completed_nodes.has(id));
       receipts.push({
-        receipt_id: createHash('sha256').update(journal.run_id).digest('hex'),
+        receipt_id: sha256Hex(journal.run_id),
         source_sha256: input.sourceSha256,
         scope: actualScope,
         kind: successful ? 'verified' : journal.finished ? 'verification_failed' : 'incomplete',

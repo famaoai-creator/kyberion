@@ -1,8 +1,8 @@
 /** Pure result-journal projection. Report markers never become execution or usage rows. */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isValidTenantSlug } from '../foundation/scope.js';
 import type { DotWorkResultRow } from './dot-state-paths.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u);
 const timestamp = z
@@ -82,7 +82,7 @@ export function dotResultCanonicalJson(value: unknown): string {
   return encoded;
 }
 export function dotResultHash(value: unknown): string {
-  return createHash('sha256').update(dotResultCanonicalJson(value)).digest('hex');
+  return sha256Hex(dotResultCanonicalJson(value));
 }
 function detached<T>(value: T): T {
   return JSON.parse(dotResultCanonicalJson(value));
@@ -90,20 +90,18 @@ function detached<T>(value: T): T {
 
 /** Keep exactly the existing eight-input report identity, including omitted attempt -> null. */
 export function executorReportKey(row: DotWorkResultRow, reportTo: string): string {
-  return `dot-executor:${createHash('sha256')
-    .update(
-      JSON.stringify([
-        row.dot_id,
-        reportTo,
-        row.work_item_id,
-        row.action_ref,
-        row.attempt_id,
-        row.started_at,
-        row.completed_at,
-        row.status,
-      ])
-    )
-    .digest('hex')}`;
+  return `dot-executor:${sha256Hex(
+    JSON.stringify([
+      row.dot_id,
+      reportTo,
+      row.work_item_id,
+      row.action_ref,
+      row.attempt_id,
+      row.started_at,
+      row.completed_at,
+      row.status,
+    ])
+  )}`;
 }
 export function dotResultDigest(value: unknown): string {
   dotResultCanonicalJson(value);

@@ -42,7 +42,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion listen`                  |             | Transcribe audio — Needs: local backend (see `kyberion voice setup`)                                                                                   |
 | `pnpm kyberion memory`                  |             | Inspect or capture operator memory                                                                                                                     |
 | `pnpm kyberion mobile-profiles`         |             | List or inspect shared mobile app profiles                                                                                                             |
-| `pnpm kyberion open-artifact`           |             | Open a generated artifact in the OS viewer                                                                                                             |
+| `pnpm kyberion open-artifact`           |             | Open a local artifact by path or --id ARTIFACT_ID. On macOS, --reveal selects it in Finder                                                             |
 | `pnpm kyberion permissions`             |             | Check OS permissions                                                                                                                                   |
 | `pnpm kyberion permissions status`      |             | Show microphone, camera and screen recording permission state — **[readiness]**                                                                        |
 | `pnpm kyberion permissions warmup`      |             | Request undetermined OS permissions (microphone by default)                                                                                            |

@@ -20,7 +20,8 @@
  * that cannot be read (permission or I/O failure) is reported as
  * `unavailable`, never as an unknown invite.
  */
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { isActiveCustomerTenant } from '../organization/customer-channel-binding.js';
 import { customerDecisionInviteCapability } from '../foundation/customer-decision-invite-capability.js';
@@ -83,10 +84,6 @@ const TOKEN_PATTERN = /^(inv-[a-f0-9]{16})\.([A-Za-z0-9_-]{43})$/u;
 const INVITE_SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/customer-decision-invite.schema.json'
 );
-
-function sha256Hex(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}
 
 function inviteDir(tenantSlug: string): string {
   return pathResolver.rootResolve(

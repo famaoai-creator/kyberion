@@ -1,7 +1,9 @@
-import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { nowIso } from '@agent/core/foundation';
-import type { TrackGateReadinessSummary, TrackNextWorkProposal } from '@agent/core/sdlc-gate-readiness';
+import type {
+  TrackGateReadinessSummary,
+  TrackNextWorkProposal,
+} from '@agent/core/sdlc-gate-readiness';
 import type { ProjectRecord } from '@agent/core/project/project-registry';
 import type { ProjectTrackRecord } from '@agent/core/project/project-track-registry';
 import {
@@ -17,6 +19,7 @@ import {
   withViewerExecutionContext,
   type ViewerContext,
 } from '../../../../lib/ops/ops-viewer';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export function respondToPhaseGateProposal(input: {
   action: string;
@@ -61,21 +64,19 @@ export function respondToPhaseGateProposal(input: {
       { status: 403 }
     );
 
-  const digest = createHash('sha256')
-    .update(
-      JSON.stringify([
-        candidate,
-        proposal.artifact_id,
-        project.deliverables?.find((entry) => entry.deliverable_id === proposal.deliverable_id),
-        proposal.target_path,
-        proposal.template_ref,
-        track.lifecycle_model,
-        track.gate_profile_id,
-        track.required_deliverable_ids,
-        readiness.gates,
-      ])
-    )
-    .digest('hex');
+  const digest = sha256Hex(
+    JSON.stringify([
+      candidate,
+      proposal.artifact_id,
+      project.deliverables?.find((entry) => entry.deliverable_id === proposal.deliverable_id),
+      proposal.target_path,
+      proposal.template_ref,
+      track.lifecycle_model,
+      track.gate_profile_id,
+      track.required_deliverable_ids,
+      readiness.gates,
+    ])
+  );
   if (expectedDigest === undefined) {
     return NextResponse.json({
       status: 'ok',

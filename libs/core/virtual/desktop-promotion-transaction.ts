@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -12,6 +11,7 @@ import {
   safeRmSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DesktopPromotionTransaction {
   schema_version: 'desktop-promotion-transaction.v1';
@@ -76,9 +76,7 @@ function fileHash(filePath: string): string | null {
   if (!filePath) return null;
   const safeFilePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
   if (!safeExistsSync(safeFilePath)) return null;
-  return createHash('sha256')
-    .update(safeReadFile(safeFilePath, { encoding: null }) as Buffer)
-    .digest('hex');
+  return sha256Hex(safeReadFile(safeFilePath, { encoding: null }) as Buffer);
 }
 
 export function loadDesktopPromotionTransactionAtPath(

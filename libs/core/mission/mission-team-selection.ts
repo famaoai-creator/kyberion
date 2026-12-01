@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { sameRegisteredModel } from '../reasoning/reasoning-model-routing.js';
 import * as path from 'node:path';
 import { peekProviderDiscovery, type ProviderInfo } from '../provider/provider-discovery.js';
@@ -38,6 +37,7 @@ import {
   initializeMissionTeamBindings,
 } from './mission-team-binding.js';
 import type { MissionState } from './mission-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type { MissionTeamRoleSelection } from '../organization/team-role-assignment-selection.js';
 
@@ -162,9 +162,7 @@ function readSelectionState(id: string, expected?: MissionTeamSelectionScope) {
   }
   const providers = peekProviderDiscovery().providers;
   // Provider cache changes invalidate the preview rather than selecting a different target at save.
-  const revision = createHash('sha256')
-    .update(JSON.stringify({ state, plan, providers }))
-    .digest('hex');
+  const revision = sha256Hex(JSON.stringify({ state, plan, providers }));
   return { missionId, missionDir, state, plan, providers, revision };
 }
 
@@ -227,24 +225,22 @@ function missionTeamSelectionPreviewToken(
   selection: MissionTeamRoleSelection,
   selected: MissionTeamAssignment
 ): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        revision: snapshot.revision,
-        team_role: teamRole,
-        selection,
-        decision: {
-          agent_id: selected.agent_id,
-          provider: selected.provider,
-          model_id: selected.modelId,
-          authority_role: selected.authority_role,
-          delegation_contract: selected.delegation_contract,
-          required_capabilities: selected.required_capabilities,
-          status: selected.status,
-        },
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      revision: snapshot.revision,
+      team_role: teamRole,
+      selection,
+      decision: {
+        agent_id: selected.agent_id,
+        provider: selected.provider,
+        model_id: selected.modelId,
+        authority_role: selected.authority_role,
+        delegation_contract: selected.delegation_contract,
+        required_capabilities: selected.required_capabilities,
+        status: selected.status,
+      },
+    })
+  );
 }
 
 function buildSelectionView(

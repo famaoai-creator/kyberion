@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalJson } from '../decision-ledger/model.js';
 import { agendaContentHash } from './hash.js';
@@ -24,6 +23,7 @@ import {
   validateDecisionTemplate,
   type DecisionTemplate,
 } from './template.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const NOW = '2026-11-13T00:00:00.000Z';
 const base = {
@@ -212,7 +212,7 @@ describe('objective in the content hash (HR-01)', () => {
       customer: agenda.customer,
       entries: agenda.entries,
     };
-    return createHash('sha256').update(canonicalJson(content), 'utf8').digest('hex');
+    return sha256Hex(canonicalJson(content));
   }
 
   it('keeps the hash of an agenda without an objective', () => {

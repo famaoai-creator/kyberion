@@ -2,7 +2,6 @@ import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { TENANT_DEALS_DIR, TENANT_HOME_ROOT } from './tenant-home.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
-import { createHash } from 'node:crypto';
 import { writeJson } from '../foundation/json.js';
 import { readTextFile } from '../foundation/text.js';
 import { nowIso } from '../foundation/time.js';
@@ -34,6 +33,7 @@ import {
 } from './deal-store.js';
 import { sendToCustomer, type SendToCustomerResult } from './customer-conversation.js';
 import { formatNumber } from '../localization/format.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * E2E-06 Tasks 5/6: deal documents (quote / contract) and the SDLC handoff.
@@ -427,7 +427,7 @@ export async function sendDealDocumentToCustomer(input: {
     // Per channel: the same document to another channel is a new approval
     // (the approval binds the channel), not a permanent effect mismatch. The
     // channel id (maybe an email address) goes in as a hash.
-    correlationId: `${input.dealId}:${input.kind}-v${input.version}:${input.binding.binding.surface}:${createHash('sha256').update(input.binding.binding.channel_id, 'utf8').digest('hex').slice(0, 16)}`,
+    correlationId: `${input.dealId}:${input.kind}-v${input.version}:${input.binding.binding.surface}:${sha256Hex(input.binding.binding.channel_id).slice(0, 16)}`,
     ...(input.hasHuman !== undefined ? { hasHuman: input.hasHuman } : {}),
     ...(input.hasUI !== undefined ? { hasUI: input.hasUI } : {}),
     ...(input.nonInteractive !== undefined ? { nonInteractive: input.nonInteractive } : {}),

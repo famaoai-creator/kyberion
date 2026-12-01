@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 type Lease = { readonly key: string; active: boolean };
 const KEY = Symbol.for('kyberion.core.engine-runtime-preferences-transaction.v1');
@@ -26,8 +26,7 @@ export function withEngineRuntimePreferencesTransaction<T>(
     !relativeProfilePath.endsWith('/onboarding/engine-runtime.json')
   )
     throw new Error('[ENGINE_RUNTIME_TRANSACTION_TARGET_INVALID]');
-  const key =
-    'engine-runtime-operator:' + createHash('sha256').update(relativeProfilePath).digest('hex');
+  const key = 'engine-runtime-operator:' + sha256Hex(relativeProfilePath);
   const invoke = () => {
     const result = action();
     if (

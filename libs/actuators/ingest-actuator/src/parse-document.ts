@@ -14,7 +14,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { pathResolver } from '@agent/core/path-resolver';
 import { assertReadableOfficeBytes, readDocument } from '@agent/core/media/document-reader';
@@ -27,6 +26,7 @@ import {
 } from '@agent/core/secure-io';
 import { htmlToMarkdown } from '@agent/core/html-to-markdown';
 import { parseWithRegisteredDocumentParser } from './document-parser-module-loader.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export type IngestFormat =
   'docx' | 'pdf' | 'xlsx' | 'pptx' | 'html' | 'slack_thread' | 'markdown' | 'text' | (string & {});
@@ -248,7 +248,7 @@ export async function parseDocument(input: ParseDocumentInput): Promise<IngestIr
   }
   const raw = resolveRawBytes(input);
   assertReadableOfficeBytes(raw, input.format);
-  const contentSha256 = createHash('sha256').update(raw).digest('hex');
+  const contentSha256 = sha256Hex(raw);
 
   let textMarkdown: string;
   let tables: IngestTable[] | undefined;

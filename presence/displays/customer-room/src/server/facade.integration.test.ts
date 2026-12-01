@@ -6,7 +6,7 @@
  * store of a throwaway tenant. Skipped when the facade is not built.
  */
 import express from 'express';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -39,6 +39,7 @@ import {
   facadeChildEnv,
 } from './facade.js';
 import { registerCustomerRoomRoutes } from './routes.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const BUILT = safeExistsSync(pathResolver.rootResolve(FACADE_SCRIPT));
 const TENANT = 'cd-room-it';
@@ -481,9 +482,7 @@ describe.skipIf(!BUILT)('customer-room attachments against the built facade', ()
   }, 30_000);
 
   it('answers an id that is not on the agenda like an unknown link', async () => {
-    const other = createHash('sha256')
-      .update(Buffer.concat([PNG, Buffer.from([9])]))
-      .digest('hex');
+    const other = sha256Hex(Buffer.concat([PNG, Buffer.from([9])]));
     for (const id of [other, 'f'.repeat(64)]) {
       const response = await post('/api/attachment', { attachment_id: id });
       expect(response.status).toBe(404);

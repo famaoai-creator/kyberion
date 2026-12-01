@@ -1,5 +1,5 @@
 /** Generic admission identities and synchronous per-dot serialization. */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { pathResolver } from '../path-resolver.js';
@@ -13,9 +13,10 @@ import {
   dotJudgmentCharterHash,
 } from './dot-judgment-binding.js';
 import { judgmentCanonicalHash } from '../organization/judgment-precedents.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function dotAdmissionMissionId(actionRef: string): string {
-  return `MSN-DOT-${createHash('sha256').update(actionRef).digest('hex').slice(0, 24).toUpperCase()}`;
+  return `MSN-DOT-${sha256Hex(actionRef).slice(0, 24).toUpperCase()}`;
 }
 
 export function dotAdmissionScopeHash(
@@ -79,7 +80,7 @@ export function genericDotActionIdentity(
   };
 }
 export function dotAdmissionItemId(actionRef: string): string {
-  return 'WITEM-DOT-' + createHash('sha256').update(actionRef).digest('hex').slice(0, 40);
+  return 'WITEM-DOT-' + sha256Hex(actionRef).slice(0, 40);
 }
 const held = new Set<string>();
 export function withDotAdmissionLock<T>(

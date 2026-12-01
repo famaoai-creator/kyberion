@@ -5,6 +5,12 @@ export type ReservedScopeName = (typeof RESERVED_SCOPE_NAMES)[number];
 
 export const TENANT_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
 
+/** Lowercase kebab identifiers (letters, digits, dashes) for non-tenant domains. */
+export const KEBAB_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** Lowercase identifier segments that also permit underscores (wire formats). */
+export const SEGMENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
 export function isReservedScopeName(value: string): value is ReservedScopeName {
   return (RESERVED_SCOPE_NAMES as readonly string[]).includes(value.trim().toLowerCase());
 }
@@ -14,7 +20,7 @@ export function isValidTenantSlug(value: string): boolean {
 }
 
 /** Member identifiers use the tenant slug grammar without reserved-tier exclusions. */
-const MEMBER_ID_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
+const MEMBER_ID_PATTERN = TENANT_SLUG_PATTERN;
 
 export function isValidMemberId(value: string): boolean {
   return MEMBER_ID_PATTERN.test(value);

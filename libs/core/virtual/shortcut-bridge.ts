@@ -1,4 +1,4 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { resolveTenant } from '../organization/tenant-registry.js';
 import { isMacOS } from '../platform.js';
@@ -16,6 +16,7 @@ import { assertApprovalUsable } from '../governance/approval-separation-of-dutie
 import { consumeApprovalWithin } from '../governance/approval-revocation.js';
 import { validateHumanFinalDecision } from '../governance/approval-human-decision.js';
 import { auditChain } from '../governance/audit-chain.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const CHANNEL = 'apple-shortcuts';
 type ShortcutFailureCode =
@@ -153,7 +154,7 @@ export type RunAppleShortcutResult =
       reason?: string;
       next_action?: string;
     };
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 /** A one-shot human decision binds shortcut name, exact text input digest, active tenant and timeout.
  * Consume before launch: a failed/ambiguous OS operation is never automatically retried.
  * The approved target is the named shortcut; changes made inside the Shortcuts app remain host-owned.

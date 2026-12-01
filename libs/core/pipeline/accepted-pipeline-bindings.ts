@@ -1,5 +1,4 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 
 import {
@@ -29,6 +28,7 @@ import {
   safeMkdir,
   safeReadFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type AcceptedPipelineBindingStatus = 'candidate' | 'active' | 'deprecated' | 'revoked';
 
@@ -183,9 +183,7 @@ function pipelineBytes(pipelineRef: string): Buffer {
 }
 
 export function hashAcceptedPipeline(pipelineRef: string): string {
-  return createHash('sha256')
-    .update(pipelineBytes(normalizePipelineRef(pipelineRef)))
-    .digest('hex');
+  return sha256Hex(pipelineBytes(normalizePipelineRef(pipelineRef)));
 }
 
 function loadPromotedPipeline(pipelineRef: string): Record<string, unknown> {
@@ -256,9 +254,7 @@ export function validateAcceptedPipelineRunState(
   return {
     pipeline_sha256: pipelineSha256,
     completed_at: completedAt,
-    evidence_digest: createHash('sha256')
-      .update(`${state.run_id}\0${completedAt}\0${pipelineSha256}`, 'utf8')
-      .digest('hex'),
+    evidence_digest: sha256Hex(`${state.run_id}\0${completedAt}\0${pipelineSha256}`),
   };
 }
 
@@ -476,7 +472,7 @@ export function acceptPromotedPipelineBinding(
 ): AcceptedPipelineBinding {
   const effect = resolvePipelineBindingEffect(input);
   const targetPath = acceptedPipelineBindingCatalogPath(effect.scope);
-  const lock = createHash('sha256').update(targetPath).digest('hex');
+  const lock = sha256Hex(targetPath);
   return withLockSync(`pipeline-binding-acceptance-${lock}`, () =>
     completePipelineBindingAcceptance(input, effect, targetPath)
   );

@@ -9,7 +9,7 @@ import {
 import { pathResolver } from '@agent/core/path-resolver';
 import { traceLogDir } from '@agent/core/analysis/trace';
 import { validateTraceReplay } from '@agent/core/analysis/trace-schema';
-import { readTailJsonl, type TailRead } from './tail.js';
+import { readTailRows, type TailRead } from './tail.js';
 import { theme, statusColor } from '../theme.js';
 import type { I18n } from '../i18n.js';
 import type { PanelViewModel } from './types.js';
@@ -112,7 +112,7 @@ export function loadStats(): StatsData {
   } catch {
     // no resource usage history yet
   }
-  const traceRead = readTailJsonl<Record<string, unknown>>(todaysTraceFile(), 10, parseTraceRecord);
+  const traceRead = readTailRows<Record<string, unknown>>(todaysTraceFile(), 10, parseTraceRecord);
   const traces = traceRead.records.map((trace) => {
     const rootSpan = isRecord(trace.rootSpan) ? trace.rootSpan : {};
     const metadata = isRecord(trace.metadata) ? trace.metadata : {};

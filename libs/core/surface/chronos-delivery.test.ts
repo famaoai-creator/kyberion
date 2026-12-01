@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
 import {
@@ -21,6 +20,7 @@ import {
   listSurfaceOutboxMessages,
   transitionScheduledOutboxAttempt,
 } from './surface-coordination-store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const ownerLookup = vi.hoisted(() => vi.fn());
 vi.mock('../organization/member-registry.js', async (original) => ({
@@ -107,7 +107,7 @@ afterEach(() => {
       ['chronos', 'chronos:durable-queue:retry-fixture'],
     ];
     for (const [surface, key] of fixtures) {
-      const digest = createHash('sha256').update(key).digest('hex');
+      const digest = sha256Hex(key);
       safeRmSync(
         pathResolver.resolve(
           `active/shared/coordination/channels/${surface}/outbox-admissions/${digest}.json`

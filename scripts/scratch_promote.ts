@@ -38,7 +38,6 @@
  * deterministic logic into typed actuator ops and wire a pipeline
  * (knowledge/product/orchestration/scratch-tool-promotion-playbook.md).
  */
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { logger } from '@agent/core/core';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -72,6 +71,8 @@ import {
   sha256Text,
   type PromotionAssetPlan,
 } from './lib/promotion/promotion-ledger.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
+import { KEBAB_ID_PATTERN } from '@agent/core/foundation/scope';
 
 /** Scratch roots a promotion may read from (repo-relative). */
 export const SCRATCH_PROMOTE_SOURCE_ROOTS = [
@@ -107,7 +108,7 @@ const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git', '__pycache__', '.ve
 export const SCRATCH_PROMOTE_MAX_FILE_BYTES = 512 * 1024;
 export const SCRATCH_PROMOTE_MAX_TOTAL_BYTES = 5 * 1024 * 1024;
 export const SCRATCH_PROMOTE_MAX_FILES = 200;
-const TOOL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const TOOL_NAME_PATTERN = KEBAB_ID_PATTERN;
 
 export const SCRATCH_PROMOTE_FOLLOW_UP =
   'refactor deterministic logic into typed ops and wire a pipeline (knowledge/product/orchestration/scratch-to-pipeline-video-promotion.md)';
@@ -239,7 +240,7 @@ export function collectScratchFiles(sourceDir: string): ScratchCollection {
       files.push({
         path: relative,
         content,
-        sha256: createHash('sha256').update(content).digest('hex'),
+        sha256: sha256Hex(content),
       });
     }
   };

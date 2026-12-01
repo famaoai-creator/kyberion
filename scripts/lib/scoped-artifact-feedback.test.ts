@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -16,9 +15,11 @@ vi.mock('@agent/core/path-resolver', () => ({
 vi.mock('./scoped-completion-feedback.js', () => ({ scopedCompletionFeedback: mocks.submit }));
 
 import { scopedArtifactFeedback } from './scoped-artifact-feedback.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
+import { resolveScopedArtifactLocator } from './scoped-artifact-locator.js';
 
 const bytes = Buffer.from('published draft');
-const revision = createHash('sha256').update(bytes).digest('hex');
+const revision = sha256Hex(bytes);
 const scope = { tier: 'confidential', tenant_slug: 'fixture-a', organization_id: 'org-a' };
 
 beforeEach(() => {
@@ -51,4 +52,14 @@ it('refuses cross-scope, stale revisions and modified artifact bytes', () => {
   mocks.snapshot.mockReturnValueOnce(Buffer.from('modified'));
   expect(() => scopedArtifactFeedback('artifact-a', 'helpful', revision)).toThrow(/UNAVAILABLE/);
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+it('resolves only the active scope without reading the artifact contents', () => {
+  expect(resolveScopedArtifactLocator('artifact-a')).toMatchObject({
+    file: 'active/shared/artifacts/confidential/fixture-a/draft.md',
+    scope,
+  });
+  mocks.scope.mockReturnValueOnce({ ...scope, tenant_slug: 'fixture-b' });
+  expect(() => resolveScopedArtifactLocator('artifact-a')).toThrow(/UNAVAILABLE/);
+  expect(mocks.snapshot).not.toHaveBeenCalled();
 });

@@ -16,6 +16,7 @@
   ],
   "properties": {
     "session_id": { "type": "string", "minLength": 1 },
+    "work_item_id": { "type": "string", "minLength": 1 },
     "correlation_id": { "type": "string", "minLength": 1 },
     "surface": {
       "type": "string",
@@ -82,6 +83,8 @@
       "properties": {
         "project_id": { "type": "string" },
         "project_name": { "type": "string" },
+        "organization_id": { "type": "string", "minLength": 1 },
+        "scope_verified": { "type": "boolean" },
         "track_id": { "type": "string" },
         "track_name": { "type": "string" },
         "tenant_slug": {

@@ -14,7 +14,6 @@
  * provider for a live mapping to this surface's loopback target, and they
  * never report "not exposed" without having checked.
  */
-import { createHash } from 'node:crypto';
 import { auditChain } from '../governance/audit-chain.js';
 import { readJsonIfPresent, writeJson } from '../foundation/json.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -38,6 +37,7 @@ import {
   type PublicIngressCandidate,
   type PublicIngressSelection,
 } from './public-ingress-provider-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const PUBLIC_INGRESS_STATE_RELATIVE_PATH = 'runtime/ingress/state.json';
 /** Approval for one surface/provider/effect is renewable after this long. */
@@ -184,17 +184,14 @@ export function ingressEffectDigest(effect: {
   path_prefix: string;
   network_class: string;
 }): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        effect.provider_id,
-        effect.local_port,
-        effect.path_prefix,
-        effect.network_class,
-      ])
-    )
-    .digest('hex')
-    .slice(0, 12);
+  return sha256Hex(
+    JSON.stringify([
+      effect.provider_id,
+      effect.local_port,
+      effect.path_prefix,
+      effect.network_class,
+    ])
+  ).slice(0, 12);
 }
 
 export type IngressApprovalState =

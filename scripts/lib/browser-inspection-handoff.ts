@@ -23,7 +23,7 @@
  * concierge role, like the browser-bridge mailbox and send_page.
  */
 import { Buffer } from 'node:buffer';
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import * as path from 'node:path';
 import { withExecutionContext } from '@agent/core/authority';
 import { redactObservationText } from '@agent/core/browser/browser-extension-bridge';
@@ -46,6 +46,8 @@ import {
   resolveStorageFloor,
   type StorageDataTier,
 } from '@agent/core/storage-layout';
+import { TENANT_SLUG_PATTERN } from '@agent/core/foundation/scope';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const INSPECTION_HANDOFF_KIND = 'browser-inspection-handoff.v1';
 export const INSPECTION_HANDOFF_DOMAIN = 'browser-inspection';
@@ -68,7 +70,7 @@ export const INSPECTION_LIMITS = {
 } as const;
 
 const TICKET_ID_PATTERN = /^BIH-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const TENANT_SEGMENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+const TENANT_SEGMENT_PATTERN = TENANT_SLUG_PATTERN;
 const INPUT_TAGS = new Set(['input', 'select', 'textarea', 'button']);
 const HEADING_LEVELS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
@@ -446,7 +448,7 @@ export function normalizePairingCode(value: unknown): string | null {
 
 /** sha256(per-ticket random salt : code). */
 function pairingDigest(salt: string, code: string): string {
-  return createHash('sha256').update(`${salt}:${code}`).digest('hex');
+  return sha256Hex(`${salt}:${code}`);
 }
 
 /** Does `code` match this ticket's salted digest? Constant-time comparison. */

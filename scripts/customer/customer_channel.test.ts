@@ -1,9 +1,9 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext as initialContext } from '@agent/core/authority';
 import { rootDir } from '@agent/core/path-resolver';
 import * as initialIO from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /**
  * D8 + B2 on a fresh fixture root, through the real paths: the governed
@@ -404,7 +404,7 @@ describe('customer outbound approvals carry ids only (B2, real gate)', () => {
     );
     const body = `# Quote\n\n${BODY_MARKER}\n`;
     asDealStore(TENANT, () => io.safeWriteFile(docPath, body));
-    const sha = createHash('sha256').update(body, 'utf8').digest('hex');
+    const sha = sha256Hex(body);
     const deliver = vi.fn(async () => undefined);
     const send = () =>
       initialContext(
@@ -579,7 +579,7 @@ describe('customer escalations carry ids only (real notifyOperator / ops alert)'
       initialContext('ecosystem_architect', () => walk(ROOT));
       expect(leaks).toEqual([]);
 
-      const sha = createHash('sha256').update(text, 'utf8').digest('hex');
+      const sha = sha256Hex(text);
       const body = String((notify.mock.calls[0][1] as { body?: string }).body);
       const command = `customer-channel question --tenant ${TENANT} --deal ${result.deal.deal_id} --sha256 ${sha}`;
       expect(body).toContain(command);

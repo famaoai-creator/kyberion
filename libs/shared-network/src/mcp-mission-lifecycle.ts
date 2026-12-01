@@ -1,6 +1,5 @@
 /** Mission-owner MCP operations delegate to the canonical controller, never edit state. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -23,6 +22,7 @@ import { nowIso } from '@agent/core/foundation';
 import { formatWireError } from '@agent/core/contracts/wire-error';
 import type { RegisterGovernedTool, ToolCatalog } from './mcp-server-engine.js';
 import { KNOWLEDGE_TIERS } from '@agent/core/foundation/knowledge-tier';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const MCP_MISSION_LIFECYCLE_OPERATIONS = [
   'record_evidence',
@@ -68,7 +68,7 @@ export interface MissionLifecycleToolDeps {
   ) => void;
 }
 
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string | Buffer) => sha256Hex(value);
 function missionSnapshot(
   missionId: string,
   operation: MissionOperation,

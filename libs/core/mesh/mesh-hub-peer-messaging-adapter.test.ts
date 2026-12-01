@@ -175,7 +175,7 @@ describe('mesh-hub-peer-messaging-adapter', () => {
         tenantId: TENANT_ID,
         namespace: 'mesh-hub-adapter-tests',
       })
-    ).toThrow('mesh-hub persisted JSONL must be a regular file');
+    ).toThrow('JSONL file must be a regular file');
   });
 
   it('stores validated review requests as A2A proposals without mission mutation', () => {

@@ -16,7 +16,6 @@
  * rework WorkItem id is derived from the mission, the task and those refs, so
  * the completion check and the response sweep file one item for one switch.
  */
-import { createHash } from 'node:crypto';
 import { checkDecisionFreshness, resolveAgendaEffective } from './effective.js';
 import {
   isConsumerId,
@@ -36,12 +35,13 @@ import {
 } from '../foundation/customer-decision-standing.js';
 import { canonicalJson, type DecisionRecord } from '../decision-ledger/model.js';
 import type { TaskCustomerDecisionRequest } from '../surface/channel-surface-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SAFE_TASK_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/u;
 const SAFE_MISSION_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/u;
 
 function shortHash(value: string, length = 16): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, length);
+  return sha256Hex(value).slice(0, length);
 }
 
 /**

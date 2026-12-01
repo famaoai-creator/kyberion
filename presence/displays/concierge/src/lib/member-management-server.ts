@@ -4,7 +4,7 @@ import { resolveMemberByPrincipal } from '@agent/core/organization/member-regist
 import type { MemberManagementPrincipal } from '@agent/core/organization/member-management';
 import { SurfaceManagementError } from '@agent/core/surface/surface-management-mutations';
 import type { ConciergeViewerContext } from './viewer-context';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export function memberManagementPrincipal(
   viewer: ConciergeViewerContext
@@ -55,34 +55,32 @@ export function memberManagementContextId(
 ): string {
   const grants = (value: readonly string[] | 'all') =>
     value === 'all' ? value : [...value].sort();
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        memberId: principal.memberId,
-        allowedTenantSlugs: grants(principal.allowedTenantSlugs),
-        source: viewer.source,
-        viewer: {
-          principalId: viewer.principalId ?? null,
-          role: viewer.role,
-          tenantSlugs: grants(viewer.tenantSlugs),
-          organizationIds: grants(viewer.organizationIds),
-          projectIds: grants(viewer.projectIds),
-          tierAccess: [...viewer.tierAccess].sort(),
-        },
-        principal: viewer.principal
-          ? {
-              actor: viewer.principal.actor.id,
-              source: viewer.principal.source,
-              role: viewer.principal.role,
-              tenantSlugs: grants(viewer.principal.tenantSlugs),
-              organizationIds: grants(viewer.principal.organizationIds),
-              projectIds: grants(viewer.principal.projectIds),
-              tierAccess: [...viewer.principal.tierAccess].sort(),
-            }
-          : null,
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      memberId: principal.memberId,
+      allowedTenantSlugs: grants(principal.allowedTenantSlugs),
+      source: viewer.source,
+      viewer: {
+        principalId: viewer.principalId ?? null,
+        role: viewer.role,
+        tenantSlugs: grants(viewer.tenantSlugs),
+        organizationIds: grants(viewer.organizationIds),
+        projectIds: grants(viewer.projectIds),
+        tierAccess: [...viewer.tierAccess].sort(),
+      },
+      principal: viewer.principal
+        ? {
+            actor: viewer.principal.actor.id,
+            source: viewer.principal.source,
+            role: viewer.principal.role,
+            tenantSlugs: grants(viewer.principal.tenantSlugs),
+            organizationIds: grants(viewer.principal.organizationIds),
+            projectIds: grants(viewer.principal.projectIds),
+            tierAccess: [...viewer.principal.tierAccess].sort(),
+          }
+        : null,
+    })
+  );
 }
 
 export function assertMemberManagementContext(

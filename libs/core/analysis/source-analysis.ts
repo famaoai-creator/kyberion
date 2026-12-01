@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   assertSafeRepositoryPath,
   safeExistsSync,
@@ -15,6 +14,7 @@ import { isRecord } from '../foundation/primitives.js';
 import { clamp, readTextFile } from '../foundation/text.js';
 import { parseTestInventory } from '../testing/software-quality.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SOURCE_EXTENSIONS = new Set([
   '.c',
@@ -429,7 +429,7 @@ export function analyzeSourceTree(options: AnalyzeSourceTreeOptions = {}): Sourc
     const fileRoutes = extractRoutes(text);
     const testNames = extractTestNames(text);
     const iacKinds = detectIacKinds(text, relative);
-    const sha256 = createHash('sha256').update(text).digest('hex');
+    const sha256 = sha256Hex(text);
     const record: SourceAnalysisFile = {
       path: relative,
       kind,

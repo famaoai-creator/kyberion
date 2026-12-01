@@ -1,5 +1,4 @@
 /** Scripted contracts, NOT provider quality or independently reviewed gold labels. */
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { safeReadFile } from '../secure-io.js';
@@ -18,6 +17,7 @@ import {
   type SemanticJudgmentDeps,
 } from './semantic-judgment.js';
 import type { JudgmentModelInput } from './judgment-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const DATASET_SHA256 = 'dc5f49eb703405d6e458b90f1c980c3ba6a36fdc83290465c495a563f412c95b';
 const RUBRIC_SHA256 = 'ba542bf586010d005203bf191b00fd982bd5ea6cbb45d1278e13c8d13f5c29d7';
@@ -78,7 +78,7 @@ const bytes = String(
   })
 );
 const dataset = datasetSchema.parse(JSON.parse(bytes));
-const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const sha = (text: string) => sha256Hex(text);
 type Case = z.infer<typeof caseSchema>;
 const negativeExpected = {
   unknown_operation: ['missing_evidence', 0],

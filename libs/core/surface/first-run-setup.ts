@@ -13,7 +13,7 @@
  * context — member / tenant profiles and secret-guard documents live there.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { issueChronosAccessToken } from '../authn/chronos-access-registry.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { isVitestProcess } from '../foundation/env.js';
@@ -34,6 +34,7 @@ import {
 } from '../organization/tenant-registry.js';
 import { secretGuard } from '../secret/secret-guard.js';
 import { signalInstallationBootstrapChange } from './installation-bootstrap-signal.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const FIRST_RUN_DOCUMENT = 'kyberion-first-run';
 export const FIRST_RUN_DEFAULT_MEMBER_ID = 'owner';
@@ -135,7 +136,7 @@ function record(options: FirstRunOptions, event: FirstRunAuditEvent): void {
 }
 
 function hashCode(code: string): string {
-  return createHash('sha256').update(`kyberion-first-run:${code}`).digest('hex');
+  return sha256Hex(`kyberion-first-run:${code}`);
 }
 
 function normalizeCode(value: unknown): string {

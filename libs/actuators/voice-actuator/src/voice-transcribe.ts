@@ -18,10 +18,10 @@ import { parseSafeJsonInput } from '@agent/core/foundation';
 import { safeExecResult, safeMkdir, safeWriteFile } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import { resolveVoicePath } from '@agent/shared-voice/voice-path-policy';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { parseVoiceSttBridgeResponse, resolvePythonBin } from './voice-runtime-helpers.js';
 import { ensureSttReadyAudio } from './voice-media-output-helpers.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export async function transcribeVoiceSample(input: {
   action: 'transcribe_voice_sample';
@@ -280,7 +280,7 @@ export async function transcribeVoiceSample(input: {
   );
 
   if (input.write_sidecar !== false) {
-    const digest = createHash('sha256').update(audioPath).digest('hex').slice(0, 20);
+    const digest = sha256Hex(audioPath).slice(0, 20);
     const adjacentSidecar = `${audioPath}.transcript.txt`;
     const sidecarPath = (() => {
       try {

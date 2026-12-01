@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeWriteFile } from '@agent/core/secure-io';
 import { allowedPadTiers, PadRecordStore, resolvePadStorage } from './storage.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 describe('personal pads scoped storage', () => {
   it('only narrows a server-bound tier toward less sensitive tiers', () => {
@@ -120,7 +120,7 @@ describe('personal pads scoped storage', () => {
     const longBody = 'x'.repeat(60_000);
     const longRecord = store.save({ body: longBody, payload: { body: longBody } });
     expect(longRecord.payload.body).toHaveLength(longBody.length);
-    expect(longRecord.content_sha256).toBe(createHash('sha256').update(longBody).digest('hex'));
+    expect(longRecord.content_sha256).toBe(sha256Hex(longBody));
     const repeated = store.save({ title: '決定', body: '別本文', idempotency_key: 'capture-1' });
     const repeatedAgain = store.save({
       title: '決定',

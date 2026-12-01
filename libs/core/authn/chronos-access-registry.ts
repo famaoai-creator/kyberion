@@ -1,21 +1,18 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { isValidTenantSlug } from '../entity-scope.js';
-import { isValidChronosScopeId } from '../foundation/scope.js';
+import { isValidChronosScopeId, isValidMemberId } from '../foundation/scope.js';
 import type { SurfaceViewerRole } from '../foundation/surface-viewer-role.js';
 import type { OsKnowledgeTier } from '../governance/cloudflare-os-control-plane.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, withSensitivePathMediation } from '../secure-io.js';
 import { secretGuard } from '../secret/secret-guard.js';
 import { signalInstallationBootstrapChange } from '../surface/installation-bootstrap-signal.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export { isValidChronosScopeId } from '../foundation/scope.js';
 
 const TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/u;
-// FD-07: local copy of the member-id grammar (foundation/scope.ts owns the
-// canonical definition) — kept local on purpose so this low-level registry
-// module never depends on the higher-level member-registry module.
-const MEMBER_ID_PATTERN = /^[a-z][a-z0-9-]{1,30}$/u;
 const REGISTRY_PATH = pathResolver.knowledge('personal/connections/chronos-access.json');
 
 /** @deprecated Use `SurfaceViewerRole` (`libs/core/surface/surface-authorization.ts`). */
@@ -83,7 +80,7 @@ export function parseChronosTokenRegistrations(document: unknown): ChronosTokenR
         (tenant) => typeof tenant === 'string' && isValidTenantSlug(tenant.trim())
       ) ||
       (memberId !== undefined &&
-        (typeof memberId !== 'string' || !MEMBER_ID_PATTERN.test(memberId.trim()))) ||
+        (typeof memberId !== 'string' || !isValidMemberId(memberId.trim()))) ||
       (organizationIds !== undefined &&
         (!Array.isArray(organizationIds) ||
           !organizationIds.every(
@@ -142,7 +139,7 @@ export function findChronosTokenRegistration(
   token: string,
   registrations: ChronosTokenRegistration[]
 ): ChronosTokenRegistration | null {
-  const digest = createHash('sha256').update(token).digest('hex');
+  const digest = sha256Hex(token);
   return registrations.find((entry) => matchesChronosToken(digest, entry.token_hash)) || null;
 }
 
@@ -172,7 +169,7 @@ export function issueChronosAccessToken(
 ): IssuedChronosAccessToken {
   const token = randomBytes(32).toString('hex');
   const registration: ChronosTokenRegistration = {
-    token_hash: createHash('sha256').update(token).digest('hex'),
+    token_hash: sha256Hex(token),
     role: input.role,
     tenant_slugs: [...input.tenantSlugs],
     ...(input.label ? { label: input.label } : {}),

@@ -1,5 +1,4 @@
 /** Explicit public diagnostic setup. Reconstructed from the retained contract. */
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { withExecutionContext } from '@agent/core/authority';
 import { safeWriteFile } from '@agent/core/secure-io';
@@ -32,11 +31,12 @@ import type {
   FirstJobTickOutcome,
   FirstJobTickReadback,
 } from './onboarding_first_job_tick_status.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const OWNER = 'onboarding-first-job';
 const PRINCIPAL = 'human:presence-studio-localadmin';
 const MARKER = 'public-local-diagnostic-v1';
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const digest = (value: unknown) => sha256Hex(JSON.stringify(value));
 
 function assertOperatorContext(tenant: string): void {
   if (!isValidTenantSlug(tenant)) throw new Error('first_job_invalid_tenant');

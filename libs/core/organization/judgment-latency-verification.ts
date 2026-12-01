@@ -1,11 +1,11 @@
 /** Pure fixed-cost fixture verification, not real performance or execution authority. */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { judgmentCanonicalHash } from './judgment-precedents.js';
 import {
   measureSyntheticLatency,
   syntheticLatencyMeasurementContract,
 } from './judgment-latency-fixture.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const unavailable = (detail: string) => ({
   status: 'unavailable' as const,
@@ -49,7 +49,7 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
-const sha256 = (bytes: string) => createHash('sha256').update(bytes, 'utf8').digest('hex');
+const sha256 = (bytes: string) => sha256Hex(bytes);
 
 /** Canonical bytes for one of the two fixed known fixture configurations, at most 1 KiB. */
 export function syntheticLatencyArtifactBytes(configuration: unknown) {

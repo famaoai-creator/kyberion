@@ -3,7 +3,7 @@ import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import type { ValidateFunction } from 'ajv';
 import { Buffer } from 'node:buffer';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { enforceApprovalGate, type ApprovalGateResult } from '../governance/approval-gate.js';
 import { pathResolver } from '../path-resolver.js';
@@ -21,6 +21,7 @@ import {
   normalizeBrowserPipelineOp,
 } from '../pipeline/op-vocabulary.js';
 import { compileSchema } from '../foundation/ajv.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Approval-gate operation id for governed Chrome extension execution. */
 export const BROWSER_EXTENSION_EXECUTE_OP = 'browser:extension_execute';
@@ -433,17 +434,15 @@ export function validateBrowserExtensionReceipt(
 }
 
 export function hashBrowserExtensionAction(action: BrowserExtensionAction): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        action_id: action.action_id,
-        op: action.op,
-        target: action.target,
-        variable: action.variable,
-        selection: action.selection,
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      action_id: action.action_id,
+      op: action.op,
+      target: action.target,
+      variable: action.variable,
+      selection: action.selection,
+    })
+  );
 }
 
 export function preflightBrowserExtensionSession(input: {
@@ -610,7 +609,7 @@ export function subRecordingForSegment(
     tab: {
       ...recording.tab,
       origin: segment.origin,
-      origin_hash: createHash('sha256').update(segment.origin).digest('hex'),
+      origin_hash: sha256Hex(segment.origin),
     },
     actions: segment.actions,
     risk_summary: computeRecordingRiskSummary(segment.actions),

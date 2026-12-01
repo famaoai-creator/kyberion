@@ -33,7 +33,7 @@ import {
   setWorkCoordinationNamespace,
 } from '../workforce/work-coordination.js';
 import { withExecutionContext } from '../authority.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import { peerRuntimeLogicalPath, setPeerLedgerStoreTuningForTests } from './peer-messaging.js';
 import { resetAppendOnlyStoreMaintenanceState } from '../storage/append-only-store.js';
 import { pathResolver } from '../path-resolver.js';
@@ -44,7 +44,7 @@ import {
   safeRmSync,
   safeWriteFile,
 } from '../secure-io.js';
-import * as crypto from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 
 const TENANT = 'tenant-peer-task';
 const PROPOSER = 'peer-task-proposer';
@@ -274,7 +274,7 @@ describe('peer task exchange', () => {
       const content = String(
         safeReadFile(pathResolver.resolve(artifact.ref), { encoding: 'utf8' })
       );
-      expect(crypto.createHash('sha256').update(content).digest('hex')).toBe(artifact.sha256);
+      expect(sha256Hex(content)).toBe(artifact.sha256);
       expect(artifact.location).toBe('recipient_local');
     }
 
@@ -369,7 +369,7 @@ describe('peer task exchange', () => {
 
     // The runner process is gone but its executor child could outlive it until
     // the deadline: plain resume still refuses, --force takes over.
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       peerRuntimeLogicalPath(TENANT, RECIPIENT, 'task-exchange.jsonl'),
       { ...stuck, execution: { ...stuck.execution!, pid: 999_999 } }
@@ -799,9 +799,9 @@ describe('peer task exchange', () => {
       state: 'completed' as const,
     };
     withExecutionContext('infrastructure_sentinel', () => {
-      appendGovernedArtifactJsonl('infrastructure_sentinel', ledger, outboundTwin);
+      appendGovernedArtifactRow('infrastructure_sentinel', ledger, outboundTwin);
       for (let i = 0; i < 12; i++) {
-        appendGovernedArtifactJsonl('infrastructure_sentinel', ledger, {
+        appendGovernedArtifactRow('infrastructure_sentinel', ledger, {
           ...inbound,
           summary: `padding ${i} ${'x'.repeat(80)}`,
         });

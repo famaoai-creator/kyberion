@@ -7,6 +7,7 @@
  * read; cookie verification and effect authorization stay server-side.
  */
 import { frontDeskFetch } from '../../lib/front-desk-fetch';
+import { isValidTenantSlug } from '@agent/core/foundation/scope';
 
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export const HASH = /^[a-f0-9]{64}$/;
@@ -187,7 +188,7 @@ export class FirstJobApprovalPanel {
       HASH.test(item.payload_hash) &&
       /^first-job:[a-f0-9]{64}$/.test(item.effect_binding) &&
       typeof item.tenant === 'string' &&
-      /^[a-z0-9][a-z0-9_-]{0,63}$/.test(item.tenant) &&
+      isValidTenantSlug(item.tenant) &&
       snapshot?.scope &&
       snapshot.scope.tier === 'public' &&
       item.tenant === snapshot.scope.tenant &&
@@ -223,7 +224,7 @@ export class FirstJobApprovalPanel {
       item.revision <= 64 &&
       ['eligible', 'terminated_unstarted'].includes(item.status) &&
       typeof item.tenant === 'string' &&
-      /^[a-z0-9][a-z0-9_-]{0,63}$/.test(item.tenant) &&
+      isValidTenantSlug(item.tenant) &&
       snapshot?.scope &&
       snapshot.scope.tier === 'public' &&
       item.tenant === snapshot.scope.tenant &&

@@ -13,7 +13,6 @@
  */
 
 import type { InformationAssetWorkBinding } from '../information-assets/work-types.js';
-import { createHash } from 'node:crypto';
 import type { FrontDeskExecutionBinding } from '../surface/front-desk-execution-contract.js';
 import type { ContinuousWorkPlan } from '../organization/continuous-work-plan.js';
 import type { DotJudgmentBinding } from './dot-judgment-binding.js';
@@ -36,6 +35,7 @@ import {
   parseMissionAdmissionRequest,
   type MissionAdmissionRequest,
 } from '../governance/mandate-shadow.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DotProposal {
   /** Trusted recipe origin; rejected on all model-authored inputs. */
@@ -387,14 +387,10 @@ export function proposalActionIdentity(
   // card. Two proposals are only "the same ask re-stated" when their plans
   // match too; the short digest keeps identity stable across re-observations.
   const planDigest = proposal.continuous_work
-    ? `#plan:${createHash('sha256')
-        .update(JSON.stringify(proposal.continuous_work))
-        .digest('hex')
-        .slice(0, 12)}`
+    ? `#plan:${sha256Hex(JSON.stringify(proposal.continuous_work)).slice(0, 12)}`
     : '';
   const assetDigest = proposal.information_asset_work
-    ? '#asset:' +
-      createHash('sha256').update(JSON.stringify(proposal.information_asset_work)).digest('hex')
+    ? '#asset:' + sha256Hex(JSON.stringify(proposal.information_asset_work))
     : '';
   return discriminator
     ? `${proposal.action_id}#${discriminator}${planDigest}${assetDigest}`

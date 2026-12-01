@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import AjvModule from 'ajv';
@@ -20,12 +19,13 @@ import {
 } from './browser-extension-bridge.js';
 import { pathResolver } from '../path-resolver.js';
 import * as secureIo from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const Ajv = (AjvModule as any).default ?? AjvModule;
 const RECORDING_TEST_ROOT = pathResolver.sharedTmp('browser-recording-loader-test');
 
 function sha256(value: string) {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 function recording(overrides: Record<string, unknown> = {}) {

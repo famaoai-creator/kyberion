@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext as initialContext } from '@agent/core/authority';
 import { rootDir } from '@agent/core/path-resolver';
 import * as initialIO from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /**
  * CD-12 on a fresh fixture root, through the real paths: the real case store
@@ -113,9 +113,7 @@ function snapshot(dirs: readonly string[]): Map<string, string> {
       else
         files.set(
           file,
-          createHash('sha256')
-            .update(io.safeReadFile(path.join(ROOT, file), { encoding: null }) as Buffer)
-            .digest('hex')
+          sha256Hex(io.safeReadFile(path.join(ROOT, file), { encoding: null }) as Buffer)
         );
     }
   };

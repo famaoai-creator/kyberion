@@ -1,14 +1,14 @@
 /** Pins an approved owner operation to canonical mission/artifact bytes. */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { findMissionPath } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeReadFileSnapshot, safeLstat } from '../secure-io.js';
 import { withLock } from '../foundation/lock-utils.js';
 import { loadMissionNextTaskObjectsAtPath } from './mission-next-task-reader.js';
 import { readMissionStateAtPath } from './mission-state-reader.js';
+import { sha256Hex } from '../foundation/hash.js';
 
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string | Buffer) => sha256Hex(value);
 type Expectation = {
   missionId: string;
   operation: string;

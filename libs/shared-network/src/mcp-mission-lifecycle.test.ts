@@ -6,12 +6,12 @@ import {
 } from './mcp-mission-lifecycle.js';
 import type { McpRequestContext } from './mcp-request-context.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import * as paths from '@agent/core/path-resolver';
 import { safeWriteFile, safeRmSync } from '@agent/core/secure-io';
 import * as authority from '@agent/core/authority';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
-const serviceActorId = `service:mcp-owner-${createHash('sha256').update('operator-alice').digest('hex').slice(0, 16)}`;
+const serviceActorId = `service:mcp-owner-${sha256Hex('operator-alice').slice(0, 16)}`;
 const context: McpRequestContext = {
   principal: 'operator-alice',
   caller_role: 'operator',

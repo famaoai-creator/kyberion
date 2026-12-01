@@ -23,13 +23,13 @@ import { isRecord } from '../foundation/text.js';
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import * as pathResolver from '../path-resolver.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import { resolveTenant, type TenantRegistryPathOptions } from '../organization/tenant-registry.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import type { ContextSecurityScope } from '../governance/context-security-scope.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
@@ -108,7 +108,7 @@ export function deriveAssetId(sourceSystem: string, sourceId: string): string {
   if (!system || !id) {
     throw new Error('[ingest-asset-ledger] source_system and source_id are required');
   }
-  return `ing-${createHash('sha256').update(`${system}::${id}`).digest('hex').slice(0, 16)}`;
+  return `ing-${sha256Hex(`${system}::${id}`).slice(0, 16)}`;
 }
 
 /** Provenance ref for KKP provenance[] entries (DA-05 KKP connection). */
@@ -486,7 +486,7 @@ export async function readIngestedCardRevision(
   const stat = safeLstat(file);
   if (!stat.isFile() || stat.size > 128_000) throw unavailable();
   const text = safeReadFile(file, { encoding: 'utf8' }).toString();
-  if (createHash('sha256').update(text).digest('hex') !== active.card_sha256) throw unavailable();
+  if (sha256Hex(text) !== active.card_sha256) throw unavailable();
   return {
     text,
     sourceRef: assetProvenanceRef(active),

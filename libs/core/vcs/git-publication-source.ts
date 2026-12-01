@@ -1,12 +1,12 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { detectTier } from '../tier-guard.js';
 import { prPublicationSourceForRelativePath } from './github.js';
 import type { VcsCommandRunner } from './git.js';
 import { runHardenedGitProbe } from '../shell/git-probe-hardening.js';
 import { governVcsCommand } from './external-vcs.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface GitPublicationSource {
   publication_source_tier: StorageDataTier | 'protected_or_unknown';
@@ -76,7 +76,7 @@ export function readGitPublicationSource(
   return {
     publication_source_tier: tier,
     ...(tenant ? { publication_source_tenant: tenant } : {}),
-    publication_history_sha256: createHash('sha256').update(result.stdout).digest('hex'),
+    publication_history_sha256: sha256Hex(result.stdout),
   };
 }
 

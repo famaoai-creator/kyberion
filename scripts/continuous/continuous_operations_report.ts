@@ -1,5 +1,4 @@
 /** Scoped internal-metric report executed only by the holder of a dot WorkItem lease. */
-import { createHash } from 'node:crypto';
 import { pathResolver } from '@agent/core/path-resolver';
 import { listDotCharters, type DotCharter } from '@agent/core/dot/dot-charter';
 import { requestedExecutionShape } from '@agent/core/dot/dot-action-ledger';
@@ -15,6 +14,7 @@ import {
 } from '@agent/core/organization/continuous-operations-sources';
 import type { ContinuousOperationsConfig } from '@agent/core/organization/continuous-operations-policy';
 import { loadContinuousOperationsConfig } from './continuous_operations_config.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const CONTINUOUS_OPERATIONS_REPORT_PIPELINE = 'pipelines/continuous-operations-report.json';
 export interface ContinuousOperationsReportDeps {
@@ -164,12 +164,9 @@ export async function runContinuousOperationsReport(
     throw new Error('Report charter no longer authorizes this pipeline');
   (deps.authorize ?? assertContinuousOperationsCollectionAuthority)(config, currentCharter);
   assertClaim(config, currentCharter, context, rootDir, deps);
-  const stamp = createHash('sha256')
-    .update(
-      JSON.stringify([config.scope, config.loop_id, context.work_item_id, context.attempt_id])
-    )
-    .digest('hex')
-    .slice(0, 32);
+  const stamp = sha256Hex(
+    JSON.stringify([config.scope, config.loop_id, context.work_item_id, context.attempt_id])
+  ).slice(0, 32);
   const scope: ScopedArtifactScope = {
     organization: config.scope.organization_id,
     ...(config.scope.tenant_slug ? { tenant: config.scope.tenant_slug } : {}),

@@ -10,8 +10,8 @@ import {
   renderIntentOutcomeLabel,
 } from '@agent/core/intent/intent-resolution-contract';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { readChronosJsonObject, type JsonObjectRequest } from '../../../../lib/ops/request-input';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /**
  * Stable, non-reversible key of the server-resolved viewer and the tenant set
@@ -28,10 +28,7 @@ export function opsViewerPrincipalKey(viewer: {
 }): string {
   const principal = viewer.principalId || viewer.memberId || `${viewer.source}:${viewer.role}`;
   const tenants = viewer.tenantSlugs === 'all' ? '*' : [...viewer.tenantSlugs].sort().join(',');
-  return createHash('sha256')
-    .update(`ops-conversation\n${principal}\n${tenants}`)
-    .digest('hex')
-    .slice(0, 24);
+  return sha256Hex(`ops-conversation\n${principal}\n${tenants}`).slice(0, 24);
 }
 
 /** `p<viewer key>.<client session>`: the client only picks a thread inside its own namespace. */

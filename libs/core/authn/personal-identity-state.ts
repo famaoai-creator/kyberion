@@ -1,5 +1,4 @@
 import { defineCatalog } from '../foundation/governed-catalog.js';
-import { createHash } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -8,6 +7,7 @@ import {
   safeLstat,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const PERSONAL_IDENTITY_SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/personal-identity.schema.json'
@@ -70,7 +70,7 @@ export function readPersonalAgentIdentityStrictAtPath(
 }
 
 export function personalAgentIdentityRevision(identity: Record<string, unknown> | null): string {
-  return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  return sha256Hex(JSON.stringify(identity));
 }
 
 export function writePersonalIdentityAtPath(

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../authn/stance-resolver.js', async (importOriginal) => {
@@ -42,6 +42,7 @@ import {
   computeRunManifestHash,
   type RunManifest,
 } from '../pipeline/run-manifest.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // Per-test overlay file for switching separation of duties on/off.
 useSeparationOfDutiesOverlay(
@@ -204,7 +205,7 @@ describe('project trust v2 (run manifest)', () => {
     const relative = path.relative(pathResolver.rootDir(), inputPath).replaceAll('\\', '/');
     const manifest = compileRunManifest(STEPS, {
       inputPath: relative,
-      contentSha256: createHash('sha256').update(text).digest('hex'),
+      contentSha256: sha256Hex(text),
       scope: { tier: 'confidential', tenantSlug: 'acme' },
     });
     return { inputPath, relative, manifest };

@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { safeRmSync } from '../secure-io.js';
 import { createPipelineRunJournal, newPipelineRunId } from './pipeline-run-journal.js';
 import { verifyPipelinePromotionEvidence } from './pipeline-promotion-evidence.js';
+import { sha256Hex } from '../foundation/hash.js';
 
-const sourceSha256 = createHash('sha256').update('source').digest('hex');
+const sourceSha256 = sha256Hex('source');
 const paths: string[] = [];
 
 function run(

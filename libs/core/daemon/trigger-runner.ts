@@ -8,7 +8,7 @@
  * callback again.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { clamp, isRecord } from '../foundation/text.js';
@@ -37,6 +37,7 @@ import {
   type ManagedProcessWatchOptions,
 } from '../tool/managed-process.js';
 import { withTriggerCorrelation } from '../event/trigger-correlation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('trigger-runner');
 
@@ -862,10 +863,7 @@ function receiptFrom(record: TriggerRecord, status: TriggerReceipt['status']): T
 
 /** Inter-process lock guarding one delivery journal (shared by runners and rotation). */
 function triggerStoreLockId(storePath: string): string {
-  return `trigger-store-${createHash('sha256')
-    .update(pathResolver.rootResolve(storePath))
-    .digest('hex')
-    .slice(0, 32)}`;
+  return `trigger-store-${sha256Hex(pathResolver.rootResolve(storePath)).slice(0, 32)}`;
 }
 
 /** Default number of stable keys an operator rotation keeps. */

@@ -1,6 +1,5 @@
 /** AI-DLC is a read model of canonical mission gate records, never a second gate. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   createAiDlcPhaseState,
   loadAiDlcPhaseState,
@@ -19,6 +18,7 @@ import {
 } from './mission-gate-record-reader.js';
 import { loadMissionPhaseGateDefinitionAtPath } from './mission-phase-gate-definition-reader.js';
 import { fingerprintMissionGateInputs } from './mission-gate-input-fingerprint.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function isAiDlcMission(missionId: string): boolean {
   const state = loadMissionStateSnapshot(missionId);
@@ -80,7 +80,7 @@ export function readMissionAiDlcGateProjection(missionId: string): AiDlcPhaseSta
     const phase = definition ? phaseOf(definition.phase) : null;
     if (!definition || !phase) continue;
     if (definition.position !== 'exit' && record.verdict === 'pass') continue;
-    const digest = createHash('sha256').update(JSON.stringify(record)).digest('hex');
+    const digest = sha256Hex(JSON.stringify(record));
     const ref = pathResolver.toRepoRelative(file);
     receipts.push({
       receipt_id: `${ref}:${digest}`,

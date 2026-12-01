@@ -1,6 +1,5 @@
 /** Durable transcript schema and request admission snapshots. No dispatch, results or status projection. */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { physicalScopedPath } from '../storage/physical-namespace.js';
 import {
@@ -39,6 +38,7 @@ import {
   ConversationStoreError,
 } from './front-desk-conversation-history.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Server-owned authorization projection. No client identity/session can select a transcript. */
 export type FrontDeskConversationViewer = SurfaceViewerScope & {
@@ -133,26 +133,24 @@ export function conversationRef(viewer: FrontDeskConversationViewer) {
   }
   const scope = frontDeskConversationScope(viewer);
   const human = canonicalHumanOwner(viewer);
-  const key = createHash('sha256')
-    .update(
-      JSON.stringify({
-        ...(human
-          ? { human }
-          : {
-              principal: viewer.principalId,
-              member: viewer.memberId ?? null,
-              source: viewer.source,
-            }),
-        role: viewer.role,
-        tenants: canonicalScope(viewer.tenantSlugs),
-        organizations: canonicalScope(viewer.organizationIds),
-        projects: canonicalScope(viewer.projectIds),
-        ...(viewer.workspaceOperationId ? { operation: viewer.workspaceOperationId } : {}),
-        tiers: canonicalScope(viewer.tierAccess),
-        scope,
-      })
-    )
-    .digest('hex');
+  const key = sha256Hex(
+    JSON.stringify({
+      ...(human
+        ? { human }
+        : {
+            principal: viewer.principalId,
+            member: viewer.memberId ?? null,
+            source: viewer.source,
+          }),
+      role: viewer.role,
+      tenants: canonicalScope(viewer.tenantSlugs),
+      organizations: canonicalScope(viewer.organizationIds),
+      projects: canonicalScope(viewer.projectIds),
+      ...(viewer.workspaceOperationId ? { operation: viewer.workspaceOperationId } : {}),
+      tiers: canonicalScope(viewer.tierAccess),
+      scope,
+    })
+  );
   return {
     sessionId: `concierge-${key}`,
     key,
@@ -554,8 +552,7 @@ export function inspectFrontDeskPendingRequest(
             ? frontDeskArtifactRevisionCommand(binding.receipt_format)
             : mapping.exactCommand) ||
         task.updates.length !== 0 ||
-        (!binding.parent_request_id &&
-          createHash('sha256').update(task.requestText).digest('hex') !== binding.request_digest)
+        (!binding.parent_request_id && sha256Hex(task.requestText) !== binding.request_digest)
       )
         return blocked('request_changed');
       if (binding.parent_request_id) {

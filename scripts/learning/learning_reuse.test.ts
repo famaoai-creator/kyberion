@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 const calls = vi.hoisted(() => ({ read: vi.fn(), knowledge: vi.fn(), pipeline: vi.fn() }));
 vi.mock('@agent/core/secure-io', async (original) => ({
   ...(await original<typeof import('@agent/core/secure-io')>()),
@@ -11,6 +10,7 @@ vi.mock('@agent/core/knowledge/knowledge-verification', () => ({
 }));
 vi.mock('@agent/core/pipeline/pipeline-reuse', () => ({ inspectPipelineReuse: calls.pipeline }));
 import { runLearningReuse } from './learning_reuse.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -41,7 +41,7 @@ describe('learning reuse inspection facade', () => {
     await runLearningReuse(['--input', 'pipelines/example.json', '--json']);
     expect(calls.pipeline).toHaveBeenCalledWith({
       documentPath: 'pipelines/example.json',
-      sourceSha256: createHash('sha256').update(source).digest('hex'),
+      sourceSha256: sha256Hex(source),
       scope: { tier: 'public' },
     });
     expect(calls.knowledge).not.toHaveBeenCalled();

@@ -144,9 +144,9 @@ import {
   leasesPath,
   observabilityRoot,
   randomId,
-  readJsonl,
+  readWorkRows,
   runtimeRoot,
-  streamJsonl,
+  streamWorkRows,
   withCoordinationMutation,
   withCoordinationRoot,
   writeCoordinationState,
@@ -397,7 +397,7 @@ export function createWorkItemIfAbsent(
       if (!input.itemId?.trim())
         throw new WorkCoordinationError('validation_error', 'itemId is required');
       const candidate = buildWorkItemCreation(input);
-      const records = readJsonl<WorkItem>(itemsPath()).filter(
+      const records = readWorkRows<WorkItem>(itemsPath()).filter(
         (item) => item.item_id === input.itemId
       );
       if (records.length === 0) return createWorkItemInternal(input);
@@ -721,7 +721,7 @@ export function listCoordinationEvents(
 ): CoordinationEvent[] {
   // Streamed and filtered inline: only matching events are held in memory.
   const matches: CoordinationEvent[] = [];
-  for (const event of streamJsonl<CoordinationEvent>(eventsPath(), { tolerant: true })) {
+  for (const event of streamWorkRows<CoordinationEvent>(eventsPath(), { tolerant: true })) {
     if (filter.event_id && event.event_id !== filter.event_id) continue;
     if (filter.event_type && event.event_type !== filter.event_type) continue;
     if (filter.item_id && event.item_id !== filter.item_id) continue;

@@ -2,7 +2,6 @@ import { reconcileProjectWorkRoot } from '../project/project-work-root.js';
 import { acquireLock } from '../foundation/lock-utils.js';
 import * as io from '../secure-io.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeRmSync } from '../secure-io.js';
 import { writeTenantProfile, tenantProfilePath } from '../organization/tenant-registry.js';
@@ -26,6 +25,7 @@ import {
   type SurfaceManagementCommand,
 } from './surface-management-mutations.js';
 import { auditChain } from '../governance/audit-chain.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 vi.mock('../project/project-work-root.js', () => ({
   reconcileProjectWorkRoot: vi.fn(),
@@ -53,9 +53,7 @@ function rememberId(command: SurfaceManagementCommand): void {
   if (command.operation === 'project.create')
     projectIds.add(
       'PRJ-' +
-        createHash('sha256')
-          .update(JSON.stringify([auth.actorId, tenant, command.requestId]))
-          .digest('hex')
+        sha256Hex(JSON.stringify([auth.actorId, tenant, command.requestId]))
           .slice(0, 32)
           .toUpperCase()
     );
@@ -363,11 +361,17 @@ describe('bounded surface management service', () => {
   it('retries a pending WorkItem root without reapplying the committed Project', async () => {
     const org = await createOrg();
     const projection = vi.mocked(reconcileProjectWorkRoot);
-    projection.mockImplementationOnce(() => { throw new Error('Work store unavailable'); });
+    projection.mockImplementationOnce(() => {
+      throw new Error('Work store unavailable');
+    });
     const first = await createProject(org.organizationId);
     expect(first.workRootPending).toBe(true);
     const retry = await createProject(org.organizationId);
-    expect(retry).toMatchObject({ replayed: true, version: first.version, projectId: first.projectId });
+    expect(retry).toMatchObject({
+      replayed: true,
+      version: first.version,
+      projectId: first.projectId,
+    });
     expect(retry.workRootPending).toBeUndefined();
     expect(projection).toHaveBeenCalledTimes(2);
   });

@@ -11,11 +11,11 @@
  * namespace. Live cleaner tombs are never swept, even after a long suspension.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { createLogger } from '../logger.js';
 import { nowIso } from './time.js';
 import { pathResolver } from '../path-resolver.js';
 import { isVitestProcess } from './env.js';
+import { sha256Hex } from './hash.js';
 
 const logger = createLogger('lock-utils');
 
@@ -102,13 +102,13 @@ function lockPath(resourceId: string): string {
     filename = `%${filename.charCodeAt(0).toString(16).toUpperCase()}${filename.slice(1)}`;
   }
   if (filename.length + '.lock'.length > 255) {
-    filename = '@sha256-' + createHash('sha256').update(resourceId).digest('hex');
+    filename = '@sha256-' + sha256Hex(resourceId);
   }
   return path.join(LOCK_ROOT, `${filename}.lock`);
 }
 
 function hashedAuxiliaryStem(file: string, purpose: 'reclaim' | 'tomb'): string {
-  return `@${purpose}-` + createHash('sha256').update(path.basename(file)).digest('hex');
+  return `@${purpose}-` + sha256Hex(path.basename(file));
 }
 
 function cleanupGuardPath(file: string): string {

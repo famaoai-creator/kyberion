@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { createHash, randomUUID } from 'node:crypto';
-import { baseRoleEnvText } from '@agent/core/foundation';
+import { randomUUID } from 'node:crypto';
+import { baseRoleEnvText, copyTree } from '@agent/core/foundation';
+export { copyTree };
 import * as path from 'node:path';
 import { GENERATION_QUOTA_COUNTER_REPO_SUBPATH } from '@agent/core/generation-quota';
 import { isValidTenantSlug } from '@agent/core/foundation/scope';
@@ -8,7 +9,6 @@ import { withLockSync } from '@agent/core/foundation/lock-utils';
 import { resolveTenant } from '@agent/core/organization/tenant-registry';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
-  safeCopyFileSync,
   safeExecResult,
   safeExistsSync,
   safeMkdir,
@@ -82,6 +82,7 @@ import {
   type BackupScope,
   type RestoredBackupManifest,
 } from './lib/backup/backup-manifest.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export { parseRestoredBackupManifest, type BackupScope } from './lib/backup/backup-manifest.js';
 type BackupCommand = 'create' | 'restore' | 'list' | 'prune' | 'drill';
@@ -612,16 +613,6 @@ function buildCleanCheckout(target: string): void {
 }
 
 /** Recursive copy of regular files and directories (symlinks are skipped). */
-export function copyTree(source: string, target: string): void {
-  safeMkdir(target, { recursive: true });
-  for (const entry of safeReaddir(source)) {
-    const from = path.join(source, entry);
-    const to = path.join(target, entry);
-    const stat = safeLstat(from);
-    if (stat.isDirectory()) copyTree(from, to);
-    else if (stat.isFile()) safeCopyFileSync(from, to);
-  }
-}
 
 function missionGitExcludes(repos: MissionGitRepo[]): string[] {
   return repos.flatMap((repo) => ['--exclude', `${repo.repoRelativePath}/.git`]);
@@ -1390,7 +1381,7 @@ export function runRestoreDrill(options: BackupCliOptions): {
       path.join(scratchRoot, `backup-restore-drill-${stamp()}-${randomUUID().slice(0, 8)}`)
   );
   assertDrillTargetConfined(target, scratchRoot, Boolean(options.force));
-  const key = createHash('sha256').update(safeRealpath(target)).digest('hex');
+  const key = sha256Hex(safeRealpath(target));
   return withLockSync(
     `backup-restore-drill-${key}`,
     () => runRestoreDrillAtTarget(options, archive, target, scratchRoot),

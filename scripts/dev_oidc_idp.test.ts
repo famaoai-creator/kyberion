@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sha256Base64Url } from '@agent/core/foundation/hash';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   completeOidcLogin,
@@ -86,7 +87,7 @@ describe('dev OIDC IdP', () => {
       client_id: 'kyberion-dev',
       redirect_uri: 'http://localhost:3050/auth/callback',
       response_type: 'code',
-      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge: sha256Base64Url(verifier),
       code_challenge_method: 'S256',
     });
     const approve = await fetch(`${idp.issuer}/authorize`, {

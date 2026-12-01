@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readTextFile } from '@agent/core/foundation';
@@ -22,6 +21,7 @@ import {
   resolvePromotionInputPath,
 } from './pipeline_promote.js';
 import { assertPromotionSourceScope } from '../lib/promotion/promotion-scope.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Tenants named vitestledger* resolve to a knowledge root inside a tmp
 // fixture, so tenant promotions (pipeline + README + asset ledger) stay hermetic.
@@ -227,7 +227,7 @@ describe('pipeline promotion resource boundaries', () => {
         {
           pipeline_id: 'ledger-flow',
           input_path: absolute,
-          pipeline_sha256: createHash('sha256').update(readTextFile(absolute)).digest('hex'),
+          pipeline_sha256: sha256Hex(readTextFile(absolute)),
           trace_id: 'ledger-trace',
           step_ids: ['log'],
         },
@@ -293,7 +293,7 @@ describe('pipeline promotion resource boundaries', () => {
           asset_id: assetId,
           source_system: 'adf',
           source_id: sourcePath,
-          content_sha256: createHash('sha256').update(written).digest('hex'),
+          content_sha256: sha256Hex(written),
           ingested_by: 'vitest-promoter',
           visible_to: [tenant],
           transform_chain: ['pipeline_promote'],

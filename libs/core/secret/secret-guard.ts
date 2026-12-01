@@ -17,7 +17,7 @@ import { ledger } from '../governance/ledger.js';
 import * as pathResolver from '../path-resolver.js';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { resolveSecretSync } from './secret-resolver.js';
 import {
   resolveTaskCredential,
@@ -44,6 +44,7 @@ import {
   PluginGrantDeniedError,
 } from '../shell/sandbox-policy.js';
 import { withStoreGrant } from '../authority.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Sovereign Secret Guard v1.5 [AUTHORITY ENABLED]
@@ -576,7 +577,7 @@ function localAccountMaterialIdentity(identity: LocalAccountMaterialIdentity): s
 
 /** Non-secret exact address; shared by operator storage and the admitted allocation reader. */
 export function localAccountMaterialAccountId(identity: LocalAccountMaterialIdentity): string {
-  return createHash('sha256').update(localAccountMaterialIdentity(identity)).digest('hex');
+  return sha256Hex(localAccountMaterialIdentity(identity));
 }
 
 function assertLocalAccountMaterialAccess(): void {

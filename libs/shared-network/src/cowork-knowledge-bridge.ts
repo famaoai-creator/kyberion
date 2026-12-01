@@ -21,7 +21,7 @@
  *   - Hash-diff prevents re-promotion of already-queued content
  */
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import * as nodePath from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import { defineCatalog } from '@agent/core/foundation/governed-catalog';
@@ -147,10 +147,6 @@ function saveSyncState(state: SyncState, scope?: ScopeContext): void {
     resolved
   );
   safeWriteFile(resolved, JSON.stringify(validated, null, 2));
-}
-
-function sha256(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
 }
 
 // ─── Policy helpers ───────────────────────────────────────────────────────────
@@ -283,7 +279,7 @@ export function ingestCoworkArtifacts(
       continue;
     }
 
-    const contentHash = sha256(content);
+    const contentHash = sha256Hex(content);
     const prevHash = state.ingested[sourceRef];
 
     // Classify before checking the candidate lane: one Cowork source can be
@@ -414,7 +410,7 @@ export function supplyKnowledgeToCowork(
 
     // Update state for delivered hints
     for (const h of hintsToDeliver) {
-      state.supplied[h.path] = sha256(h.content);
+      state.supplied[h.path] = sha256Hex(h.content);
     }
     saveSyncState(state, options.scope);
 
@@ -455,7 +451,7 @@ function collectMarkdownFiles(
     if (entry.endsWith('.md') || entry.endsWith('.txt')) {
       try {
         const content = readTextFile(fullPath);
-        const hash = sha256(content);
+        const hash = sha256Hex(content);
         if (state.supplied[fullPath] === hash) {
           result.skipped_unchanged++;
           continue;

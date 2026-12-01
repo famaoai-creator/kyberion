@@ -15,7 +15,7 @@
  */
 
 import { Buffer } from 'node:buffer';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { defineScript, isDirectScript, setProcessExitCode } from '../lib/harness.js';
 import {
@@ -102,6 +102,7 @@ import {
   InspectionHandoffError,
   submitInspectionToWaitingTicket,
 } from '../lib/browser-inspection-handoff.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** Load + allowlist-guard + validate a browser procedure's backing recording. */
 function loadBrowserProcedure(procedureId: string): {
@@ -1440,10 +1441,7 @@ function parseSendPage(message: any): SendPageInput | { error: string } {
 }
 
 function pageFileStem(input: SendPageInput): string {
-  const digest = createHash('sha256')
-    .update(`${input.urlOrigin}\n${input.title}`)
-    .digest('hex')
-    .slice(0, 12);
+  const digest = sha256Hex(`${input.urlOrigin}\n${input.title}`).slice(0, 12);
   return `${new URL(input.urlOrigin).hostname.replace(/[^A-Za-z0-9.-]/g, '_')}-${digest}`;
 }
 

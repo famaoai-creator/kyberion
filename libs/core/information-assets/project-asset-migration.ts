@@ -1,15 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
-import { createHash } from 'node:crypto';
 import type { ProjectRecord } from '../project/project-registry.js';
 import type { ManagedInformationAsset } from './types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function assetForRef(
   kind: ManagedInformationAsset['kind'],
   resource: ManagedInformationAsset['resource_refs'][number]
 ): ManagedInformationAsset {
-  const id = createHash('sha256')
-    .update(JSON.stringify([resource.kind, resource.ref]))
-    .digest('hex');
+  const id = sha256Hex(JSON.stringify([resource.kind, resource.ref]));
   return { asset_id: `ASSET-${id}`, kind, name: resource.ref, resource_refs: [resource] };
 }
 

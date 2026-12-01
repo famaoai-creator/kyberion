@@ -1,6 +1,5 @@
 /** A task's model-visible tools, independent of CLI/API transport. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   normalizeEventScope,
   type EventScope,
@@ -45,6 +44,7 @@ import {
   validateTaskPipelineRefs,
   type TaskPipelineExecutor,
 } from './task-pipeline-tool.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface TaskToolBinding {
   scope: EventScope;
@@ -63,7 +63,11 @@ export interface TaskToolHandler {
   definition: ToolDefinition;
   /** Canonical capability op, not a model-selected permission. */
   op: string;
-  execute(input: Record<string, unknown>, binding: TaskToolBinding, signal?: AbortSignal): Promise<unknown> | unknown;
+  execute(
+    input: Record<string, unknown>,
+    binding: TaskToolBinding,
+    signal?: AbortSignal
+  ): Promise<unknown> | unknown;
 }
 export interface TaskToolRuntime {
   readonly binding: TaskToolBinding;
@@ -71,7 +75,10 @@ export interface TaskToolRuntime {
   assertCurrent(): void;
   monitorDependencyValidity?: boolean;
   assertComplete?(): void;
-  execute(call: { name: string; arguments: Record<string, unknown> }, signal?: AbortSignal): Promise<unknown>;
+  execute(
+    call: { name: string; arguments: Record<string, unknown> },
+    signal?: AbortSignal
+  ): Promise<unknown>;
 }
 export interface TaskToolRuntimeOptions {
   actorId?: string;
@@ -80,7 +87,11 @@ export interface TaskToolRuntimeOptions {
   writeRoots?: string[];
   tools?: readonly TaskToolHandler[];
   assertCurrent?: () => void;
-  projectDeliveryCurrent?: (state: MissionState, taskId: string, sourcePaths: readonly string[]) => void;
+  projectDeliveryCurrent?: (
+    state: MissionState,
+    taskId: string,
+    sourcePaths: readonly string[]
+  ) => void;
   getItem?: (id: string) => WorkItem | null;
   leases?: () => WorkLease[];
   mission?: (missionId: string) => MissionState | null;
@@ -354,7 +365,9 @@ export function createRuntimeForTask(
       throw new Error('[TASK_TOOL_SCOPE_DENIED] Task output contract changed; rebind the runtime');
     if (options.projectDeliveryCurrent) options.projectDeliveryCurrent(state, taskId, sourcePaths);
     else if (state.requires_factory_project_delivery)
-      throw new Error('[TASK_TOOL_BINDING] Factory Project delivery requires its authority verifier.');
+      throw new Error(
+        '[TASK_TOOL_BINDING] Factory Project delivery requires its authority verifier.'
+      );
     assertVerifiedWorkDependenciesReady(item, getItem);
     assertProjectWorkCapacity(item, listWorkItems, () => activeLeases);
   };
@@ -388,7 +401,7 @@ export function createRuntimeForTask(
         ? safeReadFileSnapshot(file, 1_048_576).toString('utf8')
         : undefined;
     });
-  const digest = (content: string) => createHash('sha256').update(content).digest('hex');
+  const digest = (content: string) => sha256Hex(content);
   let outputDigest: string | undefined;
   let evidenceRecorded = false;
   const sourceProofs = new Map<string, string>();

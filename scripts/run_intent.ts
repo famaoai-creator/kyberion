@@ -8,12 +8,14 @@ import {
   getTaskIntentBuilder,
   saveTaskSession,
   validateTaskSession,
+  type TaskSession,
 } from '@agent/core/task/task-session';
+import { requireTaskSessionWorkItem } from '@agent/core/task/task-session-tracking';
 import { executeApprovedClaudeTaskSession } from '@agent/core/provider/claude-task-session-executor';
 import { formatClarificationPacket } from '@agent/core/intent/intent-clarification-format';
 import { installReasoningBackends } from '@agent/core/reasoning/reasoning-bootstrap';
 import { buildOrganizationWorkLoopSummary } from '@agent/core/workforce/work-design';
-import { resolveScopeContext } from '@agent/core/scope-context';
+import { currentScope, resolveScopeContext } from '@agent/core/scope-context';
 import { safeExistsSync } from '@agent/core/secure-io';
 import {
   chooseExecutionIntent,
@@ -23,7 +25,8 @@ import {
 import { resolveRoutingDecision } from '@agent/core/intent';
 import { issueMissionFromProposal } from '@agent/core/surface/surface-mission-proposals';
 import { createStandardYargs } from '@agent/core/cli-utils';
-import { resolveAndExecuteIntent } from '../libs/actuators/orchestrator-actuator/src/super-nerve/resolver.js';
+import { resolveIntentToSteps } from '../libs/actuators/orchestrator-actuator/src/super-nerve/resolver.js';
+import { executeRegisteredSuperPipeline } from '@agent/core/super-nerve-execution-port';
 import { readJsonInput, resolveAdfInputPath } from './refactor/adf-input.js';
 import { defineScript, isDirectScript, ScriptExitError } from './lib/harness.js';
 import { executePipelineFile } from './run_pipeline.js';
@@ -31,7 +34,7 @@ import { PipelineSuspendedError } from './pipeline/pipeline-execution-part-boots
 const CLAUDE_TASK_SESSION_TYPES = new Set(['browser', 'report_document', 'document_generation']);
 
 export const RUN_INTENT_USAGE =
-  'Usage: pnpm intent:run -- <intent_id> [--input <context.json>] [--scenario-only]';
+  'Usage: pnpm intent:run -- <intent_id> [--input <context.json>] [--scenario-only] [--work-item-id <id>]';
 
 type IntentGatewayResult = Record<string, unknown>;
 
@@ -80,7 +83,9 @@ export async function executeAcceptedPipelineRoute(input: {
  */
 async function tryTaskSessionDispatch(
   packet: IntentResolutionPacket,
-  utterance: string
+  utterance: string,
+  scope: TaskSession['project_context'],
+  itemId?: string
 ): Promise<IntentGatewayResult | false> {
   if (packet.selected_resolution?.shape !== 'task_session' || !packet.selected_intent_id) {
     return false;
@@ -96,10 +101,20 @@ async function tryTaskSessionDispatch(
     status: missing.length ? 'collecting_requirements' : 'planning',
     intentId: sessionIntent.intentId || packet.selected_intent_id,
     goal: sessionIntent.goal,
-    projectContext: sessionIntent.projectContext,
+    projectContext: {
+      ...sessionIntent.projectContext,
+      ...(scope?.project_id ? { project_id: scope.project_id } : {}),
+      ...(scope?.organization_id ? { organization_id: scope.organization_id } : {}),
+      ...(scope?.tenant_slug ? { tenant_slug: scope.tenant_slug } : {}),
+      ...(scope?.tier ? { tier: scope.tier } : {}),
+      scope_verified: true,
+    },
     requirements: sessionIntent.requirements,
     payload: sessionIntent.payload,
   });
+  if (itemId) {
+    session.work_item_id = requireTaskSessionWorkItem(itemId, session.project_context).item_id;
+  }
   const validation = validateTaskSession(session);
   if (!validation.valid) {
     throw new Error(`generated task session is invalid: ${validation.errors.join('; ')}`);
@@ -111,6 +126,7 @@ async function tryTaskSessionDispatch(
       status: missing.length ? 'collecting_requirements' : 'task_session_created',
       session_id: session.session_id,
       session_path: sessionPath,
+      ...(session.work_item_id ? { work_item_id: session.work_item_id } : {}),
       intent_id: packet.selected_intent_id,
       task_type: session.task_type,
       missing_inputs: missing,
@@ -126,6 +142,7 @@ async function tryTaskSessionDispatch(
   return {
     status: 'completed',
     session_id: result.session.session_id,
+    ...(session.work_item_id ? { work_item_id: session.work_item_id } : {}),
     kind: result.kind,
     output_path: result.outputPath,
     output_preview: result.output.slice(0, 500),
@@ -139,6 +156,10 @@ export async function main(args: string[] = []): Promise<IntentGatewayResult> {
 
   const argv = await createStandardYargs(['node', 'run_intent', ...args])
     .option('intent', { alias: 'n', type: 'string', description: 'Semantic intent ID or keyword' })
+    .option('work-item-id', {
+      type: 'string',
+      description: 'Track a Task Session under an existing Issue',
+    })
     .option('input', { alias: 'i', type: 'string', description: 'Context ADF path' })
     .option('compiler-provider', {
       type: 'string',
@@ -242,14 +263,15 @@ export async function main(args: string[] = []): Promise<IntentGatewayResult> {
     projectId: contextText('project_id'),
   });
 
+  const scope = resolveScopeContext({
+    tier: tier || 'public',
+    tenant_slug: typeof tenantId === 'string' ? tenantId : undefined,
+    organization_id: contextText('organization_id'),
+    project_id: contextText('project_id'),
+  });
   const acceptedBinding = resolveAcceptedPipelineBinding({
     packet,
-    scope: resolveScopeContext({
-      tier: tier || 'public',
-      tenant_slug: typeof tenantId === 'string' ? tenantId : undefined,
-      organization_id: contextText('organization_id'),
-      project_id: contextText('project_id'),
-    }),
+    scope,
     governance: {
       execution_shape: fastPathWorkScope.work_scope_decision?.execution_shape,
       requires_approval: fastPathWorkScope.authority.requires_approval,
@@ -257,6 +279,20 @@ export async function main(args: string[] = []): Promise<IntentGatewayResult> {
       viewer_scope_authorized: true,
     },
   });
+
+  if (argv.workItemId !== undefined) {
+    if (
+      !argv.workItemId.trim() ||
+      argv.scenarioOnly ||
+      argv.compileViaAssistant ||
+      argv.delegateViaAssistant ||
+      acceptedBinding ||
+      routingDecision.promotion.execution_shape !== 'task_session' ||
+      fastPathWorkScope.work_scope_decision?.execution_shape !== 'task_session'
+    ) {
+      throw new ScriptExitError(1, '--work-item-id requires an executable Task Session route');
+    }
+  }
 
   const compilerOptions = {
     provider: argv.compilerProvider as 'codex' | 'gemini' | 'claude' | undefined,
@@ -391,19 +427,41 @@ export async function main(args: string[] = []): Promise<IntentGatewayResult> {
     const executionContext = improvementHints.length
       ? { ...runtimeContext, knowledge_hints: improvementHints }
       : runtimeContext;
-    const result = await resolveAndExecuteIntent(executionIntent, executionContext);
+    const steps = await resolveIntentToSteps(executionIntent, executionContext);
+    if (argv.workItemId !== undefined) {
+      throw new ScriptExitError(
+        1,
+        'This intent uses a deterministic route. Run it without --work-item-id.'
+      );
+    }
+    const result = await executeRegisteredSuperPipeline(steps, executionContext, {});
     return result as IntentGatewayResult;
   } catch (err: any) {
+    if (argv.workItemId !== undefined && err instanceof ScriptExitError) throw err;
     const deterministicExecutionError = err instanceof Error ? err.message : String(err);
     // Catalog intents shaped `task_session` (e.g. generate-report) have no
     // pipeline steps by design — run them through the governed task-session
     // route instead of degrading to a compile-only contract.
-    const taskSessionResult = await tryTaskSessionDispatch(packet, intent);
+    const activeScope = currentScope();
+    const taskSessionResult = await tryTaskSessionDispatch(
+      packet,
+      intent,
+      {
+        tier: activeScope.tier,
+        tenant_slug: activeScope.tenant_slug,
+        organization_id: activeScope.organization_id,
+        project_id: activeScope.project_id,
+      },
+      argv.workItemId?.trim()
+    );
     if (taskSessionResult) {
       return {
         ...taskSessionResult,
         deterministic_execution_error: deterministicExecutionError,
       };
+    }
+    if (argv.workItemId !== undefined) {
+      throw new ScriptExitError(1, 'This intent has no Task Session handler');
     }
     const compiled = await compileFlow();
     // SN-01: mission-shaped requests from the CLI ride the same orchestration

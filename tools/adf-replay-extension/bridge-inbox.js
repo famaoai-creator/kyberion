@@ -19,7 +19,9 @@
   const SEND_MAX_TEXT = 30_000;
   const SEND_MAX_TITLE = 300;
   const SEND_MAX_NOTE = 1_000;
-  const TENANT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  // Mirrors TENANT_SLUG_PATTERN in libs/core/foundation/scope.ts (classic
+  // script — cannot import; keep the grammar identical to the canonical one).
+  const TENANT_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
   const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const PAIRING_CODE_LENGTH = 6;
   // Mirrors INSPECTION_LIMITS in scripts/lib/browser-inspection-handoff.ts.

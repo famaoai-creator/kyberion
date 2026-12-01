@@ -16,7 +16,16 @@
           "runtime_path_literal_budget": { "$ref": "#/definitions/count" },
           "rate_limiter_impl_budget": { "$ref": "#/definitions/count" },
           "exported_type_name_duplication_budget": { "$ref": "#/definitions/count" },
-          "bespoke_cli_parser_budget": { "$ref": "#/definitions/count" }
+          "bespoke_cli_parser_budget": { "$ref": "#/definitions/count" },
+          "jsonl_helper_budget": { "$ref": "#/definitions/count" },
+          "sha256_digest_budget": { "$ref": "#/definitions/count" },
+          "slug_pattern_literal_budget": { "$ref": "#/definitions/count" },
+          "canonical_json_impl_budget": { "$ref": "#/definitions/count" },
+          "copy_tree_impl_budget": { "$ref": "#/definitions/count" },
+          "is_pid_alive_impl_budget": { "$ref": "#/definitions/count" },
+          "text_truncation_impl_budget": { "$ref": "#/definitions/count" },
+          "sleep_sync_impl_budget": { "$ref": "#/definitions/count" },
+          "random_id_impl_budget": { "$ref": "#/definitions/count" }
         },
         "additionalProperties": false
       }

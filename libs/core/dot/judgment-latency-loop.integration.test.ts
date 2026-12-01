@@ -1,12 +1,13 @@
 /** Actual admission/claims/executor with a synthetic file port, never a production ADF adapter. */
 import * as path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { DotCharter } from './dot-charter.js';
 import type { DotJudgmentPreEffectDeps } from './dot-judgment-pre-effect.js';
 import type { SyntheticLatencyExecutionProof } from '../organization/judgment-latency-verification.js';
 import type { WorkItem } from '../workforce/work-coordination-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 const notifications = vi.hoisted(() => ({ notify: vi.fn(() => true) }));
 vi.mock('../surface/operator-notifications.js', async (original) => ({
   ...(await original<typeof import('../surface/operator-notifications.js')>()),
@@ -40,7 +41,7 @@ let workItemInput: typeof import('./dot-work-item.js');
 let json: typeof import('../foundation/json.js');
 let resultFile: string;
 let serial = 0;
-const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const sha = (value: string) => sha256Hex(value);
 
 beforeAll(async () => {
   bootstrap = await import('../secure-io.js');

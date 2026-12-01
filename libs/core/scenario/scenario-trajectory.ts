@@ -9,7 +9,7 @@
  * written into a trajectory record.
  */
 
-import * as crypto from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { redactSensitiveObject } from '../network.js';
 import type { ScenarioApprovalDecision } from './scenario-definition.js';
 import type { ScenarioEvidenceClass } from './scenario-evidence-class.js';
@@ -72,7 +72,7 @@ export interface TrajectoryMeta {
 }
 
 function sha256(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex');
+  return sha256Hex(text);
 }
 
 function flattenSpans(span: TraceSpan, out: TraceSpan[] = []): TraceSpan[] {

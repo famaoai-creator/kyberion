@@ -51,7 +51,7 @@ const SKIPPED_SEGMENTS = new Set([
   'node_modules',
   'test-results',
 ]);
-const WHOLE_FILE_JSONL_READERS = new Set(['readJsonLines', 'readJsonLinesCached']);
+const WHOLE_FILE_JSONL_READERS = new Set(['readJsonLines', 'readJsonLinesCached', 'readJsonlFile']);
 const WHOLE_FILE_TEXT_READERS = new Set([
   'safeReadFile',
   'safeReadFileSync',
@@ -135,7 +135,7 @@ function containsWholeTextRead(node: ts.Node, aliases: ImportAliases): boolean {
   return ts.forEachChild(node, (child) => containsWholeTextRead(child, aliases)) === true;
 }
 
-function mentionsJsonlPath(source: ts.SourceFile): boolean {
+function mentionsLedgerPath(source: ts.SourceFile): boolean {
   let found = false;
   const visit = (node: ts.Node): void => {
     if (found) return;
@@ -164,7 +164,7 @@ export function findWholeStoreReads(repoRelativePath: string, text: string): Who
     true,
     repoRelativePath.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
-  const jsonlFile = mentionsJsonlPath(source);
+  const jsonlFile = mentionsLedgerPath(source);
   const aliases = collectImportAliases(source);
   const sites: WholeReadSite[] = [];
   const record = (node: ts.Node): void => {

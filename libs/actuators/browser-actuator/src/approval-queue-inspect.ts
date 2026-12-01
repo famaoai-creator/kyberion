@@ -5,7 +5,6 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { runExternalOperation } from '@agent/core/governance/external-operation';
 import { isDelegableExternalOperation } from '@agent/core/governance/external-operation-target';
@@ -24,6 +23,7 @@ import {
   isConfinedOriginUrl,
   normalizeConfinedOrigin,
 } from './browser-navigation-confinement.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const OPERATION_ID = 'browser:approval_queue_inspect';
 const INPUT_KEYS = new Set([
@@ -337,7 +337,7 @@ export function approvalQueueSecretName(service: string, key: string): string {
 
 /** SHA-256 of the profile file bytes; equal to `shasum -a 256 <file>`. */
 export function approvalQueueProfileHash(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
+  return sha256Hex(content);
 }
 
 export function isDecisiveLabel(label: string): boolean {

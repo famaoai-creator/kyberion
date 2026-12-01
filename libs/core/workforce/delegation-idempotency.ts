@@ -20,11 +20,12 @@
  * for tenant scopes, `system/` otherwise), written through secure-io.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import { currentResourceAccessScope } from '../foundation/resource-access-scope.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { nowIso } from '../foundation/time.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
@@ -44,6 +45,7 @@ import {
   runWithDelegationExecutionTracker,
   type DelegationResult,
 } from './delegation-result.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Reservation store root (repo-relative): a registered tier/tenant-partitioned
@@ -110,19 +112,6 @@ const NON_PAYLOAD_OPTION_KEYS: ReadonlySet<string> = new Set([
   'prompt_visibility',
 ]);
 
-function canonicalize(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return typeof value === 'function' || typeof value === 'symbol' ? undefined : value;
-  }
-  if (Array.isArray(value)) return value.map((entry) => canonicalize(entry) ?? null);
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-    const entry = canonicalize((value as Record<string, unknown>)[key]);
-    if (entry !== undefined) output[key] = entry;
-  }
-  return output;
-}
-
 /** sha256 of the normalized instruction, context and execution-relevant options. */
 export function computeDelegationPayloadHash(input: {
   instruction: string;
@@ -133,12 +122,13 @@ export function computeDelegationPayloadHash(input: {
   for (const [key, value] of Object.entries(input.options ?? {})) {
     if (!NON_PAYLOAD_OPTION_KEYS.has(key)) options[key] = value;
   }
-  const normalized = canonicalize({
-    instruction: String(input.instruction ?? ''),
-    context: input.context ? String(input.context) : '',
-    options,
-  });
-  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+  return sha256Hex(
+    canonicalJson({
+      instruction: String(input.instruction ?? ''),
+      context: input.context ? String(input.context) : '',
+      options,
+    })
+  );
 }
 
 /**
@@ -215,7 +205,7 @@ function scopePrincipal(): string | undefined {
 }
 
 function keyDigest(value: string): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, 40);
+  return sha256Hex(value).slice(0, 40);
 }
 
 function reservationPath(

@@ -22,3 +22,13 @@ export function normalizeIso(value: string | Date | undefined, fallback = nowIso
     ? fallback
     : nowIso(typeof value === 'string' ? parseIso(value) : value);
 }
+
+/**
+ * Synchronous sleep via Atomics.wait — blocks the thread. Only for code
+ * paths that genuinely cannot be async (lock-retry loops in sync facades).
+ * Previously duplicated verbatim in session-git-index and
+ * tenant-rate-limiter.
+ */
+export function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}

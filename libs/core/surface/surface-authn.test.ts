@@ -1,5 +1,4 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
 import {
@@ -7,9 +6,10 @@ import {
   principalFromSurfaceAuthorizationContext,
   resolveAuthnSurfaceViewerScope,
 } from './surface-authn.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function tokenHash(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+  return sha256Hex(token);
 }
 
 const TMP_DIR = `active/shared/tmp/surface-authn-tests-${process.pid}`;

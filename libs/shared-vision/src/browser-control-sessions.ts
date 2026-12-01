@@ -13,7 +13,7 @@
  * plus `<session_id>.journal.jsonl` — flat, operator-local runtime state
  * (single-operator channel, same trust model as the bridge mailbox poll).
  */
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { appendJsonLine, readJsonIfPresent, writeJson } from '@agent/core/foundation/json';
 import { withLockSync } from '@agent/core/foundation/lock-utils';
@@ -27,6 +27,7 @@ import {
   safeUnlink,
 } from '@agent/core/secure-io';
 import { HIGH_RISK_OPERATIONS } from '@agent/core/browser/browser-extension-bridge';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const BROWSER_CONTROL_SESSION_ROOT = `${BROWSER_CONTROL_ROOT_PATH}/sessions`;
 export const BROWSER_CONTROL_SESSION_TTL_MS = 30 * 60_000;
@@ -148,9 +149,7 @@ export function revokeBrowserControlSession(sessionId: string): BrowserControlSe
 
 /** Hash a step payload the same way the lease-side approval records it. */
 export function hashControlStep(step: unknown): string {
-  return createHash('sha256')
-    .update(JSON.stringify(step ?? null))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(step ?? null));
 }
 
 export type SessionAdmission =

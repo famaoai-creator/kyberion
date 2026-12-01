@@ -3,7 +3,6 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -136,11 +135,12 @@ import {
   supplyKnowledgeToCowork,
   runCoworkKnowledgeSync,
 } from './cowork-knowledge-bridge.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function sha256(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
+  return sha256Hex(content);
 }
 
 const FAKE_POLICY = JSON.stringify({

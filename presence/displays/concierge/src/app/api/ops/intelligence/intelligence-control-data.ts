@@ -2,6 +2,7 @@ import { scopedLearningApprovalVisibleToViewer } from '../../../../lib/ops/scope
 import type { ViewerContext } from '../../../../lib/ops/ops-viewer';
 import { resolveApprovalTenant } from '../../../../lib/ops/su-surface-data';
 import { buildCompanyVisionRef, type CompanyAggregate } from '@agent/core/company';
+import { isPidAlive } from '@agent/core/workforce/workspace-process-identity';
 import {
   summarizeApprovalAuditDrilldown,
   summarizeApprovalAuditTrail,
@@ -1071,16 +1072,6 @@ export function collectPendingApprovals(
     }))
     .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
     .slice(0, 24);
-}
-
-export function isPidAlive(pid: number | undefined): boolean {
-  if (!pid || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export async function collectSurfaceSummaries(): Promise<intelligenceData.SurfaceSummary[]> {
