@@ -35,6 +35,7 @@ import {
 import { ensureDefaultOpPreflight } from '@agent/core/pipeline/op-preflight-defaults';
 import { defineActuatorPipelineBase } from '@agent/core/actuator/actuator-sdk';
 import * as path from 'node:path';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 const IOS_MANIFEST_PATH = pathResolver.rootResolve('libs/actuators/ios-actuator/manifest.json');
 export const DEFAULT_IOS_RETRY = getRetryDefaults('ios-actuator:defaults');
@@ -51,11 +52,7 @@ function resolveIosRepositoryPath(rootDir: string, value: unknown): string {
   });
 }
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export interface IOSAction {
   action: 'pipeline';

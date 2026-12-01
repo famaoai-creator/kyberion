@@ -3,12 +3,9 @@ import {
   stampOutcome,
   type ComputerInteractionOutcome,
 } from '@agent/core/contracts/computer-interaction-outcome';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: any;
-}
+export type { PipelineStep };
 
 const MUTATING_INTERACTION_TYPES = new Set([
   'left_click',

@@ -17,8 +17,9 @@ import type { EventScope } from '@agent/core/event-scope';
 import type { PadId } from './registry.js';
 import { toLegacyHandoffProjection } from './legacy.js';
 import { sha256Hex } from '@agent/core/foundation/hash';
+import type { PadTier } from '../lib/local-artifact-pad.js';
 
-export type PadTier = 'public' | 'confidential' | 'personal';
+export type { PadTier };
 
 export interface PadStoragePolicy {
   id: string;

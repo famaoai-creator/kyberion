@@ -105,6 +105,7 @@ import {
 import * as visionJudge from '@agent/shared-vision';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 function resolveSystemPath(ref: string, allowMissingLeaf = true, allowSymlinkLeaf = false): string {
   return assertSafeRepositoryPath(pathResolver.rootResolve(ref), {
@@ -1349,11 +1350,7 @@ export async function opProcedure(
 
 export const warnedSystemOpAliases = new Set<string>();
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export const {
   buildRetryOptions,

@@ -1,4 +1,5 @@
 import { logger } from '../core.js';
+import { parseLastJsonLineFromText } from '../foundation/json.js';
 import { safeExecResultAsync } from '../secure-io.js';
 import { safeMarkLabel, type SomBox, type SomCandidate } from './set-of-marks.js';
 import type {
@@ -672,19 +673,6 @@ const defaultRunner: AccessibilityCommandRunner = (command, args, options) =>
   safeExecResultAsync(command, args, options);
 
 /** Last JSON line of stdout (macOS frameworks may print loader noise first). */
-function parseLastJsonLine(stdout: string): unknown {
-  const lines = stdout.split('\n').map((line) => line.trim());
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (!lines[i].startsWith('{')) continue;
-    try {
-      return JSON.parse(lines[i]);
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
@@ -694,7 +682,7 @@ function text(value: unknown): string | null {
 }
 
 export function parseAccessibilitySnapshot(stdout: string): AccessibilitySnapshot | undefined {
-  const raw = parseLastJsonLine(stdout) as Record<string, unknown> | undefined;
+  const raw = parseLastJsonLineFromText(stdout) as Record<string, unknown> | undefined;
   if (!raw || !Array.isArray(raw.elements)) return undefined;
   const screen = raw.screen as { width?: unknown; height?: unknown } | undefined;
   const windowRect = raw.window as Record<'x' | 'y' | 'width' | 'height', unknown> | undefined;
@@ -921,8 +909,9 @@ export class OsAccessibilityDetector implements UiElementDetector {
             timeoutMs: OS_ACCESSIBILITY_PROBE_TIMEOUT_MS,
             maxOutputMB: 1,
           });
-      const parsed = (result.status === 0 ? parseLastJsonLine(result.stdout) : undefined) as
-        { trusted?: unknown; available?: unknown } | undefined;
+      const parsed = (
+        result.status === 0 ? parseLastJsonLineFromText(result.stdout) : undefined
+      ) as { trusted?: unknown; available?: unknown } | undefined;
       trusted = windows ? parsed?.available === true : parsed?.trusted === true;
     } catch {
       trusted = false;

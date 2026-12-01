@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import { missionEvidenceDir, pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { nowIso } from '../foundation/time.js';
+import type { GateResult } from './mission-types.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeWriteFile } from '../secure-io.js';
 import type {
   ExtractedRequirements,
@@ -182,10 +183,7 @@ export function recordCustomerSignoff(params: RecordSignoffParams): Requirements
 
 // ----- Gate evaluators --------------------------------------------------
 
-export interface GateResult {
-  passed: boolean;
-  reasons: string[];
-}
+export type { GateResult };
 
 /**
  * REQUIREMENTS_COMPLETENESS — the draft must:

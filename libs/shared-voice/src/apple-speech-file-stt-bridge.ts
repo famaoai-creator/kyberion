@@ -18,7 +18,7 @@ import { logger } from '@agent/core/core';
 import { resolveLocale } from '@agent/core/locale';
 import { localeToBcp47 } from '@agent/core/foundation/locale-normalize';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
-import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
+import { parseLastJsonLineFromText } from '@agent/core/foundation/json';
 import { isRecord } from '@agent/core/foundation/text';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -73,23 +73,6 @@ export function resolveAppleSpeechFileLocale(language?: string): string {
 }
 
 /** macOS frameworks print loader noise to stdout; take the last JSON line. */
-function parseLastJsonLine(stdout: string): NativeSttPayload | null {
-  const lines = stdout.split('\n');
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index].trim();
-    if (!line.startsWith('{')) continue;
-    try {
-      const payload = normalizeAppleSpeechFilePayload(
-        parseSafeJsonInput(line, 'Apple Speech response')
-      );
-      if (payload) return payload;
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
-
 export function isAppleSpeechFileTranscriptionSupported(): boolean {
   return discoverLocalSttBackends().some(
     (candidate) => candidate.connection.apple_speech_available === true
@@ -119,7 +102,9 @@ export function transcribeAudioFileWithAppleSpeech(
     ],
     { cwd: pathResolver.rootDir(), timeoutMs: timeoutSec * 1000 + 15_000, maxOutputMB: 4 }
   );
-  const payload = parseLastJsonLine(result.stdout || '');
+  const payload = parseLastJsonLineFromText(result.stdout || '', {
+    map: normalizeAppleSpeechFilePayload,
+  });
   if (!payload) {
     throw new Error(
       `[stt-bridge:apple-speech-file] no result from recognizer: ${
