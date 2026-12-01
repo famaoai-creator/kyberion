@@ -5,6 +5,9 @@ tags: [procedures, service, design, documentation, testing, delivery]
 importance: 8
 author: Kyberion
 last_updated: 2026-10-05
+about:
+  - kind: product
+    id: evidence
 ---
 
 # Deliver Design Spec And Test Pack

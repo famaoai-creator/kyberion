@@ -5,6 +5,56 @@
   "purpose": "One registered definition, canonical document, glossary entry and owner per high-confusion Kyberion term. A term or alias may belong to exactly one entry; a homonym is declared through `senses`. The concept-registry gate (scripts/check/check_concept_registry.ts) enforces this file against docs/GLOSSARY.md, docs/documentation-source-map.json and doc_status frontmatter. Workflow: knowledge/product/governance/concept-registry-workflow.md.",
   "terms": [
     {
+      "id": "decision-record",
+      "term": "Decision Record",
+      "category": "governance",
+      "definition": "A versioned choice about an item and key within a decision case, with its recorded basis.",
+      "glossary_anchor": "decision-record",
+      "canonical_doc": "knowledge/product/schemas/README-decision-ledger.md",
+      "owner_modules": ["libs/core/decision-ledger/model.ts"],
+      "not_to_confuse_with": ["routing-decision", "approval-request"]
+    },
+    {
+      "id": "approval-request",
+      "term": "Approval Request",
+      "category": "governance",
+      "definition": "A governed request for a decision on a specific action or effect, with a separate application history.",
+      "glossary_anchor": "approval-request",
+      "canonical_doc": "docs/GLOSSARY.md#approval-request",
+      "owner_modules": ["libs/core/governance/approval-store.ts"],
+      "not_to_confuse_with": ["decision-record", "routing-decision"]
+    },
+    {
+      "id": "execution-trace",
+      "term": "Execution Trace",
+      "category": "execution",
+      "definition": "A structured observation of execution composed of spans and events.",
+      "glossary_anchor": "execution-trace",
+      "canonical_doc": "docs/GLOSSARY.md#execution-trace",
+      "owner_modules": ["libs/core/analysis/trace.ts"],
+      "not_to_confuse_with": ["evidence", "result"]
+    },
+    {
+      "id": "domain-ontology",
+      "term": "Domain Ontology",
+      "category": "governance",
+      "definition": "A tenant's typed business vocabulary and relations, with references to canonical concepts and scoped record evidence.",
+      "glossary_anchor": "domain-ontology",
+      "canonical_doc": "knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md",
+      "owner_modules": ["libs/core/knowledge/domain-ontology.ts"],
+      "not_to_confuse_with": ["competency-question"]
+    },
+    {
+      "id": "competency-question",
+      "term": "Competency Question",
+      "category": "governance",
+      "definition": "A question with fixed inputs and expected answers and evidence that verifies an ontology's coverage.",
+      "glossary_anchor": "competency-question",
+      "canonical_doc": "knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md",
+      "owner_modules": ["libs/core/knowledge/domain-ontology.ts"],
+      "not_to_confuse_with": ["domain-ontology"]
+    },
+    {
       "id": "sandbox",
       "term": "Sandbox",
       "category": "scope",

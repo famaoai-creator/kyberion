@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generated_at": "2026-11-30T20:26:10.991Z",
-  "total": 128,
+  "generated_at": "2026-12-01T00:25:14.688Z",
+  "total": 126,
   "files": {
     "libs/actuators/blockchain-actuator/src/index.ts": 1,
     "libs/core/agent/agent-collaboration-projection.ts": 1,
@@ -87,7 +87,7 @@
     "presence/displays/concierge/src/lib/ops/agent-message-feed.ts": 1,
     "presence/displays/concierge/src/lib/ops/intelligence-observations.ts": 1,
     "presence/displays/concierge/src/lib/ops/trace-feed.ts": 1,
-    "presence/displays/operator-surface/src/lib/intent-snapshots.ts": 3,
+    "presence/displays/operator-surface/src/lib/intent-snapshots.ts": 1,
     "satellites/discord-bridge/src/index.ts": 1,
     "satellites/telegram-bridge/src/index.ts": 1,
     "scripts/audit/audit_mirror_reconcile.ts": 1,

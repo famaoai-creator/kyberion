@@ -1351,6 +1351,13 @@ export function assertGovernedExec(command: string, args: readonly string[] = []
   assertExecPolicy(command, args);
 }
 
+type GovernedExecResult = {
+  stdout: string;
+  stderr: string;
+  status: number | null;
+  error?: Error;
+};
+
 /**
  * Execute a command safely and return the full result (stdout, stderr, exit code).
  * Unlike safeExec, this does NOT throw on non-zero exit codes.
@@ -1359,12 +1366,7 @@ export function safeExecResult(
   command: string,
   args: string[] = [],
   options: SafeExecOptions = {}
-): {
-  stdout: string;
-  stderr: string;
-  status: number | null;
-  error?: Error;
-} {
+): GovernedExecResult {
   assertNotShellScriptInvocation(command, args);
   const execOptions = prepareGovernedSyncExec(command, args, options);
   try {
@@ -1396,26 +1398,19 @@ export function safeExecResultAsync(
   command: string,
   args: string[] = [],
   options: any = {}
-): Promise<{
-  stdout: string;
-  stderr: string;
-  status: number | null;
-  error?: Error;
-}> {
+): Promise<GovernedExecResult> {
   assertNotShellScriptInvocation(command, args);
-  return runGovernedExecAsync(command, args, options);
+  return runGovernedExecAsync(command, args, options, (spawnOptions) =>
+    spawn(command, args, spawnOptions)
+  );
 }
 
 function runGovernedExecAsync(
   command: string,
-  args: string[] = [],
-  options: any = {}
-): Promise<{
-  stdout: string;
-  stderr: string;
-  status: number | null;
-  error?: Error;
-}> {
+  args: string[],
+  options: any,
+  launch: (options: SpawnOptions) => ChildProcess
+): Promise<GovernedExecResult> {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     cwd = process.cwd(),
@@ -1433,7 +1428,7 @@ function runGovernedExecAsync(
     // `input` (like safeExecResult's) is written to stdin and closed; without
     // it stdin stays ignored.
     const withInput = input !== undefined;
-    const child = spawn(command, args, {
+    const child = launch({
       cwd,
       env: buildSafeExecEnv(env),
       shell: false,
@@ -1453,12 +1448,7 @@ function runGovernedExecAsync(
     let outputBytes = 0;
     let settled = false;
     let timedOut = false;
-    const finish = (result: {
-      stdout: string;
-      stderr: string;
-      status: number | null;
-      error?: Error;
-    }): void => {
+    const finish = (result: GovernedExecResult): void => {
       if (settled) return;
       settled = true;
       if (groupId !== undefined) ownedGroups.releaseOwnedProcessGroup(groupId);
@@ -1478,8 +1468,8 @@ function runGovernedExecAsync(
     };
     const closePipes = () => {
       child.stdin?.destroy();
-      child.stdout.destroy();
-      child.stderr.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
     };
     const abort = (error: Error) => {
       kill(signal || forceKillOnAbort ? 'SIGKILL' : 'SIGTERM');
@@ -1517,8 +1507,8 @@ function runGovernedExecAsync(
       target.push(chunk);
     };
     signal?.addEventListener('abort', cancel, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => append(stdout, chunk));
-    child.stderr.on('data', (chunk: Buffer) => append(stderr, chunk));
+    child.stdout?.on('data', (chunk: Buffer) => append(stdout, chunk));
+    child.stderr?.on('data', (chunk: Buffer) => append(stderr, chunk));
     child.on('error', (error) => {
       clearTimeout(timeout);
       finish({
@@ -1671,7 +1661,10 @@ export async function safeExecShellScriptResultAsync(
   options: SafeShellScriptOptions & { signal: AbortSignal }
 ) {
   const { argv, execOptions } = buildShellScriptArgv(shell, script, options);
-  const result = await runGovernedExecAsync(shell, argv, execOptions);
+  // Keep shell argv on its own spawn site, as in the synchronous helpers.
+  const result = await runGovernedExecAsync(shell, argv, execOptions, (spawnOptions) =>
+    spawn(shell, argv, spawnOptions)
+  );
   options.signal.throwIfAborted();
   return result;
 }
