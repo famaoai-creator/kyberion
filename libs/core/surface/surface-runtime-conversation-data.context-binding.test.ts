@@ -105,6 +105,35 @@ describe('scoped inherited task-state boundaries', () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
+  it('passes authoritative scope to newly created sessions on supported turns', async () => {
+    const { conversationKey: _key, ...legacy } = input();
+    mocks.active.mockReturnValue(null);
+    mocks.completed.mockReturnValue(null);
+    mocks.classify.mockReturnValue({
+      intentId: 'generate-report',
+      taskType: 'report_document',
+      goal: { summary: 'Draft report', success_condition: 'Review' },
+      projectContext: { tenant_slug: 'builder-tenant', project_id: 'builder-project' },
+    });
+    const stop = new Error('stop before persistence');
+    mocks.create.mockImplementationOnce(() => {
+      throw stop;
+    });
+    await expect(
+      handleTaskSessionRoute({ ...context(), input: legacy, structuredQuery: 'Draft report' })
+    ).rejects.toBe(stop);
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectContext: expect.objectContaining({
+          tier: 'confidential',
+          tenant_slug: 'acme',
+          project_id: undefined,
+          scope_verified: true,
+        }),
+      })
+    );
+  });
+
   it('rejects ambient query adapters before reading owner calendar or provider scope', async () => {
     await expect(
       handleSurfaceQueryRoute(context(), { intentId: 'schedule-read-agenda' } as never)

@@ -35,11 +35,60 @@ const { main } = await import('./run_intent.js');
 const { resolveAndExecuteIntent } =
   await import('../libs/actuators/orchestrator-actuator/src/super-nerve/resolver.js');
 const { resolveRoutingDecision } = await import('@agent/core/intent');
+const { createWorkItem } = await import('@agent/core/workforce/work-coordination');
+const { loadTaskSession } = await import('@agent/core/task/task-session');
+const { main: runWork } = await import('./work/work_coordination.js');
 
 describe('one resolution per request (R2)', () => {
   beforeEach(() => {
     counters.resolutions.length = 0;
     executeRegisteredSuperPipeline.mockClear();
+  });
+
+  it('starts a Task Session under an existing Issue while keeping normal intent resolution', async () => {
+    const item = createWorkItem({ title: 'Report follow-up', description: 'Prepare the report' });
+    const result = await main(['generate-report', '--work-item-id', item.item_id]);
+    expect(result).toMatchObject({ status: 'collecting_requirements', work_item_id: item.item_id });
+    expect(loadTaskSession(String(result.session_id))?.work_item_id).toBe(item.item_id);
+    expect(executeRegisteredSuperPipeline).not.toHaveBeenCalled();
+  });
+
+  it('adds tracking to a standalone session through the work command', async () => {
+    const result = await main(['generate-report']);
+    const sessionId = String(result.session_id);
+    expect(loadTaskSession(sessionId)?.work_item_id).toBeUndefined();
+    const capture = vi.fn();
+    await runWork(['track-session', '--session-id', sessionId, '--json'], capture);
+    const output = JSON.parse(String(capture.mock.calls[0]?.[0]));
+    expect(output).toMatchObject({ session_id: sessionId, work_item_id: expect.any(String) });
+    expect(loadTaskSession(sessionId)?.work_item_id).toBe(output.work_item_id);
+    expect(output).toMatchObject({
+      session_status: 'collecting_requirements',
+      issue_command: expect.any(Array),
+    });
+    capture.mockClear();
+    await runWork(['session-summary', '--item-id', output.work_item_id, '--json'], capture);
+    expect(JSON.parse(String(capture.mock.calls[0]?.[0]))).toMatchObject({
+      status: 'ready',
+      task_sessions: [
+        { session_id: sessionId, session_status: 'collecting_requirements', surface: 'terminal' },
+      ],
+    });
+  });
+
+  it('rejects an Issue reference on a pipeline route before executing it', async () => {
+    await expect(
+      main(['reconcile-capability-lifecycle', '--work-item-id', 'witem-unused'])
+    ).rejects.toThrow('requires an executable Task Session route');
+    expect(executeRegisteredSuperPipeline).not.toHaveBeenCalled();
+  });
+
+  it('retains deterministic routing when the legacy classification is task_session', async () => {
+    const item = createWorkItem({ title: 'Service request', description: 'Manage service' });
+    await expect(main(['サービスを停止して', '--work-item-id', item.item_id])).rejects.toThrow(
+      'uses a deterministic route'
+    );
+    expect(executeRegisteredSuperPipeline).not.toHaveBeenCalled();
   });
 
   it('resolves a gateway request once and executes off the carried decision', async () => {

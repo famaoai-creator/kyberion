@@ -1,4 +1,9 @@
 import { resolveIdentityContext } from '@agent/core/authority';
+import {
+  describeTrackedTaskSession,
+  listTrackedTaskSessionStatuses,
+  trackTaskSession,
+} from '@agent/core/task/task-session-tracking';
 import { listArtifactOwnershipRecordsByQuery } from '@agent/core/workforce/artifact-registry';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import { requestWorkEffectReleaseApproval } from '@agent/core/governance/work-effect-release-request';
@@ -240,6 +245,7 @@ async function runMain(args: string[] = []): Promise<void> {
       () => undefined
     )
     .command('session-summary', 'Read the current tenant work item and its mission artifacts (--item-id)', () => undefined)
+    .command('track-session', 'Track a Task Session as an Issue (--session-id, optional --item-id)', () => undefined)
     .command('handoff-item', 'Hand off a leased item to another peer', () => undefined)
     .command('renew-lease', 'Renew a work item lease', () => undefined)
     .command('update-status', 'Update work item fields', () => undefined)
@@ -304,6 +310,7 @@ async function runMain(args: string[] = []): Promise<void> {
     .option('tenant-slug', { type: 'string' })
     .option('mission-id', { type: 'string' })
     .option('task-id', { type: 'string' })
+    .option('session-id', { type: 'string' })
     .option('work-shape', { type: 'string' })
     .option('context', { type: 'string' })
     .option('assignee-peer-id', { type: 'string' })
@@ -423,17 +430,22 @@ async function runMain(args: string[] = []): Promise<void> {
         });
       }
     },
+    'track-session': async () => {
+      const sessionId = optionalArg(argv['session-id']);
+      if (!sessionId) throw new Error('track-session requires --session-id');
+      const itemId = trackTaskSession(sessionId, optionalArg(argv['item-id']));
+      print({
+        ...describeTrackedTaskSession(sessionId, itemId),
+        issue_command: ['pnpm', 'work', 'session-summary', '--item-id', itemId, '--json'],
+      });
+    },
     'session-summary': async () => {
       const itemId = optionalArg(argv['item-id']);
       if (!itemId) throw new Error('session-summary requires --item-id');
       const tenantSlug = resolveIdentityContext().tenantSlug;
-      if (!tenantSlug) {
-        throw new Error(
-          'session-summary requires a tenant-bound execution context. Check the customer binding with pnpm onboarding:context show --customer-slug <customer-slug> --json, then retry from the authorized tenant context.'
-        );
-      }
       const item = getWorkItem(itemId);
       if (!item || item.context?.tenant_slug !== tenantSlug ||
+          (!tenantSlug && item.context?.mission_id) ||
           (argv['tenant-slug'] && argv['tenant-slug'] !== tenantSlug)) {
         throw new Error('Work item unavailable in current tenant');
       }
@@ -443,24 +455,24 @@ async function runMain(args: string[] = []): Promise<void> {
       const pending = executor && typeof executor === 'object' && 'awaiting_approval' in executor &&
         executor.awaiting_approval === true && 'approval_request_id' in executor &&
         typeof executor.approval_request_id === 'string' ? executor.approval_request_id : null;
-      const missionId = item.context.mission_id;
+      const missionId = item.context?.mission_id;
       const { loadProjectRecord } = await import('@agent/core/project/project-registry');
-      const project = item.context.project_id ? loadProjectRecord(item.context.project_id) : null;
+      const project = tenantSlug && item.context?.project_id ? loadProjectRecord(item.context.project_id) : null;
       const outcome = optionalArg(argv.outcome);
       const revision = attempt?.attempt_id ?? String(item.version);
       if (outcome && argv['result-revision'] !== revision)
         throw new Error('[WORK_RESULT_CHANGED] Reload the work result before rating');
       const { scopedCompletionFeedback } = await import('../lib/scoped-completion-feedback.js');
       const evaluation =
-        project?.tenant_slug === tenantSlug && project.organization_id === item.context.organization_id
+        project && project.tenant_slug === tenantSlug && project.organization_id === item.context?.organization_id
           ? scopedCompletionFeedback({
               terminal: item.status === 'done' && !pending && item.effect_ownership?.state !== 'held',
               kind: 'work_item', id: item.item_id,
               revision,
               argv: ['pnpm', 'work', 'session-summary', '--item-id', item.item_id, '--result-revision', revision],
               scope: {
-                tier: project.tier, tenant_slug: tenantSlug, organization_id: item.context.organization_id,
-                project_id: project.project_id, mission_id: missionId, task_id: item.context.task_id,
+                tier: project.tier, tenant_slug: tenantSlug, organization_id: item.context?.organization_id,
+                project_id: project.project_id, mission_id: missionId, task_id: item.context?.task_id,
               },
               outcome,
             })
@@ -470,9 +482,9 @@ async function runMain(args: string[] = []): Promise<void> {
         print(evaluation);
         return;
       }
-      const artifacts = missionId ? listArtifactOwnershipRecordsByQuery({
-        tenantSlug, missionId, organizationId: item.context.organization_id,
-        projectId: item.context.project_id, includeTmp: false,
+      const artifacts = missionId && tenantSlug ? listArtifactOwnershipRecordsByQuery({
+        tenantSlug, missionId, organizationId: item.context?.organization_id,
+        projectId: item.context?.project_id, includeTmp: false,
       }) : [];
       print({
         item_id: item.item_id, title: item.title, status: item.status, version: item.version,
@@ -487,6 +499,7 @@ async function runMain(args: string[] = []): Promise<void> {
           : item.status === 'blocked' ? 'inspect_blocker'
           : item.status === 'done' || item.status === 'archived' ? 'review_result' : 'inspect_work',
         mission_id: missionId ?? null,
+        task_sessions: listTrackedTaskSessionStatuses(itemId),
         mission_artifacts: artifacts.map(record => ({
           artifact_id: record.artifact_id, kind: record.kind, path: record.path,
           storage_class: record.storage_class, created_at: record.created_at,

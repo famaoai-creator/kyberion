@@ -14,6 +14,7 @@ import {
 import { t as coreT } from '@agent/core/t';
 import type { VocabularyKey } from '@agent/core/t';
 import { offboardScope } from '@agent/core/scope-offboarding';
+import { currentScope } from '@agent/core/scope-context';
 import {
   buildProductivityTaskPlan,
   validateProductivityTaskPlan,
@@ -394,6 +395,7 @@ export async function handleTaskCommand(
     taskType: composite ? 'analysis' : classified?.taskType || 'analysis',
     status: missing.length
       ? 'collecting_requirements'
+  const scope = currentScope();
       : plan.approval.required
         ? 'awaiting_confirmation'
         : 'planning',
@@ -408,6 +410,14 @@ export async function handleTaskCommand(
       collected: classified?.requirements?.collected || {},
     },
     payload: composite
+    projectContext: {
+      ...classified?.projectContext,
+      tier: scope.tier,
+      scope_verified: true,
+      ...(scope.tenant_slug ? { tenant_slug: scope.tenant_slug } : {}),
+      ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
+      ...(scope.project_id ? { project_id: scope.project_id } : {}),
+    },
       ? {
           productivity_plan_kind: plan.kind,
           detected_domains: plan.domains,

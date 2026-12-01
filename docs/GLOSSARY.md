@@ -46,11 +46,11 @@ Intent, Plan, Result, Mission, Task Session, and Artifact are the words the firs
 | Plan                 | A human-readable execution summary.                                                                                                                                        |
 | Result               | The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work.                                                                  |
 | Mission              | A governed execution mode for a WorkItem with a bounded lifecycle, evidence and history.                                                                                   |
-| Task Session         | A lighter-weight durable work record for conversational work that does not need a mission.                                                                                 |
+| Task Session         | A lightweight execution record for conversational work that can start without a WorkItem and can carry out tracked work where the workflow supports linking. |
 | Artifact             | The concrete output of work.                                                                                                                                               |
 | Work Shape           | The kind of work a top-level WorkItem is (solution_project, service_operation, …).                                                                                         |
 | Execution Shape      | The selected execution rung for an intent; the only execution vocabulary, of which route families and resolution shapes are projections.                                   |
-| WorkItem             | The trackable unit of work (an Issue); missions, task sessions, pipelines and dot runs execute it, and steps that need ownership are child WorkItems that carry the lease. |
+| WorkItem             | The trackable unit of work (an Issue). Tracked work can run through a Mission, Task Session, Pipeline or dot run. Steps that need ownership are child WorkItems that carry the lease. |
 | WorkItem Context     | The typed identity chain on a work item.                                                                                                                                   |
 | Mission Context Pack | The bounded context delivered to a mission task.                                                                                                                           |
 | Handoff Packet       | The explicit transfer record between workers or phases.                                                                                                                    |
@@ -97,7 +97,7 @@ WorkItem (Issue) ── executed through a Mission, Task Session, Pipeline or do
 | Task Session  | Lighter durable work that is not a mission           | task-session records                                        |
 | WorkItem      | What is the work, in which scope, and in what state? | `libs/core/workforce/work-coordination.ts`                  |
 
-A top-level WorkItem is the Issue: the trackable unit. Mission, Task Session, Pipeline and dot runs are ways of executing it, not competing units. A step that needs ownership (a dispatched mission task, a dot action) is a child WorkItem and carries the [Lease](#lease). ([Concept Model v2 D1](../knowledge/product/architecture/decisions/2026-11-10-concept-model-v2.md)): a mission owns one WorkItem (`deriveMissionOwnershipItemId`), its Issue, and each dispatched task is a child WorkItem linked by `parent_item_id`. Boards list Issues with their step progress and open steps inside the card, and a parent's status follows its steps by the rule table below. A claim is a `work_item` [Lease](#lease) (`libs/core/workforce/work-item-lease.ts`); see the [WorkItem and Lease plan](./developer/improvement-plans-2026-11/WORKITEM_ISSUE_LEASE_CONSOLIDATION_PLAN_2026-11-10.ja.md) for how it landed. "Operation" is unrelated to this ladder — it means an actuator op (`domain:action`); `routine_operation` and `service_operation` are Work Shape values.
+A top-level WorkItem is the Issue: the trackable unit. For tracked work, a Mission, Task Session, Pipeline or dot run can carry out the Issue. Task Sessions and Pipelines can also run standalone where their entry point and policy allow it. A step that needs ownership (a dispatched mission task, a dot action) is a child WorkItem and carries the [Lease](#lease). ([Concept Model v2 D1](../knowledge/product/architecture/decisions/2026-11-10-concept-model-v2.md)): a mission owns one WorkItem (`deriveMissionOwnershipItemId`), its Issue, and each dispatched task is a child WorkItem linked by `parent_item_id`. Boards list Issues with their step progress and open steps inside the card, and a parent's status follows its steps by the rule table below. A claim is a `work_item` [Lease](#lease) (`libs/core/workforce/work-item-lease.ts`); see the [WorkItem and Lease plan](./developer/improvement-plans-2026-11/WORKITEM_ISSUE_LEASE_CONSOLIDATION_PLAN_2026-11-10.ja.md) for how it landed. "Operation" is unrelated to this ladder — it means an actuator op (`domain:action`); `routine_operation` and `service_operation` are Work Shape values.
 
 ### Actor identity and responsibility
 
@@ -290,7 +290,9 @@ The bounded, role-scoped context assembled for a mission task: governed instruct
 
 ### Task Session
 
-A lighter-weight durable work record for conversational work that does not need a mission, such as document generation, service inspection, capture flows, and interactive browser assistance. Its optional `project_context` can associate it with a project. It is neither the required parent of a mission Task nor a [Task Contract](#task-contract). The `session` key at the end of the entity scope chain describes execution lineage; it does not mean that every Task belongs to a Task Session.
+A lightweight execution record for conversational work, such as document generation, service inspection, capture flows, and interactive browser assistance. A Task Session can start on its own. Use a WorkItem when the work needs follow-up, reassignment, or board visibility. A workflow that supports linking should reuse the existing WorkItem when one exists and associate the current session when tracking becomes necessary during the conversation. The WorkItem tracks progress while the session keeps the conversation and execution history. Mission promotion follows the work-scope policy independently.
+
+The optional `project_context` associates a session with a project. A mission Task has its own lifecycle and [Task Contract](#task-contract). The scope chain's `session` key records execution lineage.
 
 ### Project
 
@@ -795,7 +797,7 @@ The one decision the intent resolver emits per request: intent id, Execution Sha
 
 ### WorkItem
 
-The trackable unit of work (an Issue); missions, task sessions, pipelines and dot runs execute it, and steps that need ownership are child WorkItems that carry the lease. Every view (kanban, activity board, organization view) is a projection of the same records (`libs/core/workforce/work-coordination.ts`); boards show top-level WorkItems by default, each with its step progress, and a step opens inside its Issue.
+The trackable unit of work (an Issue). Tracked work can run through a Mission, Task Session, Pipeline or dot run. Steps that need ownership are child WorkItems that carry the lease. Every view (kanban, activity board, organization view) is a projection of the same records (`libs/core/workforce/work-coordination.ts`); boards show top-level WorkItems by default, each with its step progress, and a step opens inside its Issue.
 
 **Parent status from steps** (`resolveParentStatusSync` in `libs/core/workforce/work-item-hierarchy.ts`, applied after every step write by `work-item-parent-status.ts`). The aggregate of the steps is: every step archived → archived; every step done or archived → review; any in progress or review → in progress; any blocked → blocked; some finished → in progress; any ready → ready; otherwise backlog. Whether the parent takes it, first match wins:
 

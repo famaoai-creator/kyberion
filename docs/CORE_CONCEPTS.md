@@ -13,7 +13,7 @@ may coincide for one person; they are not the same concept.
 
 ## 1. Mission
 
-A **WorkItem** tracks what needs to happen as an Issue. A **Mission** executes that Issue with a bounded lifecycle (`planned → active → validating → distilling → completed`, plus `paused` / `failed` / `archived`), its own git history, state, and evidence. The mission controller (`pnpm mission …`) starts, checkpoints, and finishes missions. A **Task Session** is a lighter execution option for conversational work. See [Units of work](./GLOSSARY.md#units-of-work) for how steps and worker assignments fit.
+A **WorkItem** tracks what needs to happen as an Issue. A **Mission** executes that Issue with a bounded lifecycle (`planned → active → validating → distilling → completed`, plus `paused` / `failed` / `archived`), its own git history, state, and evidence. The mission controller (`pnpm mission …`) starts, checkpoints, and finishes missions. A **Task Session** can start on its own for conversational work. Use a WorkItem for work that needs follow-up, reassignment, or board visibility. See [Units of work](./GLOSSARY.md#units-of-work) for how execution and tracking fit together.
 
 - Glossary: [Mission](./GLOSSARY.md#mission) · [Task Session](./GLOSSARY.md#task-session) · [Artifact](./GLOSSARY.md#artifact)
 - Try: `pnpm mission hygiene` (lists stalled missions)
