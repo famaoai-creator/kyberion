@@ -21,10 +21,7 @@ import { readJsonIfPresent, writeJson } from '@agent/core/foundation/json';
 import { withLockSync } from '@agent/core/foundation/lock-utils';
 import { resolveStandingGrant } from '@agent/core/governance/grant-resolver';
 import { sweepSecretSideChannel } from '@agent/core/secret/secret-side-channel';
-import {
-  BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL,
-  createGateNotice,
-} from '@agent/core/surface/gate-notice';
+import { createGateNotice } from '@agent/core/surface/gate-notice';
 import { clearOperatorGate, recordOperatorGate } from '@agent/core/surface/operator-gate-store';
 import { computeApprovalPayloadHash } from '@agent/core/governance/approval-presentation';
 import {
@@ -329,7 +326,8 @@ export function submitBrowserOperatorJob(input: {
 }
 
 const TERMINAL = new Set<BrowserOperatorJobStatus>(['done', 'blocked', 'cancelled']);
-export const BROWSER_OPERATOR_CONFIRM_CHANNEL = BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL;
+/** Same declared channel as `BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL` (literal for the approval-channel gate). */
+export const BROWSER_OPERATOR_CONFIRM_CHANNEL = 'browser-operator-confirm';
 
 function requireOpenJob(jobId: string): BrowserOperatorJob {
   const job = loadBrowserOperatorJob(jobId);

@@ -31,6 +31,7 @@ const EXPORT_ALLOWLIST = [
   'overrideSealedMaterialRootForTests',
   'revokeSealedMaterial',
   'sealMaterial',
+  'sealedMaterialPartition',
   'withSealedMaterial',
   'withSealedMaterialAsync',
 ];

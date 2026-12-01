@@ -349,6 +349,9 @@ const VITEST_LIVE_SUBTREES = [
   'shared/runtime/browser-control/',
   'shared/runtime/sealed-material/',
   'shared/runtime/secret-side-channel/',
+  // Cross-surface Concierge gate ledger (operator-gate-store.ts): consent /
+  // TCC / lobby / terminal pauses record here from many suites.
+  'shared/runtime/operator-gates/',
   'shared/runtime/reasoning-failover-events.jsonl',
   // Learned intent→contract outcomes; task-session completion and intent
   // reconciliation record into it from many suites.

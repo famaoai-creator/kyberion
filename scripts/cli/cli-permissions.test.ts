@@ -42,7 +42,7 @@ function deps(): PermissionsDeps & { warmup: ReturnType<typeof vi.fn> } {
   } as never;
 }
 
-async function run(argv: string[], d = deps()) {
+async function run<T extends PermissionsDeps>(argv: string[], d: T = deps() as T) {
   const out: string[] = [];
   await runPermissionsCommand(argv, (text) => out.push(text), d);
   return { out: out.join('\n'), d };
