@@ -676,6 +676,7 @@
         "list_shortcuts",
         "list_tool_runtimes",
         "macos_automation_probe",
+        "macos_observe_document",
         "narrated_report_preflight",
         "partition_surface_health",
         "probe",

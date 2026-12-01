@@ -1,5 +1,4 @@
 /** Deterministic required-CI verification for the standard code-change QA contract. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { readTextFile } from '../foundation/text.js';
 import { safeExistsSync } from '../secure-io.js';
@@ -12,6 +11,7 @@ import { writeProvisionedText, provisionMissionEntry } from './mission-orchestra
 import { getWorkItem, updateWorkItem, type WorkItem } from '../workforce/work-coordination.js';
 import type { MissionState } from './mission-types.js';
 import type { VcsDevelopmentPr, VcsDevelopmentCiProof } from '../vcs/development-proof.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type RecordRequiredCiEvidence = (
   missionId: string,
@@ -127,7 +127,7 @@ export async function recordRequiredCiTaskEvidence(
       verification_actor: 'component:vcs-required-ci',
       ci_head_sha: pr.headSha,
       ci_policy_sha256: ci.policyDigest,
-      ci_report_sha256: createHash('sha256').update(body).digest('hex'),
+      ci_report_sha256: sha256Hex(body),
       ci_report_ref: pathResolver.toRepoRelative(report),
     },
   });

@@ -9,7 +9,7 @@
  * commands. `--write` keeps a backup on the artifact floor of the file's own
  * partition first and refuses when the file changed since it was read.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -73,10 +73,6 @@ export interface RunPipelineFixInput {
     /** Test seam: keeps the backup elsewhere; returns its path. */
     writeBackup?: (scope: RunScope, sourceText: string, now: Date) => string;
   };
-}
-
-function sha256(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
 }
 
 function readText(absolute: string): string {
@@ -158,7 +154,7 @@ export async function runPipelineFix(input: RunPipelineFixInput): Promise<void> 
   const file = scope.input_path;
   const absolute = pathResolver.rootResolve(input.inputPath);
   const sourceText = readText(absolute);
-  const readHash = sha256(sourceText);
+  const readHash = sha256Hex(sourceText);
   const plan = planPipelineFix({ sourceText, scope });
 
   const move = input.moveProfile ? plan.profile_move : undefined;
@@ -225,7 +221,7 @@ export async function runPipelineFix(input: RunPipelineFixInput): Promise<void> 
   }
   input.deps?.beforeWrite?.();
   const assertUnchanged = () => {
-    if (sha256(readText(absolute)) !== readHash)
+    if (sha256Hex(readText(absolute)) !== readHash)
       throw fixError(
         'PIPELINE_FIX_CHANGED',
         `${file} changed after it was read`,

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   runtimeStatePath,
@@ -7,6 +6,7 @@ import {
   TENANT_APPROVAL_ROOT_PATH,
   TENANT_AUDIT_MIRROR_ROOT_PATH,
 } from './runtime-state-roots.js';
+import { sha256Hex } from './hash.js';
 
 describe('runtime state registry', () => {
   it('retains literal alias types and values', () => {
@@ -55,7 +55,7 @@ describe('runtime state registry', () => {
   });
   it('keeps personal owner queues separate and never interpolates an NHI into paths', () => {
     const owner = 'nhi:person/example';
-    const hash = createHash('sha256').update(owner).digest('hex');
+    const hash = sha256Hex(owner);
     expect(
       runtimeStatePath('memory.promotionQueue', { tier: 'personal', owner_nhi: owner }).physicalPath
     ).toBe(`active/personal/owners/${hash}/memory/promotion-queue.jsonl`);

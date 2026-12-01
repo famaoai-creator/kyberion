@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { safePublishExclusiveFileSync, safeReadFileSnapshot } from '@agent/core/secure-io';
 import { parseSafeJsonObjectInput } from '../lib/json-input.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -159,7 +159,7 @@ export function publishAwsCostBreakdown(input: {
   const snapshot = raw
     ? parseSafeJsonObjectInput(raw.toString('utf8'), 'AWS price list')
     : undefined;
-  const digest = raw ? createHash('sha256').update(raw).digest('hex') : undefined;
+  const digest = raw ? sha256Hex(raw) : undefined;
   safePublishExclusiveFileSync(
     input.summaryPath,
     buildAwsCostBreakdown(workload, snapshot, input.region, digest)

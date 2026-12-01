@@ -1,5 +1,4 @@
 /** Read-only mission and project outcome delivery. No path or identity comes from the client. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { loadArtifactRecord } from '@agent/core/artifact-record';
 import { withExecutionContext } from '@agent/core/authority';
@@ -26,6 +25,7 @@ import {
   type OutcomeFile,
   type OutcomeFilesPage,
 } from './outcome-files-response';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const MAX_OUTCOME_FILE_BYTES = 16 * 1024 * 1024;
 const ENTRY_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -49,7 +49,7 @@ type Snapshot = {
   fingerprint: string;
   refs: readonly string[];
 };
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string | Buffer) => sha256Hex(value);
 const metadata = <T>(fn: () => T) =>
   withExecutionContext('sovereign_concierge', () => io.withSensitivePathMediation(fn));
 function contains(allowed: readonly string[] | 'all', value?: string): boolean {

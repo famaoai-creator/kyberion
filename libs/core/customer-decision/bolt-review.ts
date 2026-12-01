@@ -18,7 +18,6 @@
  *     operator; each keyed by agenda × entry × decision (or change-request
  *     receipt), so a re-run never files twice.
  */
-import { createHash } from 'node:crypto';
 import {
   AGENDA_ATTACHMENT_MEDIA_TYPES,
   type AgendaAttachmentMediaType,
@@ -27,6 +26,7 @@ import {
   type DecisionReceipt,
   isApprovalAgendaEntry,
 } from './model.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const MAX_ATTACHMENTS_PER_ENTRY = 6;
 export const MAX_ATTACHMENT_BYTES = 512 * 1024;
@@ -121,7 +121,7 @@ export function checkAttachmentBytes(
   if (!claimed) return { ok: false, problem: 'unsupported_type' };
   const sniffed = sniffImageMediaType(bytes);
   if (sniffed !== claimed) return { ok: false, problem: 'type_mismatch' };
-  return { ok: true, media_type: claimed, id: createHash('sha256').update(bytes).digest('hex') };
+  return { ok: true, media_type: claimed, id: sha256Hex(bytes) };
 }
 
 /** Every attachment id an agenda's entries list. */
@@ -271,7 +271,7 @@ export function isBoltTargetRouted(
 }
 
 function shortDigest(parts: readonly string[]): string {
-  return createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 16).toUpperCase();
+  return sha256Hex(parts.join('\u0000')).slice(0, 16).toUpperCase();
 }
 
 /** The backlog WorkItem of a `request_changes` answer (one per agenda × entry × decision). */

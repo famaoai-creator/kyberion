@@ -10,7 +10,7 @@
  * and is rewritten).
  */
 import type { StorageDataTier } from '../storage-layout.js';
-import * as crypto from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as nodePath from 'node:path';
 import {
   STORAGE_DATA_TIERS,
@@ -101,7 +101,7 @@ export function servicePresetCacheProjectSegment(projectId: string): string {
   ) {
     return id;
   }
-  return `id-${crypto.createHash('sha256').update(id).digest('hex').slice(0, 32)}`;
+  return `id-${sha256Hex(id).slice(0, 32)}`;
 }
 
 /** Repo-relative subtree of one project's entries inside a partition. */
@@ -120,9 +120,7 @@ export function servicePresetCacheProjectRoot(
 }
 
 function entryFileName(serviceId: string, key: string): string {
-  return (
-    crypto.createHash('sha256').update(`${serviceId}::${key}`).digest('hex').slice(0, 32) + '.json'
-  );
+  return sha256Hex(`${serviceId}::${key}`).slice(0, 32) + '.json';
 }
 
 function entryFilePath(serviceId: string, key: string, scope: ServicePresetCacheScope): string {
@@ -176,8 +174,8 @@ function optionalString(
   return record[field] === undefined ? undefined : requiredString(record, field, label);
 }
 
-function sha256Hex(data: unknown): string {
-  return 'sha256:' + crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+function contentDigest(data: unknown): string {
+  return 'sha256:' + sha256Hex(JSON.stringify(data));
 }
 
 /**
@@ -206,7 +204,7 @@ function parseEntry(
     throw new Error(`${label} does not match its partition`);
   }
   const contentHash = requiredString(record, 'contentHash', label);
-  if (!/^sha256:[0-9a-f]{64}$/.test(contentHash) || sha256Hex(record.data) !== contentHash) {
+  if (!/^sha256:[0-9a-f]{64}$/.test(contentHash) || contentDigest(record.data) !== contentHash) {
     throw new Error(`${label}.contentHash does not match data`);
   }
   const createdAt = requiredString(record, 'createdAt', label);
@@ -324,7 +322,7 @@ export async function fetchWithServicePresetCache<T>(
     key,
     ...scope,
     data,
-    contentHash: sha256Hex(data),
+    contentHash: contentDigest(data),
     createdAt: nowIso(),
     ...(ttlMs > 0 ? { expiresAt: nowIso(new Date(Date.now() + ttlMs)) } : {}),
   };

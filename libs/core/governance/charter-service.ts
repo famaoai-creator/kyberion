@@ -19,7 +19,6 @@ import {
  * validation, single-active-charter and retire-on-replace are the registry's.
  */
 
-import { createHash } from 'node:crypto';
 import type { ActorRef } from '../contracts/actor.js';
 import { isValidMemberId } from '../organization/member-id-grammar.js';
 import { isValidTenantSlug } from '../foundation/scope.js';
@@ -53,6 +52,7 @@ import {
   renderAccountabilityReportText,
   type AccountabilityReport,
 } from './accountability-report.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** The accountable human's own kill switch: always declared, raised from the surface. */
 export const MANUAL_STOP_TRIPWIRE = 'manual-stop';
@@ -427,7 +427,7 @@ export function renderAcceptanceStatement(input: {
 }
 
 export function statementDigest(statement: string): string {
-  return createHash('sha256').update(statement, 'utf8').digest('hex');
+  return sha256Hex(statement);
 }
 
 /**

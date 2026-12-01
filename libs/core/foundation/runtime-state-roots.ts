@@ -1,6 +1,6 @@
 import { KNOWLEDGE_TIERS, type KnowledgeTier } from './knowledge-tier.js';
-import { createHash } from 'node:crypto';
 import { isValidTenantSlug } from './scope.js';
+import { sha256Hex } from './hash.js';
 
 /**
  * Durable tier-partitioned state, distinct from append-only metrics ledgers.
@@ -212,7 +212,7 @@ export function runtimeStatePath(
     if (typeof scope.owner_nhi !== 'string' || !scope.owner_nhi.trim()) {
       throw new Error('[MEMORY_SCOPE_UNSUPPORTED] Personal queue requires an explicit owner_nhi');
     }
-    const owner = createHash('sha256').update(scope.owner_nhi).digest('hex');
+    const owner = sha256Hex(scope.owner_nhi);
     return {
       logicalPath,
       physicalPath: `active/personal/owners/${owner}/memory/promotion-queue.jsonl`,

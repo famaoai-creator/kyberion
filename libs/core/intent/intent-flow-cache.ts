@@ -1,6 +1,7 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import type { ValidateFunction } from 'ajv';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
+import { canonicalJson, sortKeys } from '../foundation/canonical-json.js';
 
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -154,26 +155,8 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => canonicalize(item));
-  }
-  if (!value || typeof value !== 'object') return value;
-  return Object.keys(value as Record<string, unknown>)
-    .sort()
-    .reduce<Record<string, unknown>>((acc, key) => {
-      const next = canonicalize((value as Record<string, unknown>)[key]);
-      if (next !== undefined) acc[key] = next;
-      return acc;
-    }, {});
-}
-
-function stableStringify(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
-}
-
-function sha256Hex(value: unknown): string {
-  return `sha256:${createHash('sha256').update(stableStringify(value)).digest('hex')}`;
+function cacheDigest(value: unknown): string {
+  return `sha256:${sha256Hex(canonicalJson(value))}`;
 }
 
 function cacheExpiry(ttlMs: number): string {
@@ -245,7 +228,7 @@ function normalizeRuntimeContextFingerprint(
     }
     return null;
   }
-  return canonicalize(fingerprint) as Record<string, unknown>;
+  return sortKeys(fingerprint) as Record<string, unknown>;
 }
 
 function normalizeServiceBindings(bindings: string[] | undefined): string[] {
@@ -322,7 +305,7 @@ export function buildIntentFlowCacheEligibility(input: {
     eligible: true,
     reason: 'cacheable low-risk reaction-fast request',
     cacheKey,
-    cacheKeyHash: sha256Hex(cacheKey),
+    cacheKeyHash: cacheDigest(cacheKey),
     ttlMs,
   };
 }

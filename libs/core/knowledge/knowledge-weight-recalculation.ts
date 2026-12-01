@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { clamp, readTextFile } from '../foundation/text.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -21,6 +20,7 @@ import {
   type KnowledgeRankingWeights,
 } from './ranking-signals.js';
 import type { ScopeContext } from '../scope-context.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface KnowledgeRankingWeightProposal {
   generated_at: string;
@@ -298,8 +298,8 @@ export function applyKnowledgeRankingWeightProposal(input: {
       approval_ref: approvalRef,
       approved_by: approvedBy,
       changed_keys: changedKeys,
-      before_hash: createHash('sha256').update(stableWeights(current)).digest('hex'),
-      after_hash: createHash('sha256').update(stableWeights(appliedWeights)).digest('hex'),
+      before_hash: sha256Hex(stableWeights(current)),
+      after_hash: sha256Hex(stableWeights(appliedWeights)),
     },
   });
   result.audit_ref = `audit:${audit.id}`;

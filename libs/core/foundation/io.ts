@@ -13,7 +13,14 @@ export interface FoundationIo {
   createExclusiveFile?(filePath: string, content: string): void;
   exists(filePath: string): boolean;
   readFile(filePath: string, options?: FoundationReadOptions): string;
-  stat(filePath: string): { mtimeMs: number; size: number; dev?: number; ino?: number };
+  stat(filePath: string): {
+    mtimeMs: number;
+    size: number;
+    dev?: number;
+    ino?: number;
+    /** fs.Stats file-kind probe; absent on reduced adapters (treat as unknown, not false). */
+    isFile?(): boolean;
+  };
   /**
    * Bounded byte-range read (secure-io `safeReadFileRange`). Lets streaming
    * readers (`jsonl-read.ts`) scan a store of any size in fixed chunks

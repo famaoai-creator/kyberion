@@ -8,12 +8,12 @@
  */
 
 import * as path from 'node:path';
-import * as crypto from 'node:crypto';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import * as pathResolver from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeMkdir, safeWriteFile } from '../secure-io.js';
 import { resolveLeaseBackend, type FencedLeaseRecord, type LeaseBackend } from './lease-backend.js';
 import './local-lease-backend.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type FencedWriterLease = FencedLeaseRecord;
 
@@ -175,7 +175,7 @@ function leaseLockId(resourceId: string): string {
 
 /** Stable lock namespace derived from the actual durable lease path. */
 export function writerLeaseResourceId(leasePath: string): string {
-  return `path:${crypto.createHash('sha256').update(path.resolve(leasePath)).digest('hex')}`;
+  return `path:${sha256Hex(path.resolve(leasePath))}`;
 }
 
 /** Read a coherent resource snapshot without changing its fence or lease metrics. */

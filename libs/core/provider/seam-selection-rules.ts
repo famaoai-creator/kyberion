@@ -20,7 +20,6 @@
  * change is written to the audit chain.
  */
 
-import { createHash } from 'node:crypto';
 import { baseRoleEnvText } from '../foundation/base-role-env.js';
 import * as path from 'node:path';
 import { auditChain } from '../governance/audit-chain.js';
@@ -37,6 +36,7 @@ import {
   safeMkdir,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface SeamSelectionRuleCondition {
   purpose?: string;
@@ -142,9 +142,7 @@ function updateSeamSelectionRules(
   mutator: (file: SeamSelectionRulesFile) => SeamSelectionRulesFile | null
 ): { filePath: string; file: SeamSelectionRulesFile; changed: boolean } {
   const filePath = seamSelectionRulesPath();
-  const lockId = `seam-selection-rules-${createHash('sha256')
-    .update(filePath, 'utf8')
-    .digest('hex')}`;
+  const lockId = `seam-selection-rules-${sha256Hex(filePath)}`;
   return withLockSync(lockId, () => {
     const file = loadSeamSelectionRules();
     const next = mutator(file);

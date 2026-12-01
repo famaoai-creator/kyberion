@@ -3,7 +3,6 @@ import {
   evaluateMissionStartMandate,
   type MissionAdmissionRequest,
 } from '../governance/mandate-shadow.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readJson } from '../foundation/json.js';
@@ -18,6 +17,7 @@ import {
 import type { InformationAssetObservation } from './types.js';
 import type { InformationAssetWorkBinding, InformationIntakeRecipe } from './work-types.js';
 import { INFORMATION_ASSET_WORK_PIPELINE } from './work-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 export { INFORMATION_ASSET_WORK_PIPELINE } from './work-types.js';
 export const INFORMATION_INTAKE_RECIPE_PATH =
   'knowledge/product/orchestration/information-intake-recipes.json';
@@ -41,24 +41,22 @@ export function informationAssetWorkKey(
   observation: InformationAssetObservation,
   recipe: InformationIntakeRecipe
 ): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        observation.scope.tenant_slug,
-        observation.scope.organization_id,
-        observation.scope.project_id ?? null,
-        observation.location_id,
-        observation.subject_id,
-        observation.change_id,
-        observation.event_type,
-        recipe.recipe_id,
-        recipe.version,
-        recipe.action,
-        recipe.completion,
-        recipe.requires_approval,
-      ])
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([
+      observation.scope.tenant_slug,
+      observation.scope.organization_id,
+      observation.scope.project_id ?? null,
+      observation.location_id,
+      observation.subject_id,
+      observation.change_id,
+      observation.event_type,
+      recipe.recipe_id,
+      recipe.version,
+      recipe.action,
+      recipe.completion,
+      recipe.requires_approval,
+    ])
+  );
 }
 /** Match API facts only. Semantic classification happens in the bounded reasoning seam after admission. */
 export function matchesInformationIntakeRecipe(

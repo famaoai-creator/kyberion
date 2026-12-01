@@ -5,7 +5,7 @@ import { nowIso } from '../foundation/time.js';
  * OpenTelemetry-inspired tracing with artifact and knowledge references.
  */
 
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import * as path from 'node:path';
 import { getRegisteredEnvText, isCiProcess, isVitestProcess } from '../foundation/env.js';
 import * as pathResolver from '../path-resolver.js';
@@ -28,6 +28,7 @@ import {
   getTraceExporter,
   registerTraceExporter,
 } from './trace-exporter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface TraceEvent {
   name: string;
@@ -418,7 +419,7 @@ function stripEmptySpanFields(span: TraceSpan): Record<string, unknown> {
 }
 
 function otlpId(value: string, length: number): string {
-  return createHash('sha256').update(value).digest('hex').slice(0, length);
+  return sha256Hex(value).slice(0, length);
 }
 
 function unixNano(iso: string | undefined): string {

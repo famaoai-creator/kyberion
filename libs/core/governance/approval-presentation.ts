@@ -19,25 +19,27 @@
  * (`resolveCompactPresentedDigest`); the store and every other surface accept
  * only the full digest.
  */
-import { createHash } from 'node:crypto';
 import type { ApprovalRequestRecord } from './approval-store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Stable SHA-256 fingerprint for binding an approval to its exact effect payload. */
 export function computeApprovalPayloadHash(payload: Record<string, unknown> | undefined): string {
-  const canonicalize = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonicalize);
+  // BYTE-FROZEN: localeCompare key order (not the codepoint order of
+  // foundation/canonical-json) — the resulting hash is persisted on approval
+  // records and receipts, and changing byte order invalidates outstanding
+  // approvals. See concept-consolidation-operations.md.
+  const sortApprovalPayloadKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sortApprovalPayloadKeys);
     if (value && typeof value === 'object') {
       return Object.fromEntries(
         Object.entries(value as Record<string, unknown>)
           .sort(([left], [right]) => left.localeCompare(right))
-          .map(([key, entry]) => [key, canonicalize(entry)])
+          .map(([key, entry]) => [key, sortApprovalPayloadKeys(entry)])
       );
     }
     return value;
   };
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalize(payload || {})))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(sortApprovalPayloadKeys(payload || {})));
 }
 
 /** Hex length of the digest prefix chat bridges embed in card action ids. */

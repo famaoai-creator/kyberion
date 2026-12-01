@@ -1,5 +1,4 @@
 /** Bounded opt-in diagnostic contract. No policy grants execution approval. */
-import { createHash } from 'node:crypto';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { parseSafeJsonInput, parseSafeJsonObjectValue } from '../foundation/safe-json.js';
 import { pathResolver } from '../path-resolver.js';
@@ -24,12 +23,11 @@ export {
   type FrontDeskArtifactRevisionInput,
   type FrontDeskReceiptFormat,
 } from './front-desk-artifact-revision-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 export function frontDeskArtifactRevisionDigest(input: FrontDeskArtifactRevisionInput): string {
   const parsed = parseFrontDeskArtifactRevisionInput(input);
   if (!parsed) throw new Error('front_desk_revision_invalid');
-  return createHash('sha256')
-    .update(JSON.stringify({ kind: 'diagnostic-receipt-format-revision', ...parsed }))
-    .digest('hex');
+  return sha256Hex(JSON.stringify({ kind: 'diagnostic-receipt-format-revision', ...parsed }));
 }
 export const FIRST_JOB_DIAGNOSTIC_PROTOCOL = 'first-job-v1' as const;
 export interface FrontDeskExecutionBinding {
@@ -109,9 +107,7 @@ function canonicalViewer(viewer: SurfaceViewerScope) {
 }
 /** Includes every server-owned identity/restriction, including optional member identity. */
 export function frontDeskExecutionViewerFingerprint(viewer: SurfaceViewerScope): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalViewer(viewer)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(canonicalViewer(viewer)));
 }
 /** This first diagnostic slice cannot read or materialize protected-tier input. */
 export function isFrontDeskExecutionPublicViewer(viewer: SurfaceViewerScope): boolean {
@@ -213,19 +209,17 @@ export function frontDeskMappingDigest(
   assertFrontDeskReceiptPipeline(
     typeof pipelineBytes === 'string' ? pipelineBytes : pipelineBytes.toString('utf8')
   );
-  const pipelineDigest = createHash('sha256').update(pipelineBytes).digest('hex');
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        id: mapping.id,
-        viewer: canonicalViewer(mapping.viewer),
-        dotId: mapping.dotId,
-        exactCommand: mapping.exactCommand,
-        pipeline: { path: mapping.pipeline.path, version: mapping.pipeline.version },
-        pipelineDigest,
-      })
-    )
-    .digest('hex');
+  const pipelineDigest = sha256Hex(pipelineBytes);
+  return sha256Hex(
+    JSON.stringify({
+      id: mapping.id,
+      viewer: canonicalViewer(mapping.viewer),
+      dotId: mapping.dotId,
+      exactCommand: mapping.exactCommand,
+      pipeline: { path: mapping.pipeline.path, version: mapping.pipeline.version },
+      pipelineDigest,
+    })
+  );
 }
 export function parseFrontDeskExecutionBinding(
   value: unknown

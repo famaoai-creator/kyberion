@@ -41,7 +41,7 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { logger } from '@agent/core/core';
 import { findMissionPath, missionEvidenceDir, pathResolver } from '@agent/core/path-resolver';
 import {
@@ -73,7 +73,7 @@ interface BundleManifest {
 
 function sha256OfFile(absPath: string): { bytes: number; sha256: string } {
   const buf = safeReadFile(absPath) as Buffer;
-  const sha = createHash('sha256').update(buf).digest('hex');
+  const sha = sha256Hex(buf);
   return { bytes: buf.length, sha256: sha };
 }
 
@@ -91,7 +91,7 @@ function copyIntoBundle(
   safeMkdir(path.dirname(destAbs), { recursive: true });
   const buf = safeReadFile(srcAbs) as Buffer;
   safeWriteFile(destAbs, buf);
-  const sha = createHash('sha256').update(buf).digest('hex');
+  const sha = sha256Hex(buf);
   return { rel: relIntoBundle, bytes: buf.length, sha256: sha };
 }
 
@@ -158,13 +158,13 @@ function filterAuditChainByMission(
   return { allEvents, overrideEvents };
 }
 
-function writeJsonl(absPath: string, lines: unknown[]): { bytes: number; sha256: string } {
+function writeBundleLedger(absPath: string, lines: unknown[]): { bytes: number; sha256: string } {
   const text = lines.map((l) => JSON.stringify(l)).join('\n') + (lines.length ? '\n' : '');
   safeMkdir(path.dirname(absPath), { recursive: true });
   safeWriteFile(absPath, text);
   return {
     bytes: Buffer.byteLength(text, 'utf8'),
-    sha256: createHash('sha256').update(text).digest('hex'),
+    sha256: sha256Hex(text),
   };
 }
 
@@ -278,7 +278,7 @@ function exportBundle(missionId: string, outputBaseDir: string): string {
   const auditDir = pathResolver.rootResolve('active/audit');
   const { allEvents, overrideEvents } = filterAuditChainByMission(auditDir, upperId);
   const allOut = path.join(bundleRoot, 'audit-story/audit-chain-mission.jsonl');
-  const allMeta = writeJsonl(allOut, allEvents);
+  const allMeta = writeBundleLedger(allOut, allEvents);
   manifest.files.push({
     relative_path: 'audit-story/audit-chain-mission.jsonl',
     bytes: allMeta.bytes,
@@ -286,7 +286,7 @@ function exportBundle(missionId: string, outputBaseDir: string): string {
     source: 'audit-chain (filtered)',
   });
   const overrideOut = path.join(bundleRoot, 'audit-story/audit-chain-overrides.jsonl');
-  const overrideMeta = writeJsonl(overrideOut, overrideEvents);
+  const overrideMeta = writeBundleLedger(overrideOut, overrideEvents);
   manifest.files.push({
     relative_path: 'audit-story/audit-chain-overrides.jsonl',
     bytes: overrideMeta.bytes,

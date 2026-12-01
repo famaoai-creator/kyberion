@@ -1,5 +1,5 @@
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   ensureGovernedArtifactDir,
   listGovernedArtifacts,
   readGovernedArtifactJson,
@@ -110,6 +110,6 @@ export function recordConnectionReview(input: {
   state.reviewed_at = entry.reviewed_at;
   state.reviews.push(entry);
   writeReviewState(role, state);
-  appendGovernedArtifactJsonl(role, REVIEW_LOG, entry);
+  appendGovernedArtifactRow(role, REVIEW_LOG, entry);
   return entry;
 }

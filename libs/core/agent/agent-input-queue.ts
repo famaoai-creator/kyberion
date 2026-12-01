@@ -15,7 +15,7 @@ import { nowIso } from '../foundation/time.js';
  * malformed records instead of guessing how to repair them.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import { pathResolver } from '../path-resolver.js';
@@ -23,6 +23,7 @@ import { resolveMissionDir } from '../governance/owner-scope.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeMkdir } from '../secure-io.js';
 import { escapeXml } from '../foundation/text-escaping.js';
 import { withLock } from '../foundation/lock-utils.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** `inject` is a non-wake, process-local inbox delivery (DH-10). */
 export type AgentInputDelivery = 'steer' | 'follow_up' | 'next_run' | 'inject';
@@ -318,7 +319,7 @@ function ensureDurableQueueFile(filePath: string): void {
 export const AGENT_INPUT_QUEUE_FILENAME = 'agent-input-queue.jsonl';
 
 export function agentInputQueueLockId(queuePath: string): string {
-  const digest = createHash('sha256').update(path.resolve(queuePath)).digest('hex');
+  const digest = sha256Hex(path.resolve(queuePath));
   return `agent-input-queue:${digest.slice(0, 32)}`;
 }
 

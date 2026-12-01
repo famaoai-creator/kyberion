@@ -1,6 +1,6 @@
 /** Shared external-effect admission and outcome boundary. Authority is supplied
  * by the embedding caller, never read from actuator params or model output. */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentScopeEnvelope } from '../scope-envelope.js';
 import { assertSandboxNetworkAllowed } from '../shell/sandbox-policy.js';
@@ -72,6 +72,7 @@ export type {
   RemoteMcpServer,
   RemoteMcpTool,
 } from './remote-mcp-interface.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('external-operation');
 type ExternalOperationFacts = Pick<
@@ -741,16 +742,14 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
   // identical messages; the effect hash prevents edits while awaiting approval.
   const request = explicitRequestContext.getStore()?.get(input.operationId);
   const enqueueRequest = request !== undefined;
-  const correlationId = createHash('sha256')
-    .update(
-      JSON.stringify([
-        input.operationId,
-        authority?.tenantSlug ?? '',
-        authority?.invocationId?.trim() || randomUUID(),
-        ...(enqueueRequest ? [effectHash, request?.requestScope ?? null] : []),
-      ])
-    )
-    .digest('hex');
+  const correlationId = sha256Hex(
+    JSON.stringify([
+      input.operationId,
+      authority?.tenantSlug ?? '',
+      authority?.invocationId?.trim() || randomUUID(),
+      ...(enqueueRequest ? [effectHash, request?.requestScope ?? null] : []),
+    ])
+  );
   const artifactRefs = enqueueRequest
     ? request!.reviewArtifacts(structuredClone(input.effect))
     : authority?.review?.artifactRefs;
@@ -759,9 +758,7 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
     effect_hash: effectHash,
     ...(input.networkDestination
       ? {
-          network_destination_sha256: createHash('sha256')
-            .update(input.networkDestination)
-            .digest('hex'),
+          network_destination_sha256: sha256Hex(input.networkDestination),
         }
       : {}),
     interface_binding: protection.binding,

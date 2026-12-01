@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeLstat, safeReaddir, safeRealpath, assertSafeRepositoryPath } from '../secure-io.js';
 import {
@@ -7,6 +6,7 @@ import {
   storageFloorRelativePath,
   type StorageDataTier,
 } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const MAX_AUTH_HOME_ENTRIES = 2048;
 const MAX_AUTH_HOME_DEPTH = 12;
@@ -76,7 +76,7 @@ export function assertIsolatedProviderHome(env: NodeJS.ProcessEnv, tenantSlug: s
 
 /** Short stable hash naming one credential's provider-auth directory (never the value). */
 export function credentialRefHash(credentialRef: string): string {
-  return createHash('sha256').update(credentialRef).digest('hex').slice(0, 16);
+  return sha256Hex(credentialRef).slice(0, 16);
 }
 
 /**

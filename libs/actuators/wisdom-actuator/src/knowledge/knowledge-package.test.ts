@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { _resetA2ASecretCacheForTests } from '@agent/core/mesh/a2a-envelope-signature';
 import {
@@ -7,6 +6,7 @@ import {
   assertKnowledgePackageTrusted,
   createKnowledgePackage,
 } from './knowledge-package.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function makePackage() {
   const rawData = 'decision evidence';
@@ -16,7 +16,7 @@ function makePackage() {
     originTenantId: 'tenant-test',
     sourceTier: 'confidential',
     requestedTargetTier: 'confidential',
-    contentHash: createHash('sha256').update(rawData).digest('hex'),
+    contentHash: sha256Hex(rawData),
     createdAt: '2026-07-20T00:00:00.000Z',
     provenance: ['knowledge/confidential/project/evidence.md'],
     contentPath: 'knowledge/confidential/project/evidence.md',

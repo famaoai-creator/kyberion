@@ -15,6 +15,7 @@ export const SYSTEM_ACTUATOR_CAPTURE_OPS = [
   'get_focused_input',
   'get_screen_size',
   'macos_automation_probe',
+  'macos_observe_document',
   'window_list',
   'chrome_tab_list',
   'read_file',
@@ -113,6 +114,15 @@ export interface SystemOpSpec {
 }
 
 const SYSTEM_EXTRA_CONTRACTS: Record<string, SystemOpSpec['input_schema']> = {
+  macos_observe_document: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', minLength: 1, maxLength: 4096 },
+      export_as: { type: 'string' },
+    },
+    required: ['path'],
+    additionalProperties: false,
+  },
   list_shortcuts: {
     type: 'object',
     properties: { export_as: { type: 'string' } },
@@ -654,6 +664,7 @@ const SYSTEM_EXTRA_EXAMPLES: Record<string, Array<Record<string, unknown>>> = {
   ask_screen: [{ question: 'Summarize the visible screen.' }],
   screenshot: [{ export_as: 'screenshot_path' }],
   window_list: [{ export_as: 'windows' }],
+  macos_observe_document: [{ path: 'docs/OPERATOR_UX_GUIDE.md' }],
   chrome_tab_list: [{ export_as: 'tabs' }],
   probe: [{ capability: 'browser' }],
   glob_files: [{ dir: 'active/shared/tmp' }],

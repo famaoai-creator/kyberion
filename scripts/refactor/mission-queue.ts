@@ -3,7 +3,6 @@
  * Queue persistence and dispatch selection for mission orchestration.
  */
 
-import { createHash } from 'node:crypto';
 import { logger } from '@agent/core/core';
 import {
   assertSafeRepositoryPath,
@@ -18,6 +17,7 @@ import {
   assertValidMissionIdList,
   normalizeMissionIdList,
 } from '@agent/core/mission/mission-state';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** A start that fails this many times is parked as `failed` instead of blocking the queue. */
 export const MAX_DISPATCH_ATTEMPTS = 3;
@@ -55,9 +55,7 @@ interface MissionQueueScope {
 
 export function missionQueueScopeDigest(scope: MissionQueueScope): string {
   const { tier, tenantSlug, organizationId, projectId } = scope;
-  return createHash('sha256')
-    .update(JSON.stringify([tier, tenantSlug, organizationId, projectId]))
-    .digest('hex');
+  return sha256Hex(JSON.stringify([tier, tenantSlug, organizationId, projectId]));
 }
 
 export function requireMissionQueueScope(entry: MissionQueueEntry, scope: MissionQueueScope): void {

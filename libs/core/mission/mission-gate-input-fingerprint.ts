@@ -1,7 +1,7 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeReadFile } from '../secure-io.js';
 import type { MissionGateDefinition } from './mission-gate-engine.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const GATE_PATH_KEYS = new Set([
   'path',
@@ -70,7 +70,7 @@ export function fingerprintMissionGateInputs(
             if (!safeLstat(file).isFile()) return { path: file, state: 'not_regular' };
             return {
               path: file,
-              sha256: createHash('sha256').update(safeReadFile(file)).digest('hex'),
+              sha256: sha256Hex(safeReadFile(file)),
             };
           } catch {
             // The actual check reports the denial. Fingerprinting never turns a
@@ -81,7 +81,5 @@ export function fingerprintMissionGateInputs(
       }
       return { kind: check.kind, params };
     });
-  return createHash('sha256')
-    .update(JSON.stringify({ id: gate.id, checks }))
-    .digest('hex');
+  return sha256Hex(JSON.stringify({ id: gate.id, checks }));
 }

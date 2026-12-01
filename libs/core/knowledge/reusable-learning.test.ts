@@ -1,4 +1,4 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
@@ -16,6 +16,7 @@ import { laneApprovesWithoutSteward } from './promotion-lanes.js';
 import { loadMemoryPromotionCandidate } from './memory-promotion-queue.js';
 import { reviewMemoryPromotionCandidate } from './memory-promotion-review.js';
 import { promoteMemoryCandidateToKnowledge } from './memory-promotion-workflow.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const cleanup = new Set<string>();
 const marker = () => `reuse-${randomUUID().slice(0, 8)}`;
@@ -71,7 +72,7 @@ describe('reuse-first learning intake', () => {
       decision: 'extend_existing',
       destination: 'knowledge',
       target_ref: target,
-      base_sha256: createHash('sha256').update(before).digest('hex'),
+      base_sha256: sha256Hex(before),
       approval_required: true,
     });
     expect(String(safeReadFile(pathResolver.rootResolve(target)))).toBe(before);

@@ -1,5 +1,4 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 const state = vi.hoisted(() => ({
   root: '/repo/knowledge/personal',
   value: { version: '1.0.0', python_bin: '/python' } as Record<string, unknown>,
@@ -52,6 +51,7 @@ import {
   getOperatorEngineRuntimePreferences as get,
   updateOperatorEngineRuntimePreferences as update,
 } from './engine-runtime-preferences-operator.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 const principal = {
   role: 'localadmin',
   source: 'loopback' as const,
@@ -121,10 +121,7 @@ describe('operator profile facade', () => {
     update(principal, { patch: { python_bin: '/next' }, expected_revision: first.revision });
     expect(state.lockKeys).toEqual(
       Array(2).fill(
-        'engine-runtime-operator:' +
-          createHash('sha256')
-            .update('knowledge/personal/onboarding/engine-runtime.json')
-            .digest('hex')
+        'engine-runtime-operator:' + sha256Hex('knowledge/personal/onboarding/engine-runtime.json')
       )
     );
   });

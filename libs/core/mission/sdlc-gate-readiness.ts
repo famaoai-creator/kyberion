@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { readGateProfileRegistry, selectGateProfile } from '../project/phase-gate-profile.js';
@@ -21,6 +20,7 @@ import type { OrganizationWorkLoopSummary } from '../workforce/work-design.js';
 
 import { projectPhaseWorkItemId } from '../workforce/work-item-hierarchy.js';
 import type { CreateWorkItemInput } from '../workforce/work-coordination-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface TrackGateReadinessGateSummary {
   gate_id: string;
@@ -82,7 +82,8 @@ function buildArtifactEvidenceSet(input: {
       artifact.organization_id !== project?.organization_id ||
       artifact.storage_class === 'tmp' ||
       (recordTierOf(artifact) ?? (legacyPublic ? 'public' : undefined)) !== track.tier
-    ) continue;
+    )
+      continue;
     if (artifact.kind) refs.add(String(artifact.kind).toLowerCase());
     if (artifact.path) {
       const base = path.basename(artifact.path, path.extname(artifact.path)).toLowerCase();
@@ -193,40 +194,42 @@ function evaluateTrackGateReadiness(
   const profile = selectGateProfile(input.track, reads.catalog);
   const requiredDeliverables = input.track.required_deliverable_ids ?? [];
   const explicitArtifacts = input.track.required_artifacts ?? [];
-  const project = input.artifacts.length || requiredDeliverables.length
-    ? reads.project(input.track.project_id)
-    : null;
+  const project =
+    input.artifacts.length || requiredDeliverables.length
+      ? reads.project(input.track.project_id)
+      : null;
   const artifactGates = [
     ...(profile?.gates ?? []).filter((gate) => gate.scope === 'track'),
-    ...(explicitArtifacts.length ? [{
-      gate_id: 'phase-required-artifacts',
-      phase: 'close',
-      purpose: undefined,
-      required_artifacts: explicitArtifacts,
-    }] : []),
+    ...(explicitArtifacts.length
+      ? [
+          {
+            gate_id: 'phase-required-artifacts',
+            phase: 'close',
+            purpose: undefined,
+            required_artifacts: explicitArtifacts,
+          },
+        ]
+      : []),
   ];
   const evidence = artifactGates.length
     ? buildArtifactEvidenceSet({ ...input, project })
     : new Set<string>();
-  const gates: TrackGateReadinessGateSummary[] = artifactGates
-    .map((gate) => {
-      const required = gate.required_artifacts || [];
-      const present = required.filter((artifactId) =>
-        evidence.has(String(artifactId).toLowerCase())
-      );
-      const missing = required.filter(
-        (artifactId) => !evidence.has(String(artifactId).toLowerCase())
-      );
-      return {
-        gate_id: gate.gate_id,
-        phase: gate.phase,
-        purpose: gate.purpose,
-        required_artifacts: required,
-        present_artifacts: present,
-        missing_artifacts: missing,
-        ready: missing.length === 0,
-      } satisfies TrackGateReadinessGateSummary;
-    });
+  const gates: TrackGateReadinessGateSummary[] = artifactGates.map((gate) => {
+    const required = gate.required_artifacts || [];
+    const present = required.filter((artifactId) => evidence.has(String(artifactId).toLowerCase()));
+    const missing = required.filter(
+      (artifactId) => !evidence.has(String(artifactId).toLowerCase())
+    );
+    return {
+      gate_id: gate.gate_id,
+      phase: gate.phase,
+      purpose: gate.purpose,
+      required_artifacts: required,
+      present_artifacts: present,
+      missing_artifacts: missing,
+      ready: missing.length === 0,
+    } satisfies TrackGateReadinessGateSummary;
+  });
   const acceptedDeliverables =
     requiredDeliverables.length &&
     project?.project_id === input.track.project_id &&
@@ -235,9 +238,10 @@ function evaluateTrackGateReadiness(
       ? reads.accepted(project)
       : undefined;
   const missingDeliverables = requiredDeliverables.length
-    ? requiredDeliverables.filter((id) =>
-        !acceptedDeliverables?.get(undefined)?.has(id) &&
-        !acceptedDeliverables?.get(input.track.track_id)?.has(id)
+    ? requiredDeliverables.filter(
+        (id) =>
+          !acceptedDeliverables?.get(undefined)?.has(id) &&
+          !acceptedDeliverables?.get(input.track.track_id)?.has(id)
       )
     : undefined;
   if (missingDeliverables) {
@@ -261,7 +265,7 @@ function evaluateTrackGateReadiness(
     current_phase: currentGate?.phase,
     ready: Boolean(profile) && gates.length > 0 && gates.every((gate) => gate.ready),
     ...(missingDeliverables?.length ? { missing_deliverable_ids: missingDeliverables } : {}),
-    next_required_artifacts: (profile ? currentGate?.missing_artifacts ?? [] : [])
+    next_required_artifacts: (profile ? (currentGate?.missing_artifacts ?? []) : [])
       .slice(0, 3)
       .map((artifactId) => ({
         artifact_id: artifactId,
@@ -304,25 +308,24 @@ export function buildTrackNextWorkProposal(input: {
   )
     return null;
   const pending = input.readiness.missing_deliverable_ids ?? [];
-  const requestedId = input.artifactId ?? (
-    input.readiness.next_required_artifacts.length ? undefined : pending[0]
-  );
+  const requestedId =
+    input.artifactId ?? (input.readiness.next_required_artifacts.length ? undefined : pending[0]);
   const deliverableId =
     project.plan &&
     requestedId &&
     input.readiness.current_gate_id !== 'gate-profile-unavailable' &&
     pending.includes(requestedId) &&
     track.required_deliverable_ids?.includes(requestedId)
-    ? requestedId
-    : undefined;
+      ? requestedId
+      : undefined;
   const deliverable = project.deliverables?.find((entry) => entry.deliverable_id === deliverableId);
   const target = deliverable
     ? { artifact_id: deliverable.deliverable_id, template_ref: undefined }
     : input.artifactId
-    ? input.readiness.next_required_artifacts.find(
-        (artifact) => artifact.artifact_id === input.artifactId
-      )
-    : input.readiness.next_required_artifacts[0];
+      ? input.readiness.next_required_artifacts.find(
+          (artifact) => artifact.artifact_id === input.artifactId
+        )
+      : input.readiness.next_required_artifacts[0];
   if (!target || !/^[a-z0-9][a-z0-9_-]*$/iu.test(target.artifact_id)) return null;
   const specialistId = inferSpecialistForArtifact(target.artifact_id);
   const missionTypeHint = inferMissionTypeForArtifact(target.artifact_id);
@@ -333,14 +336,16 @@ export function buildTrackNextWorkProposal(input: {
   const summary = deliverable
     ? `${deliverable.outcome.requested_result}\nSubmit the Deliverable with evidence for the registered accepting party using Phase ${track.track_id}.`
     : target.template_ref
-    ? `${input.track.name} is blocked at ${input.readiness.current_gate_id || 'the current gate'}. Prepare ${target.artifact_id} using ${target.template_ref}.`
-    : `${input.track.name} is blocked at ${input.readiness.current_gate_id || 'the current gate'}. Prepare ${target.artifact_id}.`;
-  const targetPath = deliverable ? '' : path.posix.join(
-    'tracks',
-    input.track.track_id,
-    phaseDirectoryForPhase(input.readiness.current_phase),
-    `${target.artifact_id}.md`
-  );
+      ? `${input.track.name} is blocked at ${input.readiness.current_gate_id || 'the current gate'}. Prepare ${target.artifact_id} using ${target.template_ref}.`
+      : `${input.track.name} is blocked at ${input.readiness.current_gate_id || 'the current gate'}. Prepare ${target.artifact_id}.`;
+  const targetPath = deliverable
+    ? ''
+    : path.posix.join(
+        'tracks',
+        input.track.track_id,
+        phaseDirectoryForPhase(input.readiness.current_phase),
+        `${target.artifact_id}.md`
+      );
   const workLoop: OrganizationWorkLoopSummary = {
     intent: {
       label: `Prepare ${target.artifact_id}`,
@@ -460,20 +465,24 @@ export function buildTrackNextWorkProposal(input: {
   };
   const proposedWorkItem: CreateWorkItemInput | undefined = project.plan
     ? {
-        itemId: `phase-gate:${createHash('sha256')
-          .update(JSON.stringify([
-            project.project_id, track.track_id, target.artifact_id,
+        itemId: `phase-gate:${sha256Hex(
+          JSON.stringify([
+            project.project_id,
+            track.track_id,
+            target.artifact_id,
             ...(deliverable ? ['deliverable'] : []),
-          ]))
-          .digest('hex')}`,
+          ])
+        )}`,
         title,
         description: deliverable ? summary : `${summary} Deliver the result at ${targetPath}.`,
-        ...(deliverable ? {
-          metadata: {
-            deliverable_id: deliverable.deliverable_id,
-            acceptance_criteria: deliverable.outcome.success_criteria,
-          },
-        } : {}),
+        ...(deliverable
+          ? {
+              metadata: {
+                deliverable_id: deliverable.deliverable_id,
+                acceptance_criteria: deliverable.outcome.success_criteria,
+              },
+            }
+          : {}),
         projectId: project.project_id,
         parentItemId: projectPhaseWorkItemId(project.project_id, input.track.track_id),
         context: {

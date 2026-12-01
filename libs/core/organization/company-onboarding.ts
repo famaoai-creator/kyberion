@@ -42,8 +42,9 @@ import {
   companyTemplateEntryPath,
   listCompanyVerticals,
 } from './company-bootstrap.js';
+import { TENANT_SLUG_PATTERN } from '../foundation/scope.js';
 
-const SLUG_PATTERN = /^[a-z][a-z0-9-]{1,30}$/;
+const SLUG_PATTERN = TENANT_SLUG_PATTERN;
 /** The AI worker every company starts with (readiness `workforce[0]`). */
 const CEO_OPERATOR_SLUG = 'ceo-operator';
 

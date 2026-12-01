@@ -6,7 +6,7 @@
  * strategy choice, and parity specs that prove behavioral equivalence — bound
  * to a reverse_spec mission whose audit passed with purpose `rebuild`.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 import { isRecord } from '../foundation/primitives.js';
@@ -147,9 +147,7 @@ export interface LegacyMigrationValidationOptions {
 }
 
 function sha256Of(dir: string, relative: string): string {
-  return createHash('sha256')
-    .update(String(safeReadFile(path.join(dir, relative), { encoding: 'utf8' })))
-    .digest('hex');
+  return sha256Hex(String(safeReadFile(path.join(dir, relative), { encoding: 'utf8' })));
 }
 
 /** Snapshot of an (audited) reverse_spec mission's spec ledger. */

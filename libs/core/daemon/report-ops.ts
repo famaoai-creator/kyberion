@@ -489,7 +489,7 @@ export interface TaskModelRoutingSummaryResult {
   output_path?: string;
 }
 
-function* readJsonlEvents(
+function* readOpsEventRows(
   filePath: string,
   explicit: boolean,
   diagnosticScope?: ScopeContext
@@ -687,7 +687,7 @@ export function runTaskModelRoutingSummary(
   function* supervisorEvents() {
     for (const file of supervisorPaths) {
       const diagnostic = input.supervisor_events_path && !owner && !managedSupervisor(file);
-      yield* readJsonlEvents(
+      yield* readOpsEventRows(
         file,
         Boolean(input.supervisor_events_path),
         diagnostic ? scope : undefined
@@ -695,7 +695,7 @@ export function runTaskModelRoutingSummary(
     }
   }
   const samples = buildTaskRoutingSamples(
-    readJsonlEvents(
+    readOpsEventRows(
       taskEventsPath,
       Boolean(input.task_events_path),
       input.task_events_path && !owner && taskEventsPath !== sharedTaskStream ? scope : undefined

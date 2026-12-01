@@ -14,7 +14,7 @@
  * read through the governed exec seam (`safeExecResult`), the same seam the
  * installer uses for `cp` / `launchctl`. Every host touch is injectable.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
@@ -238,7 +238,7 @@ function stringRecord(value: PlistValue | undefined): Record<string, string> {
 }
 
 function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return sha256Hex(text);
 }
 
 /**

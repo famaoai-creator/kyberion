@@ -1,6 +1,5 @@
 import type { OffboardScopeType } from './scope-offboarding.js';
 /** Guard the exact regular-file generation selected by authoritative lineage. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { pathResolver } from '../path-resolver.js';
@@ -13,6 +12,7 @@ import {
   safeWriteFile,
 } from '../secure-io.js';
 import { listHonoredDerivedPathsForCustodian } from '../information-assets/asset-derivation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 interface DerivedAssetTarget {
   path: string;
@@ -81,7 +81,7 @@ function snapshot(relative: string): { generation: FileGeneration; bytes: Buffer
   )
     throw new Error(`[OFFBOARD_DERIVED_CHANGED] File changed during capture: ${relative}`);
   return {
-    generation: { ...identity(after), sha256: createHash('sha256').update(bytes).digest('hex') },
+    generation: { ...identity(after), sha256: sha256Hex(bytes) },
     bytes,
   };
 }
@@ -127,21 +127,19 @@ export function scopeOffboardPreviewId(
   ledgers: readonly { ledger: { result_key: string }; prune: { removedLines: string[] } }[],
   traces: readonly { path: string; prune: { removedLines: string[] } }[]
 ): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        scope,
-        targets: targets.map(({ kind, path }) => [kind, path].join(':')).sort(),
-        artifacts: artifacts.map((record) => JSON.stringify(record)).sort(),
-        dedup: [...dedup].sort(),
-        ledgers: ledgers.map(({ ledger, prune }) => [
-          ledger.result_key,
-          [...prune.removedLines].sort(),
-        ]),
-        traces: traces.map(({ path, prune }) => [path, [...prune.removedLines].sort()]).sort(),
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      scope,
+      targets: targets.map(({ kind, path }) => [kind, path].join(':')).sort(),
+      artifacts: artifacts.map((record) => JSON.stringify(record)).sort(),
+      dedup: [...dedup].sort(),
+      ledgers: ledgers.map(({ ledger, prune }) => [
+        ledger.result_key,
+        [...prune.removedLines].sort(),
+      ]),
+      traces: traces.map(({ path, prune }) => [path, [...prune.removedLines].sort()]).sort(),
+    })
+  );
 }
 
 export interface OffboardScopeInput {

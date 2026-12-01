@@ -1,6 +1,5 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import * as pathResolver from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -18,6 +17,7 @@ import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { clamp, isRecord } from '../foundation/text.js';
 import { validateTraceReplay } from '../analysis/trace-schema.js';
 import { loadMissionStateAtPath } from '../mission/mission-state-reader.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * HA-02: zero-LLM search over raw conversation and mission history.
@@ -290,18 +290,15 @@ function normalizeEntry(
   if (!sourceId) throw new Error('History index sourceId must not be empty');
   const entryId =
     input.entryId ||
-    createHash('sha256')
-      .update(
-        JSON.stringify({
-          sourceType: input.sourceType,
-          sourceId,
-          sessionId: input.sessionId || '',
-          timestamp: input.timestamp,
-          content,
-        })
-      )
-      .digest('hex')
-      .slice(0, 32);
+    sha256Hex(
+      JSON.stringify({
+        sourceType: input.sourceType,
+        sourceId,
+        sessionId: input.sessionId || '',
+        timestamp: input.timestamp,
+        content,
+      })
+    ).slice(0, 32);
   return {
     ...input,
     entryId,

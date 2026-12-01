@@ -55,10 +55,10 @@ vi.mock('../core.js', () => ({
 import { executeAdfSteps } from '../pipeline/adf-engine.js';
 import {
   WorkerEventStream,
-  attachJsonlRecorder,
+  attachStoreRecorder,
   buildWorkerEventStepHooks,
   getDefaultWorkerEventStream,
-  readWorkerEventStreamJsonl,
+  readWorkerEventRows,
   resetDefaultWorkerEventStream,
 } from './worker-event-stream.js';
 
@@ -113,7 +113,7 @@ describe('WorkerEventStream', () => {
   it('records to jsonl and replays the identical envelope sequence', () => {
     const stream = new WorkerEventStream({ mission_id: 'MSN-1' });
     const file = 'active/shared/tmp/worker-events-test/run.jsonl';
-    const detach = attachJsonlRecorder(stream, file);
+    const detach = attachStoreRecorder(stream, file);
     const emitted = [
       stream.emit('turn_begin', { kind: 'pipeline', pipeline_id: 'p1' }),
       stream.emit('step_begin', { op: 'system:exec', step_number: 1 }),
@@ -123,19 +123,19 @@ describe('WorkerEventStream', () => {
     detach();
     stream.emit('notification', { text: 'not recorded' });
 
-    const replayed = readWorkerEventStreamJsonl(file);
+    const replayed = readWorkerEventRows(file);
     expect(replayed).toEqual(emitted);
   });
 
   it('skips corrupt lines during replay without poisoning the rest', () => {
     const stream = new WorkerEventStream();
     const file = 'active/shared/tmp/worker-events-test/corrupt.jsonl';
-    attachJsonlRecorder(stream, file);
+    attachStoreRecorder(stream, file);
     stream.emit('turn_begin', {});
     secureIo.safeAppendFileSync(file, 'not-json\n{"type":"bogus"}\n');
     stream.emit('turn_end', {});
 
-    const replayed = readWorkerEventStreamJsonl(file);
+    const replayed = readWorkerEventRows(file);
     expect(replayed.map((event) => event.type)).toEqual(['turn_begin', 'turn_end']);
   });
 
@@ -143,7 +143,7 @@ describe('WorkerEventStream', () => {
     const file = 'active/shared/tmp/worker-events-test/directory.jsonl';
     fs.mkdirSync(path.join(tmpRoot, file), { recursive: true });
 
-    expect(() => readWorkerEventStreamJsonl(file)).toThrow(/must be a regular file/);
+    expect(() => readWorkerEventRows(file)).toThrow(/must be a regular file/);
   });
 
   it('exposes a resettable process-wide default stream', () => {

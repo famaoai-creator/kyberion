@@ -40,7 +40,6 @@
  *   by the installation owner before this rule — stays on disk untouched but
  *   is read as "no consent".
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { resolveIdentityContext } from '../authority.js';
 import { custodyOwnerLabel, type CustodyOwner } from '../contracts/custody-owner.js';
@@ -50,6 +49,7 @@ import type { ApprovalConsent } from '../governance/approval-separation-of-dutie
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeMkdir } from '../secure-io.js';
 import { PARTITIONED_RUNTIME_STATE_ROOTS, storagePartitionSegments } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type NonTenantCustodyOwner = Exclude<CustodyOwner, { kind: 'tenant' }>;
 
@@ -85,7 +85,7 @@ export const CUSTODY_PROVIDER_ATTESTATION_ROOT =
 export function personCustodyOwnerKey(principalId: string | undefined): string {
   const principal = principalId?.trim();
   if (!principal) return 'operator';
-  return `principal-${createHash('sha256').update(principal, 'utf8').digest('hex').slice(0, 32)}`;
+  return `principal-${sha256Hex(principal).slice(0, 32)}`;
 }
 
 /**

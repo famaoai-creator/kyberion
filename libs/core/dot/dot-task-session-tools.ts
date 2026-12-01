@@ -7,7 +7,7 @@
  * knowledge) while re-verifying the live WorkItem claim/lease before every call.
  */
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { auditChain } from '../governance/audit-chain.js';
 import {
@@ -93,10 +93,6 @@ export interface DotTaskSessionToolRuntime {
 
 const SENSITIVE_FILENAME_PATTERN =
   /(?:^|\/)(?:\.env(?:\.|$)|[^/]*secret[^/]*|[^/]*credential[^/]*)/iu;
-
-function sha256Hex(value: string | Buffer): string {
-  return createHash('sha256').update(value).digest('hex');
-}
 
 function buildMemoryScope(charter: DotCharter): MemoryScopeEnvelope {
   return {

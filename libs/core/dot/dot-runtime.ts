@@ -61,7 +61,7 @@ import {
   alertDotWakeLocalBackendUnavailable,
   buildLocalOnlyWakeBackend,
 } from './dot-local-backend.js';
-import { summarizeAppendedJsonlRecords, watchAppendOnlyIgnoredKinds } from './dot-append-watch.js';
+import { summarizeAppendedStoreRows, watchAppendOnlyIgnoredKinds } from './dot-append-watch.js';
 import type { OpsAlertInput } from '../daemon/ops-alert.js';
 import type {
   ReasoningBackend,
@@ -148,7 +148,7 @@ import {
   type DotWakeFailureCategory,
 } from './dot-wake-reasons.js';
 import {
-  appendJsonlEnsured,
+  appendWakeRowEnsured,
   DOT_WAKE_LEDGER_PATH,
   dotRuntimePath as runtimePath,
   readDotWakeLedger,
@@ -372,7 +372,7 @@ export function recordDotTokenUsage(
   const accounting_id =
     deps.accounting_id ??
     (attribution?.actor_id === `dot:${dotId}` ? attribution.accounting_id : undefined);
-  appendJsonlEnsured(
+  appendWakeRowEnsured(
     DOT_TOKEN_USAGE_PATH,
     {
       dot_id: dotId,
@@ -552,7 +552,7 @@ function watchTriggerKey(
   // wake does not spend turns rediscovering what changed.
   const appended =
     snapshot && rel.endsWith('.jsonl') && current.size > snapshot.size
-      ? summarizeAppendedJsonlRecords(rel, snapshot.size, current.size, {
+      ? summarizeAppendedStoreRows(rel, snapshot.size, current.size, {
           ignored: ignoredKinds,
           ...(minSeverity !== undefined ? { minSeverity } : {}),
           ...(deps.rootDir ? { rootDir: deps.rootDir } : {}),
@@ -661,7 +661,7 @@ function recordDotWakeFailure(
   });
   try {
     const now = deps.now?.() ?? new Date();
-    appendJsonlEnsured(
+    appendWakeRowEnsured(
       dotWakeErrorsPath(charter),
       {
         dot_id: charter.dot_id,

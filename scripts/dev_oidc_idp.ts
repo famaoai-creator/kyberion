@@ -14,15 +14,10 @@
  * subject to be bound to an active member, so signing in grants nothing until
  * `pnpm organization member link-identity` has been run for it.
  */
-import {
-  createHash,
-  createPrivateKey,
-  createSign,
-  generateKeyPairSync,
-  randomBytes,
-} from 'node:crypto';
+import { createPrivateKey, createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createStandardYargs } from '@agent/core/cli-utils';
+import { sha256Base64Url } from '@agent/core/foundation/hash';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import {
   oidcEnvConfigured,
@@ -221,7 +216,7 @@ export async function startDevOidcIdp(options: DevOidcIdpOptions): Promise<DevOi
         if ((form.get('client_id') ?? pending.clientId) !== pending.clientId)
           return bad('client_id');
         const verifier = form.get('code_verifier') ?? '';
-        if (createHash('sha256').update(verifier).digest('base64url') !== pending.challenge) {
+        if (sha256Base64Url(verifier) !== pending.challenge) {
           return bad('PKCE verification failed');
         }
         const now = Math.floor(Date.now() / 1000);

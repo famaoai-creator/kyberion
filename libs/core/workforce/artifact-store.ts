@@ -55,6 +55,7 @@ import {
   validateArtifactRecord,
   type ArtifactRecord,
 } from './artifact-record.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type { RetentionArtifactClass } from '../storage/storage-retention-catalog.js';
 export type GovernedArtifactRole =
@@ -142,7 +143,7 @@ export function writeGovernedArtifactJson(
   });
 }
 
-export function appendGovernedArtifactJsonl(
+export function appendGovernedArtifactRow(
   role: GovernedArtifactRole,
   logicalPath: string,
   value: unknown
@@ -697,7 +698,7 @@ function writeScopedArtifactInternal(
         )
       : path.join(artifactsRoot, input.artifact_class);
   const data = serializeScopedContent(input.content, input.format);
-  const digest = input.publish ? createHash('sha256').update(data).digest('hex') : undefined;
+  const digest = input.publish ? sha256Hex(data) : undefined;
   let absolutePath = path.join(targetDir, ...name.split('/'));
   const indexPath = path.join(artifactsRoot, SCOPED_ARTIFACT_INDEX_FILENAME);
 
@@ -905,8 +906,7 @@ function attemptContentBytes(value: unknown): string {
     throw new Error('artifact attempt content exceeds its byte bound');
   return bytes;
 }
-const attemptHash = (bytes: string): string =>
-  createHash('sha256').update(bytes, 'utf8').digest('hex');
+const attemptHash = (bytes: string): string => sha256Hex(bytes);
 function attemptTime(value: unknown): number {
   if (typeof value !== 'string') throw new Error('invalid artifact attempt timestamp');
   const time = Date.parse(value);
@@ -1384,7 +1384,7 @@ function prepareScopedArtifactPublication(
       tier,
       artifact_class: input.artifact_class,
       scope_kind: kind,
-      content_sha256: createHash('sha256').update(data).digest('hex'),
+      content_sha256: sha256Hex(data),
     },
   });
   return publication.artifact_id ? mergeIntoExistingRecord(record) : record;

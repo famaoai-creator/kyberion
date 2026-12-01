@@ -401,8 +401,8 @@
       "path": "libs/actuators/system-actuator",
       "d": "OS-level control plane for diagnostics, input toggles, and short-lived OS actions",
       "s": "implemented",
-      "version": "1.14.0",
-      "capability_count": 39,
+      "version": "1.15.0",
+      "capability_count": 40,
       "ops": [
         "apple_capabilities",
         "ask_screen",
@@ -420,6 +420,7 @@
         "list_shortcuts",
         "list_tool_runtimes",
         "macos_automation_probe",
+        "macos_observe_document",
         "narrated_report_preflight",
         "partition_surface_health",
         "pipeline",

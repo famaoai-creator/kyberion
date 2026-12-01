@@ -15,6 +15,7 @@
  */
 
 import * as path from 'node:path';
+import { sleepSync } from '../foundation/time.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { createLogger } from '../logger.js';
 import { shared } from '../path-resolver.js';
@@ -113,10 +114,6 @@ export interface ReconcileRetryOptions {
 
 const INDEX_LOCK_RETRY_DELAYS_MS = [50, 150, 400];
 const INDEX_LOCKED = /index\.lock/;
-
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 

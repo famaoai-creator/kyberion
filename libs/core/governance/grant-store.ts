@@ -28,7 +28,7 @@ export type { ServiceCredentialAllocationScope } from './service-credential-gran
  * mission scope-approve). Other standing capabilities are granted directly by
  * the terminal's operator principal (`grantStandingDirect`).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { withStoreGrant } from '../authority.js';
 import { auditChain } from './audit-chain.js';
@@ -115,6 +115,7 @@ export type {
   GrantScope,
   NormalizedGrantDraft,
 } from './grant-record.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -730,7 +731,7 @@ function assertHumanGrantDecision(
 
 /** Local recovery intent, kept with the grant partition and quarantined on restore. */
 function pendingGrantEffectPath(tenant: string, approvalId: string): string {
-  const key = createHash('sha256').update(approvalId).digest('hex');
+  const key = sha256Hex(approvalId);
   return assertSafeRepositoryPath(path.join(grantPartitionDir(tenant), `.pending-${key}.json`), {
     allowMissingLeaf: true,
   });

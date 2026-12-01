@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Base64 } from '@agent/core/foundation/hash';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -73,7 +73,7 @@ describe('explicit front-desk signout document', () => {
       expect(html.toLowerCase().split('</script')).toHaveLength(2);
     }
     expect(FRONT_DESK_SIGNOUT_HEADERS['Content-Security-Policy']).toBe(
-      `default-src 'none'; script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
+      `default-src 'none'; script-src 'sha256-${sha256Base64(script)}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
     );
     expect(FRONT_DESK_SIGNOUT_HEADERS['Cache-Control']).toBe('no-store');
     expect(en).toContain('close this tab');

@@ -29,7 +29,7 @@ import { z } from 'zod';
 import { createLogger } from '../logger.js';
 import { withStoreGrantAsync } from '../authority.js';
 import { isRecord } from '../foundation/text.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import { frameUntrustedInput } from '../governance/untrusted-input-framing.js';
 import { withReasoningPayloadScope } from '../reasoning/reasoning-egress-scope.js';
 import {
@@ -53,6 +53,7 @@ import {
   type PeerConversationSession,
   type PeerConversationTranscriptEntry,
 } from './peer-conversation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const log = createLogger('peer-auto-reply');
 
@@ -250,7 +251,7 @@ export function peerReplyJobKey(senderPeerId: string, messageId: string): string
 
 /** Deterministic reply message id for a job key (`PCM-AR-<sha256 prefix>`). */
 export function peerReplyMessageId(jobKey: string): string {
-  return `PCM-AR-${crypto.createHash('sha256').update(jobKey).digest('hex').slice(0, 24)}`;
+  return `PCM-AR-${sha256Hex(jobKey).slice(0, 24)}`;
 }
 
 function ledgerLogicalPath(tenantId: string, localPeerId: string): string {
@@ -273,7 +274,7 @@ export function listPeerReplyJobs(tenantId: string, localPeerId: string): PeerRe
 
 function appendJobRow(job: PeerReplyJob): void {
   const logicalPath = ledgerLogicalPath(job.tenant_id, job.local_peer_id);
-  appendGovernedArtifactJsonl(LEDGER_ROLE, logicalPath, job);
+  appendGovernedArtifactRow(LEDGER_ROLE, logicalPath, job);
   // The latest row per `key` is the job state and the reply dedupe record.
   compactPeerLedgerAfterAppend(logicalPath, 'key');
 }

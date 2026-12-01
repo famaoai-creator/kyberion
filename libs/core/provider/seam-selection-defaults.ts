@@ -27,7 +27,6 @@
  * through the shared path honours saved defaults without its own store.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { auditChain } from '../governance/audit-chain.js';
 import { logger } from '../core.js';
@@ -47,6 +46,7 @@ import { pathResolver } from '../path-resolver.js';
 import { currentScope } from '../scope-context.js';
 import { storagePartitionSegments } from '../storage-layout.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeMkdir } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type SeamDefaultLayer = 'env' | 'project' | 'organization' | 'tenant' | 'operator';
 
@@ -343,7 +343,7 @@ function updateLayer(
   mutate: (seams: Record<string, SeamDefaultEntry>) => Record<string, SeamDefaultEntry> | null
 ): { path: string; changed: boolean } {
   const filePath = targetPath(target);
-  const lockId = `seam-selection-defaults-${createHash('sha256').update(filePath, 'utf8').digest('hex')}`;
+  const lockId = `seam-selection-defaults-${sha256Hex(filePath)}`;
   return withLockSync(lockId, () => {
     const file = loadFile(filePath, true);
     const map = targetMap(file, target);

@@ -10,7 +10,6 @@
  * `dir` elsewhere, e.g. a mission-local scratch dir in tests).
  */
 
-import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -22,6 +21,7 @@ import {
   safeWriteFile,
   loadJsonIfPresent,
 } from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface FirstPhraseCacheKey {
   engine: string;
@@ -65,14 +65,14 @@ export function fingerprintVoiceSettings(
   settings: Record<string, unknown> | null | undefined
 ): string {
   if (!settings || Object.keys(settings).length === 0) {
-    return crypto.createHash('sha256').update('{}').digest('hex');
+    return sha256Hex('{}');
   }
   const sorted = Object.fromEntries(
     Object.keys(settings)
       .sort()
       .map((k) => [k, settings[k]])
   );
-  return crypto.createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
+  return sha256Hex(JSON.stringify(sorted));
 }
 
 function hashKey(key: FirstPhraseCacheKey): string {
@@ -83,7 +83,7 @@ function hashKey(key: FirstPhraseCacheKey): string {
     key.settingsFingerprint,
     key.text,
   ].join('|');
-  return crypto.createHash('sha256').update(parts).digest('hex');
+  return sha256Hex(parts);
 }
 
 export class FirstPhraseCache {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   ensureGovernedArtifactDir,
   writeGovernedArtifactJson,
 } from '../workforce/artifact-store.js';
@@ -18,8 +18,8 @@ function ensureDirAs(role: SurfaceRole, logicalPath: string): string {
   return ensureGovernedArtifactDir(role, logicalPath);
 }
 
-function appendJsonlAs(role: SurfaceRole, logicalPath: string, record: unknown): string {
-  return appendGovernedArtifactJsonl(role, logicalPath, record);
+function appendSurfaceRow(role: SurfaceRole, logicalPath: string, record: unknown): string {
+  return appendGovernedArtifactRow(role, logicalPath, record);
 }
 
 function writeJsonAs(role: SurfaceRole, logicalPath: string, record: unknown): string {
@@ -32,7 +32,7 @@ export function emitChannelSurfaceEvent(
   stream: string,
   event: Omit<SurfaceEvent, 'ts' | 'event_id' | 'channel'>
 ): string {
-  return appendJsonlAs(role, `active/shared/observability/channels/${channel}/${stream}.jsonl`, {
+  return appendSurfaceRow(role, `active/shared/observability/channels/${channel}/${stream}.jsonl`, {
     ts: nowIso(),
     event_id: randomUUID(),
     channel,
@@ -44,12 +44,16 @@ export function emitChronosSurfaceEvent(
   stream: string,
   event: Omit<SurfaceEvent, 'ts' | 'event_id' | 'channel'>
 ): string {
-  return appendJsonlAs('chronos_gateway', `active/shared/observability/chronos/${stream}.jsonl`, {
-    ts: nowIso(),
-    event_id: randomUUID(),
-    channel: 'chronos',
-    ...event,
-  });
+  return appendSurfaceRow(
+    'chronos_gateway',
+    `active/shared/observability/chronos/${stream}.jsonl`,
+    {
+      ts: nowIso(),
+      event_id: randomUUID(),
+      channel: 'chronos',
+      ...event,
+    }
+  );
 }
 
 export function recordSlackSurfaceArtifact(artifact: SlackSurfaceArtifact): string {

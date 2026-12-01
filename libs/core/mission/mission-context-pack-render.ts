@@ -25,7 +25,7 @@ export function estimatedChars(value: unknown): number {
   }
 }
 
-export function truncateText(value: string | undefined, max: number): string | undefined {
+export function truncateSummaryText(value: string | undefined, max: number): string | undefined {
   if (!value) return value;
   return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 3))}...`;
 }
@@ -95,7 +95,7 @@ export function pruneMissionContextPack(
   working.project = working.project
     ? {
         ...working.project,
-        summary: truncateText(working.project.summary, 260) || working.project.summary,
+        summary: truncateSummaryText(working.project.summary, 260) || working.project.summary,
         knowledge_refs: working.project.knowledge_refs?.slice(0, 3),
         distill_targets: working.project.distill_targets?.slice(0, 3),
       }
@@ -104,7 +104,7 @@ export function pruneMissionContextPack(
   working.track = working.track
     ? {
         ...working.track,
-        summary: truncateText(working.track.summary, 220) || working.track.summary,
+        summary: truncateSummaryText(working.track.summary, 220) || working.track.summary,
         required_artifacts: working.track.required_artifacts?.slice(0, 3),
       }
     : working.track;
@@ -115,7 +115,7 @@ export function pruneMissionContextPack(
         goal: {
           ...working.task_session.goal,
           summary:
-            truncateText(working.task_session.goal.summary, 180) ||
+            truncateSummaryText(working.task_session.goal.summary, 180) ||
             working.task_session.goal.summary,
         },
       }
@@ -125,7 +125,7 @@ export function pruneMissionContextPack(
     ? {
         ...working.work_item,
         description:
-          truncateText(working.work_item.description, 220) || working.work_item.description,
+          truncateSummaryText(working.work_item.description, 220) || working.work_item.description,
         labels: working.work_item.labels.slice(0, 8),
         dependencies: working.work_item.dependencies.slice(0, 5),
       }

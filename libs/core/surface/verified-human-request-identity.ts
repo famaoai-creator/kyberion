@@ -8,7 +8,6 @@
  * localadmin grant belongs here. Every call rereads the complete member registry.
  */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import {
@@ -34,6 +33,7 @@ import {
   normalizeHumanRequestScopeIds,
   normalizeHumanRequestTiers,
 } from './verified-human-request-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 export { canonicalHumanOwner } from './verified-human-request-contract.js';
 
 export const HUMAN_REQUEST_READ_SCOPE = 'kyberion:requests:read';
@@ -160,16 +160,14 @@ export function resolveVerifiedHumanRequestIdentity(
     version: 1,
     authorityNamespace: input.policy.authorityNamespace,
     memberId: member.member_id,
-    membershipFingerprint: createHash('sha256')
-      .update(
-        JSON.stringify({
-          version: 1,
-          memberships: [...memberRoles.keys()]
-            .sort()
-            .map((tenant) => [tenant, memberRoles.get(tenant)]),
-        })
-      )
-      .digest('hex'),
+    membershipFingerprint: sha256Hex(
+      JSON.stringify({
+        version: 1,
+        memberships: [...memberRoles.keys()]
+          .sort()
+          .map((tenant) => [tenant, memberRoles.get(tenant)]),
+      })
+    ),
   });
   const viewer: VerifiedHumanRequestResolution['viewer'] = {
     role: 'readonly',

@@ -9,7 +9,6 @@ import {
   hasFirstJobDiagnosticProvenance,
 } from './first-job-approval-proof.js';
 /** Opt-in diagnostic intake consumer. No generic task execution or authority inference. */
-import { createHash } from 'node:crypto';
 import { validateReadPermission, validateWritePermission } from '../tier-guard.js';
 import { withFrontDeskDispatchLock } from './front-desk-dispatch-lock.js';
 import { safeReadFile, safeExistsSync, safeLstat } from '../secure-io.js';
@@ -50,6 +49,7 @@ import {
   frontDeskBindingsEqual,
   frontDeskExecutionProposal,
 } from './front-desk-execution-proposal.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Thin adapter (R3): the front desk's execution shape is configured (the
@@ -246,7 +246,7 @@ export function verifyFrontDeskExecution(
       throw new Error('immutable artifact already exists with different bytes');
     return {
       artifact_path: prepared.artifactPath,
-      sha256: createHash('sha256').update(prepared.expectedContent).digest('hex'),
+      sha256: sha256Hex(prepared.expectedContent),
       request_digest: binding.request_digest,
       revision: binding.revision,
       verified_at: new Date().toISOString(),
@@ -275,7 +275,7 @@ export function verifyFrontDeskExecution(
     throw new Error('published artifact readback mismatch');
   return {
     artifact_path: published.repo_relative_path,
-    sha256: createHash('sha256').update(readback).digest('hex'),
+    sha256: sha256Hex(readback),
     request_digest: binding.request_digest,
     revision: binding.revision,
     verified_at: new Date().toISOString(),

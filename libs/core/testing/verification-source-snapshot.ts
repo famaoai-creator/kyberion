@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeReadFileSnapshot, safeRealpath } from '../secure-io.js';
 import { validateTaskSourcePaths } from '../foundation/task-tool-grant-validation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Bytes bound to a test execution, not an assertion that the tests passed. */
 export interface VerificationSourceSnapshot {
@@ -16,7 +16,7 @@ export interface VerificationFreshness {
 }
 
 function workspaceId(): string {
-  return createHash('sha256').update(safeRealpath(pathResolver.rootDir())).digest('hex');
+  return sha256Hex(safeRealpath(pathResolver.rootDir()));
 }
 
 export function parseVerificationSourceSnapshot(
@@ -56,9 +56,7 @@ export function captureVerificationSourceSnapshot(
 ): VerificationSourceSnapshot {
   const sources = validateTaskSourcePaths(paths).map((source) => ({
     path: source,
-    sha256: createHash('sha256')
-      .update(safeReadFileSnapshot(pathResolver.rootResolve(source), 1_048_576))
-      .digest('hex'),
+    sha256: sha256Hex(safeReadFileSnapshot(pathResolver.rootResolve(source), 1_048_576)),
   }));
   if (sources.length === 0)
     throw new Error('[VERIFICATION_SNAPSHOT_EMPTY] At least one exact source is required');
@@ -77,9 +75,9 @@ export function verificationFreshness(value: unknown): VerificationFreshness {
     if (snapshot.workspaceId !== workspaceId()) return unknown;
     let mismatch = false;
     for (const source of snapshot.sources) {
-      const hash = createHash('sha256')
-        .update(safeReadFileSnapshot(pathResolver.rootResolve(source.path), 1_048_576))
-        .digest('hex');
+      const hash = sha256Hex(
+        safeReadFileSnapshot(pathResolver.rootResolve(source.path), 1_048_576)
+      );
       if (hash !== source.sha256) mismatch = true;
     }
     return {

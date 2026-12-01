@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import {
   normalizeEventScope,
@@ -23,6 +23,7 @@ import type {
   SurfaceConversationRuntimeDiagnostic,
   SurfaceConversationUnsupportedCapability,
 } from './channel-surface-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const SURFACE_CONVERSATION_HISTORY_LIMITS = {
   messages: 20,
@@ -107,9 +108,7 @@ export function deriveSurfaceConversationPartitionKey(
     );
   }
   const scope = normalizeEventScope(parseEventScopeInput(input.scope));
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify([input.agentId, input.conversationKey, scope]))
-    .digest('hex');
+  const fingerprint = sha256Hex(JSON.stringify([input.agentId, input.conversationKey, scope]));
   return input.agentId + '--conversation-' + fingerprint;
 }
 
@@ -118,12 +117,7 @@ export function scopedSurfacePendingIntentKey(
   correlationId: string | undefined
 ): string | undefined {
   if (!correlationId || !runtime) return correlationId;
-  return (
-    'surface-pending-' +
-    createHash('sha256')
-      .update(JSON.stringify([runtime.ownerId, correlationId]))
-      .digest('hex')
-  );
+  return 'surface-pending-' + sha256Hex(JSON.stringify([runtime.ownerId, correlationId]));
 }
 
 export function prepareSurfaceConversationRuntime(

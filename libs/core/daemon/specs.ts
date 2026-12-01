@@ -11,9 +11,9 @@
  * that lock.
  */
 import type { DaemonServiceSpec } from './service-manager.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { safeRealpath } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DaemonInstance {
   id: string;
@@ -43,7 +43,7 @@ export function daemonInstanceFromCanonicalRoot(
   const identityRoot =
     platform === 'win32' ? root.replace(/^[A-Z]:/, (drive) => drive.toLowerCase()) : root;
   return {
-    id: `ws-${createHash('sha256').update(identityRoot).digest('hex').slice(0, 16)}`,
+    id: `ws-${sha256Hex(identityRoot).slice(0, 16)}`,
     repoRoot: root,
   };
 }

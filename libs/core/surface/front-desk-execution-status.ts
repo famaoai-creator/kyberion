@@ -5,7 +5,6 @@ import {
 /** Viewer-authorized, readback-verified projection. This module cannot execute work. */
 import { t } from '../localization/t.js';
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
-import { createHash } from 'node:crypto';
 import { assertSafeRepositoryPath, safeLstat, safeReadFileRange } from '../secure-io.js';
 import { getWorkItem } from '../workforce/work-coordination.js';
 import { currentDotActions } from '../dot/dot-dispatch.js';
@@ -20,6 +19,7 @@ import {
   type FrontDeskExecutionBinding,
   type FrontDeskExecutionProjection,
 } from './front-desk-execution-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const MAX_RECEIPT_BYTES = 64 * 1024;
 /** Bound the actual read, not just a pathname stat that may become stale. */
@@ -107,9 +107,7 @@ export function projectFrontDeskExecution(
     return { status: 'uncertain', text: t('front_desk:execution_unverified', {}, options.locale) };
   const reportId =
     'front-desk-report-' +
-    createHash('sha256')
-      .update([item.item_id, attempt, result.status, result.completed_at].join(':'))
-      .digest('hex');
+    sha256Hex([item.item_id, attempt, result.status, result.completed_at].join(':'));
   if (item.status !== 'done' || result.status !== 'done')
     return {
       status: 'blocked',
@@ -129,7 +127,7 @@ export function projectFrontDeskExecution(
     const bytes = readReceiptBytes(expectedPath);
     const content = bytes.toString('utf8');
     if (
-      createHash('sha256').update(bytes).digest('hex') !== evidence.sha256 ||
+      sha256Hex(bytes) !== evidence.sha256 ||
       !bytes.equals(
         Buffer.from(
           frontDeskExecutionExpectedContent(
@@ -143,11 +141,7 @@ export function projectFrontDeskExecution(
     )
       throw new Error('readback differs');
     const parentPath = frontDeskExecutionParentArtifactPath(binding, mapping);
-    if (
-      parentPath &&
-      createHash('sha256').update(readReceiptBytes(parentPath)).digest('hex') !==
-        binding.parent_sha256
-    )
+    if (parentPath && sha256Hex(readReceiptBytes(parentPath)) !== binding.parent_sha256)
       throw new Error('parent readback differs');
     return {
       status: 'work_completed',

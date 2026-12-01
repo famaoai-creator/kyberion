@@ -1,10 +1,7 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 const id = 'aedc5d82-e246-4db8-af14-84b1e4a2f278';
-const scopeDigest = createHash('sha256')
-  .update(JSON.stringify(['acme', 'org-a', 'PRJ-A', 'MSN-A', 'confidential']))
-  .digest('hex');
+const scopeDigest = sha256Hex(JSON.stringify(['acme', 'org-a', 'PRJ-A', 'MSN-A', 'confidential']));
 const m = vi.hoisted(() => ({
   recover: vi.fn(),
   guard: vi.fn((): unknown => null),
@@ -135,6 +132,7 @@ it('blocks missing selected tenant before receipt I/O', async () => {
 });
 
 import { GET as contextGET } from '../../request-context/route';
+import { sha256Hex } from '@agent/core/foundation/hash';
 it('resolves canonical routing before submission without receipt or provider work', async () => {
   const response = contextGET(req());
   expect(response.status).toBe(200);

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   InvalidStanceSelectionError,
@@ -14,6 +13,7 @@ import {
   resourceAccessDenial,
   runInResourceAccessScope,
 } from '../foundation/resource-access-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Concept Model v2 D4: a stance is the acting-for selection. Switching it
@@ -27,7 +27,7 @@ function fdeViewer() {
     token: 'fde-token',
     registrations: [
       {
-        token_hash: createHash('sha256').update('fde-token').digest('hex'),
+        token_hash: sha256Hex('fde-token'),
         role: 'readonly',
         tenant_slugs: ['tenant-a', 'tenant-b'],
         organization_ids: ['delivery-a', 'delivery-b'],

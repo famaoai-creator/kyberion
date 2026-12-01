@@ -1,6 +1,6 @@
 /** Bounded document review inspired by EGM; all authority stays in existing I/O/egress seams. */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { pathResolver } from '../path-resolver.js';
@@ -132,7 +132,7 @@ export interface DocumentReviewReport {
   rounds: ReturnType<typeof evaluateDocumentReviewRounds>;
 }
 function sha256(value: string | Buffer): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 function metadata(snapshot: Snapshot): DocumentReviewSnapshot {
   const { content: _content, ...rest } = snapshot;

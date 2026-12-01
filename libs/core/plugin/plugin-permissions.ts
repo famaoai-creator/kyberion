@@ -18,13 +18,13 @@
  * separate layer.
  */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import { isValidTenantSlug } from '../foundation/scope.js';
 import { pathResolver } from '../path-resolver.js';
 import type { PluginTrustLabel } from './plugin-source-trust.js';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Seams a plugin may never provide: binding any of them would let plugin code
@@ -673,7 +673,7 @@ export function permissionsDigest(grant: PluginPermissionGrant): string {
     env: canonical.env,
     secrets: canonical.secrets,
   };
-  return createHash('sha256').update(JSON.stringify(ordered), 'utf8').digest('hex');
+  return sha256Hex(JSON.stringify(ordered));
 }
 
 export function formatPermissionDiffTable(diff: PermissionDiffEntry[]): string {

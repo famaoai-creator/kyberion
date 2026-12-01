@@ -5,14 +5,14 @@ import { readJsonLinesSince } from '../storage/jsonl-read.js';
 import { listConversationSignals } from '../intent/conversation-signals.js';
 import { loadApprovalRequest } from '../governance/approval-store-reader.js';
 import {
-  readApprovalJsonlAt,
+  readApprovalRecordAt,
   listApprovalChannelsAt,
   listApprovalPartitions,
   tenantApprovalEventLogicalPath,
   isTenantApprovalPartition,
   type PrivateApprovalPartition,
 } from '../governance/approval-store-location.js';
-import { readWorkerEventStreamJsonl } from '../workforce/worker-event-stream.js';
+import { readWorkerEventRows } from '../workforce/worker-event-stream.js';
 import { reasoningFailoverEventsPath } from '../reasoning/reasoning-failover.js';
 import { metrics, type ResourceUsageRecord } from '../analysis/metrics.js';
 import { parseDefectTransitionEvent } from '../testing/software-quality-operations.js';
@@ -39,8 +39,8 @@ import {
   daysInWindow,
   errorCode,
   filesModifiedSince,
-  readJsonlFilesMatching,
-  readJsonlRecords,
+  readSignalFilesMatching,
+  readSignalRows,
   stringField,
   type LearningCluster,
   type LearningObservation,
@@ -128,7 +128,7 @@ export const approvalRejectionSource: LearningSignalSource = {
     const root = pathResolver.shared('observability/channels');
     const observations: LearningObservation[] = [];
     for (const channel of listSubdirs(root)) {
-      const events = readJsonlRecords(path.join(root, channel, 'approvals.jsonl'));
+      const events = readSignalRows(path.join(root, channel, 'approvals.jsonl'));
       observations.push(...approvalRejectionObservations(events, channel, window));
     }
     // Tenant-scoped approvals keep their event log in the tenant's partition
@@ -139,7 +139,7 @@ export const approvalRejectionSource: LearningSignalSource = {
         // tenant this process may not bind yields nothing.
         let events: Row[];
         try {
-          events = readApprovalJsonlAt<Row>(
+          events = readApprovalRecordAt<Row>(
             undefined,
             partition,
             tenantApprovalEventLogicalPath(partition, channel)
@@ -229,7 +229,7 @@ export const traceFailureSource: LearningSignalSource = {
   minOccurrences: 3,
   hintCategory: 'trace-failure',
   read(window) {
-    const rows = readJsonlFilesMatching(pathResolver.shared('logs/traces'), dayTokens(window));
+    const rows = readSignalFilesMatching(pathResolver.shared('logs/traces'), dayTokens(window));
     const observations: LearningObservation[] = [];
     for (const row of rows) {
       const metadata = asRecord(row.metadata);
@@ -330,7 +330,7 @@ export function adfErrorCategory(context: string): string {
  */
 function readDelegationRows(window: LearningSignalWindow): Row[] {
   return systemDelegationTracePaths()
-    .flatMap((tracePath) => readJsonlRecords(tracePath))
+    .flatMap((tracePath) => readSignalRows(tracePath))
     .filter((row) => inWindow(stringField(row, 'completed_at', 'created_at'), window));
 }
 
@@ -399,7 +399,7 @@ export const auditDenialSource: LearningSignalSource = {
     `${cluster.title} was denied ${cluster.total} times. Use the governed path for this ` +
     'operation instead of retrying it.',
   read(window) {
-    const rows = readJsonlFilesMatching(
+    const rows = readSignalFilesMatching(
       pathResolver.shared('logs/audit'),
       dayTokens(window).map((day) => `audit-${day}`)
     );
@@ -443,7 +443,7 @@ export const workerEventSource: LearningSignalSource = {
     const files = filesModifiedSince(dir, window.since);
     const observations: LearningObservation[] = [];
     for (const file of files) {
-      for (const event of readWorkerEventStreamJsonl(path.join(dir, file))) {
+      for (const event of readWorkerEventRows(path.join(dir, file))) {
         if (!inWindow(event.ts, window)) continue;
         const payload = asRecord(event.payload);
         const ref = `worker-event:${file}#${event.seq}`;
@@ -481,7 +481,7 @@ export const reasoningFailoverSource: LearningSignalSource = {
   description: 'Reasoning backend failovers from one mode or provider to the next.',
   minOccurrences: 2,
   read(window) {
-    return readJsonlRecords(reasoningFailoverEventsPath()).flatMap((row) => {
+    return readSignalRows(reasoningFailoverEventsPath()).flatMap((row) => {
       const ts = stringField(row, 'ts');
       if (!inWindow(ts, window)) return [];
       const from = closedToken(stringField(row, 'provider_from', 'from_mode'), 'unknown');
@@ -614,21 +614,19 @@ export const defectSource: LearningSignalSource = {
   description: 'QA defect transitions back to open or reopened.',
   minOccurrences: 2,
   read(window) {
-    return readJsonlRecords(pathResolver.shared('runtime/qa/defect-events.jsonl')).flatMap(
-      (row) => {
-        const event = parseDefectTransitionEvent(row);
-        if (!event || !inWindow(event.occurred_at, window)) return [];
-        if (event.to !== 'reopened' && event.to !== 'open') return [];
-        return [
-          {
-            key: `${event.to}:${event.actor_type}`,
-            title: `defect moved to ${event.to} by ${event.actor_type}`,
-            ref: `defect:${event.defect_id}`,
-            ts: event.occurred_at,
-          },
-        ];
-      }
-    );
+    return readSignalRows(pathResolver.shared('runtime/qa/defect-events.jsonl')).flatMap((row) => {
+      const event = parseDefectTransitionEvent(row);
+      if (!event || !inWindow(event.occurred_at, window)) return [];
+      if (event.to !== 'reopened' && event.to !== 'open') return [];
+      return [
+        {
+          key: `${event.to}:${event.actor_type}`,
+          title: `defect moved to ${event.to} by ${event.actor_type}`,
+          ref: `defect:${event.defect_id}`,
+          ts: event.occurred_at,
+        },
+      ];
+    });
   },
 };
 

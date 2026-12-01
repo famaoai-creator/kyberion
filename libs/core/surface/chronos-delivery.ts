@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   enqueueSurfaceOutboxMessage,
   readScheduledOutboxDeliveryState,
@@ -10,6 +9,7 @@ import type { SurfaceAsyncChannel } from './channel-surface-types.js';
 import type { ScheduledPipeline } from '../pipeline/pipeline-scheduler.js';
 import type { EventScopeInput } from '../event/event-scope.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const ALLOWED_DELIVERY_SURFACES = new Set<SurfaceAsyncChannel>([
   'slack',
@@ -235,15 +235,13 @@ export function resumableChronosDelivery(
   if (resolved.channel.startsWith(ENV_CHANNEL_PREFIX)) return undefined;
   return {
     target: resolved,
-    binding: createHash('sha256')
-      .update(
-        JSON.stringify([
-          name,
-          resolved,
-          ...(scope?.tenant_slug && resolved.surface !== 'chronos' ? [scope.tenant_slug] : []),
-        ])
-      )
-      .digest('hex'),
+    binding: sha256Hex(
+      JSON.stringify([
+        name,
+        resolved,
+        ...(scope?.tenant_slug && resolved.surface !== 'chronos' ? [scope.tenant_slug] : []),
+      ])
+    ),
     contextKeys,
   };
 }

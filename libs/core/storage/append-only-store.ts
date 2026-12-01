@@ -36,10 +36,10 @@
  * append to a staging inode after its last read. The repo's appenders reopen
  * the path per record, so the window is nil in practice.
  */
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { logger } from '../core.js';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Base64 } from '../foundation/hash.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import {
   DEFAULT_JSONL_CHUNK_BYTES,
@@ -71,6 +71,7 @@ import {
   DEFAULT_ROTATE_MIN_BYTES,
   repoRelativePosix,
 } from './storage-retention-expiry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Merge rounds before a rewrite gives up and restores the raw union. */
 export const COMPACT_MAX_PARK_ATTEMPTS = 5;
@@ -598,7 +599,7 @@ export function mergeCompactionCopies(
   let fileSeen = new Set<string>();
   let currentFile = -1;
   const dropped = new Set<number>();
-  const digest = (text: string): string => createHash('sha256').update(text).digest('base64');
+  const digest = (text: string): string => sha256Base64(text);
   const result = rewriteParked(
     filePath,
     {
@@ -894,10 +895,7 @@ function policyThreshold(policy: AppendOnlyStorePolicy): number {
  * see compaction-copy-recovery.ts WRITER_COMPACTION_LOCKS.
  */
 export function appendOnlyStoreLockId(filePath: string): string {
-  return `append-only-store-${createHash('sha256')
-    .update(nodePath.resolve(filePath))
-    .digest('hex')
-    .slice(0, 32)}`;
+  return `append-only-store-${sha256Hex(nodePath.resolve(filePath)).slice(0, 32)}`;
 }
 
 /**

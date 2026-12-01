@@ -9,7 +9,7 @@
  * entry's `our_decision.decision_id`, which is pinned at approval time and so
  * cannot be part of what was approved.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { canonicalJson } from '../decision-ledger/model.js';
 import type { AgendaEntry, DecisionAgenda } from './model.js';
 
@@ -41,5 +41,5 @@ export function agendaContentHash(agenda: AgendaHashInput): string {
     customer: agenda.customer,
     entries: agenda.entries.map(hashableEntry),
   };
-  return createHash('sha256').update(canonicalJson(content), 'utf8').digest('hex');
+  return sha256Hex(canonicalJson(content));
 }

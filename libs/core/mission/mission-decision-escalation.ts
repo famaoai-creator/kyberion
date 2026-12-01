@@ -13,13 +13,13 @@
  * notifies the mission owner once: an orchestration observation and an
  * operator inbox entry with a deterministic id. Ids and counts only.
  */
-import { createHash } from 'node:crypto';
 import { withStoreGrant } from '../authority.js';
 import { logger } from '../core.js';
 import { addInboxEntry } from '../task/deliverable-inbox.js';
 import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-writer-capability.js';
 import { t } from '../localization/t.js';
 import { emitMissionOrchestrationObservation } from './mission-orchestration-events.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Consecutive failed dispatch rounds after which a pin failure blocks the task (human decision: 3). */
 export const CUSTOMER_DECISION_PIN_ESCALATION_THRESHOLD = 3;
@@ -89,9 +89,7 @@ export function customerDecisionPinEscalationInboxEntryId(
   taskId: string,
   firstFailedAt: string
 ): string {
-  const digest = createHash('sha256')
-    .update([missionId.toUpperCase(), taskId, firstFailedAt].join('\u0000'))
-    .digest('hex')
+  const digest = sha256Hex([missionId.toUpperCase(), taskId, firstFailedAt].join('\u0000'))
     .slice(0, 16)
     .toUpperCase();
   return `INBOX-CDP-${digest}`;

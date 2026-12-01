@@ -22,7 +22,6 @@
  *
  * The exported helpers are shared with the interactive onboarding wizard.
  */
-import { createHash } from 'node:crypto';
 import { captureCliAttestationInvoker } from '../lib/cli/cli-attestation-invoker.js';
 import { resolveIdentityContext, withExecutionContext } from '@agent/core/authority';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
@@ -74,6 +73,7 @@ import {
   persistReasoningBackend,
   readPersistedReasoningBackend,
 } from '../reasoning/reasoning_backend_selection.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type Print = (value: unknown) => void;
 
@@ -1196,9 +1196,7 @@ async function attestInstalled(
       const account = accounts.get(provider);
       return [provider, account?.status ?? null, account?.plan ?? null];
     });
-    const digest = createHash('sha256')
-      .update(JSON.stringify(['attest-installed-v2', tenant, observations]))
-      .digest('hex');
+    const digest = sha256Hex(JSON.stringify(['attest-installed-v2', tenant, observations]));
     return `${digest}.${ids.join(',')}`;
   };
   if (apply && makeReviewToken(selected) !== expectedToken) {

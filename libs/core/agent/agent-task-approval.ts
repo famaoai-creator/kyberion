@@ -1,11 +1,11 @@
 /** Durable native-provider approvals. A pending request survives redispatch. */
-import { createHash } from 'node:crypto';
 import type { EventScopeInput } from '../event/event-scope.js';
 import {
   AgentRuntimeApprovalPendingError,
   getAgentPromptApprovalPort,
   type AgentPromptApprovalPort,
 } from './agent-prompt-approval-port.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function createScopedRuntimeApprovalHandler(input: {
   agentId: string;
@@ -33,17 +33,15 @@ export function createScopedRuntimeApprovalHandler(input: {
     const approvals = input.approvals ?? getAgentPromptApprovalPort();
     if (!approvals)
       throw new Error('[AGENT_APPROVAL_UNAVAILABLE] Approval store port is not installed');
-    const digest = createHash('sha256')
-      .update(
-        JSON.stringify({
-          method,
-          params,
-          scope: input.scope,
-          cwd: input.cwd,
-          mission: input.missionId,
-        })
-      )
-      .digest('hex');
+    const digest = sha256Hex(
+      JSON.stringify({
+        method,
+        params,
+        scope: input.scope,
+        cwd: input.cwd,
+        mission: input.missionId,
+      })
+    );
     const evidenceRef = await input.recordRequest({ method, params, scope: input.scope, digest });
     if (!evidenceRef.startsWith('artifact:') || evidenceRef.length > 256)
       throw new Error(

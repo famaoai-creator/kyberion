@@ -8,7 +8,6 @@
  * prompt would be the prompt answering itself.
  */
 
-import { createHash } from 'node:crypto';
 import {
   evaluateApprovalUsability,
   approvalUsabilityRefusal,
@@ -31,6 +30,7 @@ export type {
   AgentPromptApprovalRequest,
   AgentPromptApprovalStatus,
 } from './agent-prompt-approval-port.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const AGENT_PROMPT_APPROVAL_CHANNEL = 'agent-runtime';
 
@@ -40,7 +40,7 @@ export const AGENT_PROMPT_APPROVAL_CHANNEL = 'agent-runtime';
  */
 export function agentPromptCorrelationId(request: AgentPromptApprovalRequest): string {
   const normalized = request.excerpt.replace(/\s+/g, ' ').trim();
-  const digest = createHash('sha256').update(normalized).digest('hex').slice(0, 16);
+  const digest = sha256Hex(normalized).slice(0, 16);
   return `agent-prompt:${request.agentName}:${request.signatureId}:${digest}`;
 }
 

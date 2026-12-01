@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { listDotCharters, type DotCharter } from '@agent/core/dot/dot-charter';
 import { createDraftDotCharter, transitionDotCharterStatus } from '@agent/core/dot/dot-lifecycle';
@@ -7,6 +6,7 @@ import type { OrganizationOperationalState } from '@agent/core/organization/orga
 import { getOperationsHaltState } from '@agent/core/governance/operations-halt';
 import { listOrganizationScopes } from '@agent/core/organization/organization-cadence';
 import { createLogger } from '@agent/core/logger';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type CadenceOrganization = Pick<
   OrganizationOperationalState,
@@ -15,9 +15,7 @@ type CadenceOrganization = Pick<
 
 export function managedOrganizationCadenceId(org: Omit<CadenceOrganization, 'status'>): string {
   const scope = [org.tier, org.tenant_slug, org.organization_id];
-  return (
-    'org-cadence-' + createHash('sha256').update(JSON.stringify(scope)).digest('hex').slice(0, 24)
-  );
+  return 'org-cadence-' + sha256Hex(JSON.stringify(scope)).slice(0, 24);
 }
 
 export function isManagedOrganizationCadence(charter: DotCharter): boolean {

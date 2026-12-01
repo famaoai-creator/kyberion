@@ -31,7 +31,7 @@
  * schema-validated on write and on read, and the location reuses the ledger's
  * `ledgerDir` (tenant slug + case id validation, `{ dir }` for hermetic tests).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
@@ -87,6 +87,7 @@ import {
   type EffectiveDecision,
 } from './model.js';
 import { LEARNING_REPORT_DATE_PATTERN, type CustomerDecisionLearningReport } from './learning.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Same shape as the ledger location: a tenant + case, or a test `dir`. */
 export type CustomerDecisionLocation = DecisionLedgerLocation;
@@ -471,7 +472,7 @@ export const CUSTOMER_DECISION_CASE_LOCK_TIMEOUT_MS = 8_000;
 export function customerDecisionCaseLockId(location: CustomerDecisionLocation): string {
   if ('dir' in location) {
     const dir = customerDecisionPaths(location).dir;
-    return `customer-decision-case-dir-${createHash('sha256').update(dir).digest('hex').slice(0, 24)}`;
+    return `customer-decision-case-dir-${sha256Hex(dir).slice(0, 24)}`;
   }
   // Validates the tenant slug and case id.
   customerDecisionPaths(location);

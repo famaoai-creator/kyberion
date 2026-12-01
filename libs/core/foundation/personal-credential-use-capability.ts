@@ -1,5 +1,4 @@
 /** Internal claimed-person broker authority: synchronous reads of exact proof/material files only. */
-import { createHash } from 'node:crypto';
 import { credentialExecutionIdentity, hasTaskCredentialBinding } from './credential-binding.js';
 import {
   createSynchronousResourceGrantIssuer,
@@ -8,6 +7,7 @@ import {
 } from './resource-access-scope.js';
 import { registerStoreGrant } from './store-grant-registry.js';
 import { isValidMemberId } from './scope.js';
+import { sha256Hex } from './hash.js';
 
 export interface PersonalCredentialUseAdmission {
   readonly ownerId: string;
@@ -50,7 +50,7 @@ export function withPersonalCredentialUseCapability<T>(
     throw new Error('[PERSONAL_CREDENTIAL_USE_DENIED] Exact claimed owner required');
   const files = [`active/shared/runtime/grants/personal/shared/${admission.grantId}.json`];
   if (admission.approvalId || admission.approvalPath) {
-    const hash = createHash('sha256').update(admission.actorId).digest('hex');
+    const hash = sha256Hex(admission.actorId);
     const suffix = `/personal/shared/owners/${hash}/grant-standing/requests/${admission.approvalId}.json`;
     const file = admission.approvalPath ?? '';
     if (

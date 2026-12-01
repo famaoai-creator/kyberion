@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContextAsync } from '../authority.js';
@@ -28,6 +27,7 @@ import { inspectDotExecution, type DotExecutionObservation } from './dot-executo
 import { inspectExecutorSchedulingCursor } from './dot-executor-scheduling.js';
 import { DOT_STATE_ROOT, dotStatePath, DOT_WORK_RESULTS_FILE } from './dot-state-paths.js';
 import { dotExecutorStatusSection } from './dot-executor.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const NOW = new Date('2026-10-11T12:00:00.000Z');
 const EARLIER = '2026-10-11T11:00:00.000Z';
@@ -148,7 +148,7 @@ function snapshot(dir: string): Record<string, string> {
       result[name + '/'] = 'directory';
       for (const [child, hash] of Object.entries(snapshot(file))) result[name + '/' + child] = hash;
     } else {
-      result[name] = createHash('sha256').update(safeReadFile(file)).digest('hex');
+      result[name] = sha256Hex(safeReadFile(file));
     }
   }
   return result;

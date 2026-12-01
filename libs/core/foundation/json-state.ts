@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import type { ValidateFunction } from 'ajv';
 import { pathResolver } from '../path-resolver.js';
@@ -11,6 +10,7 @@ import {
   type RuntimeStateKey,
   type RuntimeStateScope,
 } from './runtime-state-roots.js';
+import { sha256Hex } from './hash.js';
 
 export type JsonStateOptions<T> = {
   /** New state stores always validate defaults, existing records and writes. */
@@ -79,7 +79,7 @@ export function openJsonState<T>(options: JsonStateOptions<T>): JsonStateStore<T
     const timeout = options.lock?.timeoutMs ?? 5000;
     if (!Number.isFinite(timeout) || timeout <= 0)
       throw new Error('[JSON_STATE_LOCK_TIMEOUT_INVALID]');
-    const resource = `json-state-${createHash('sha256').update(identity).digest('hex')}`;
+    const resource = `json-state-${sha256Hex(identity)}`;
     active.add(identity);
     try {
       return withLockSync(

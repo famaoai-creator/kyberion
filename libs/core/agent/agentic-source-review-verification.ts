@@ -1,8 +1,7 @@
-import { createHash } from 'node:crypto';
-
 import { compileSchema } from '../foundation/ajv.js';
 import { pathResolver } from '../path-resolver.js';
 import type { SourceAnalysisIr } from '../analysis/source-analysis.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const VERIFICATION_SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/agentic-source-review-verification.schema.json'
@@ -120,9 +119,7 @@ function stableFingerprint(input: unknown): string {
     input && typeof input === 'object'
       ? JSON.stringify(input, Object.keys(input as Record<string, unknown>).sort())
       : JSON.stringify(input);
-  return createHash('sha256')
-    .update(serialized || '')
-    .digest('hex');
+  return sha256Hex(serialized || '');
 }
 
 function asString(value: unknown): string {
@@ -180,14 +177,12 @@ function allEntryPointCandidates(analysis: SourceAnalysisIr): number {
 }
 
 function sourceSnapshotSha256(analysis: SourceAnalysisIr): string {
-  return createHash('sha256')
-    .update(
-      analysis.files
-        .map((file) => `${file.path}\0${file.sha256}`)
-        .sort()
-        .join('\n')
-    )
-    .digest('hex');
+  return sha256Hex(
+    analysis.files
+      .map((file) => `${file.path}\0${file.sha256}`)
+      .sort()
+      .join('\n')
+  );
 }
 
 export function buildReviewCoverageLedger(

@@ -1,8 +1,8 @@
-import * as crypto from 'node:crypto';
 import { readJsonLines } from '../foundation/json.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
 import { validateWorkItem } from './work-coordination-identity.js';
 import type { WorkCoordinationEventType } from './work-coordination-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Retained history must prove absence; forgiving current-state readers cannot. */
 export interface UndispatchedWorkItemSelector {
@@ -150,10 +150,7 @@ export function inspectUndispatchedWorkItemHistory(
     return { ok: false, reason: 'historical_dispatch_evidence' };
   return {
     ok: true,
-    digest: crypto
-      .createHash('sha256')
-      .update(JSON.stringify([items.text, leases.text, events.text]))
-      .digest('hex'),
+    digest: sha256Hex(JSON.stringify([items.text, leases.text, events.text])),
   };
 }
 

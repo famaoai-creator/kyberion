@@ -4,7 +4,6 @@
  * run; live CLI fan-out still requires KYBERION_BEST_OF_PROVIDERS_LIVE=1.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir } from '../secure-io.js';
 import { appendJsonLine, parseSafeJsonObjectValue, readJsonLines } from '../foundation/json.js';
@@ -26,6 +25,7 @@ import {
   type BestOfProvidersSeams,
 } from '../provider/best-of-providers.js';
 import type { TierLevel } from '../types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const ROUTING_COMPARE_LOG_RELATIVE_PATH = 'runtime/cognitive-routing/comparisons.jsonl';
 
@@ -93,10 +93,7 @@ const MODIFIER_MARKERS: Array<{ id: string; markers: string[] }> = [
 ];
 
 function digestOf(instruction: string, context?: string): string {
-  return createHash('sha256')
-    .update(`${instruction || ''}\0${context || ''}`)
-    .digest('hex')
-    .slice(0, 16);
+  return sha256Hex(`${instruction || ''}\0${context || ''}`).slice(0, 16);
 }
 
 function lowerText(value: string): string {

@@ -13,7 +13,6 @@
  * context, the transport adapter's loopback attestation, and a binding of the
  * presented credential for the step-up lookup.
  */
-import { createHash } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   anonymousLoopbackAllowed,
@@ -24,6 +23,7 @@ import {
   type InstallationOwnerGrant,
 } from '@agent/core/surface/installation-owner-access';
 import { principalFromSurfaceAuthorizationContext } from '@agent/core/surface/surface-authn';
+import { sha256Base64Url } from '@agent/core/foundation/hash';
 import { extractSurfaceBearerToken } from '@agent/core/surface/surface-mutation-guard';
 import { extractSurfaceCredential } from '@agent/core/surface/surface-session-cookie';
 import { isLoopbackPeer } from './loopback-peer';
@@ -38,9 +38,7 @@ export function conciergeSessionBinding(req: NextRequest): string | undefined {
   const token =
     extractSurfaceBearerToken(req.headers.get('authorization')) ||
     extractSurfaceCredential({ authorization: null, cookie: req.headers.get('cookie') }).token;
-  return token
-    ? createHash('sha256').update(`concierge-session\n${token}`).digest('base64url')
-    : undefined;
+  return token ? sha256Base64Url(`concierge-session\n${token}`) : undefined;
 }
 
 /** Whether a credential-less loopback request may still act as the local operator. */

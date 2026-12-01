@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '@agent/core/authority';
@@ -17,6 +16,7 @@ import {
   type InspectionHandoffScope,
   type InspectionHandoffTicket,
 } from '../lib/browser-inspection-handoff.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** When set, writing a `submitted` ticket fails (simulates a full disk after the audit). */
 const writeFault = vi.hoisted(() => ({ failSubmitted: false }));
@@ -395,7 +395,7 @@ describe('submit_inspection (native host)', () => {
     expect(storedA.pairing_salt).toMatch(/^[0-9a-f]{32}$/);
     expect(storedA.pairing_salt).not.toBe(storedB.pairing_salt);
     expect(storedA.pairing_code_sha256).not.toBe(
-      createHash('sha256').update(`browser-inspection-pairing:${a.pairing_code}`).digest('hex')
+      sha256Hex(`browser-inspection-pairing:${a.pairing_code}`)
     );
   });
 

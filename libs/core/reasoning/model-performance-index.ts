@@ -1,7 +1,7 @@
 import { appendJsonLine, parseSafeJsonObjectValue } from '../foundation/json.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import type { KnowledgeTier } from '../foundation/knowledge-tier.js';
 import { boundTenant } from '../governance/owner-scope.js';
@@ -115,6 +115,7 @@ export {
   activeModelPerformanceScope,
   resolveModelReportMissionOwner,
 } from './model-performance-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const MODEL_PERFORMANCE_MIN_SAMPLES = 5;
 const MAX_MODEL_ID_LENGTH = 160;
@@ -179,7 +180,7 @@ function evidencePath(legacyPath: string, scope?: ModelPerformanceScope): string
       pathResolver.assertMissionIdArgument(mission);
       segments.push('missions', mission.toUpperCase());
     } else if (owner) {
-      segments.push('owners', createHash('sha256').update(owner).digest('hex'));
+      segments.push('owners', sha256Hex(owner));
     } else {
       throw new Error('[MODEL_PERFORMANCE_SCOPE] personal evidence requires an owner or mission');
     }
@@ -211,10 +212,7 @@ export function modelPerformanceIndexPath(): string {
 
 function withEvidenceLock<T>(scope: ModelPerformanceScope, run: () => T): T {
   const directory = path.dirname(path.dirname(modelRoleOutcomesPath(scope)));
-  return withLockSync(
-    'model-performance-' + createHash('sha256').update(directory).digest('hex'),
-    run
-  );
+  return withLockSync('model-performance-' + sha256Hex(directory), run);
 }
 
 function keyFor(modelId: string, teamRole: string): string {
@@ -328,7 +326,7 @@ export function parseModelPerformanceIndex(value: unknown): ModelPerformanceInde
   return { by_model_role: parsed };
 }
 
-function readJsonl<T>(
+function readPerfRows<T>(
   filePath: string,
   catalog: GovernedCatalog<T>,
   reader?: FoundationRangeReader | null,
@@ -354,7 +352,7 @@ function readJsonl<T>(
   });
 }
 
-function appendJsonl<T>(
+function appendPerfRow<T>(
   filePath: string,
   records: T[],
   catalog: GovernedCatalog<T>,
@@ -408,7 +406,7 @@ function appendModelRoleOutcomes(
   const validated = valid.map((outcome) => catalog.validate(outcome, outcomesPath));
   const pending = new Set(validated.map(outcomeKey));
   const latestByOutcome = new Map<string, ModelRoleOutcome>();
-  for (const previous of readJsonl(outcomesPath, catalog, undefined, true)) {
+  for (const previous of readPerfRows(outcomesPath, catalog, undefined, true)) {
     if (scope && previous.model_id_source !== 'provider_reported') continue;
     const key = outcomeKey(previous);
     if (pending.delete(key)) latestByOutcome.set(key, previous);
@@ -427,7 +425,7 @@ function appendModelRoleOutcomes(
       previous.provider !== outcome.provider
     );
   });
-  appendJsonl(outcomesPath, append, catalog, Boolean(scope));
+  appendPerfRow(outcomesPath, append, catalog, Boolean(scope));
   if (scope) return;
   if (append.length > 0) {
     rebuildModelPerformanceIndex();
@@ -517,7 +515,7 @@ export function recordModelRoleFeedback(
   const feedback = prepareModelRoleFeedback(input, scope);
   const feedbackPath = modelRoleFeedbackPath(scope);
   const append = () =>
-    appendJsonl(feedbackPath, [feedback], modelRoleFeedbackCatalog(feedbackPath), Boolean(scope));
+    appendPerfRow(feedbackPath, [feedback], modelRoleFeedbackCatalog(feedbackPath), Boolean(scope));
   if (scope) {
     withEvidenceLock(scope, append);
   } else {
@@ -535,7 +533,7 @@ function aggregateModelPerformance(
   const byKey: Record<string, ModelRolePerformance> = {};
   const latestOutcomes = new Map<string, ModelRoleOutcome>();
   const outcomesPath = modelRoleOutcomesPath(scope);
-  for (const outcome of readJsonl<ModelRoleOutcome>(
+  for (const outcome of readPerfRows<ModelRoleOutcome>(
     outcomesPath,
     modelRoleOutcomeCatalog(outcomesPath),
     journals?.outcomes
@@ -570,7 +568,7 @@ function aggregateModelPerformance(
 
   const feedbackPath = modelRoleFeedbackPath(scope);
   const seenFeedback = new Set<string>();
-  for (const feedback of readJsonl<ModelRoleFeedback>(
+  for (const feedback of readPerfRows<ModelRoleFeedback>(
     feedbackPath,
     modelRoleFeedbackCatalog(feedbackPath),
     journals?.feedback

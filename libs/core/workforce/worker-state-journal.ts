@@ -42,7 +42,6 @@ import { nowIso } from '../foundation/time.js';
  */
 
 import { z } from 'zod';
-import { createHash } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import type { ScopeContext } from '../scope-context.js';
 import {
@@ -70,6 +69,7 @@ import {
   type GoalRuntimeState,
   type GoalState,
 } from './worker-goal.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Generic event-sourcing kernel (op/model contract)
@@ -731,22 +731,19 @@ export class WorkerStateJournal {
 
   recordCompaction(receipt: CompactionSnapshotReceipt): JournalEventEnvelope {
     assertNotDuringRestore('recordCompaction');
-    return withLockSync(
-      `worker-compaction:${createHash('sha256').update(this.journalPath).digest('hex')}`,
-      () => {
-        const previous = this.compactionState().compactionSnapshots?.[receipt.scopeKey]?.at(-1);
-        compactionSnapshotReceiptSchema.parse(receipt);
-        if (
-          receipt.parentId !== previous?.id ||
-          receipt.generation !== (previous?.generation ?? 0) + 1
-        )
-          throw new Error('[COMPACTION_LINEAGE] Stale snapshot commit');
-        // Reload sequence after another process may have appended journal events.
-        this.seq = this.readJournal().maxSeq + 1;
-        this.seqLoaded = true;
-        return this.append(WORKER_STATE_OPS.compactionCommit, receipt);
-      }
-    );
+    return withLockSync(`worker-compaction:${sha256Hex(this.journalPath)}`, () => {
+      const previous = this.compactionState().compactionSnapshots?.[receipt.scopeKey]?.at(-1);
+      compactionSnapshotReceiptSchema.parse(receipt);
+      if (
+        receipt.parentId !== previous?.id ||
+        receipt.generation !== (previous?.generation ?? 0) + 1
+      )
+        throw new Error('[COMPACTION_LINEAGE] Stale snapshot commit');
+      // Reload sequence after another process may have appended journal events.
+      this.seq = this.readJournal().maxSeq + 1;
+      this.seqLoaded = true;
+      return this.append(WORKER_STATE_OPS.compactionCommit, receipt);
+    });
   }
 
   /** Receipt references only; artifact lifecycle stays outside the journal/kernel module. */

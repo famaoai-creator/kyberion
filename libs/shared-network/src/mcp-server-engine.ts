@@ -45,7 +45,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { z } from 'zod';
 import {
@@ -110,6 +109,7 @@ import {
   MCP_MISSION_LIFECYCLE_OPERATIONS,
 } from './mcp-mission-lifecycle.js';
 import type { ActuatorInvokeAllowlistEntry } from './mcp-actuator-invoke.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const SERVER_NAME = 'kyberion-mcp-server';
@@ -728,9 +728,7 @@ function getMissionJournal(missionId: string, tenant: string): string {
 function createMission(brief: string, title: string, context: McpRequestContext) {
   const tenant = context.scope.tenant_slug!;
   const tier = context.scope.tier;
-  const digest = createHash('sha256')
-    .update(JSON.stringify([tenant, tier, title, brief]))
-    .digest('hex')
+  const digest = sha256Hex(JSON.stringify([tenant, tier, title, brief]))
     .slice(0, 24)
     .toUpperCase();
   const missionId = `MSN-MCP-${digest}`;

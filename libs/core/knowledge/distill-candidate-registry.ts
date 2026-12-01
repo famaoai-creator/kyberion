@@ -1,5 +1,5 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { nowIso } from '../foundation/time.js';
 import { pathResolver } from '../path-resolver.js';
@@ -17,6 +17,7 @@ import { physicalScopedPath, assertPhysicalScopeSegment } from '../storage/physi
 import { isValidTenantSlug } from '../entity-scope.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import * as path from 'node:path';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface DistillCandidateRecord {
   candidate_id: string;
@@ -61,11 +62,11 @@ export function distillCandidateRecordPath(
     )
   )
     throw new Error('[DISTILL_SCOPE_UNSUPPORTED] Unknown scope fields cannot be dropped');
-  const key = createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+  const key = sha256Hex(JSON.stringify(canonical));
   if (canonical.tier === 'personal') {
     if (!canonical.owner_nhi)
       throw new Error('[DISTILL_SCOPE_REQUIRED] Scoped records require a tenant or personal owner');
-    const ownerKey = createHash('sha256').update(canonical.owner_nhi).digest('hex');
+    const ownerKey = sha256Hex(canonical.owner_nhi);
     return pathResolver.rootResolve(
       path.join(
         'active/personal/owners',
@@ -236,9 +237,7 @@ export function withDistillCandidateRecordLock<T>(
   action: () => T,
   scope?: MemoryScopeEnvelope
 ): T {
-  const key = createHash('sha256')
-    .update(distillCandidateRecordPath(candidateId, scope))
-    .digest('hex');
+  const key = sha256Hex(distillCandidateRecordPath(candidateId, scope));
   return withLockSync(`distill-candidate:${key}`, action);
 }
 

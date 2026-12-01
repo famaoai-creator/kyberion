@@ -22,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { hostNodePlatform } from '../platform-facts.js';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import * as pathResolver from '../path-resolver.js';
@@ -41,6 +41,7 @@ import {
 import { auditChain } from '../governance/audit-chain.js';
 import { withStoreGrant } from '../authority.js';
 import { coreSeamCatalog, createSeam, createSeamLifecycle } from '../seam.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /* ------------------------------------------------------------------ *
  * Types                                                              *
@@ -209,7 +210,7 @@ function stableManifestFingerprint(manifest: EnvironmentManifest): string {
       install: cap.install ?? null,
     })),
   };
-  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+  return sha256Hex(JSON.stringify(normalized));
 }
 
 export function resolveCapabilityInstall(
@@ -226,15 +227,13 @@ export function resolveCapabilityInstall(
 }
 
 function stableHostFingerprint(): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        platform: hostNodePlatform(),
-        arch: process.arch,
-        node: process.versions.node,
-      })
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify({
+      platform: hostNodePlatform(),
+      arch: process.arch,
+      node: process.versions.node,
+    })
+  );
 }
 
 function addMinutes(isoTimestamp: string, minutes: number): string {
@@ -830,15 +829,18 @@ function assertNoSymlinkPath(file: string, governedDir: string): void {
 const MANIFEST_SIGNING_KEY_ENV = 'KYBERION_MANIFEST_SIGNING_KEY';
 const warnedUnsignedManifests = new Set<string>();
 
-function canonicalizeForSigning(value: unknown): string {
+// BYTE-FROZEN: localeCompare order + 'signature' key exclusion + undefined
+// filtering — this byte stream is HMAC-signed on persisted manifests.
+// foundation/canonical-json uses codepoint order and does not exclude keys.
+function manifestSigningJson(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalizeForSigning).join(',')}]`;
+    return `[${value.map(manifestSigningJson).join(',')}]`;
   }
   if (value && typeof value === 'object') {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([key, entryValue]) => key !== 'signature' && entryValue !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, entryValue]) => `${JSON.stringify(key)}:${canonicalizeForSigning(entryValue)}`);
+      .map(([key, entryValue]) => `${JSON.stringify(key)}:${manifestSigningJson(entryValue)}`);
     return `{${entries.join(',')}}`;
   }
   return JSON.stringify(value);
@@ -848,7 +850,7 @@ export function computeManifestSignature(
   manifest: Omit<EnvironmentManifest, 'signature'> & { signature?: string },
   signingKey: string
 ): string {
-  return createHmac('sha256', signingKey).update(canonicalizeForSigning(manifest)).digest('hex');
+  return createHmac('sha256', signingKey).update(manifestSigningJson(manifest)).digest('hex');
 }
 
 export function verifyManifestSignature(

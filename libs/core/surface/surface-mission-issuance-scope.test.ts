@@ -19,7 +19,7 @@ vi.mock('../mission/mission-orchestration-events.js', async (importOriginal) => 
 }));
 vi.mock('../workforce/artifact-store.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../workforce/artifact-store.js')>()),
-  appendGovernedArtifactJsonl: vi.fn(() => 'observability-path'),
+  appendGovernedArtifactRow: vi.fn(() => 'observability-path'),
 }));
 
 import {

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { streamJsonLines } from '../storage/jsonl-read.js';
 import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
@@ -6,6 +5,7 @@ import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '../secure-io.js';
 import { physicalScopedPath } from '../storage/physical-namespace.js';
 import type { DeliverableInboxEntry } from './deliverable-inbox.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function digestDeliverable(entry: DeliverableInboxEntry): string {
   const payload = JSON.stringify({
@@ -20,7 +20,7 @@ export function digestDeliverable(entry: DeliverableInboxEntry): string {
       ? { deliverable_id: entry.deliverable_id, criterion_evidence: entry.criterion_evidence }
       : {}),
   });
-  return createHash('sha256').update(payload).digest('hex');
+  return sha256Hex(payload);
 }
 
 export function scopedDeliveryReceiptPath(scope: MemoryScopeEnvelope): string {
@@ -183,8 +183,7 @@ export function readProjectDependencyHandoff(
   matchesPhase?: (phaseId: string) => boolean
 ) {
   const scope = assertMemoryScope(scopeInput);
-  if (!scope.tenant_slug || !scope.organization_id || !scope.project_id)
-    return undefined;
+  if (!scope.tenant_slug || !scope.organization_id || !scope.project_id) return undefined;
   const entries = read
     ? read(scope, 'byDeliverable', deliverableId)
     : readScopedDeliveryEntries(scopedDeliveryReceiptPath(scope));
@@ -214,8 +213,12 @@ export function verifyProjectDependencyAcceptance(
   read?: DependencyReceiptReader
 ): boolean {
   const scope = assertMemoryScope(input.scope);
-  if (!scope.tenant_slug || !scope.organization_id || !scope.project_id ||
-      (!scope.mission_id && !input.deliverableId))
+  if (
+    !scope.tenant_slug ||
+    !scope.organization_id ||
+    !scope.project_id ||
+    (!scope.mission_id && !input.deliverableId)
+  )
     return false;
   const receiptId = input.acceptanceRef.replace(/^receipt:/u, '');
   const entries = read

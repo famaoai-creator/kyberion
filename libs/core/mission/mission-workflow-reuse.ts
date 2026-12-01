@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pathResolver, missionDir, archivedMissionDir } from '../path-resolver.js';
 import { readTextFile } from '../foundation/text.js';
@@ -22,6 +21,7 @@ import { assessPipelineDryRun } from '../pipeline/pipeline-dry-run.js';
 import { runAdaptiveStructuredLlmProfile } from './mission-llm.js';
 import { loadMissionStateAtPath } from './mission-state-reader.js';
 import { loadDistillPolicy } from './mission-distill.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** A recipe is evidence, never an execution grant. Fresh judgment stays explicit. */
 export const WORKFLOW_REUSE_SCHEMA = z.object({
@@ -64,7 +64,7 @@ const REPORT = 'evidence/workflow-reuse.json';
 const MAX_FILE_BYTES = 16_000;
 const MAX_TOTAL_BYTES = 64_000;
 const MAX_FILES = 16;
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string) => sha256Hex(value);
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function localPath(missionPath: string, relative: string): string {

@@ -54,7 +54,7 @@ import {
 } from './peer-auto-reply.js';
 import { peerRuntimeLogicalPath, setPeerLedgerStoreTuningForTests } from './peer-messaging.js';
 import { resetAppendOnlyStoreMaintenanceState } from '../storage/append-only-store.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import { CodexIsolatedQueryError } from '../provider/codex-isolated-query.js';
 import { ClaudeAgentQueryError } from '../provider/claude-agent-query.js';
 import { withExecutionContext } from '../authority.js';
@@ -531,7 +531,7 @@ describe('peer auto-reply', () => {
         delivery: { attempts: 1 },
       },
     ];
-    for (const row of rows) appendGovernedArtifactJsonl('infrastructure_sentinel', ledger, row);
+    for (const row of rows) appendGovernedArtifactRow('infrastructure_sentinel', ledger, row);
 
     const { autoReply, generate, deliver } = setup({
       staleLeaseMs: 60_000,
@@ -817,7 +817,7 @@ describe('peer auto-reply', () => {
         generation: { attempts: 2 },
       },
     ];
-    for (const row of rows) appendGovernedArtifactJsonl('infrastructure_sentinel', ledger, row);
+    for (const row of rows) appendGovernedArtifactRow('infrastructure_sentinel', ledger, row);
     const { autoReply, generate } = setup({ staleLeaseMs: 60_000, now: () => clock });
 
     await autoReply.runOnce();
@@ -909,7 +909,7 @@ describe('peer auto-reply', () => {
     const { autoReply } = setup();
     autoReply.handleInbound(inbound({ messageId: 'M-IDX-1' }));
     // A row written by another (unsupported) writer is not re-read per call.
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       peerRuntimeLogicalPath(TENANT, LOCAL, 'reply-jobs.jsonl'),
       {

@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { currentScope } from '../scope-context.js';
 import {
   recordConversationSignal,
   type ConversationSignalKind,
 } from '../intent/conversation-signals.js';
 import type { SurfaceConversationInput } from './channel-surface-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * The surface conversation's producers for the conversation signal ledger
@@ -106,6 +106,6 @@ export function recordClarificationSignal(
     ...base(input),
     kind: moment === 'asked' ? 'clarification_asked' : 'clarification_answered',
     intentId: pending.intentId,
-    detail: { pending_key: createHash('sha256').update(pending.key).digest('hex').slice(0, 16) },
+    detail: { pending_key: sha256Hex(pending.key).slice(0, 16) },
   });
 }

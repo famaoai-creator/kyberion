@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import {
   executionFeedbackScopeKey,
@@ -404,7 +404,7 @@ export function recordExecutionFeedback(
       : {}),
   };
   const filePath = resolveExecutionFeedbackPath(scope);
-  const lockKey = createHash('sha256').update(filePath).digest('hex');
+  const lockKey = sha256Hex(filePath);
   return withLockSync(`execution-feedback:${lockKey}`, () => {
     const store = loadStoreFromDisk(scope);
     if (check) {
@@ -520,7 +520,7 @@ export function submitExecutionFeedback(
   if (!review || !input.scope) return submit();
   // Serialize the read/decide/write of the proposal with its feedback update.
   // The feedback store and promotion queue retain their own narrower locks.
-  const key = createHash('sha256').update(resolveExecutionFeedbackPath(input.scope)).digest('hex');
+  const key = sha256Hex(resolveExecutionFeedbackPath(input.scope));
   return withLockSync(`execution-feedback-review:${key}`, submit);
 }
 
@@ -620,3 +620,4 @@ export {
   inspectExecutionFeedbackLearning,
   queueExecutionFeedbackLearning,
 } from './execution-feedback-learning.js';
+import { sha256Hex } from '../foundation/hash.js';

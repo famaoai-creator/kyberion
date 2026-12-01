@@ -3,7 +3,7 @@ import { authorSceneCompositions } from '@agent/core/video/video-scene-compositi
 import { generateVideoMotionDirection } from '@agent/core/video/video-motion-direction';
 import { generateVideoVisualDirection } from '@agent/core/video/video-visual-direction';
 import type { ReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
-import { defineCatalog, nowIso, type GovernedCatalog } from '@agent/core/foundation';
+import { defineCatalog, nowIso, slugify, type GovernedCatalog } from '@agent/core/foundation';
 import {
   assertSafeRepositoryPath,
   safeExec,
@@ -629,16 +629,7 @@ async function createTimelineVideo(params: {
 }
 
 function slugifyTimelineTitle(value: string): string {
-  // Linear scan (no anchored alternation regex) — titles come from callers.
-  const dashed = String(value)
-    .toLowerCase()
-    .slice(0, 200)
-    .replace(/[^a-z0-9]+/g, '-');
-  let start = 0;
-  let end = dashed.length;
-  while (start < end && dashed[start] === '-') start += 1;
-  while (end > start && dashed[end - 1] === '-') end -= 1;
-  return dashed.slice(start, end).slice(0, 60) || 'timeline-video';
+  return slugify(String(value).slice(0, 200), { maxLength: 60, fallback: 'timeline-video' });
 }
 
 async function verifyRenderedVideoArtifact(params: {

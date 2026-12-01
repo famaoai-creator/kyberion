@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ArtifactReviewFinding } from './artifact-review.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const text = z.string().trim().min(1).max(4000);
 const hash = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -95,9 +95,9 @@ export function documentReviewFindingId(input: {
     .object({ reviewer: text, semantic_scope: text, issue_key: text })
     .strict()
     .parse(input);
-  return createHash('sha256')
-    .update(JSON.stringify([identity.reviewer, identity.semantic_scope, identity.issue_key]))
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([identity.reviewer, identity.semantic_scope, identity.issue_key])
+  );
 }
 
 /**

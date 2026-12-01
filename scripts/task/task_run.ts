@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { hasCliFlag } from '@agent/core/cli-guard';
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { physicalScopedPath } from '@agent/core/physical-namespace';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -17,6 +17,7 @@ import { getRegisteredEnvText } from '@agent/core/foundation';
 import { parseSafeJsonObjectInput } from '../lib/json-input.js';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { loadTaskRecord, loadTaskScenario, type TaskScenario } from '../lib/task-scenario.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type TaskRunArgs = {
   scenarioId?: string;
@@ -411,7 +412,7 @@ export async function executeReviewedTaskScenario(
       hasHuman: true,
       payloadScope: { tier: 'personal' },
       validateLoadedPipeline: (_pipeline, source) => {
-        if (createHash('sha256').update(source).digest('hex') !== digest)
+        if (sha256Hex(source) !== digest)
           throw new Error(
             '[TASK_PIPELINE_REVIEW_REQUIRED] The pipeline differs from its reviewed draft binding'
           );

@@ -20,7 +20,6 @@ import { dotStatePath } from './dot-state-paths.js';
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { appendJsonLine, parseSafeJsonInput } from '../foundation/json.js';
 import {
   fileEndsWithNewline,
@@ -44,6 +43,7 @@ import {
 } from '../secure-io.js';
 import type { DotCharter, DotTrigger } from './dot-charter.js';
 import { isFrontDeskDiagnosticDot, listDotCharters } from './dot-charter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-inbox');
 
@@ -320,7 +320,7 @@ export function appendDotInboxEntry(
 }
 
 function dotInboxLockId(filePath: string): string {
-  return `dot-inbox-${createHash('sha256').update(filePath).digest('hex').slice(0, 24)}`;
+  return `dot-inbox-${sha256Hex(filePath).slice(0, 24)}`;
 }
 
 /** Test seams for the inbox compaction. */
@@ -367,10 +367,7 @@ export const DOT_EXECUTOR_REPORT_SOURCE_VALUE = 'dot-executor';
  *  lines (blank lines count, `\r\n` stripped) — the numbering `readJsonLines`
  *  used (`index + 1`) and `streamJsonLines` / `streamTextLines` keep. */
 export function dotInboxWakeKey(lineIndex: number, rawLine: string): string {
-  return `wake:${createHash('sha256')
-    .update(`${lineIndex}:${rawLine}`)
-    .digest('hex')
-    .slice(0, 16)}`;
+  return `wake:${sha256Hex(`${lineIndex}:${rawLine}`).slice(0, 16)}`;
 }
 
 /**

@@ -18,7 +18,7 @@
  *     unit → reinstall; equal → ok (idempotent: a second run plans nothing).
  *   - units owned by another checkout are reported, never touched.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { readJsonIfPresent, writeJson } from '../foundation/json.js';
 import { knowledge, shared } from '../path-resolver.js';
@@ -197,7 +197,7 @@ export function planResidentServices(input: PlanResidentServicesInput): Resident
 }
 
 export function sha256Text(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return sha256Hex(text);
 }
 
 // ---------------------------------------------------------------------------

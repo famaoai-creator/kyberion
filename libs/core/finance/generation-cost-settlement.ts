@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
   eventScopeMatches,
@@ -22,6 +21,7 @@ import {
   safeRmSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * A registered tier/tenant-partitioned runtime-state root
@@ -136,7 +136,7 @@ function legacySettlementFile(jobId: string, scope: EventScope, rootDir?: string
 
 function lockId(jobId: string, scope: EventScope): string {
   const key = JSON.stringify({ jobId, scope });
-  return `generation-cost-settlement-${createHash('sha256').update(key).digest('hex')}`;
+  return `generation-cost-settlement-${sha256Hex(key)}`;
 }
 
 function finiteNonNegative(value: unknown): number | undefined {

@@ -16,7 +16,6 @@ import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { readJsonLines } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { readJsonLinesCachedAcrossCompaction } from '../storage/jsonl-parked-read.js';
@@ -28,6 +27,7 @@ import { isFrontDeskDiagnosticDot, type DotCharter } from './dot-charter.js';
 import type { DotExtCtx, DotPromptSection, DotWakeTool } from './dot-extensions.js';
 import type { DotWakeLedgerEntry, DotWakeReceipt, DueDotTrigger } from './dot-runtime.js';
 import { DOT_FOLLOWUPS_FILE, dotStatePath, type DotFollowupRow } from './dot-state-paths.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-followups');
 
@@ -191,7 +191,7 @@ export const dotScheduleFollowupTool: DotWakeTool = {
   parse: (input) => parseDotFollowup(input),
   apply(c, values, ctx) {
     const file = followupsFile(c, ctx);
-    const lock = `dot-followups-${createHash('sha256').update(path.resolve(file)).digest('hex').slice(0, 24)}`;
+    const lock = `dot-followups-${sha256Hex(path.resolve(file)).slice(0, 24)}`;
     return withLockSync(lock, () => {
       const errors: string[] = [];
       const now = ctx.now();
@@ -245,7 +245,7 @@ export const dotScheduleFollowupTool: DotWakeTool = {
       const kept = stored.filter((r) => r.dot_id !== c.dot_id || keep.has(r.followup_id));
       const successors = accepted.map((value, index): DotFollowupRow => ({
         followup_id: parent
-          ? `fu-replacement-${createHash('sha256').update(`${c.dot_id}\0${parent}\0${index}`).digest('hex').slice(0, 24)}`
+          ? `fu-replacement-${sha256Hex(`${c.dot_id}\0${parent}\0${index}`).slice(0, 24)}`
           : `fu-${now.getTime().toString(36)}-${index}`,
         dot_id: c.dot_id,
         due_at: new Date(now.getTime() + value.delay_minutes * 60_000).toISOString(),

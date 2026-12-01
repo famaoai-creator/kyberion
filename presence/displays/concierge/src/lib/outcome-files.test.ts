@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 const mocks = vi.hoisted(() => ({
   entries: vi.fn(),
   artifact: vi.fn(),
@@ -93,6 +92,7 @@ import {
 } from './outcome-files';
 import type { ConciergeViewerContext } from './viewer-context';
 import { parseOutcomeFilesResponse } from './outcome-files-response';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const root = '/repo/active/missions/public/acme/MSN-TEST';
 let contents: Map<string, Buffer>;
@@ -481,9 +481,7 @@ describe('mission-owned outcome files', () => {
   });
   it('binds file IDs to their inbox entry and sends inert attachment headers', () => {
     const file = available();
-    expect(file.id.slice(64)).toBe(
-      createHash('sha256').update(contents.values().next().value!).digest('hex')
-    );
+    expect(file.id.slice(64)).toBe(sha256Hex(contents.values().next().value!));
     entry.entry_id = 'INBOX-OTHER';
     expect(() => readOutcomeFile(reader, 'INBOX-OTHER', file.id)).toThrow();
     const headers = outcomeDownloadHeaders('résumé".pdf', 'application/pdf', 12);

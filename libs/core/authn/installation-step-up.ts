@@ -15,7 +15,7 @@
  * credential (so another session of the same member cannot use it). The
  * record never leaves the server; the browser only learns when it lapses.
  */
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import {
   isPasskeyUsable,
   readPasskeyCredentialFile,
@@ -23,14 +23,13 @@ import {
   type PasskeyStorePathOptions,
 } from './passkey-credential-store.js';
 import { spendPasskeyStepUp } from './passkey-step-up.js';
+import { sha256Base64Url } from '../foundation/hash.js';
 
 /** How long one installation step-up authorizes writes from the confirming session. */
 export const INSTALLATION_STEP_UP_WINDOW_MS = 5 * 60_000;
 
 function hashBinding(binding: string): string {
-  return createHash('sha256')
-    .update(`kyberion-installation-step-up-v1\n${binding}`)
-    .digest('base64url');
+  return sha256Base64Url(`kyberion-installation-step-up-v1\n${binding}`);
 }
 
 function sameHash(left: string, right: string): boolean {

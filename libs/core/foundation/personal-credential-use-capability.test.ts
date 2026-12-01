@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { validateReadPermission, validateWritePermission } from '../tier-guard.js';
 import { storeGrantRule } from './store-grant-registry.js';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +12,7 @@ import {
   runInResourceAccessScope,
   resourceAccessDenial,
 } from './resource-access-scope.js';
+import { sha256Hex } from './hash.js';
 const claim = {
   ownerId: 'user:alice',
   actorId: 'kyberion://agent/_/_/personal',
@@ -32,7 +32,7 @@ const claimed = <T>(run: () => T) =>
   );
 describe('personal exact read capability', () => {
   it('opens only the addressed approval read, never an owner directory or sibling', async () => {
-    const hash = createHash('sha256').update(claim.actorId).digest('hex');
+    const hash = sha256Hex(claim.actorId);
     const directory = `active/shared/runtime/tenant-approvals/personal/shared/owners/${hash}/grant-standing/requests`;
     const approvalPath = `${directory}/APR-personal.json`;
     const proof = { ...admission, approvalId: 'APR-personal', approvalPath };

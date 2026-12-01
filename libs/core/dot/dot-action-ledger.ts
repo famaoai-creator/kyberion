@@ -1,7 +1,6 @@
 import { parseInformationAssetWorkBinding } from '../information-assets/work-types.js';
 /** Durable action snapshots and bounded terminal append, independent of dot orchestration. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { safeMkdir, safeLstat, assertSafeRepositoryPath } from '../secure-io.js';
@@ -40,6 +39,7 @@ import {
   validateServerDotJudgmentProposal,
   type DotJudgmentBinding,
 } from './dot-judgment-binding.js';
+import { sha256Hex } from '../foundation/hash.js';
 export const DOT_ACTION_LEDGER_PATH = 'active/shared/runtime/dot-action-ledger.jsonl';
 export { DOT_ACTION_SCHEMA_VERSION, writtenDotProposal } from './dot-action-ledger-version.js';
 export { requestedExecutionShape } from './dot-requested-shape.js';
@@ -315,7 +315,7 @@ function actionIndex(record: DotActionRecord): DotActionRecord {
   };
 }
 function actionLedgerLock(deps: DotActionLedgerDeps): string {
-  return 'dot-action-ledger:' + createHash('sha256').update(ledgerFile(deps)).digest('hex');
+  return 'dot-action-ledger:' + sha256Hex(ledgerFile(deps));
 }
 
 /** Operator-reviewed adoption of old records; unknown scope is never public. */
@@ -825,27 +825,24 @@ export function observeDotActions(
 /** Identity of a proposal for dedupe: includes pipeline, target and intent so opposing proposals never collapse. */
 export function dotProposalHash(dotId: string, proposal: DotProposal): string {
   const judgment = validateServerDotJudgmentProposal(proposal);
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        dotId,
-        proposal.action_id,
-        proposal.title,
-        proposal.objective,
-        ...(proposal.front_desk_execution ? [proposal.front_desk_execution] : []),
-        ...(proposal.continuous_work ? [proposal.continuous_work] : []),
-        ...(proposal.information_asset_work ? [proposal.information_asset_work] : []),
-        proposal.handoff_to ?? '',
-        // Appended only when set, so hashes of proposals without these fields
-        // (and their dedupe windows) are unchanged.
-        ...(proposal.pipeline_ref || proposal.target || proposal.intent
-          ? [proposal.pipeline_ref ?? '', proposal.target ?? '', proposal.intent ?? '']
-          : []),
-        ...(judgment ? ['semantic-judgment-v1', judgmentCanonicalHash(judgment)] : []),
-      ])
-    )
-    .digest('hex')
-    .slice(0, 16);
+  return sha256Hex(
+    JSON.stringify([
+      dotId,
+      proposal.action_id,
+      proposal.title,
+      proposal.objective,
+      ...(proposal.front_desk_execution ? [proposal.front_desk_execution] : []),
+      ...(proposal.continuous_work ? [proposal.continuous_work] : []),
+      ...(proposal.information_asset_work ? [proposal.information_asset_work] : []),
+      proposal.handoff_to ?? '',
+      // Appended only when set, so hashes of proposals without these fields
+      // (and their dedupe windows) are unchanged.
+      ...(proposal.pipeline_ref || proposal.target || proposal.intent
+        ? [proposal.pipeline_ref ?? '', proposal.target ?? '', proposal.intent ?? '']
+        : []),
+      ...(judgment ? ['semantic-judgment-v1', judgmentCanonicalHash(judgment)] : []),
+    ])
+  ).slice(0, 16);
 }
 
 /** Recipe execution evidence must retain the original server-authored scope and payload. */

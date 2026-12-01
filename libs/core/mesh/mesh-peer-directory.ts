@@ -8,7 +8,7 @@ import {
 } from '../storage/append-only-store.js';
 import { withExecutionContext } from '../authority.js';
 import { normalizeIso } from '../foundation/time.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '../secure-io.js';
 import { pathResolver } from '../path-resolver.js';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -140,7 +140,7 @@ function isMissing(err: unknown): boolean {
  * because a compaction parked it is read from its parked copies — a lookup
  * never fails or comes back empty because maintenance was running.
  */
-function readJsonlRecords<T>(logicalPath: string): Iterable<T> {
+function readDirectoryRows<T>(logicalPath: string): Iterable<T> {
   const safePath = assertSafeRepositoryPath(pathResolver.resolve(logicalPath), {
     allowMissingLeaf: true,
   });
@@ -239,19 +239,21 @@ function normalizeHeartbeatCapacity(
 }
 
 function loadRegistrations(tenantId: string): Iterable<MeshPeerRegistration> {
-  return readJsonlRecords<MeshPeerRegistration>(runtimePath(tenantId, 'registrations.jsonl'));
+  return readDirectoryRows<MeshPeerRegistration>(runtimePath(tenantId, 'registrations.jsonl'));
 }
 
 function loadPresence(tenantId: string): Iterable<MeshPeerPresence> {
-  return readJsonlRecords<MeshPeerPresence>(runtimePath(tenantId, 'presence.jsonl'));
+  return readDirectoryRows<MeshPeerPresence>(runtimePath(tenantId, 'presence.jsonl'));
 }
 
 function loadCapabilities(tenantId: string): Iterable<MeshCapabilityAdvertisement> {
-  return readJsonlRecords<MeshCapabilityAdvertisement>(runtimePath(tenantId, 'capabilities.jsonl'));
+  return readDirectoryRows<MeshCapabilityAdvertisement>(
+    runtimePath(tenantId, 'capabilities.jsonl')
+  );
 }
 
 function appendRegistration(record: MeshPeerRegistration): string {
-  return appendGovernedArtifactJsonl(
+  return appendGovernedArtifactRow(
     'infrastructure_sentinel',
     runtimePath(record.tenant_id, 'registrations.jsonl'),
     record
@@ -259,7 +261,7 @@ function appendRegistration(record: MeshPeerRegistration): string {
 }
 
 function appendPresence(record: MeshPeerPresence): string {
-  const resolved = appendGovernedArtifactJsonl(
+  const resolved = appendGovernedArtifactRow(
     'infrastructure_sentinel',
     runtimePath(record.tenant_id, 'presence.jsonl'),
     record
@@ -291,7 +293,7 @@ function compactPresenceStore(presencePath: string): MaintainStoreOutcome {
 }
 
 function appendCapability(record: MeshCapabilityAdvertisement): string {
-  return appendGovernedArtifactJsonl(
+  return appendGovernedArtifactRow(
     'infrastructure_sentinel',
     runtimePath(record.tenant_id, 'capabilities.jsonl'),
     record

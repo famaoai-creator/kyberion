@@ -1,6 +1,5 @@
 /** Shared persistence and inspection contract for continuous cadence. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import type { DotCharter } from '@agent/core/dot/dot-charter';
 import { dotStatePath } from '@agent/core/dot/dot-state-paths';
 import {
@@ -10,6 +9,7 @@ import {
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReadFileSnapshot } from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type CadenceReader = (file: string) => unknown;
 export function matches(charter: DotCharter, config: ContinuousOperationsConfig): boolean {
@@ -28,9 +28,9 @@ export function stateFile(
   charter: DotCharter,
   config: ContinuousOperationsConfig
 ): string {
-  const identity = createHash('sha256')
-    .update(JSON.stringify({ loop: config.loop_id, scope: config.scope, dot: config.dot_id }))
-    .digest('hex');
+  const identity = sha256Hex(
+    JSON.stringify({ loop: config.loop_id, scope: config.scope, dot: config.dot_id })
+  );
   return path.join(root, dotStatePath(charter, `continuous-cadence-${identity}.json`));
 }
 

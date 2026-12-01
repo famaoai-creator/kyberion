@@ -1,8 +1,8 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { escapeXml } from '../foundation/text-escaping.js';
 import { daemonBoundEnvironment } from './render-context.js';
 import type { DaemonManager, DaemonRenderContext, DaemonServiceSpec } from './service-manager.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface WindowsTaskContext extends DaemonRenderContext {
   userId?: string;
@@ -10,7 +10,7 @@ export interface WindowsTaskContext extends DaemonRenderContext {
 }
 function taskName(spec: DaemonServiceSpec, ctx: WindowsTaskContext): string {
   if (!ctx.userId) throw new Error('Windows Task Scheduler requires the installing user name.');
-  const user = createHash('sha256').update(ctx.userId.toLowerCase()).digest('hex').slice(0, 10);
+  const user = sha256Hex(ctx.userId.toLowerCase()).slice(0, 10);
   const label = spec.id.replace(/[^A-Za-z0-9_-]/g, '-');
   return `Kyberion-${label}${spec.instanceId ? `-${spec.instanceId}` : ''}-${user}`;
 }

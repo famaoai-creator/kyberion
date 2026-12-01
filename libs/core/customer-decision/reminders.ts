@@ -38,7 +38,7 @@
  * answers with a comment, and a general question — go to the operator as
  * one inbox entry per receipt, ids and counts only.
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { isCalendarDate } from '../foundation/time.js';
 import { isOverrideWindowOpen } from './effective.js';
 import { agendaContentHash } from './hash.js';
@@ -70,7 +70,7 @@ export function addUtcDays(date: string, days: number): string {
 export { isCalendarDate };
 
 function digest(parts: readonly string[]): string {
-  return createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 16);
+  return sha256Hex(parts.join('\u0000')).slice(0, 16);
 }
 
 /** `rmd-<hex16>` over agenda × actor × kind × target date. */

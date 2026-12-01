@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { auditChain } from '../governance/audit-chain.js';
 import {
   PIN_FILE_VERSION,
@@ -52,6 +51,7 @@ export {
   pinSeamProviderDecision,
   unpinSeamProviderDecision,
 } from './provider-pins-store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function loadPinnedDecision(decisionKey: string): PinnedEntry | null {
   return readPinFile().pins[decisionKey] ?? null;
@@ -103,10 +103,10 @@ function recordDecision(decision: ProviderDecision): void {
       // capability catalog; the digest lets two entries be compared for set
       // equality without repeating the array on every decision.
       availableProvidersCount: decision.availableProviders.length,
-      availableProvidersDigest: createHash('sha256')
-        .update([...decision.availableProviders].sort().join(','))
-        .digest('hex')
-        .slice(0, 12),
+      availableProvidersDigest: sha256Hex([...decision.availableProviders].sort().join(',')).slice(
+        0,
+        12
+      ),
     },
   });
 }

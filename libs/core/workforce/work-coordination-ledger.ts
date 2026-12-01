@@ -1,5 +1,4 @@
 /** Work-coordination append-only ledger internals: roots, mutation fence, JSONL/state writers. */
-import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { appendJsonLine, writeJson } from '../foundation/json.js';
 import { streamJsonLines, type JsonlReadOptions } from '../storage/jsonl-read.js';
@@ -25,6 +24,7 @@ import type {
   WorkItemAttempt,
   WorkLease,
 } from './work-coordination-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const STORE_ROOT = WORK_COORDINATION_ROOT_PATH;
 const OBS_ROOT = 'active/shared/observability/work-coordination';
@@ -50,9 +50,8 @@ export function withCoordinationRoot<T>(rootDir: string | undefined, fn: () => T
   }
 }
 
-export function randomId(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
-}
+import { randomId } from '../foundation/id.js';
+export { randomId };
 
 export function coordinationNamespace(): string {
   const configured =
@@ -91,7 +90,7 @@ export function runtimeRoot(): string {
 const heldCoordinationMutations = new Set<string>();
 
 function coordinationFenceKey(): string {
-  return crypto.createHash('sha256').update(runtimeRoot()).digest('hex');
+  return sha256Hex(runtimeRoot());
 }
 
 /**
@@ -101,7 +100,7 @@ function coordinationFenceKey(): string {
  * too.
  */
 export function coordinationFenceLockId(root: string = runtimeRoot()): string {
-  return `work-coordination:${crypto.createHash('sha256').update(root).digest('hex')}`;
+  return `work-coordination:${sha256Hex(root)}`;
 }
 
 /** True while this process holds the mutation fence for the current store root. */
@@ -113,15 +112,19 @@ function holdsCoordinationMutation(): boolean {
 export function withCoordinationMutation<T>(fn: () => T, tenantSlug?: string): T {
   const key = coordinationFenceKey();
   if (heldCoordinationMutations.has(key)) return fn();
-  return withExecutionContext('infrastructure_sentinel', () =>
-    withLockSync(coordinationFenceLockId(), () => {
-      heldCoordinationMutations.add(key);
-      try {
-        return fn();
-      } finally {
-        heldCoordinationMutations.delete(key);
-      }
-    }), undefined, tenantSlug
+  return withExecutionContext(
+    'infrastructure_sentinel',
+    () =>
+      withLockSync(coordinationFenceLockId(), () => {
+        heldCoordinationMutations.add(key);
+        try {
+          return fn();
+        } finally {
+          heldCoordinationMutations.delete(key);
+        }
+      }),
+    undefined,
+    tenantSlug
   );
 }
 
@@ -171,7 +174,7 @@ export function ensureStore(): void {
  * the parked copies, then the live file — never an empty view; rows may
  * repeat, which the latest-per-id folding of those readers absorbs.
  */
-export function* streamJsonl<T>(
+export function* streamWorkRows<T>(
   logicalPath: string,
   options: { tolerant?: boolean } = {}
 ): Generator<T> {
@@ -202,11 +205,11 @@ export function* streamJsonl<T>(
   }
 }
 
-export function readJsonl<T>(logicalPath: string): T[] {
-  return Array.from(streamJsonl<T>(logicalPath));
+export function readWorkRows<T>(logicalPath: string): T[] {
+  return Array.from(streamWorkRows<T>(logicalPath));
 }
 
-export function appendJsonl(logicalPath: string, record: unknown): void {
+export function appendWorkRow(logicalPath: string, record: unknown): void {
   withExecutionContext('infrastructure_sentinel', () => {
     ensureStore();
     appendJsonLine(assertSafeRepositoryPath(logicalPath, { allowMissingLeaf: true }), record);
@@ -222,7 +225,7 @@ export function writeCoordinationState(logicalPath: string, value: unknown): voi
 }
 
 export function currentWorkItems(): WorkItem[] {
-  return selectCurrentWorkItems(readJsonl<WorkItem>(itemsPath()));
+  return selectCurrentWorkItems(readWorkRows<WorkItem>(itemsPath()));
 }
 
 export function currentWorkItem(itemId: string): WorkItem | null {
@@ -231,7 +234,7 @@ export function currentWorkItem(itemId: string): WorkItem | null {
   // The journal yields fresh objects in publication order. Keep only the
   // latest matching snapshot, while still reading through corruption checks.
   let latest: WorkItem | null = null;
-  for (const item of streamJsonl<WorkItem>(itemsPath())) {
+  for (const item of streamWorkRows<WorkItem>(itemsPath())) {
     if (item.item_id === normalized) latest = item;
   }
   return latest;
@@ -243,7 +246,7 @@ export function dependencyWorkItemLookup(): (itemId: string) => WorkItem | null 
   return (id) => {
     if (!items) {
       const latest = new Map<string, WorkItem>();
-      for (const item of streamJsonl<WorkItem>(itemsPath())) {
+      for (const item of streamWorkRows<WorkItem>(itemsPath())) {
         if (typeof item.item_id === 'string' && item.item_id) latest.set(item.item_id, item);
       }
       items = latest;
@@ -253,7 +256,7 @@ export function dependencyWorkItemLookup(): (itemId: string) => WorkItem | null 
 }
 
 export function currentLeaseRecords(): WorkLease[] {
-  const records = readJsonl<WorkLease>(leasesPath());
+  const records = readWorkRows<WorkLease>(leasesPath());
   return latestById(records, 'lease_id').map((lease) => ({ ...lease }));
 }
 
@@ -361,7 +364,7 @@ export function boundItemAttempts(item: WorkItem): WorkItem {
  * catalog's exact path. Runs inside the coordination mutation fence, so the
  * store lock is already held (`lockId: null`) and fenced readers never see the
  * store parked; readers outside the fence go through the parked-aware stream
- * (see {@link streamJsonl}). The fence runs as `infrastructure_sentinel`,
+ * (see {@link streamWorkRows}). The fence runs as `infrastructure_sentinel`,
  * which may write `active/shared/runtime/` but not `active/archive/`, so the
  * pre-compaction union is archived next to the store
  * (`<store dir>/compaction-archive/`, {@link coordinationCompactionArchiveDir}).
@@ -423,7 +426,7 @@ export function appendItemSnapshot(item: WorkItem): WorkItem {
   const bounded = boundItemAttempts(item);
   validateWorkItem(bounded);
   const file = itemsPath();
-  appendJsonl(file, bounded);
+  appendWorkRow(file, bounded);
   maintainCoordinationStore(
     file,
     'item_id',
@@ -434,7 +437,7 @@ export function appendItemSnapshot(item: WorkItem): WorkItem {
 
 export function appendLeaseSnapshot(lease: WorkLease): WorkLease {
   const file = leasesPath();
-  appendJsonl(file, lease);
+  appendWorkRow(file, lease);
   maintainCoordinationStore(
     file,
     'lease_id',
@@ -467,7 +470,7 @@ export function createEvent(payload: AppendCoordinationEventInput): Coordination
 export function appendEvent(payload: AppendCoordinationEventInput): CoordinationEvent {
   return withCoordinationMutation(() => {
     const event = createEvent(payload);
-    appendJsonl(eventsPath(), event);
+    appendWorkRow(eventsPath(), event);
     return event;
   });
 }

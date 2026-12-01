@@ -121,6 +121,7 @@ import {
   missionTaskSupersedeProof,
   supersedeMissionTask,
 } from './mission-task-supersede.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const missionId = 'MSN-TASK-SUPERSEDE-TEST';
 const missionPath = pathResolver.missionDir(missionId, 'public');
@@ -1189,12 +1190,11 @@ describe('mission_controller supersede-task', () => {
       recordPath,
       JSON.stringify({ ...stored, expiresAt: '2026-01-01T00:00:00.000Z' }, null, 2)
     );
-    const { createHash } = await import('node:crypto');
     const crafted = {
       by_task_id: 'task-replacement',
       at: '2026-10-26T00:00:00.000Z',
       actor_id: 'worker',
-      reason_sha256: createHash('sha256').update(reason, 'utf8').digest('hex'),
+      reason_sha256: sha256Hex(reason),
       approval_request_id: approvalRequestId,
     };
     const input = {
@@ -1363,7 +1363,6 @@ describe('mission_controller supersede-task', () => {
     });
     expect(missionTaskSupersedeProof(missionId, 'task-after').verified).toBe(false);
     // The exact approved payload, but apply never ran (no receipt, no ledger entry).
-    const { createHash } = await import('node:crypto');
     safeWriteFile(
       nodePath.join(missionPath, 'NEXT_TASKS.json'),
       JSON.stringify(
@@ -1374,7 +1373,7 @@ describe('mission_controller supersede-task', () => {
                 superseded: {
                   ...(task.superseded as Record<string, unknown>),
                   approval_request_id: approvalRequestId,
-                  reason_sha256: createHash('sha256').update(reason, 'utf8').digest('hex'),
+                  reason_sha256: sha256Hex(reason),
                 },
               }
             : task

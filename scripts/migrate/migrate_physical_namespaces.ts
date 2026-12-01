@@ -13,7 +13,7 @@
  */
 
 import * as path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { physicalScopedPath } from '@agent/core/physical-namespace';
 import { resolveScopeForRecord } from '@agent/core/scope-migration';
 import { normalizeEventScope, type EventScope } from '@agent/core/event-scope';
@@ -32,6 +32,7 @@ import { isRecord, nowIso, readTextFile } from '@agent/core/foundation';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { guardCliArgsNormalized, type CliGuardSpec } from '../lib/cli/cli-guard.js';
 import { parseSafeJsonInput, parseSafeJsonObjectValue } from '../lib/json-input.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type Print = (value: unknown) => void;
 
@@ -237,9 +238,7 @@ function safeRecordName(source: string): string {
 }
 
 function hashFile(source: string): string {
-  return createHash('sha256')
-    .update(readTextFile(requireRegularMigrationFile(source)))
-    .digest('hex');
+  return sha256Hex(readTextFile(requireRegularMigrationFile(source)));
 }
 
 function parseMigrationJsonObject(raw: string, label: string): Record<string, unknown> {

@@ -1,6 +1,5 @@
 /** Request a human decision in the existing approval store; this grants no release authority. */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { getWorkItem, listActiveWorkLeases } from '../workforce/work-coordination.js';
 import { workEffectOwnership } from '../workforce/work-effect-ownership.js';
 import { normalizeEventScope } from '../event/event-scope.js';
@@ -8,6 +7,7 @@ import { createApprovalRequest } from './approval-request-create.js';
 import { AUTONOMY_APPROVAL_CHANNEL } from './approval-store-paths.js';
 import { workEffectReleaseProofBinding } from './work-effect-release.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function requestWorkEffectReleaseApproval(input: {
   itemId: string;
@@ -37,9 +37,9 @@ export function requestWorkEffectReleaseApproval(input: {
         : 'public';
   const scope = normalizeEventScope({ ...item.context, tier });
   const binding = workEffectReleaseProofBinding(item, hold);
-  const payloadHash = createHash('sha256')
-    .update(JSON.stringify({ item_id: item.item_id, version: item.version, hold, scope }))
-    .digest('hex');
+  const payloadHash = sha256Hex(
+    JSON.stringify({ item_id: item.item_id, version: item.version, hold, scope })
+  );
   return createApprovalRequest('mission_controller', {
     channel: 'terminal',
     storageChannel: AUTONOMY_APPROVAL_CHANNEL,

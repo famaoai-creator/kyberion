@@ -34,7 +34,7 @@ function isDirectoryEmpty(dir: string): boolean {
   return safeReaddir(dir).length === 0;
 }
 
-function copyTree(srcDir: string, dstDir: string): void {
+function copyRepositoryTree(srcDir: string, dstDir: string): void {
   const resolvedRoot = rootDir();
   const safeSourceDir = assertSafeRepositoryPath(srcDir, { rootDir: resolvedRoot });
   const safeDestinationDir = assertSafeRepositoryPath(dstDir, {
@@ -52,7 +52,7 @@ function copyTree(srcDir: string, dstDir: string): void {
     });
     const stat = safeLstat(src);
     if (stat.isDirectory()) {
-      copyTree(src, dst);
+      copyRepositoryTree(src, dst);
       continue;
     }
     if (stat.isSymbolicLink()) {
@@ -79,7 +79,7 @@ export function createStance(slugInput: string): {
       `Stance directory already exists and is not empty: ${path.relative(rootDir(), dest)}`
     );
   }
-  copyTree(template, dest);
+  copyRepositoryTree(template, dest);
   return { slug, root: dest, template };
 }
 

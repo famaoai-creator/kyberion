@@ -10,6 +10,7 @@ import {
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import { resolveIdentityContext, withExecutionContext } from '../authority.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeUnlinkSync } from '../secure-io.js';
 import { approvalRequestLogicalPath, approvalStoreRoots } from './approval-store-paths.js';
@@ -587,18 +588,6 @@ export function listSystemTreeApprovalRequests(): ApprovalRequestRecord[] {
 }
 
 /** Order-independent JSON form, so a re-run recognises an identical copy. */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map(
-        (key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`
-      )
-      .join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
 
 export type TenantPartitionMigrationOutcome = 'moved' | 'already_moved' | 'removed_duplicate';
 

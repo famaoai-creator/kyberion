@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { InformationAssetReadback, InformationAssetWorkBinding } from './work-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 export function informationArtifactHash(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
+  return sha256Hex(content);
 }
 export function verifyInformationAssetReadback(
   binding: InformationAssetWorkBinding,

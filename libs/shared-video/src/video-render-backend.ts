@@ -499,9 +499,9 @@ function fallbackSceneTitle(
 ): string {
   const headline =
     sceneText(scene, 'headline') || sceneText(scene, 'title') || sceneText(scene, 'eyebrow');
-  if (headline) return truncateText(headline, 54);
-  if (index === 0) return truncateText(baseTitle, 54);
-  return truncateText(label, 54);
+  if (headline) return truncateCaptionText(headline, 54);
+  if (index === 0) return truncateCaptionText(baseTitle, 54);
+  return truncateCaptionText(label, 54);
 }
 
 function fallbackSceneSubtitle(
@@ -516,7 +516,7 @@ function fallbackSceneSubtitle(
     sceneText(scene, 'supporting_copy'),
   ].filter(Boolean);
   const source = parts[0] || fallbackText || `Scene ${index + 1}`;
-  return truncateText(source, 72);
+  return truncateCaptionText(source, 72);
 }
 
 function sceneText(
@@ -542,7 +542,7 @@ function distributeDuration(totalDuration: number, segmentCount: number): number
   return durations;
 }
 
-function truncateText(value: string, limit: number): string {
+function truncateCaptionText(value: string, limit: number): string {
   const compact = value.replace(/\s+/g, ' ').trim();
   if (compact.length <= limit) return compact;
   return `${compact.slice(0, Math.max(0, limit - 1)).trimEnd()}…`;

@@ -16,11 +16,11 @@
  */
 import type { StorageDataTier } from '../storage-layout.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash } from 'node:crypto';
 import { runtimeStatePath, type RuntimeStateScope } from '../foundation/runtime-state-roots.js';
 import { isVitestProcess } from '../foundation/env.js';
 import { storageFloorRelativePath } from '../storage-layout.js';
 import { registerStoreGrant } from '../foundation/store-grant-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Issuance right of the lineage read grant (G2). The former shared core role of this name is
@@ -62,7 +62,7 @@ export function memoryProvenanceStatePath(
         },
         'memory-provenance',
         String(process.pid),
-        createHash('sha256').update(physical).digest('hex'),
+        sha256Hex(physical),
         'provenance.json'
       )
     : physical;

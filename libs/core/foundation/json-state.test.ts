@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import { safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
 import { openJsonState } from './json-state.js';
 import { withLockSync } from './lock-utils.js';
+import { sha256Hex } from './hash.js';
 
 const root = pathResolver.rootResolve(`active/shared/tmp/json-state-${randomUUID()}`);
 const file = `${root}/state.json`;
@@ -31,7 +32,7 @@ describe('locked JSON state', () => {
   });
 
   it('uses one file-derived mutex for every writer instance', () => {
-    const resource = `json-state-${createHash('sha256').update(file.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC')).digest('hex')}`;
+    const resource = `json-state-${sha256Hex(file.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC'))}`;
     withLockSync(resource, () => {
       expect(() => store(1).replace({ count: 3 })).toThrow('LOCK_TIMEOUT');
     });
@@ -102,7 +103,7 @@ describe('locked JSON state', () => {
     });
     state.replace({ count: 1 });
     expect(() => state.update(() => alias.replace({ count: 99 }))).toThrow('JSON_STATE_REENTRANT');
-    const resource = `json-state-${createHash('sha256').update(composed.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC')).digest('hex')}`;
+    const resource = `json-state-${sha256Hex(composed.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC'))}`;
     withLockSync(resource, () => {
       expect(() => alias.replace({ count: 3 })).toThrow('LOCK_TIMEOUT');
     });

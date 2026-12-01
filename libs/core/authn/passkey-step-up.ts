@@ -15,7 +15,8 @@
  * present that token, so another session of the same member cannot spend a
  * step-up it did not perform.
  */
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Base64Url } from '../foundation/hash.js';
 import {
   isPasskeyUsable,
   readPasskeyCredentialFile,
@@ -45,7 +46,7 @@ export function passkeyStepUpBinding(
 
 /** sha256 (base64url) of a step-up token — what the passkey file keeps. */
 export function hashPasskeyStepUpToken(token: string): string {
-  return createHash('sha256').update(token).digest('base64url');
+  return sha256Base64Url(token);
 }
 
 /** Constant-time comparison of a presented token against a stored hash. */
@@ -60,7 +61,7 @@ export function passkeyStepUpTokenMatches(
 }
 
 function encodeChallenge(memberId: string, stepUp: Parameters<typeof passkeyStepUpBinding>[1]) {
-  return createHash('sha256').update(passkeyStepUpBinding(memberId, stepUp)).digest('base64url');
+  return sha256Base64Url(passkeyStepUpBinding(memberId, stepUp));
 }
 
 function refuse(reason: string, evidence: string): never {

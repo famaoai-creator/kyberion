@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { isVitestProcess } from '../foundation/env.js';
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import { createLogger } from '../logger.js';
 import * as pathResolver from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeMkdir, safeReaddir } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('conversation-signals');
 
@@ -160,7 +161,7 @@ export function recordConversationSignal(
     if (!root) return null;
     const at = input.now ?? new Date();
     const text = typeof input.utterance === 'string' ? collapse(input.utterance) : '';
-    const hash = text ? createHash('sha256').update(text).digest('hex').slice(0, 16) : undefined;
+    const hash = text ? sha256Hex(text).slice(0, 16) : undefined;
     if (isDuplicateRouteMiss(input.kind, hash, input.intentId, at.getTime())) return null;
     const signal: ConversationSignal = {
       signal_id: randomUUID(),
