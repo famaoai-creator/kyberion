@@ -3,6 +3,7 @@ export * from './decision-knowledge.js';
 export * from './card-concept-links.js';
 export * from './distill-candidate-registry.js';
 export * from './domain-ontology.js';
+export * from './work-loop-feedback-ontology.js';
 export * from './feedback-loop.js';
 export * from './knowledge-adapter.js';
 export * from './knowledge-context.js';

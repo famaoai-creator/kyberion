@@ -11,6 +11,7 @@ export * from './background-review-patch.js';
 export * from './background-review-policy.js';
 export * from './background-review-runner.js';
 export * from './process-improvement-replay.js';
+export * from './work-loop-feedback.js';
 export * from './work-coordination-error.js';
 export * from './work-coordination-import-catalog.js';
 export * from './work-coordination-types.js';
