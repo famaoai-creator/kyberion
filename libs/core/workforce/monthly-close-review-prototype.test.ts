@@ -139,4 +139,21 @@ describe('monthly close review prototype', () => {
     });
     expect(() => planMonthlyCloseReview(runId, design)).toThrow(/matching predecessor/);
   });
+
+  it('refuses an entry gate on the review phase', () => {
+    const design = structuredClone(resolveMonthlyCloseReviewDesign());
+    const review = design.phase_specs!.find(({ id }) => id === 'verification')!;
+    review.entry_gate = {
+      id: 'REVIEW_RELEASED',
+      checks: [{ kind: 'evidence_exists', params: { path: 'evidence/release.md' } }],
+    };
+    expect(() => planMonthlyCloseReview(runId, design)).toThrow(/matching predecessor/);
+  });
+
+  it('refuses a review with a conditional predecessor', () => {
+    const design = structuredClone(resolveMonthlyCloseReviewDesign());
+    const execution = design.phase_specs!.find(({ id }) => id === 'execution')!;
+    execution.default_tasks![0]!.when = { risk_profiles_any: ['review_required'] };
+    expect(() => planMonthlyCloseReview(runId, design)).toThrow(/matching predecessor/);
+  });
 });

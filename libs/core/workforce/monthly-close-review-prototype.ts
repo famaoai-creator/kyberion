@@ -46,6 +46,15 @@ export function planEvidenceBackedReview(
   const tasks = expandProcessTemplateTasks({ missionId: runId, design });
   const review = tasks.find((task) => task.task_id === reviewTaskId);
   const predecessor = tasks.find((task) => task.task_id === review?.review_target);
+  const executionIndex = design.phases.indexOf('execution');
+  const reviewPhase = design.phase_specs?.find(({ id }) => id === review?.phase);
+  const executionPhase = design.phase_specs?.find(({ id }) => id === 'execution');
+  const reviewSpec = reviewPhase?.default_tasks?.find(
+    ({ task_id_suffix }) => `${reviewPhase.id}-${task_id_suffix}` === reviewTaskId
+  );
+  const predecessorSpec = executionPhase?.default_tasks?.find(
+    ({ task_id_suffix }) => `execution-${task_id_suffix}` === predecessor?.task_id
+  );
   const gate = processTemplateGateDefinitions(runId, design).find(
     ({ phase, position }) => phase === 'execution' && position === 'exit'
   )?.gate;
@@ -56,6 +65,13 @@ export function planEvidenceBackedReview(
     !review ||
     !predecessor ||
     predecessor.phase !== 'execution' ||
+    executionIndex < 0 ||
+    design.phases[executionIndex + 1] !== review.phase ||
+    reviewPhase?.entry_gate !== undefined ||
+    !reviewSpec ||
+    reviewSpec.when !== undefined ||
+    !predecessorSpec ||
+    predecessorSpec.when !== undefined ||
     review.dependencies.length !== 1 ||
     review.dependencies[0] !== predecessor.task_id ||
     gate?.checks.length !== 1 ||
