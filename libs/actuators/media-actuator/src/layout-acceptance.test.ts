@@ -7,10 +7,10 @@
  * assert the outcome a reader would check: no box overflows, nothing shrinks
  * below the legibility floor, and the same brief renders identically twice.
  */
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { contrastRatio, WCAG_AA_BODY_TEXT } from '@agent/core/design-qa';
 import { handleAction } from './index.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const LONG_JP =
   '本施策では既存の業務プロセスを段階的に自動化し、担当者の確認負荷を下げながら品質を維持します。' +
@@ -152,9 +152,7 @@ describe('MP-06 determinism', () => {
       const second = await compile(buildBrief());
       // generatedAt is a timestamp by design; everything else must match.
       const stable = (protocol: any) =>
-        createHash('sha256')
-          .update(JSON.stringify({ ...protocol, generatedAt: null }))
-          .digest('hex');
+        sha256Hex(JSON.stringify({ ...protocol, generatedAt: null }));
       expect(stable(first)).toBe(stable(second));
     });
   }

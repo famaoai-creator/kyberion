@@ -1,5 +1,4 @@
 /** Scoped document intake publishes an existing artifact, never a tenant-wide knowledge card. */
-import { createHash } from 'node:crypto';
 import type { OsKnowledgeTier } from '../governance/cloudflare-os-control-plane.js';
 import * as path from 'node:path';
 import {
@@ -18,6 +17,7 @@ import {
   type ResolvedWorkspaceScope,
   type WorkspaceSelection,
 } from './workspace-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ScopedWorkspaceIngestInput {
   workspace: ResolvedWorkspaceScope;
@@ -76,7 +76,7 @@ export async function ingestScopedWorkspaceDocument(
   const format = input.format || inferDocumentFormat(fileName);
   if (!fileName || !format || !formats.has(format))
     throw new Error('[WORKSPACE_INGEST_FORMAT] Select a supported document format.');
-  const sourceHash = createHash('sha256').update(input.bytes).digest('hex');
+  const sourceHash = sha256Hex(input.bytes);
   const parsed = await ports.parse(
     Buffer.from(input.bytes),
     format as ReadableDocumentFormat,
@@ -92,11 +92,7 @@ export async function ingestScopedWorkspaceDocument(
   if (!content.scrubbed_text.trim())
     throw new Error('[WORKSPACE_INGEST_EMPTY] No readable document content was extracted.');
   const artifactId =
-    'ART-WORKSPACE-' +
-    createHash('sha256')
-      .update(JSON.stringify([storageScope, sourceHash, fileName]))
-      .digest('hex')
-      .slice(0, 32);
+    'ART-WORKSPACE-' + sha256Hex(JSON.stringify([storageScope, sourceHash, fileName])).slice(0, 32);
   const common = {
     name: name.scrubbed_text,
     scope: storageScope,

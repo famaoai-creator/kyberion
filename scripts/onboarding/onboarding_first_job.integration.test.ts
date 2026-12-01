@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import {
   safeExistsSync,
@@ -17,6 +17,7 @@ import {
   FIRST_JOB_TEST_ISSUER,
   FIRST_JOB_TEST_SUBJECT,
 } from '../fixtures/first-job-approval-fixture.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // No facade, authority, lock, registry, or IO mocks. Only the root and standalone
 // operator environment are isolated. Tick tests seed only synthetic browser identity.
@@ -29,7 +30,7 @@ const profilePath = 'knowledge/personal/tenants/' + tenant + '.json';
 const charterPath = 'dots/' + dotId + '.json';
 const protectedSourceFiles = [policyPath, 'knowledge/product/governance/security-policy.json'];
 const sourceHashes = new Map<string, string>();
-const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+const hash = (bytes: string | Buffer) => sha256Hex(bytes);
 function put(relative: string, value: unknown): void {
   const target = path.join(root, relative);
   safeMkdir(path.dirname(target), { recursive: true });

@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '@agent/core/authority';
 import { credentialBindingReadiness } from '@agent/core/foundation/credential-binding';
 import { withEngineRuntimePreferencesTransaction } from '@agent/core/voice/engine-runtime-preferences-transaction';
@@ -16,6 +15,7 @@ import {
   ENGINE_RUNTIME_OPERATOR_ROLE,
   withEngineRuntimePreferencesAccess,
 } from '@agent/core/voice/engine-runtime-preferences-access';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface EngineRuntimeOperatorPrincipal {
   role: string;
@@ -70,9 +70,7 @@ function target(principal: EngineRuntimeOperatorPrincipal) {
 }
 function snapshot(profile: { kind: 'personal' | 'customer'; id: string }) {
   const preferences = getEngineRuntimePreferences();
-  const revision = createHash('sha256')
-    .update(JSON.stringify({ profile, preferences }))
-    .digest('hex');
+  const revision = sha256Hex(JSON.stringify({ profile, preferences }));
   return { preferences, profile, revision };
 }
 function run<T>(

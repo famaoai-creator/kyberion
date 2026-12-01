@@ -12,6 +12,7 @@ import {
   parsePersistedPipelineStrategy,
   readJsonObjectRequest,
   readJsonLines,
+  readJsonlFile,
   writeJson,
   writeJsonLines,
 } from './json.js';
@@ -293,5 +294,64 @@ describe('foundation JSONL reader', () => {
       })
     ).toEqual([{ id: 1 }, { id: 2 }]);
     expect(rawLines).toEqual(['{"id":1}', '  {"id":2}  ']);
+  });
+});
+
+describe('readJsonlFile guarded whole-file read', () => {
+  let original: FoundationIo;
+  const files = new Map<string, string>();
+  const stats = new Map<string, { isFile: () => boolean; mtimeMs: number; size: number }>();
+
+  beforeEach(() => {
+    original = getFoundationIo();
+    registerFoundationIo({
+      loadJson: () => {
+        throw new Error('not used');
+      },
+      loadJsonIfPresent: () => null,
+      appendFile: () => undefined,
+      exists: (filePath) => files.has(filePath),
+      readFile: (filePath) => files.get(filePath) || '',
+      stat: (filePath) => stats.get(filePath) ?? { isFile: () => true, mtimeMs: 0, size: 0 },
+      writeFile: () => undefined,
+    });
+  });
+
+  afterEach(() => {
+    files.clear();
+    stats.clear();
+    registerFoundationIo(original);
+  });
+
+  it('reads an existing regular JSONL file', () => {
+    files.set('events.jsonl', '{"id":1}\n{"id":2}\n');
+
+    expect(readJsonlFile<{ id: number }>('events.jsonl')).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+
+  it('reads a missing file as empty and honors missing: throw', () => {
+    expect(readJsonlFile('absent.jsonl')).toEqual([]);
+    expect(() => readJsonlFile('absent.jsonl', { missing: 'throw' })).toThrow(
+      'JSONL file not found'
+    );
+  });
+
+  it('throws on non-regular paths unless nonRegular: empty', () => {
+    files.set('events.jsonl', '{"id":1}\n');
+    stats.set('events.jsonl', { isFile: () => false, mtimeMs: 0, size: 0 });
+
+    expect(() => readJsonlFile('events.jsonl')).toThrow('must be a regular file');
+    expect(readJsonlFile('events.jsonl', { nonRegular: 'empty' })).toEqual([]);
+  });
+
+  it('forwards onMalformed and map to the line parser', () => {
+    files.set('events.jsonl', '{"id":1}\nnot-json\n{"id":3}\n');
+
+    expect(
+      readJsonlFile<{ id: number }>('events.jsonl', {
+        onMalformed: 'skip',
+        map: (value) => ({ id: Number((value as { id: number }).id) }),
+      })
+    ).toEqual([{ id: 1 }, { id: 3 }]);
   });
 });

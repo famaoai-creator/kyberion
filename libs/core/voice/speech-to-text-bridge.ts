@@ -17,7 +17,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { logger } from '../core.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -65,6 +64,7 @@ import {
   supportsSpeechLanguage,
   WHISPER_LANGUAGES,
 } from './speech-languages.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface TranscribeInput {
   audioPath: string;
@@ -210,10 +210,7 @@ export function registerSpeechToTextBridge(
       const snapshot = Object.freeze({ ...input });
       if (localOnly) return transcribe(snapshot);
       const file = assertSafeRepositoryPath(snapshot.audioPath, { allowMissingLeaf: false });
-      const digest = () =>
-        createHash('sha256')
-          .update(safeReadFile(file) as Buffer)
-          .digest('hex');
+      const digest = () => sha256Hex(safeReadFile(file) as Buffer);
       const audioHash = digest();
       return runExternalOperation(
         {

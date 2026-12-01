@@ -1,5 +1,4 @@
 import type { FactoryDeliveryEnvelope } from '../governance/factory-delivery-envelope.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -9,6 +8,7 @@ import { writeJson } from '../foundation/json.js';
 import { loadProjectRecord } from './project-registry.js';
 import type { ProjectPlan } from './project-plan.js';
 import { projectOperationalStateDir } from './project-operational-state-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ProjectDeliveryBudgetScope {
   tenant_slug: string;
@@ -34,9 +34,10 @@ interface BudgetRecord extends ProjectDeliveryBudgetScope {
 const schemaPath = pathResolver.knowledge('product/schemas/project-delivery-budget.schema.json');
 
 function budgetLockId(scope: ProjectDeliveryBudgetScope): string {
-  return 'project-delivery-budget-' + createHash('sha256')
-    .update(JSON.stringify([scope.tenant_slug, scope.organization_id, scope.project_id]))
-    .digest('hex');
+  return (
+    'project-delivery-budget-' +
+    sha256Hex(JSON.stringify([scope.tenant_slug, scope.organization_id, scope.project_id]))
+  );
 }
 
 function budgetCatalog(scope: ProjectDeliveryBudgetScope) {
@@ -97,7 +98,8 @@ export function withProjectDeliveryBudgetPlanChange<T>(
   return withLockSync(budgetLockId(scope), () => {
     const catalog = budgetCatalog(scope);
     if (safeExistsSync(catalog.path())) {
-      if (!patch.plan) throw new Error('A Project with a delivery budget ledger must keep its plan.');
+      if (!patch.plan)
+        throw new Error('A Project with a delivery budget ledger must keep its plan.');
       const ledger = catalog.load();
       assertBudgetLedger(ledger, scope);
       if (ledger.currency !== patch.plan.budget.currency)
@@ -109,7 +111,12 @@ export function withProjectDeliveryBudgetPlanChange<T>(
 
 export function withProjectDeliveryBudget<T>(
   scope: ProjectDeliveryBudgetScope,
-  mutate: (ledger: BudgetRecord, save: () => void, plan: ProjectPlan | undefined, status: string) => T
+  mutate: (
+    ledger: BudgetRecord,
+    save: () => void,
+    plan: ProjectPlan | undefined,
+    status: string
+  ) => T
 ): T {
   return withLockSync(budgetLockId(scope), () => {
     const project = loadProjectRecord(scope.project_id);

@@ -5,6 +5,7 @@ import { withExecutionContext as initialContext } from '../authority.js';
 import { rootDir } from '../path-resolver.js';
 import * as initialIO from '../secure-io.js';
 import type { InformationAssetLocation } from './types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SOURCE = rootDir();
 const ROOT = path.join(SOURCE, 'active/shared/tmp/information-catalog-integration-' + process.pid);
@@ -174,10 +175,12 @@ describe('catalog real governed IO', () => {
       );
     });
     const request = { scope, projectId, expectedVersion: 0 };
-    await expect(catalog.migrateManagedProjectAssetReferences(auth, {
-      ...request,
-      cutover: true,
-    })).rejects.toThrow(/requires matching catalog entries/);
+    await expect(
+      catalog.migrateManagedProjectAssetReferences(auth, {
+        ...request,
+        cutover: true,
+      })
+    ).rejects.toThrow(/requires matching catalog entries/);
     const preview = await catalog.migrateManagedProjectAssetReferences(auth, {
       ...request,
       dryRun: true,
@@ -213,7 +216,9 @@ describe('catalog real governed IO', () => {
     });
     const cutover = { ...request, expectedVersion: applied.version, cutover: true };
     expect(await catalog.migrateManagedProjectAssetReferences(auth, cutover)).toEqual(applied);
-    const switched = privileged(() => JSON.parse(String(io.safeReadFile(file, { encoding: 'utf8' }))));
+    const switched = privileged(() =>
+      JSON.parse(String(io.safeReadFile(file, { encoding: 'utf8' })))
+    );
     expect(switched.asset_ids).toEqual(applied.asset_ids);
     for (const key of ['repositories', 'service_bindings', 'vault_refs'])
       expect(switched).not.toHaveProperty(key);
@@ -237,14 +242,26 @@ describe('catalog real governed IO', () => {
     const linked = privileged(() => loadProjectRecord(projectId))!;
     const projectScope = { ...scope, project_id: projectId };
     const readReferences = () => catalog.readScopedProjectAssetReferences(projectScope);
-    expect(context(
-      'sovereign_concierge', readReferences, undefined,
-      scope.tenant_slug, scope.organization_id, { projectId }
-    )).toMatchObject({ service_bindings: ['assets-mail'] });
-    expect(() => context(
-      'sovereign_concierge', readReferences, undefined,
-      scope.tenant_slug, scope.organization_id, { projectId: 'another-project' }
-    )).toThrow(/current execution scope/);
+    expect(
+      context(
+        'sovereign_concierge',
+        readReferences,
+        undefined,
+        scope.tenant_slug,
+        scope.organization_id,
+        { projectId }
+      )
+    ).toMatchObject({ service_bindings: ['assets-mail'] });
+    expect(() =>
+      context(
+        'sovereign_concierge',
+        readReferences,
+        undefined,
+        scope.tenant_slug,
+        scope.organization_id,
+        { projectId: 'another-project' }
+      )
+    ).toThrow(/current execution scope/);
     await expect(
       context(
         'sovereign_concierge',
@@ -267,409 +284,499 @@ describe('catalog real governed IO', () => {
     ).rejects.toThrow(/current execution scope/);
   });
 
-  it.each(['existing', 'new'] as const)('runs the organization-to-Asset delivery flow for a %s Project', async (origin) => {
-    const { digestDeliverable, scopedDeliveryReceiptPath, verifyProjectDependencyAcceptance } =
-      await import('../task/deliverable-dependency-receipt.js');
-    const projectId = 'PRJ-ASSET-DELIVERY';
-    const assetId = 'ASSET-DELIVERY';
-    const receiptScope = { ...scope, tier: 'confidential' as const, project_id: projectId };
-    const datasetBytes = Buffer.from('id,result\n1,verified\n');
-    const artifactRef = 'artifact:ART-RELEASE';
-    const secondRef = 'artifact:ART-INDEX';
-    const secondBytes = Buffer.from('row_offset=0');
-    const deliverables = [{
-      deliverable_id: 'DEL-RELEASE',
-      accepting_actor_id: auth.actorId,
-      outcome: {
-        outcome_id: 'OUT-DELIVERY',
-        requested_result: 'Release',
-        deliverable_kind: 'report' as const,
-        success_criteria: ['Verified'],
-        evidence_required: true,
-        expected_artifacts: [],
-        verification_method: 'human_acceptance' as const,
-      },
-    }];
-    if (origin === 'existing') privileged(() => {
-      const file = path.join(ROOT, 'active/shared/runtime/projects/assets-project.json');
-      const existing = JSON.parse(String(io.safeReadFile(file, { encoding: 'utf8' })));
-      io.safeWriteFile(
-        path.join(ROOT, `active/shared/runtime/projects/${projectId}.json`),
-        JSON.stringify({
-          ...existing,
-          project_id: projectId,
-          asset_ids: [assetId],
-          deliverables,
-        })
-      );
-    });
-    privileged(() => {
-      for (const [id, bytes] of [
-        ['ART-RELEASE', datasetBytes],
-        ['ART-INDEX', secondBytes],
-      ] as const) {
-        const artifactPath = `active/shared/tmp/assets-test/${id}.csv`;
-        io.safeWriteFile(path.join(ROOT, artifactPath), bytes);
-        io.safeWriteFile(
-          path.join(ROOT, `active/shared/runtime/artifacts/${id}.json`),
-          JSON.stringify({
-            ...scope,
-            project_id: projectId,
-            artifact_id: id,
-            kind: 'report',
-            path: artifactPath,
-            storage_class: 'repo',
-            metadata: { tier: receiptScope.tier },
+  it.each(['existing', 'new'] as const)(
+    'runs the organization-to-Asset delivery flow for a %s Project',
+    async (origin) => {
+      const { digestDeliverable, scopedDeliveryReceiptPath, verifyProjectDependencyAcceptance } =
+        await import('../task/deliverable-dependency-receipt.js');
+      const projectId = 'PRJ-ASSET-DELIVERY';
+      const assetId = 'ASSET-DELIVERY';
+      const receiptScope = { ...scope, tier: 'confidential' as const, project_id: projectId };
+      const datasetBytes = Buffer.from('id,result\n1,verified\n');
+      const artifactRef = 'artifact:ART-RELEASE';
+      const secondRef = 'artifact:ART-INDEX';
+      const secondBytes = Buffer.from('row_offset=0');
+      const deliverables = [
+        {
+          deliverable_id: 'DEL-RELEASE',
+          accepting_actor_id: auth.actorId,
+          outcome: {
+            outcome_id: 'OUT-DELIVERY',
+            requested_result: 'Release',
+            deliverable_kind: 'report' as const,
+            success_criteria: ['Verified'],
+            evidence_required: true,
+            expected_artifacts: [],
+            verification_method: 'human_acceptance' as const,
+          },
+        },
+      ];
+      if (origin === 'existing')
+        privileged(() => {
+          const file = path.join(ROOT, 'active/shared/runtime/projects/assets-project.json');
+          const existing = JSON.parse(String(io.safeReadFile(file, { encoding: 'utf8' })));
+          io.safeWriteFile(
+            path.join(ROOT, `active/shared/runtime/projects/${projectId}.json`),
+            JSON.stringify({
+              ...existing,
+              project_id: projectId,
+              asset_ids: [assetId],
+              deliverables,
+            })
+          );
+        });
+      privileged(() => {
+        for (const [id, bytes] of [
+          ['ART-RELEASE', datasetBytes],
+          ['ART-INDEX', secondBytes],
+        ] as const) {
+          const artifactPath = `active/shared/tmp/assets-test/${id}.csv`;
+          io.safeWriteFile(path.join(ROOT, artifactPath), bytes);
+          io.safeWriteFile(
+            path.join(ROOT, `active/shared/runtime/artifacts/${id}.json`),
+            JSON.stringify({
+              ...scope,
+              project_id: projectId,
+              artifact_id: id,
+              kind: 'report',
+              path: artifactPath,
+              storage_class: 'repo',
+              metadata: { tier: receiptScope.tier },
+            })
+          );
+        }
+      });
+      const { buildOrganizationObjectiveAddition, saveOrganizationPurpose } =
+        await import('../organization/organization-operating-model.js');
+      const { archiveManagedProject, createManagedProject, updateManagedProject } =
+        await import('../project/project-management.js');
+      const assetScope = { tenantSlug: scope.tenant_slug, organizationId: scope.organization_id };
+      const objectiveId = 'OBJ-VERIFIED-RELEASE';
+      privileged(() => {
+        saveOrganizationPurpose({
+          version: '1.0.0',
+          ...scope,
+          name: 'Assets',
+          purpose: 'Keep verified releases available to operations.',
+          tier: 'confidential',
+          owner_role: 'operator',
+          approval_state: 'draft',
+          updated_at: now,
+        });
+        saveOrganizationPurpose(
+          buildOrganizationObjectiveAddition(
+            {
+              organizationId: scope.organization_id,
+              tenantSlug: scope.tenant_slug,
+              tier: 'confidential',
+              objective: {
+                objective_id: objectiveId,
+                title: 'Deliver verified release data',
+                status: 'active',
+              },
+            },
+            now
+          )
+        );
+        const linkObjective = (id: string) =>
+          origin === 'existing'
+            ? updateManagedProject(projectId, { objective_ids: [id] })
+            : createManagedProject({
+                ...receiptScope,
+                name: 'Release Project',
+                summary: 'Deliver the verified dataset and index',
+                status: 'active',
+                objective_ids: [id],
+              });
+        expect(() => linkObjective('OBJ-UNKNOWN')).toThrow(/Unknown objective/);
+        expect(linkObjective(objectiveId).objective_ids).toEqual([objectiveId]);
+        if (origin === 'new') updateManagedProject(projectId, { deliverables });
+      });
+      const { submitProjectDeliverable } =
+        await import('../project/project-deliverable-submission.js');
+      const { acceptInboxEntryWithHumanReceipt, finalizeAcceptedDeliverable } =
+        await import('../task/deliverable-inbox.js');
+      const { claimWorkItem, createWorkItem, releaseWorkItem } =
+        await import('../workforce/work-coordination.js');
+      const { readCanonicalWorkGraph } = await import('../workforce/work-graph-projection.js');
+      const workContext = {
+        ...scope,
+        project_id: projectId,
+        work_shape: 'routine_operation' as const,
+      };
+      const successor = privileged(() => {
+        const predecessor = createWorkItem({
+          title: 'Prepare the release',
+          description: 'Produce the verified dataset and index',
+          status: 'done',
+          context: workContext,
+        });
+        return createWorkItem({
+          title: 'Use the release',
+          description: 'Start after the release has been accepted',
+          status: 'ready',
+          context: workContext,
+          dependsOn: [
+            {
+              predecessor_item_id: predecessor.item_id,
+              condition: 'accepted',
+              deliverable_id: 'DEL-RELEASE',
+            },
+          ],
+        });
+      });
+      const graph = () =>
+        privileged(
+          () =>
+            readCanonicalWorkGraph(projectId, {
+              tenantSlug: scope.tenant_slug,
+            }).graph
+        );
+      expect(graph().blocked_item_ids).toContain(successor.item_id);
+      const claim = (actorPeerId = 'assets-worker') =>
+        privileged(() =>
+          claimWorkItem({
+            itemId: successor.item_id,
+            actorPeerId,
+            purpose: 'Use the verified release',
+            requireNewLease: true,
           })
         );
-      }
-    });
-    const { buildOrganizationObjectiveAddition, saveOrganizationPurpose } =
-      await import('../organization/organization-operating-model.js');
-    const { archiveManagedProject, createManagedProject, updateManagedProject } =
-      await import('../project/project-management.js');
-    const assetScope = { tenantSlug: scope.tenant_slug, organizationId: scope.organization_id };
-    const objectiveId = 'OBJ-VERIFIED-RELEASE';
-    privileged(() => {
-      saveOrganizationPurpose({
-        version: '1.0.0',
-        ...scope,
-        name: 'Assets',
-        purpose: 'Keep verified releases available to operations.',
-        tier: 'confidential',
-        owner_role: 'operator',
-        approval_state: 'draft',
-        updated_at: now,
-      });
-      saveOrganizationPurpose(buildOrganizationObjectiveAddition({
-        organizationId: scope.organization_id,
-        tenantSlug: scope.tenant_slug,
-        tier: 'confidential',
-        objective: { objective_id: objectiveId, title: 'Deliver verified release data', status: 'active' },
-      }, now));
-      const linkObjective = (id: string) => origin === 'existing'
-        ? updateManagedProject(projectId, { objective_ids: [id] })
-        : createManagedProject({
-            ...receiptScope,
-            name: 'Release Project',
-            summary: 'Deliver the verified dataset and index',
-            status: 'active',
-            objective_ids: [id],
-          });
-      expect(() => linkObjective('OBJ-UNKNOWN'))
-        .toThrow(/Unknown objective/);
-      expect(linkObjective(objectiveId).objective_ids).toEqual([objectiveId]);
-      if (origin === 'new') updateManagedProject(projectId, { deliverables });
-    });
-    const { submitProjectDeliverable } = await import('../project/project-deliverable-submission.js');
-    const { acceptInboxEntryWithHumanReceipt, finalizeAcceptedDeliverable } =
-      await import('../task/deliverable-inbox.js');
-    const { claimWorkItem, createWorkItem, releaseWorkItem } =
-      await import('../workforce/work-coordination.js');
-    const { readCanonicalWorkGraph } = await import('../workforce/work-graph-projection.js');
-    const workContext = { ...scope, project_id: projectId, work_shape: 'routine_operation' as const };
-    const successor = privileged(() => {
-      const predecessor = createWorkItem({
-        title: 'Prepare the release',
-        description: 'Produce the verified dataset and index',
-        status: 'done',
-        context: workContext,
-      });
-      return createWorkItem({
-        title: 'Use the release',
-        description: 'Start after the release has been accepted',
-        status: 'ready',
-        context: workContext,
-        dependsOn: [{
-          predecessor_item_id: predecessor.item_id,
-          condition: 'accepted',
-          deliverable_id: 'DEL-RELEASE',
-        }],
-      });
-    });
-    const graph = () => privileged(() => readCanonicalWorkGraph(projectId, {
-      tenantSlug: scope.tenant_slug,
-    }).graph);
-    expect(graph().blocked_item_ids).toContain(successor.item_id);
-    const claim = (actorPeerId = 'assets-worker') => privileged(() => claimWorkItem({
-      itemId: successor.item_id,
-      actorPeerId,
-      purpose: 'Use the verified release',
-      requireNewLease: true,
-    }));
-    expect(claim).toThrow(/dependenc/i);
-    const { entry, proof, receiptId } = privileged(() => {
-      const submission = submitProjectDeliverable({
-        projectId,
-        deliverableId: 'DEL-RELEASE',
-        artifactIds: ['ART-RELEASE', 'ART-INDEX'],
-        evidence: { Verified: ['ART-RELEASE'] },
-      });
-      expect(graph().blocked_item_ids).toContain(successor.item_id);
-      const approval = {
-        scope: receiptScope,
-        entryId: submission.entry_id,
-        actorId: auth.actorId,
-        authenticated: true,
-        authMethod: 'passkey' as const,
-      };
-      const entry = acceptInboxEntryWithHumanReceipt({
-        ...approval,
-        responsibilityStatement: 'Accepted',
-      })!;
-      const delivered = finalizeAcceptedDeliverable({ ...approval, destination: `asset:${assetId}` })!;
-      return {
-        entry,
-        receiptId: delivered.delivery_receipt!.receipt_id,
-        proof: {
-          actor_id: auth.actorId,
-          actor_type: 'human',
+      expect(claim).toThrow(/dependenc/i);
+      const { entry, proof, receiptId } = privileged(() => {
+        const submission = submitProjectDeliverable({
+          projectId,
+          deliverableId: 'DEL-RELEASE',
+          artifactIds: ['ART-RELEASE', 'ART-INDEX'],
+          evidence: { Verified: ['ART-RELEASE'] },
+        });
+        expect(graph().blocked_item_ids).toContain(successor.item_id);
+        const approval = {
+          scope: receiptScope,
+          entryId: submission.entry_id,
+          actorId: auth.actorId,
           authenticated: true,
-          auth_method: 'passkey',
-          artifact_digest: digestDeliverable(entry),
-        },
-      };
-    });
-    expect(graph().ready_item_ids).toContain(successor.item_id);
-    privileged(() => {
-      const verification = {
-        scope: receiptScope,
-        acceptanceRef: `receipt:${entry.acceptance_receipt!.receipt_id}`,
-        deliverableId: 'DEL-RELEASE',
-        artifactRefs: [artifactRef, secondRef],
-        evidenceRefs: [artifactRef],
-      };
-      expect(verifyProjectDependencyAcceptance(verification)).toBe(true);
-      expect(verifyProjectDependencyAcceptance({ ...verification, deliverableId: 'DEL-OTHER' })).toBe(false);
-      expect(verifyProjectDependencyAcceptance({ ...verification, deliverableId: undefined })).toBe(false);
-      for (const otherScope of [{ mission_id: 'MSN-OTHER' }, { tenant_slug: 'assets-other' }]) {
-        expect(verifyProjectDependencyAcceptance({
-          ...verification,
-          scope: { ...receiptScope, ...otherScope },
-        })).toBe(false);
-      }
-    });
-    const firstClaim = claim();
-    const recoveryWorker = 'assets-recovery-worker';
-    expect(() => claim(recoveryWorker)).toThrow(/lease|claim/i);
-    const release = (leaseId: string, actorPeerId: string, nextStatus: 'ready' | 'done') =>
-      privileged(() => releaseWorkItem({ itemId: successor.item_id, leaseId, actorPeerId, nextStatus }));
-    expect(() => release(firstClaim.lease.lease_id, recoveryWorker, 'done')).toThrow(/owner mismatch/);
-    expect(release(firstClaim.lease.lease_id, 'assets-worker', 'ready').item.status).toBe('ready');
-    const recoveryClaim = claim(recoveryWorker);
-    expect(recoveryClaim.lease.lease_id).not.toBe(firstClaim.lease.lease_id);
-    expect(() => release(firstClaim.lease.lease_id, 'assets-worker', 'done')).toThrow(/lease mismatch/);
-    expect(release(recoveryClaim.lease.lease_id, recoveryWorker, 'done').item.status).toBe('done');
-    const asset = {
-      asset_id: assetId,
-      kind: 'dataset' as const,
-      name: 'Release data',
-      resource_refs: [],
-    };
-    const initial = await catalog.saveManagedInformationAsset(auth, {
-      scope,
-      asset,
-      expectedVersion: 0,
-    });
-    if (origin === 'new') {
-      privileged(() => updateManagedProject(projectId, { asset_ids: [assetId] }, assetScope));
-    }
-    const request = {
-      scope,
-      projectId,
-      assetId,
-      receiptId,
-      expectedVersion: initial.version,
-    };
-    const applied = await catalog.recordManagedAssetDelivery(auth, request);
-    const scoped = await catalog.listManagedInformationAssetLocations(auth, {
-      ...scope,
-      project_id: projectId,
-    });
-    expect(scoped.assets?.[0]?.current_delivery).toEqual(applied.assets?.[0]?.deliveries?.[0]);
-    expect(scoped.assets?.[0]?.current_delivery?.artifact_versions).toEqual(
-      entry.artifact_versions
-    );
-    expect(applied.assets?.[0]?.deliveries).toMatchObject([
-      { delivery_receipt_id: receiptId },
-    ]);
-    expect(
-      await catalog.recordManagedAssetDelivery(auth, {
-        ...request,
-        expectedVersion: applied.version,
-      })
-    ).toEqual(applied);
-    await expect(
-      catalog.recordManagedAssetDelivery(auth, {
-        ...request,
-        receiptId: 'FORGED',
-        expectedVersion: applied.version,
-      })
-    ).rejects.toThrow(/receipt does not match/);
-    const older = {
-      ...entry,
-      entry_id: 'OUT-OLDER',
-      artifact_paths: [artifactRef],
-      artifact_versions: [{ artifact_ref: 'artifact:ART-RELEASE', record_sha256: 'b'.repeat(64) }],
-    };
-    const olderAt = new Date(Date.parse(now) - 60_000).toISOString();
-    const olderProof = { ...proof, artifact_digest: digestDeliverable(older) };
-    privileged(() => {
-      const file = scopedDeliveryReceiptPath(receiptScope);
-      const existing = io.safeReadFile(file, { encoding: 'utf8' });
-      io.safeWriteFile(file, String(existing) + JSON.stringify({
-        ...older,
-        acceptance_receipt: {
-          ...olderProof,
-          receipt_id: 'ACCEPT-OLDER',
-          accepted_at: olderAt,
-          responsibility_statement: 'Accepted',
-        },
-        delivery_receipt: {
-          ...olderProof,
-          receipt_id: 'DELIVER-OLDER',
-          delivered_at: olderAt,
+          authMethod: 'passkey' as const,
+        };
+        const entry = acceptInboxEntryWithHumanReceipt({
+          ...approval,
+          responsibilityStatement: 'Accepted',
+        })!;
+        const delivered = finalizeAcceptedDeliverable({
+          ...approval,
           destination: `asset:${assetId}`,
-        },
-      }) + '\n');
-    });
-    const delayed = await catalog.recordManagedAssetDelivery(auth, {
-      ...request,
-      receiptId: 'DELIVER-OLDER',
-      expectedVersion: applied.version,
-    });
-    expect(delayed.assets?.[0]?.deliveries).toHaveLength(2);
-    expect(delayed.assets?.[0]?.current_delivery?.delivery_receipt_id).toBe(receiptId);
-    const datasetRequest = {
-      ...request,
-      expectedVersion: delayed.version,
-      datasetContent: { artifactRef, bytes: datasetBytes },
-    };
-    const key = createHash('sha256').update(JSON.stringify([assetId, request.receiptId])).digest('hex');
-    const versionFile = path.join(
-      path.dirname(catalog.informationAssetCatalogPath(scope)),
-      'asset-versions',
-      key + '.bin'
-    );
-    await catalog.recordManagedAssetDelivery(auth, { ...datasetRequest, dryRun: true });
-    expect(privileged(() => io.safeExistsSync(versionFile))).toBe(false);
-    await expect(catalog.recordManagedAssetDelivery(auth, {
-      ...datasetRequest,
-      datasetContent: { artifactRef, bytes: Buffer.from('different') },
-    })).rejects.toThrow(/bytes do not match/);
-    const adopted = await catalog.recordManagedAssetDelivery(auth, datasetRequest);
-    expect(privileged(() => io.safeReadFileSnapshot(versionFile, 1024))).toEqual(datasetBytes);
-    expect(adopted.assets?.[0]?.current_delivery?.dataset_artifact_ref).toBe(artifactRef);
-    expect(await catalog.recordManagedAssetDelivery(auth, {
-      ...datasetRequest,
-      expectedVersion: adopted.version,
-    })).toEqual(adopted);
-    const readIndex = () =>
-      catalog.readManagedDatasetVersion(auth, { scope, assetId, artifactRef: secondRef });
-    await expect(readIndex()).rejects.toThrow(/unavailable/);
-    const second = await catalog.recordManagedAssetDelivery(auth, {
-      ...datasetRequest,
-      expectedVersion: adopted.version,
-      datasetContent: { artifactRef: secondRef, bytes: secondBytes },
-    });
-    expect(second.assets?.[0]?.current_delivery?.additional_dataset_artifact_refs).toEqual([secondRef]);
-    expect((await readIndex()).bytes).toEqual(secondBytes);
-    const readDataset = () => catalog.readManagedDatasetVersion(auth, { scope, assetId });
-    expect((await readDataset()).bytes).toEqual(datasetBytes);
-    const repositoryAsset = 'ASSET-PUBLISHED-REPOSITORY';
-    const repositoryReceipt = 'DELIVER-REPO';
-    const repositoryRoot = 'active/shared/tmp/release-repository';
-    const commitDataset = (bytes: Buffer, initialize = false) => privileged(() => {
-      const cwd = path.join(ROOT, repositoryRoot);
-      io.safeWriteFile(path.join(cwd, 'data.csv'), bytes);
-      const git = (args: string[]) => io.safeExec('git', args, { cwd }).trim();
-      if (initialize) git(['init', '--quiet', '--initial-branch=main', '--object-format=sha1']);
-      const hooks = path.join(cwd, '.git', 'disabled-test-hooks');
-      io.safeMkdir(hooks, { recursive: true });
-      git(['add', 'data.csv']);
-      git(['-c', 'user.name=Asset test', '-c', 'user.email=asset-test@example.invalid',
-        '-c', `core.hooksPath=${hooks}`, '-c', 'commit.gpgsign=false',
-        'commit', '--quiet', '-m', 'Publish accepted dataset']);
-      return git(['rev-parse', 'HEAD']);
-    });
-    const commit = commitDataset(datasetBytes, true);
-    privileged(() => {
-      updateManagedProject(projectId, { asset_ids: [repositoryAsset] }, assetScope);
-      const inbox = scopedDeliveryReceiptPath(receiptScope);
-      const existing = io.safeReadFile(inbox, { encoding: 'utf8' });
-      io.safeWriteFile(inbox, String(existing) + JSON.stringify({
+        })!;
+        return {
+          entry,
+          receiptId: delivered.delivery_receipt!.receipt_id,
+          proof: {
+            actor_id: auth.actorId,
+            actor_type: 'human',
+            authenticated: true,
+            auth_method: 'passkey',
+            artifact_digest: digestDeliverable(entry),
+          },
+        };
+      });
+      expect(graph().ready_item_ids).toContain(successor.item_id);
+      privileged(() => {
+        const verification = {
+          scope: receiptScope,
+          acceptanceRef: `receipt:${entry.acceptance_receipt!.receipt_id}`,
+          deliverableId: 'DEL-RELEASE',
+          artifactRefs: [artifactRef, secondRef],
+          evidenceRefs: [artifactRef],
+        };
+        expect(verifyProjectDependencyAcceptance(verification)).toBe(true);
+        expect(
+          verifyProjectDependencyAcceptance({ ...verification, deliverableId: 'DEL-OTHER' })
+        ).toBe(false);
+        expect(
+          verifyProjectDependencyAcceptance({ ...verification, deliverableId: undefined })
+        ).toBe(false);
+        for (const otherScope of [{ mission_id: 'MSN-OTHER' }, { tenant_slug: 'assets-other' }]) {
+          expect(
+            verifyProjectDependencyAcceptance({
+              ...verification,
+              scope: { ...receiptScope, ...otherScope },
+            })
+          ).toBe(false);
+        }
+      });
+      const firstClaim = claim();
+      const recoveryWorker = 'assets-recovery-worker';
+      expect(() => claim(recoveryWorker)).toThrow(/lease|claim/i);
+      const release = (leaseId: string, actorPeerId: string, nextStatus: 'ready' | 'done') =>
+        privileged(() =>
+          releaseWorkItem({ itemId: successor.item_id, leaseId, actorPeerId, nextStatus })
+        );
+      expect(() => release(firstClaim.lease.lease_id, recoveryWorker, 'done')).toThrow(
+        /owner mismatch/
+      );
+      expect(release(firstClaim.lease.lease_id, 'assets-worker', 'ready').item.status).toBe(
+        'ready'
+      );
+      const recoveryClaim = claim(recoveryWorker);
+      expect(recoveryClaim.lease.lease_id).not.toBe(firstClaim.lease.lease_id);
+      expect(() => release(firstClaim.lease.lease_id, 'assets-worker', 'done')).toThrow(
+        /lease mismatch/
+      );
+      expect(release(recoveryClaim.lease.lease_id, recoveryWorker, 'done').item.status).toBe(
+        'done'
+      );
+      const asset = {
+        asset_id: assetId,
+        kind: 'dataset' as const,
+        name: 'Release data',
+        resource_refs: [],
+      };
+      const initial = await catalog.saveManagedInformationAsset(auth, {
+        scope,
+        asset,
+        expectedVersion: 0,
+      });
+      if (origin === 'new') {
+        privileged(() => updateManagedProject(projectId, { asset_ids: [assetId] }, assetScope));
+      }
+      const request = {
+        scope,
+        projectId,
+        assetId,
+        receiptId,
+        expectedVersion: initial.version,
+      };
+      const applied = await catalog.recordManagedAssetDelivery(auth, request);
+      const scoped = await catalog.listManagedInformationAssetLocations(auth, {
+        ...scope,
+        project_id: projectId,
+      });
+      expect(scoped.assets?.[0]?.current_delivery).toEqual(applied.assets?.[0]?.deliveries?.[0]);
+      expect(scoped.assets?.[0]?.current_delivery?.artifact_versions).toEqual(
+        entry.artifact_versions
+      );
+      expect(applied.assets?.[0]?.deliveries).toMatchObject([{ delivery_receipt_id: receiptId }]);
+      expect(
+        await catalog.recordManagedAssetDelivery(auth, {
+          ...request,
+          expectedVersion: applied.version,
+        })
+      ).toEqual(applied);
+      await expect(
+        catalog.recordManagedAssetDelivery(auth, {
+          ...request,
+          receiptId: 'FORGED',
+          expectedVersion: applied.version,
+        })
+      ).rejects.toThrow(/receipt does not match/);
+      const older = {
         ...entry,
-        acceptance_receipt: {
-          ...proof,
-          receipt_id: 'ACCEPT-REPO',
-          accepted_at: now,
-          responsibility_statement: 'Accepted',
-        },
-        delivery_receipt: {
-          ...proof,
-          receipt_id: repositoryReceipt,
-          delivered_at: now,
-          destination: `asset:${repositoryAsset}`,
-        },
-      }) + '\n');
-    });
-    const repository = await catalog.saveManagedInformationAsset(auth, {
-      scope,
-      expectedVersion: second.version,
-      asset: {
-        asset_id: repositoryAsset,
-        kind: 'repository',
-        name: 'Repository',
-        resource_refs: [{
+        entry_id: 'OUT-OLDER',
+        artifact_paths: [artifactRef],
+        artifact_versions: [
+          { artifact_ref: 'artifact:ART-RELEASE', record_sha256: 'b'.repeat(64) },
+        ],
+      };
+      const olderAt = new Date(Date.parse(now) - 60_000).toISOString();
+      const olderProof = { ...proof, artifact_digest: digestDeliverable(older) };
+      privileged(() => {
+        const file = scopedDeliveryReceiptPath(receiptScope);
+        const existing = io.safeReadFile(file, { encoding: 'utf8' });
+        io.safeWriteFile(
+          file,
+          String(existing) +
+            JSON.stringify({
+              ...older,
+              acceptance_receipt: {
+                ...olderProof,
+                receipt_id: 'ACCEPT-OLDER',
+                accepted_at: olderAt,
+                responsibility_statement: 'Accepted',
+              },
+              delivery_receipt: {
+                ...olderProof,
+                receipt_id: 'DELIVER-OLDER',
+                delivered_at: olderAt,
+                destination: `asset:${assetId}`,
+              },
+            }) +
+            '\n'
+        );
+      });
+      const delayed = await catalog.recordManagedAssetDelivery(auth, {
+        ...request,
+        receiptId: 'DELIVER-OLDER',
+        expectedVersion: applied.version,
+      });
+      expect(delayed.assets?.[0]?.deliveries).toHaveLength(2);
+      expect(delayed.assets?.[0]?.current_delivery?.delivery_receipt_id).toBe(receiptId);
+      const datasetRequest = {
+        ...request,
+        expectedVersion: delayed.version,
+        datasetContent: { artifactRef, bytes: datasetBytes },
+      };
+      const key = sha256Hex(JSON.stringify([assetId, request.receiptId]));
+      const versionFile = path.join(
+        path.dirname(catalog.informationAssetCatalogPath(scope)),
+        'asset-versions',
+        key + '.bin'
+      );
+      await catalog.recordManagedAssetDelivery(auth, { ...datasetRequest, dryRun: true });
+      expect(privileged(() => io.safeExistsSync(versionFile))).toBe(false);
+      await expect(
+        catalog.recordManagedAssetDelivery(auth, {
+          ...datasetRequest,
+          datasetContent: { artifactRef, bytes: Buffer.from('different') },
+        })
+      ).rejects.toThrow(/bytes do not match/);
+      const adopted = await catalog.recordManagedAssetDelivery(auth, datasetRequest);
+      expect(privileged(() => io.safeReadFileSnapshot(versionFile, 1024))).toEqual(datasetBytes);
+      expect(adopted.assets?.[0]?.current_delivery?.dataset_artifact_ref).toBe(artifactRef);
+      expect(
+        await catalog.recordManagedAssetDelivery(auth, {
+          ...datasetRequest,
+          expectedVersion: adopted.version,
+        })
+      ).toEqual(adopted);
+      const readIndex = () =>
+        catalog.readManagedDatasetVersion(auth, { scope, assetId, artifactRef: secondRef });
+      await expect(readIndex()).rejects.toThrow(/unavailable/);
+      const second = await catalog.recordManagedAssetDelivery(auth, {
+        ...datasetRequest,
+        expectedVersion: adopted.version,
+        datasetContent: { artifactRef: secondRef, bytes: secondBytes },
+      });
+      expect(second.assets?.[0]?.current_delivery?.additional_dataset_artifact_refs).toEqual([
+        secondRef,
+      ]);
+      expect((await readIndex()).bytes).toEqual(secondBytes);
+      const readDataset = () => catalog.readManagedDatasetVersion(auth, { scope, assetId });
+      expect((await readDataset()).bytes).toEqual(datasetBytes);
+      const repositoryAsset = 'ASSET-PUBLISHED-REPOSITORY';
+      const repositoryReceipt = 'DELIVER-REPO';
+      const repositoryRoot = 'active/shared/tmp/release-repository';
+      const commitDataset = (bytes: Buffer, initialize = false) =>
+        privileged(() => {
+          const cwd = path.join(ROOT, repositoryRoot);
+          io.safeWriteFile(path.join(cwd, 'data.csv'), bytes);
+          const git = (args: string[]) => io.safeExec('git', args, { cwd }).trim();
+          if (initialize) git(['init', '--quiet', '--initial-branch=main', '--object-format=sha1']);
+          const hooks = path.join(cwd, '.git', 'disabled-test-hooks');
+          io.safeMkdir(hooks, { recursive: true });
+          git(['add', 'data.csv']);
+          git([
+            '-c',
+            'user.name=Asset test',
+            '-c',
+            'user.email=asset-test@example.invalid',
+            '-c',
+            `core.hooksPath=${hooks}`,
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '--quiet',
+            '-m',
+            'Publish accepted dataset',
+          ]);
+          return git(['rev-parse', 'HEAD']);
+        });
+      const commit = commitDataset(datasetBytes, true);
+      privileged(() => {
+        updateManagedProject(projectId, { asset_ids: [repositoryAsset] }, assetScope);
+        const inbox = scopedDeliveryReceiptPath(receiptScope);
+        const existing = io.safeReadFile(inbox, { encoding: 'utf8' });
+        io.safeWriteFile(
+          inbox,
+          String(existing) +
+            JSON.stringify({
+              ...entry,
+              acceptance_receipt: {
+                ...proof,
+                receipt_id: 'ACCEPT-REPO',
+                accepted_at: now,
+                responsibility_statement: 'Accepted',
+              },
+              delivery_receipt: {
+                ...proof,
+                receipt_id: repositoryReceipt,
+                delivered_at: now,
+                destination: `asset:${repositoryAsset}`,
+              },
+            }) +
+            '\n'
+        );
+      });
+      const repository = await catalog.saveManagedInformationAsset(auth, {
+        scope,
+        expectedVersion: second.version,
+        asset: {
+          asset_id: repositoryAsset,
           kind: 'repository',
-          ref: 'REPO-DELIVERY',
-          repository: { kind: 'project-root', root_path: repositoryRoot, default_branch: 'main' },
-        }],
-      },
-    });
-    const delivered = await catalog.recordManagedAssetDelivery(auth, {
-      ...request,
-      assetId: repositoryAsset,
-      receiptId: repositoryReceipt,
-      expectedVersion: repository.version,
-    });
-    const blob = createHash('sha1')
-      .update(`blob ${datasetBytes.byteLength}\0`).update(datasetBytes).digest('hex');
-    const { verifyManagedRepositoryAssetVersion } = await import('./repository-asset-proof.js');
-    const verification = {
-      scope,
-      assetId: repositoryAsset,
-      receiptId: repositoryReceipt,
-      repositoryId: 'REPO-DELIVERY',
-      artifactRef,
-      repositoryPath: 'data.csv',
-      bytes: datasetBytes,
-      expectedVersion: delivered.version,
-    };
-    const verified = await verifyManagedRepositoryAssetVersion(auth, verification);
-    expect(verified).toMatchObject({ commit, blob, catalog_version: delivered.version + 1 });
-    const changedBytes = Buffer.from('Different repository bytes');
-    privileged(() => io.safeWriteFile(path.join(ROOT, repositoryRoot, 'data.csv'), changedBytes));
-    expect(await verifyManagedRepositoryAssetVersion(auth, {
-      ...verification,
-      expectedVersion: verified.catalog_version,
-    })).toEqual(verified);
-    expect(commitDataset(changedBytes)).not.toBe(commit);
-    await expect(verifyManagedRepositoryAssetVersion(auth, {
-      ...verification,
-      expectedVersion: verified.catalog_version,
-    })).rejects.toThrow(/branch content differs/);
-    const archived = privileged(() => archiveManagedProject(projectId, 'Release handed over'));
-    expect(archived.status).toBe('archived');
-    expect(archived.objective_ids).toEqual([objectiveId]);
-    expect((await readDataset()).bytes).toEqual(datasetBytes);
-    expect((await readIndex()).bytes).toEqual(secondBytes);
-    const view = await catalog.listManagedInformationAssetLocations(auth, scope);
-    expect(view.assets?.find((asset) => asset.asset_id === repositoryAsset)?.current_delivery?.repository_proofs)
-      .toEqual([expect.objectContaining({ commit, blob })]);
-    privileged(() => io.safeWriteFile(versionFile, Buffer.from('corrupt dataset')));
-    await expect(readDataset()).rejects.toThrow(/does not match the accepted Artifact version/);
-  });
+          name: 'Repository',
+          resource_refs: [
+            {
+              kind: 'repository',
+              ref: 'REPO-DELIVERY',
+              repository: {
+                kind: 'project-root',
+                root_path: repositoryRoot,
+                default_branch: 'main',
+              },
+            },
+          ],
+        },
+      });
+      const delivered = await catalog.recordManagedAssetDelivery(auth, {
+        ...request,
+        assetId: repositoryAsset,
+        receiptId: repositoryReceipt,
+        expectedVersion: repository.version,
+      });
+      const blob = createHash('sha1')
+        .update(`blob ${datasetBytes.byteLength}\0`)
+        .update(datasetBytes)
+        .digest('hex');
+      const { verifyManagedRepositoryAssetVersion } = await import('./repository-asset-proof.js');
+      const verification = {
+        scope,
+        assetId: repositoryAsset,
+        receiptId: repositoryReceipt,
+        repositoryId: 'REPO-DELIVERY',
+        artifactRef,
+        repositoryPath: 'data.csv',
+        bytes: datasetBytes,
+        expectedVersion: delivered.version,
+      };
+      const verified = await verifyManagedRepositoryAssetVersion(auth, verification);
+      expect(verified).toMatchObject({ commit, blob, catalog_version: delivered.version + 1 });
+      const changedBytes = Buffer.from('Different repository bytes');
+      privileged(() => io.safeWriteFile(path.join(ROOT, repositoryRoot, 'data.csv'), changedBytes));
+      expect(
+        await verifyManagedRepositoryAssetVersion(auth, {
+          ...verification,
+          expectedVersion: verified.catalog_version,
+        })
+      ).toEqual(verified);
+      expect(commitDataset(changedBytes)).not.toBe(commit);
+      await expect(
+        verifyManagedRepositoryAssetVersion(auth, {
+          ...verification,
+          expectedVersion: verified.catalog_version,
+        })
+      ).rejects.toThrow(/branch content differs/);
+      const archived = privileged(() => archiveManagedProject(projectId, 'Release handed over'));
+      expect(archived.status).toBe('archived');
+      expect(archived.objective_ids).toEqual([objectiveId]);
+      expect((await readDataset()).bytes).toEqual(datasetBytes);
+      expect((await readIndex()).bytes).toEqual(secondBytes);
+      const view = await catalog.listManagedInformationAssetLocations(auth, scope);
+      expect(
+        view.assets?.find((asset) => asset.asset_id === repositoryAsset)?.current_delivery
+          ?.repository_proofs
+      ).toEqual([expect.objectContaining({ commit, blob })]);
+      privileged(() => io.safeWriteFile(versionFile, Buffer.from('corrupt dataset')));
+      await expect(readDataset()).rejects.toThrow(/does not match the accepted Artifact version/);
+    }
+  );
 
   it('keeps nested durable assets in organization custody after a project ends', async () => {
     const repository = {
@@ -761,9 +868,9 @@ describe('catalog real governed IO', () => {
         informationAssetCollectionStatePath(registered),
         JSON.stringify({
           version: 1,
-          identity: createHash('sha256')
-            .update(canonicalInformationJson({ location: registered, adapter_version: 1 }))
-            .digest('hex'),
+          identity: sha256Hex(
+            canonicalInformationJson({ location: registered, adapter_version: 1 })
+          ),
           cursor: {},
           coverage: { status: 'complete', observed_at: now, page_count: 1, accepted_count: 1 },
         })
@@ -798,9 +905,9 @@ describe('catalog real governed IO', () => {
         file,
         JSON.stringify({
           version: 1,
-          identity: createHash('sha256')
-            .update(canonicalInformationJson({ location: registered, adapter_version: 1 }))
-            .digest('hex'),
+          identity: sha256Hex(
+            canonicalInformationJson({ location: registered, adapter_version: 1 })
+          ),
           cursor: {},
           coverage: { status: 'complete', observed_at: now, page_count: 2, accepted_count: 3 },
         })

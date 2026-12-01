@@ -1,7 +1,6 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import * as pathResolver from './path-resolver.js';
 import {
   assertSensitiveMetadataAllowed,
@@ -19,6 +18,7 @@ import {
 } from './foundation/resource-access-scope.js';
 import { isLinux, isMacOS } from './platform-facts.js';
 import { vaultTargetIdentity } from './secret/vault-mount.js';
+import { sha256Hex } from './foundation/hash.js';
 
 /**
  * Permission guards of secure-io: literal + canonical (symlink-resolved)
@@ -1262,11 +1262,7 @@ function isLockTombPair(canonical: string, stat: fs.Stats): boolean {
     const candidates = hashed
       ? fs
           .readdirSync(dir)
-          .filter(
-            (name) =>
-              /\.lock(?:\.reclaim)?$/.test(name) &&
-              createHash('sha256').update(name).digest('hex') === hashed[1]
-          )
+          .filter((name) => /\.lock(?:\.reclaim)?$/.test(name) && sha256Hex(name) === hashed[1])
       : [tombOf[1]];
     return candidates.some((name) => {
       const base = fs.lstatSync(path.join(dir, name));

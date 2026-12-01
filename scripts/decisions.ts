@@ -166,7 +166,7 @@ function readJsonFile<T>(file: string, label: string): T {
   return readJson<T>(safe);
 }
 
-function readJsonl(file: string): unknown[] {
+function readDecisionRows(file: string): unknown[] {
   const safe = assertSafeRepositoryPath(file);
   if (!safeExistsSync(safe)) throw new ScriptExitError(2, `file not found: ${file}`);
   return readJsonLines<unknown>(safe, { onMalformed: 'throw' });
@@ -274,7 +274,7 @@ export async function runDecisions(argv: readonly string[]): Promise<unknown> {
     case 'import': {
       if (!opts.file) throw new ScriptExitError(2, '--file <jsonl> is required');
       const location = locationOf(opts);
-      const lines = readJsonl(opts.file) as Array<Record<string, unknown>>;
+      const lines = readDecisionRows(opts.file) as Array<Record<string, unknown>>;
       const promotions = lines.filter(
         (line) => typeof line.promote === 'string'
       ) as unknown as DecisionPromotionRequest[];

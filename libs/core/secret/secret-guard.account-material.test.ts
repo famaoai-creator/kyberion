@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { withPersonalCredentialUseCapability } from '../foundation/personal-credential-use-capability.js';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +63,7 @@ import {
   withCredentialMaterialCapability,
 } from '../foundation/credential-material-capability.js';
 import { overrideSecretEncryptionKeyForTests } from './secret-encryption.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const alice = {
   serviceId: 'slack',
@@ -94,7 +94,7 @@ describe('internal local account material storage', () => {
       actorId,
       grantId: 'GRT-20261114-123456789abc',
       approvalId,
-      approvalPath: `active/shared/runtime/tenant-approvals/personal/shared/owners/${createHash('sha256').update(actorId).digest('hex')}/grant-standing/requests/${approvalId}.json`,
+      approvalPath: `active/shared/runtime/tenant-approvals/personal/shared/owners/${sha256Hex(actorId)}/grant-standing/requests/${approvalId}.json`,
       accountId: localAccountMaterialAccountId(alice),
     };
     expect(() => loadPersonalRuntimeAccountMaterial(ref)).toThrow();

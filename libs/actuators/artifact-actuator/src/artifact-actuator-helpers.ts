@@ -1,5 +1,5 @@
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   ensureGovernedArtifactDir,
   listGovernedArtifacts,
   readGovernedArtifactJson,
@@ -89,7 +89,7 @@ export async function handleArtifactAction(input: ArtifactAction) {
       return await retry(
         async () => ({
           status: 'appended',
-          path: appendGovernedArtifactJsonl(
+          path: appendGovernedArtifactRow(
             admittedParams.role || role,
             admittedParams.logicalPath,
             admittedParams.value ?? {}

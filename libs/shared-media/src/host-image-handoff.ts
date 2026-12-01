@@ -23,7 +23,7 @@
  * The prompt must be deterministic across the first run and the rerun.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { logger } from '@agent/core/core';
 import { readJsonIfPresent, writeJson } from '@agent/core/foundation/json';
 import * as pathResolver from '@agent/core/path-resolver';
@@ -46,14 +46,14 @@ function contentHash(target: string): string | null {
   if (!safeExistsSync(target)) return null;
   try {
     const bytes = safeReadFile(target, { encoding: null }) as Buffer;
-    return createHash('sha256').update(bytes).digest('hex');
+    return sha256Hex(bytes);
   } catch {
     return null; // vanished between the check and the read: same as absent
   }
 }
 
 function requestMarkerPath(target: string): string {
-  const key = createHash('sha256').update(target).digest('hex').slice(0, 16);
+  const key = sha256Hex(target).slice(0, 16);
   return pathResolver.sharedTmp(`host-image-handoff/${key}.json`);
 }
 

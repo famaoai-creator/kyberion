@@ -27,6 +27,7 @@ import {
   type ConfigMissionBrief,
   type PresetSummary,
 } from '../config-mission-data';
+import { KEBAB_ID_PATTERN } from '@agent/core/foundation/scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,7 @@ const SCRIPT_RELATIVE = 'dist/scripts/config/config_mission.js';
 const CREATE_TIMEOUT_MS = 30_000;
 const MAX_RECENT = 20;
 const MAX_INPUT_VALUE_CHARS = 400;
-const PRESET_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const PRESET_ID_PATTERN = KEBAB_ID_PATTERN;
 const INPUT_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/i;
 // Inputs the CLI fills in itself — never collected from the client.
 const AUTO_INPUT_KEYS = new Set(['tenant', 'instance_id']);

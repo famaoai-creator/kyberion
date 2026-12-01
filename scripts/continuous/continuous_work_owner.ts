@@ -1,8 +1,10 @@
-import { deriveMissionOwnershipItemId, ensureMissionOwnershipWorkItem } from '@agent/core/mission/orchestrator-session';
+import {
+  deriveMissionOwnershipItemId,
+  ensureMissionOwnershipWorkItem,
+} from '@agent/core/mission/orchestrator-session';
 import { hasCliFlag } from '../lib/cli/cli-guard.js';
 /** Governed controller adapters for the continuous mission-owner execution surface. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { buildExecutionEnv, withExecutionContextAsync } from '@agent/core/authority';
 import {
@@ -57,6 +59,7 @@ import {
   type ContinuousOwnerProcessOptions,
   type ContinuousOwnerProcessResult,
 } from './continuous_owner_process.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 const DEPENDENCY_RECHECK_MS = 1_000;
 
 type Exec = (
@@ -91,8 +94,7 @@ export interface ContinuousOwnerAdapterDeps {
   missionScope?: typeof withContinuousMissionScope;
   developmentProof?: typeof verifyMissionDevelopmentPublication;
 }
-const fingerprint = (value: unknown): string =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const fingerprint = (value: unknown): string => sha256Hex(JSON.stringify(value));
 
 function readGateRecords(missionId: string, missionDir: string): MissionGateRecord[] {
   return ['gates', 'gates/records'].flatMap((relativePath) => {
@@ -275,15 +277,19 @@ export function createContinuousOwnerPorts(
     input.assertCurrent();
     const watch = input.assertDependenciesCurrent;
     const abort = watch ? new AbortController() : undefined;
-    const executionSignal = abort && signal ? AbortSignal.any([abort.signal, signal]) : abort?.signal ?? signal;
-    const timer = watch && abort ? setInterval(() => {
-      try {
-        watch();
-      } catch (error) {
-        clearInterval(timer);
-        abort.abort(error);
-      }
-    }, DEPENDENCY_RECHECK_MS) : undefined;
+    const executionSignal =
+      abort && signal ? AbortSignal.any([abort.signal, signal]) : (abort?.signal ?? signal);
+    const timer =
+      watch && abort
+        ? setInterval(() => {
+            try {
+              watch();
+            } catch (error) {
+              clearInterval(timer);
+              abort.abort(error);
+            }
+          }, DEPENDENCY_RECHECK_MS)
+        : undefined;
     timer?.unref();
     const result = await exec(process.execPath, [scriptPath, ...args], {
       cwd: root,
@@ -291,13 +297,15 @@ export function createContinuousOwnerPorts(
       timeoutMs: 120_000,
       maxOutputMB: 2,
       ...(executionSignal ? { signal: executionSignal } : {}),
-    }).catch(() => {
-      throw new Error(
-        `${script} ${args[0]} controller could not run${options.preflight ? ' its preflight' : '; verify effects before recovery'}`
-      );
-    }).finally(() => {
-      if (timer) clearInterval(timer);
-    });
+    })
+      .catch(() => {
+        throw new Error(
+          `${script} ${args[0]} controller could not run${options.preflight ? ' its preflight' : '; verify effects before recovery'}`
+        );
+      })
+      .finally(() => {
+        if (timer) clearInterval(timer);
+      });
     if (abort?.signal.aborted) throw abort.signal.reason;
     input.assertCurrent();
     if (signal?.aborted)
@@ -374,7 +382,10 @@ export function createContinuousOwnerPorts(
   };
   const ports: ContinuousWorkOwnerPorts = {
     async ensureProject(input) {
-      if (!input.plan) throw new ContinuousOwnerPreEffectError('Continuous Project creation needs its approved bounded plan.');
+      if (!input.plan)
+        throw new ContinuousOwnerPreEffectError(
+          'Continuous Project creation needs its approved bounded plan.'
+        );
       assertControllerBuilt('mission_controller.bundle.js');
       let record = project(input.project_id);
       if (!record) {
@@ -392,7 +403,9 @@ export function createContinuousOwnerPorts(
           'active',
           '--plan',
           JSON.stringify(input.plan),
-          ...(input.deliverables?.length ? ['--deliverables', JSON.stringify(input.deliverables)] : []),
+          ...(input.deliverables?.length
+            ? ['--deliverables', JSON.stringify(input.deliverables)]
+            : []),
           '--metadata',
           JSON.stringify({ continuous_operation_key: input.operation_key }),
           ...(input.objective_ids?.length
@@ -412,7 +425,9 @@ export function createContinuousOwnerPorts(
     async ensureMission(input) {
       const { work_dependencies: workDependencies, ...request } = input;
       if (workDependencies?.some((edge) => !edge.deliverable_id))
-        throw new ContinuousOwnerPreEffectError('Continuous dependency requires a Project Deliverable for its handoff.');
+        throw new ContinuousOwnerPreEffectError(
+          'Continuous dependency requires a Project Deliverable for its handoff.'
+        );
       const requestHash = fingerprint({ ...request, signal: undefined });
       let dir = missionPath(input.mission_id);
       if (!dir) {
@@ -504,8 +519,13 @@ export function createContinuousOwnerPorts(
         const existing = new Map(item.depends_on?.map((edge) => [edge.predecessor_item_id, edge]));
         const additions = workDependencies.filter((edge) => {
           const prior = existing.get(edge.predecessor_item_id);
-          if (prior && (prior.condition !== edge.condition || prior.deliverable_id !== edge.deliverable_id))
-            throw new Error('Continuous Mission WorkItem dependency differs from the approved plan');
+          if (
+            prior &&
+            (prior.condition !== edge.condition || prior.deliverable_id !== edge.deliverable_id)
+          )
+            throw new Error(
+              'Continuous Mission WorkItem dependency differs from the approved plan'
+            );
           return !prior;
         });
         if (additions.length)
@@ -515,10 +535,12 @@ export function createContinuousOwnerPorts(
             dependsOn: [...existing.values(), ...additions],
           });
       }
-      const deliverableIds = [...new Set([
-        ...(input.deliverable_id ? [input.deliverable_id] : []),
-        ...(input.development?.project_delivery?.deliverable_ids ?? []),
-      ])].sort();
+      const deliverableIds = [
+        ...new Set([
+          ...(input.deliverable_id ? [input.deliverable_id] : []),
+          ...(input.development?.project_delivery?.deliverable_ids ?? []),
+        ]),
+      ].sort();
       const briefPath = path.join(dir, 'evidence/mission-brief.json');
       if (!exists(briefPath)) {
         input.assertCurrent();
@@ -647,8 +669,7 @@ export function createContinuousOwnerPorts(
         throw new Error('Continuous alignment brief drift or missing immutable pin');
       const refs = ['mission:' + input.mission_id];
       const approvedDependencies = marker.work_dependencies as
-        | EnsureContinuousMissionInput['work_dependencies']
-        | undefined;
+        EnsureContinuousMissionInput['work_dependencies'] | undefined;
       if (
         approvedDependencies !== undefined &&
         (!Array.isArray(approvedDependencies) ||
@@ -664,21 +685,25 @@ export function createContinuousOwnerPorts(
         };
       if (required.length) {
         const ownershipId = deriveMissionOwnershipItemId(input.mission_id);
-        const itemIds = [ownershipId, ...required.map((dependency) => dependency.predecessor_item_id)];
+        const itemIds = [
+          ownershipId,
+          ...required.map((dependency) => dependency.predecessor_item_id),
+        ];
         const waitingReason = () => {
           const { graph } = (deps.projectGraph ?? readCanonicalWorkGraph)(input.project_id, {
             tenantSlug: input.scope.tenant_slug ?? null,
             itemIds,
           });
-          const pending = required.find((dependency) =>
-            !graph.edges.some(
-              (edge) =>
-                edge.to_item_id === ownershipId &&
-                edge.from_item_id === dependency.predecessor_item_id &&
-                edge.control?.condition === dependency.condition &&
-                edge.control.deliverable_id === dependency.deliverable_id &&
-                !edge.waiting_reason
-            )
+          const pending = required.find(
+            (dependency) =>
+              !graph.edges.some(
+                (edge) =>
+                  edge.to_item_id === ownershipId &&
+                  edge.from_item_id === dependency.predecessor_item_id &&
+                  edge.control?.condition === dependency.condition &&
+                  edge.control.deliverable_id === dependency.deliverable_id &&
+                  !edge.waiting_reason
+              )
           );
           return pending
             ? `Waiting for accepted Deliverable ${pending.deliverable_id} from ${pending.predecessor_item_id}`
@@ -793,9 +818,10 @@ export function createContinuousOwnerPorts(
                 itemIds.some((id) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(id))
               )
                 throw new Error('Continuous development dispatch requires exact mission WorkItems');
-              const signal = input.signal && options.signal
-                ? AbortSignal.any([input.signal, options.signal])
-                : options.signal ?? input.signal;
+              const signal =
+                input.signal && options.signal
+                  ? AbortSignal.any([input.signal, options.signal])
+                  : (options.signal ?? input.signal);
               await command(
                 'mission_controller.bundle.js',
                 [
@@ -831,7 +857,11 @@ export function createContinuousOwnerPorts(
         if (development && development.status !== 'completed') return development;
         await reconcileLearning();
         if (!closeOwnership())
-          return { status: 'running', evidence_refs: refs, reason: 'Mission ownership lease is still active' };
+          return {
+            status: 'running',
+            evidence_refs: refs,
+            reason: 'Mission ownership lease is still active',
+          };
         return { status: 'completed', evidence_refs: refs };
       }
 
@@ -1232,14 +1262,17 @@ export function createContinuousOwnerPorts(
     observePredecessorRevert: (input) =>
       withExecutionContextAsync(
         'mission_controller',
-        async () => Boolean(await observeManagedPredecessorRevert({
-          missionId: input.mission_id,
-          predecessorItemId: input.predecessor_item_id,
-          projectId: input.project_id,
-          scope: input.scope,
-          assertCurrent: input.assertCurrent,
-          cwd: root,
-        })),
+        async () =>
+          Boolean(
+            await observeManagedPredecessorRevert({
+              missionId: input.mission_id,
+              predecessorItemId: input.predecessor_item_id,
+              projectId: input.project_id,
+              scope: input.scope,
+              assertCurrent: input.assertCurrent,
+              cwd: root,
+            })
+          ),
         undefined,
         input.scope.tenant_slug,
         input.scope.organization_id

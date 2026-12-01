@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -38,6 +38,7 @@ import type { DotInboxEntryInput } from './dot-inbox.js';
 import { learnedDotDecisionFloor, readDotFeedback } from './dot-feedback.js';
 import type { DotProposal } from './dot-proposals.js';
 import './dot-extension-bootstrap.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const TEST_ROOT = `active/shared/tmp/dot-arbitration-tests-${randomUUID()}`;
 const NOW = new Date('2026-10-04T09:00:00Z');
@@ -515,10 +516,9 @@ describe('dotProposalHash', () => {
       dotProposalHash('d', { ...base, pipeline_ref: 'pipelines/b.json' })
     );
     // Proposals without those fields keep their previous hash.
-    const legacy = createHash('sha256')
-      .update(JSON.stringify(['d', base.action_id, base.title, base.objective, '']))
-      .digest('hex')
-      .slice(0, 16);
+    const legacy = sha256Hex(
+      JSON.stringify(['d', base.action_id, base.title, base.objective, ''])
+    ).slice(0, 16);
     expect(dotProposalHash('d', base)).toBe(legacy);
   });
 });

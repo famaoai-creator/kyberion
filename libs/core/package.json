@@ -1580,6 +1580,10 @@
       "types": "./dist/foundation/command-credential-policy.d.ts",
       "default": "./dist/foundation/command-credential-policy.js"
     },
+    "./foundation/canonical-json": {
+      "types": "./dist/foundation/canonical-json.d.ts",
+      "default": "./dist/foundation/canonical-json.js"
+    },
     "./foundation/config": {
       "types": "./dist/foundation/config.d.ts",
       "default": "./dist/foundation/config.js"
@@ -1592,6 +1596,14 @@
       "types": "./dist/foundation/credential-binding.d.ts",
       "default": "./dist/foundation/credential-binding.js"
     },
+    "./foundation/fs-tree": {
+      "types": "./dist/foundation/fs-tree.d.ts",
+      "default": "./dist/foundation/fs-tree.js"
+    },
+    "./foundation/id": {
+      "types": "./dist/foundation/id.d.ts",
+      "default": "./dist/foundation/id.js"
+    },
     "./foundation/env": {
       "types": "./dist/foundation/env.d.ts",
       "default": "./dist/foundation/env.js"
@@ -1603,6 +1615,10 @@
     "./foundation/governed-catalog": {
       "types": "./dist/foundation/governed-catalog.d.ts",
       "default": "./dist/foundation/governed-catalog.js"
+    },
+    "./foundation/hash": {
+      "types": "./dist/foundation/hash.d.ts",
+      "default": "./dist/foundation/hash.js"
     },
     "./foundation/html-sanitize": {
       "types": "./dist/foundation/html-sanitize.d.ts",

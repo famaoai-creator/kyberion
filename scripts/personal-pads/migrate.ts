@@ -1,12 +1,12 @@
 /** Import legacy pad handoffs into the durable unified-pad index. */
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { assertSafeRepositoryPath, pathResolver, toRepoRelative } from '@agent/core/path-resolver';
 import { readJson, nowIso } from '@agent/core/foundation';
 import { safeExistsSync, safeReadFile, safeReaddir, safeStat } from '@agent/core/secure-io';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { PAD_IDS, isPadId, type PadId } from './registry.js';
 import { PadRecordStore, type PadArtifactInput } from './storage.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Increment when canonical migration semantics change.  The revision is part
 // of the idempotency identity so a re-run can repair records produced by an
@@ -534,46 +534,40 @@ export function migrateLegacyPads(
           pad_id: padId,
           source,
           status: 'held',
-          ...(body !== undefined
-            ? { content_sha256: createHash('sha256').update(body).digest('hex') }
-            : {}),
+          ...(body !== undefined ? { content_sha256: sha256Hex(body) } : {}),
           reason: heldReasons.join('; '),
         });
         continue;
       }
-      const content_sha256 = createHash('sha256').update(body).digest('hex');
+      const content_sha256 = sha256Hex(body);
       const artifactFingerprint = artifacts
         .map(
           (artifact) =>
-            `${artifact.field_id}:${createHash('sha256').update(Buffer.from(artifact.data_base64, 'base64')).digest('hex')}`
+            `${artifact.field_id}:${sha256Hex(Buffer.from(artifact.data_base64, 'base64'))}`
         )
         .sort()
         .join('|');
       const payload = canonicalPayload(padId, handoff, body, artifacts, minutesScan);
-      const payloadFingerprint = createHash('sha256')
-        .update(
-          JSON.stringify(
-            Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)))
-          )
+      const payloadFingerprint = sha256Hex(
+        JSON.stringify(
+          Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)))
         )
-        .digest('hex');
+      );
       const sourceKey = sourceIdentity(padId, handoff, source);
-      const sourceDigest = createHash('sha256').update(sourceKey).digest('hex').slice(0, 32);
-      const artifactDigest = createHash('sha256').update(artifactFingerprint).digest('hex');
+      const sourceDigest = sha256Hex(sourceKey).slice(0, 32);
+      const artifactDigest = sha256Hex(artifactFingerprint);
       // Keep the key below the storage ceiling while retaining the legacy
       // source, body, attachment, canonical payload, and schema revision.
       // Hashing the complete tuple also avoids PadRecordStore's 200-character
       // ceiling truncating one of the identity axes.
-      const migrationIdentity = createHash('sha256')
-        .update(
-          JSON.stringify({
-            source: sourceDigest,
-            content_sha256,
-            artifact_sha256: artifactDigest,
-            payload_sha256: payloadFingerprint,
-          })
-        )
-        .digest('hex');
+      const migrationIdentity = sha256Hex(
+        JSON.stringify({
+          source: sourceDigest,
+          content_sha256,
+          artifact_sha256: artifactDigest,
+          payload_sha256: payloadFingerprint,
+        })
+      );
       const idempotencyKey = `legacy:${LEGACY_MIGRATION_SCHEMA}:${migrationIdentity}`;
       const item: MigrationItem = {
         pad_id: padId,

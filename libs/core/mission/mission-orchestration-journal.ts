@@ -37,6 +37,7 @@ import {
 } from '../governance/owner-scope.js';
 import { createLogger, formatDiagnostic } from '../logger.js';
 import { validateMissionBlueprint } from './mission-blueprint-validation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('mission-next-tasks');
 
@@ -278,10 +279,7 @@ function ensureJournalDir(missionId: string, scope?: EventScope, missionPathHint
 }
 
 function payloadHash(payload: unknown): string {
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify(payload ?? null))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(payload ?? null));
 }
 
 function provisionedEntryHash(content: unknown): string {

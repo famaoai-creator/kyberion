@@ -19,6 +19,7 @@ import {
   safeUnlinkSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * AL-02: sealed outputs are durable archive artifacts, not consumables. They
@@ -149,9 +150,8 @@ export async function sealMission(id: string): Promise<string | undefined> {
       `✅ Mission ${upperId} sealed cryptographically (Encrypted key: ${path.basename(encKeyPath)}).`
     );
 
-    const { createHash } = await import('node:crypto');
     const fileBuffer = safeReadFile(encryptedPath, { encoding: null }) as Buffer;
-    const hash = createHash('sha256').update(fileBuffer).digest('hex');
+    const hash = sha256Hex(fileBuffer);
 
     const anchorInput = assertSafeRepositoryPath(
       pathResolver.sharedTmp(`missions/${upperId}/anchor-${upperId}-${Date.now()}.json`),

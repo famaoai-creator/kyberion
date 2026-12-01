@@ -1,6 +1,5 @@
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../../path-resolver.js';
 import { safeMkdir, safeReadFile, safeWriteFile } from '../../secure-io.js';
 import { decodeEntities } from '../../foundation/text-escaping.js';
@@ -8,6 +7,7 @@ import type { PdfLayoutElement, PdfPage, PdfImageElement } from '../../contracts
 import { clamp } from '../../foundation/text.js';
 import { decodeFilterChain, parseDecodeParms, parseFilterNames } from './filters.js';
 import * as pdfStructure from './structure.js';
+import { sha256Hex } from '../../foundation/hash.js';
 
 /**
  * High-Fidelity Native PDF Parser v4.1 [PDF 2.0 COMPLIANT]
@@ -52,7 +52,7 @@ export class NativePdfParser {
   constructor(filePath: string) {
     this.buffer = safeReadFile(filePath, { encoding: null }) as Buffer;
     this.str = this.buffer.toString('binary');
-    this.imageDirName = createHash('sha256').update(this.buffer).digest('hex').slice(0, 16);
+    this.imageDirName = sha256Hex(this.buffer).slice(0, 16);
     this.discoverObjects();
   }
 

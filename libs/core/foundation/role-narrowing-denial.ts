@@ -141,7 +141,7 @@ const nonEmptyLines = (text: string) => text.split('\n').filter((line) => line.t
  * each new line is a JSON object carrying a new string id field. Returns the
  * refusal detail (without the prefix), or null.
  */
-export function appendOnlyJsonlProblem(
+export function appendOnlyStoreProblem(
   previous: string | undefined,
   next: string,
   idField: string
@@ -464,7 +464,7 @@ export function roleNarrowingDenial(input: {
       }
       const next =
         typeof input.content === 'string' ? input.content : input.content.toString('utf8');
-      const problem = appendOnlyJsonlProblem(previous, next, check.id_field);
+      const problem = appendOnlyStoreProblem(previous, next, check.id_field);
       if (problem) return `${prefix} ${problem}`;
     }
   }

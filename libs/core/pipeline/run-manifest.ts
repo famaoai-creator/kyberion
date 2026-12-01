@@ -11,7 +11,6 @@
  * loop, hidden sub-pipeline) is marked unbindable and stays on per-step
  * approval; nothing here weakens the per-effect gate.
  */
-import { createHash } from 'node:crypto';
 import { isRecord } from '../foundation/primitives.js';
 import {
   browserOperationRequiresAdmission,
@@ -41,6 +40,7 @@ import {
   nativeWritePath,
   type RunManifestSourceFormat,
 } from './run-manifest-native.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export { pipelineTemplateMatches, scanPipelineTemplate };
 
@@ -411,7 +411,7 @@ function scriptTextOf(operationId: string, authored: Record<string, unknown>): s
 export function presentScript(text: string): ManifestScript {
   const collapsed = text.replace(/\s+/gu, ' ').trim();
   return {
-    sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
+    sha256: sha256Hex(text),
     length: text.length,
     excerpt:
       collapsed.length > SCRIPT_EXCERPT_CHARS

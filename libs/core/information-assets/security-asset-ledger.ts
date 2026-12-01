@@ -1,5 +1,4 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
@@ -8,6 +7,7 @@ import { defineCatalog, type GovernedCatalog } from '../foundation/governed-cata
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeMkdir } from '../secure-io.js';
 import { tenantIngestKnowledgeRoot, type IngestLedgerPathOptions } from './ingest-asset-ledger.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * External-asset security ledger — the governed, append-only record of the
@@ -116,7 +116,7 @@ function securityAssetCatalog(filePath: string): GovernedCatalog<SecurityAssetRe
 export function deriveSecurityAssetId(serviceId: string): string {
   const id = String(serviceId || '').trim();
   if (!id) throw new Error('[security-asset-ledger] service_id is required');
-  return `sec-${createHash('sha256').update(`sec-ledger::${id}`).digest('hex').slice(0, 16)}`;
+  return `sec-${sha256Hex(`sec-ledger::${id}`).slice(0, 16)}`;
 }
 
 export function securityLedgerPath(

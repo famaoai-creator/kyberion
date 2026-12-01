@@ -6,13 +6,14 @@
  * A first-enqueue wrapper supplies real audit evidence omitted in test mode; this is not proof of production adapter audit automation.
  */
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import type { DotCharter } from '../dot/dot-charter.js';
 import type { WorkItem } from '../workforce/work-coordination-types.js';
 import type { DeliveredKnowledgeRef } from '../knowledge/knowledge-feedback-loop.js';
 import type { ScopeContext } from '../scope-context.js';
+import { sha256Hex } from '../foundation/hash.js';
 // Fuzzy/index searches are stubbed; the synchronous first-enqueue audit wrapper below still calls real storage.
 // Actual pinned bytes, scope and publication proof are real; production automatic audit behavior is not asserted.
 vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (original) => ({
@@ -30,7 +31,7 @@ vi.mock('./tenant-knowledge-retrieval.js', async (original) => ({
 }));
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const root = path.join(sourceRoot, 'active/shared/tmp', `vitest-learning-reuse-${randomUUID()}`);
-const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const sha = (value: string) => sha256Hex(value);
 let bootstrap: typeof import('../secure-io.js'), io: typeof import('../secure-io.js');
 let latency: typeof import('./judgment-latency-fixture.js'),
   verify: typeof import('./judgment-latency-verification.js');

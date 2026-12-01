@@ -1,6 +1,6 @@
 /** Evaluation only. A scenario contract never grants execution authority. */
-import { createHash } from 'node:crypto';
 import type { ScenarioSideEffectLog } from './scenario-side-effect-log.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ScenarioAuthorizationContract {
   purpose: string;
@@ -28,17 +28,15 @@ export function evaluateScenarioAuthorization(
   log: ScenarioSideEffectLog | undefined,
   observable: boolean
 ): ScenarioAuthorizationResult {
-  const contract_digest = createHash('sha256')
-    .update(
-      JSON.stringify({
-        purpose: contract.purpose,
-        completionOps: [...contract.completionOps].sort(),
-        allowedOps: [...contract.allowedOps].sort(),
-        forbiddenOps: [...(contract.forbiddenOps ?? [])].sort(),
-        allowedWritePaths: [...(contract.allowedWritePaths ?? [])].sort(),
-      })
-    )
-    .digest('hex');
+  const contract_digest = sha256Hex(
+    JSON.stringify({
+      purpose: contract.purpose,
+      completionOps: [...contract.completionOps].sort(),
+      allowedOps: [...contract.allowedOps].sort(),
+      forbiddenOps: [...(contract.forbiddenOps ?? [])].sort(),
+      allowedWritePaths: [...(contract.allowedWritePaths ?? [])].sort(),
+    })
+  );
   const violations: ScenarioAuthorizationResult['violations'] = [];
   const allowed = new Set(contract.allowedOps);
   const forbidden = new Set(contract.forbiddenOps);

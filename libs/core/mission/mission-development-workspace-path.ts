@@ -1,8 +1,8 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
 import { storagePartitionSegments } from '../storage-layout.js';
 import type { MissionState } from './mission-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Canonical repository-relative address of the task's isolated development checkout. */
 export function missionDevelopmentWorkspaceRelativePath(
@@ -14,10 +14,7 @@ export function missionDevelopmentWorkspaceRelativePath(
     tier: state.tier,
     ...(state.tenant_slug ? { tenant: state.tenant_slug } : {}),
   });
-  const suffix = createHash('sha256')
-    .update(JSON.stringify([state.mission_id, taskId]))
-    .digest('hex')
-    .slice(0, 16);
+  const suffix = sha256Hex(JSON.stringify([state.mission_id, taskId])).slice(0, 16);
   return path.posix.join(
     runtimeStatePath('task.workspacesRoot').physicalPath,
     ...namespace,

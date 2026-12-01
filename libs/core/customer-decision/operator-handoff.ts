@@ -19,7 +19,6 @@
  * Not exported from the customer-decision barrel: it pulls in the operator
  * notification stack, which the pure modules must not.
  */
-import { createHash } from 'node:crypto';
 import { withStoreGrant } from '../authority.js';
 import { addInboxEntry, listInboxEntries } from '../task/deliverable-inbox.js';
 import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-writer-capability.js';
@@ -32,6 +31,7 @@ import {
   type HandoffTarget,
   type PlannedReminder,
 } from './reminders.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Writes only the deliverable inbox and its lock (narrow shared core role). */
 const INBOX_WRITER_ROLE = DELIVERABLE_INBOX_WRITER_ROLE;
@@ -46,7 +46,7 @@ function contentKey(entryId: string, title: string, body: string): string {
   // The notification store refuses one key with a different text, so the key
   // covers the text: a re-render in another locale is a new notification,
   // never an `uncertain` conflict that blocks every retry.
-  const digest = createHash('sha256').update(`${title}\u0000${body}`).digest('hex').slice(0, 12);
+  const digest = sha256Hex(`${title}\u0000${body}`).slice(0, 12);
   return `${entryId}:${digest}`;
 }
 

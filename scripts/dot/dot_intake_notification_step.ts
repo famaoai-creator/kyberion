@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '@agent/core/authority';
 import { dotAdmissionScopeHash } from '@agent/core/dot/dot-admission-identity';
 import { observeDotActions } from '@agent/core/dot/dot-action-ledger';
@@ -14,6 +13,7 @@ import { runAsDotCharter } from '@agent/core/dot/dot-key-results';
 import { resolveMemberByPrincipal } from '@agent/core/organization/member-registry';
 import { addInboxEntry } from '@agent/core/deliverable-inbox';
 import type { DotSupervisorStep } from './dot_supervisor_extensions.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const logger = createLogger('dot-intake-notification');
 const RESULT_REPLAY_MS = 7 * 24 * 60 * 60 * 1000;
@@ -77,11 +77,9 @@ export const DOT_INTAKE_NOTIFICATION_STEP: DotSupervisorStep = {
           });
         });
         for (const { eventId, result } of notices) {
-          const digest = createHash('sha256')
-            .update(
-              JSON.stringify([tenant, principalId, eventId, result.action_ref, result.completed_at])
-            )
-            .digest('hex');
+          const digest = sha256Hex(
+            JSON.stringify([tenant, principalId, eventId, result.action_ref, result.completed_at])
+          );
           // Publish only a status and the command the requester already received.
           // Result summaries and artifacts remain in the tenant data plane.
           const summary = `Work status: ${result.status}. Open in the selected tenant: pnpm kyberion dot intake ${charter.dot_id} ${eventId}`;

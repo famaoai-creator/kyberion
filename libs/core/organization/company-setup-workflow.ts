@@ -1,7 +1,6 @@
 import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 /** Bounded, transport-independent setup for an already authenticated tenant owner. */
 import { STANCES_DIR } from '../authn/stance-resolver.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withExecutionContextAsync } from '../authority.js';
 import type { ResolvedPrincipal } from '../authn/authn-principal-resolver.js';
@@ -39,6 +38,7 @@ import {
 } from './tenant-activation-approval.js';
 import { loadApprovalRequest } from '../governance/approval-store-reader.js';
 import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type CompanySetupAction =
   | 'status'
@@ -82,7 +82,7 @@ const companyWorkerNhiId = (tenantSlug: string) =>
 function fail(code: string, message: string, status = 409): never {
   throw new SurfaceManagementError(code, status, message);
 }
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 function scope(auth: SurfaceManagementAuthorization) {
   return {
     customerSlug: auth.tenantSlug,

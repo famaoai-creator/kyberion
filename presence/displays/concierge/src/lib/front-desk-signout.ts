@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { escapeHtml, type SurfaceLoginLocale } from '@agent/core/surface/surface-login-pages';
+import { sha256Base64 } from '@agent/core/foundation/hash';
 import { frontDeskText } from './i18n';
 
 /** Fixed code only: neither request data nor translated text enters the script. */
@@ -30,7 +30,7 @@ export const FRONT_DESK_SIGNOUT_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': `default-src 'none'; script-src 'sha256-${createHash('sha256').update(FRONT_DESK_SIGNOUT_SCRIPT).digest('base64')}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+  'Content-Security-Policy': `default-src 'none'; script-src 'sha256-${sha256Base64(FRONT_DESK_SIGNOUT_SCRIPT)}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
 };
 
 export function renderFrontDeskSignoutPage(locale: SurfaceLoginLocale): string {

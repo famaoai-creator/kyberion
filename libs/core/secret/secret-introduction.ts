@@ -4,7 +4,7 @@
  * Values never enter approval JSON, ADF, MCP, or mission prompts.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   assertApprovalUsable,
   claimApprovalApply,
@@ -33,6 +33,7 @@ import {
 import { fetchSecretSync, storeSecret } from './secret-bridge.js';
 import { getSecret, storeConnectionDocument } from './secret-guard.js';
 import { t } from '../localization/t.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const DEFAULT_CHANNEL = 'terminal';
 const DEFAULT_STORAGE_CHANNEL = 'terminal';
@@ -124,7 +125,7 @@ export interface SecretIntroductionReadiness {
 }
 
 function fingerprintValue(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 16);
+  return sha256Hex(value).slice(0, 16);
 }
 
 function assertNonEmptySecret(value: string): string {

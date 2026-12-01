@@ -42,7 +42,7 @@ import {
   organizationDisplayName,
   organizationDotCharters,
   persistOrganizationCadenceReport,
-  truncateText,
+  truncateStandupText,
   type CadencePersistence,
   type ObjectiveProgressChange,
   type OrganizationCadenceDeps,
@@ -132,8 +132,8 @@ export function buildOrganizationRetro(
     .map((row) => ({
       dot_id: row.dot_id,
       status: row.status as 'refused' | 'declined',
-      title: truncateText(row.title),
-      reason: truncateText(row.reason ?? row.rationale ?? ''),
+      title: truncateStandupText(row.title),
+      reason: truncateStandupText(row.reason ?? row.rationale ?? ''),
     }));
 
   const incidents = (
@@ -151,7 +151,7 @@ export function buildOrganizationRetro(
       incident_id: entry.incident_id,
       severity: entry.severity,
       status: entry.status,
-      title: truncateText(entry.title),
+      title: truncateStandupText(entry.title),
     }));
 
   let budget: OrganizationRetro['budget'];

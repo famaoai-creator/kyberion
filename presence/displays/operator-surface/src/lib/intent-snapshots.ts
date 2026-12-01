@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { clamp, readJsonLines as readFoundationJsonLines, isRecord } from '@agent/core/foundation';
+import { clamp, readJsonlFile as readFoundationJsonlFile, isRecord } from '@agent/core/foundation';
 import type { IntentDelta, IntentSnapshot } from '@agent/core/intent/intent-delta';
 import { isValidTenantSlug } from '@agent/core/entity-scope';
 import { loadStateAtPath } from '@agent/core/mission/mission-state';
@@ -27,11 +27,10 @@ interface MissionLocation {
   directory: string;
 }
 
-function readJsonLines<T>(filePath: string): T[] {
+function readSnapshotRows<T>(filePath: string): T[] {
   try {
     const safePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
-    if (!safeExistsSync(safePath) || !safeLstat(safePath).isFile()) return [];
-    return readFoundationJsonLines<T>(safePath, { onMalformed: 'skip' });
+    return readFoundationJsonlFile<T>(safePath, { nonRegular: 'empty', onMalformed: 'skip' });
   } catch {
     return [];
   }
@@ -131,10 +130,10 @@ function missionRows(
     return [];
   }
   const evidenceDir = path.join(location.directory, 'evidence');
-  const snapshots = readJsonLines<unknown>(path.join(evidenceDir, 'intent-snapshots.jsonl')).filter(
-    (value): value is IntentSnapshot => isIntentSnapshot(value, location.mission_id)
-  );
-  const deltas = readJsonLines<unknown>(path.join(evidenceDir, 'intent-deltas.jsonl')).filter(
+  const snapshots = readSnapshotRows<unknown>(
+    path.join(evidenceDir, 'intent-snapshots.jsonl')
+  ).filter((value): value is IntentSnapshot => isIntentSnapshot(value, location.mission_id));
+  const deltas = readSnapshotRows<unknown>(path.join(evidenceDir, 'intent-deltas.jsonl')).filter(
     (value): value is IntentDelta => isIntentDelta(value, location.mission_id)
   );
   const deltaByTarget = new Map(deltas.map((delta) => [delta.to_snapshot, delta]));

@@ -15,8 +15,8 @@
  * fails closed with setup guidance instead of hanging.
  */
 
-import { createHash } from 'node:crypto';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
+import { sha256Base64 } from '@agent/core/foundation/hash';
 import {
   registerCameraOutputBridge,
   type AvatarOutputRequest,
@@ -231,7 +231,7 @@ interface ObsResponse {
 
 function v5Auth(password: string, challenge: string, salt: string): string {
   // OBS WebSocket v5 handshake mandates this SHA-256 challenge-response.
-  const sha256 = (value: string): string => createHash('sha256').update(value).digest('base64');
+  const sha256 = (value: string): string => sha256Base64(value);
   return sha256(sha256(password + salt) + challenge);
 }
 

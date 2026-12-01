@@ -26,7 +26,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { logger } from '@agent/core/core';
 import { readConfiguredActorIdentity } from '@agent/core/identity-context-bridge';
@@ -86,6 +85,7 @@ import {
   type SerialTickStopOutcome,
   type ShutdownSignal,
 } from '../lib/daemon/daemon-loop.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const TICK_INTERVAL_MS = 60_000;
 /** Bound on waiting for an in-flight tick during SIGTERM/SIGINT shutdown. */
@@ -841,7 +841,7 @@ function scopedScheduleDeliveryHash(
 
 function personalScheduleOwner() {
   const id = getRegisteredEnvText('KYBERION_NHI_ID')?.trim();
-  return id ? { id, hash: createHash('sha256').update(id).digest('hex') } : undefined;
+  return id ? { id, hash: sha256Hex(id) } : undefined;
 }
 
 async function tickAsLeader(): Promise<void> {

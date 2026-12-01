@@ -1,6 +1,5 @@
 /** Durable named-pipeline tool: resume suspended work, never replay completed effects. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withLock } from '../foundation/lock-utils.js';
 import { readJsonIfPresent } from '../foundation/json.js';
 import { safeReadFileSnapshot, assertSafeRepositoryPath } from '../secure-io.js';
@@ -9,6 +8,7 @@ import { scopedArtifactDir, writeScopedArtifact } from './artifact-store.js';
 import { AgentRuntimeApprovalPendingError } from '../agent/agent-prompt-approval-port.js';
 import type { TaskToolBinding, TaskToolHandler } from './task-tool-runtime.js';
 import { validateTaskPipelineRefs } from '../foundation/task-tool-grant-validation.js';
+import { sha256Hex } from '../foundation/hash.js';
 export { validateTaskPipelineRefs } from '../foundation/task-tool-grant-validation.js';
 
 export interface TaskPipelineExecutionRequest {
@@ -61,7 +61,7 @@ export interface TaskPipelineToolOptions {
   outputHashes?: () => Record<string, string>;
   lock?: <T>(name: string, run: () => Promise<T>) => Promise<T>;
 }
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 export function createTaskPipelineTool(
   binding: TaskToolBinding,
   references: readonly string[],

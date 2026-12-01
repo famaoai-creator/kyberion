@@ -40,6 +40,7 @@
  *     [--launch-mode direct|surface-runtime|both]   (default: both, sequentially)
  */
 import { randomBytes } from 'node:crypto';
+import { copyTree } from '@agent/core/foundation';
 import { createServer } from 'node:net';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,10 +53,8 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { pluginViewFrameResponseHeaders } from '@agent/core/plugin/plugin-view-frame';
 import {
   buildSafeExecEnv,
-  safeCopyFileSync,
   safeExecResult,
   safeExistsSync,
-  safeLstat,
   safeMkdir,
   safeReaddir,
   safeRmSync,
@@ -248,17 +247,6 @@ export function missingAuditEvidence(
 // ---------------------------------------------------------------------------
 // Hermetic root
 // ---------------------------------------------------------------------------
-
-function copyTree(source: string, destination: string): void {
-  safeMkdir(destination, { recursive: true });
-  for (const name of safeReaddir(source)) {
-    const from = path.join(source, name);
-    const to = path.join(destination, name);
-    const stat = safeLstat(from);
-    if (stat.isDirectory()) copyTree(from, to);
-    else if (stat.isFile()) safeCopyFileSync(from, to);
-  }
-}
 
 function buildHermeticRoot(root: string): { fixture: string } {
   safeMkdir(root, { recursive: true });

@@ -139,7 +139,7 @@ function readSafeChronosFile(core: ChronosCore, filePath: string): string | null
   }
 }
 
-function readSafeChronosJsonLines(
+function readChronosStoreRows(
   core: ChronosCore,
   filePath: string
 ): Array<{ lineNumber: number; value?: unknown }> {
@@ -834,7 +834,7 @@ async function tryHandleChronosQuickAction(
       ];
       const events: Array<{ time: string; label: string; detail?: string; status?: string }> = [];
       for (const file of eventFiles) {
-        for (const { value } of readSafeChronosJsonLines(core, file).slice(-12)) {
+        for (const { value } of readChronosStoreRows(core, file).slice(-12)) {
           if (value === undefined) continue;
           const event = parseChronosAuditEvent(value);
           if (!event) continue;

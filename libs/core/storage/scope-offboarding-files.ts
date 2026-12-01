@@ -30,13 +30,13 @@ export function listDirEntries(dir: string): string[] {
 }
 
 /** Recursive copy through secure-io (no shell, cross-platform). */
-export function copyTree(source: string, destination: string): void {
+export function copyScopedTree(source: string, destination: string): void {
   const safeSource = assertSafeRepositoryPath(source);
   const safeDestination = assertSafeRepositoryPath(destination, { allowMissingLeaf: true });
   if (safeStat(safeSource).isDirectory()) {
     if (!safeExistsSync(safeDestination)) safeMkdir(safeDestination, { recursive: true });
     for (const name of listDirEntries(safeSource)) {
-      copyTree(path.join(safeSource, name), path.join(safeDestination, name));
+      copyScopedTree(path.join(safeSource, name), path.join(safeDestination, name));
     }
     return;
   }

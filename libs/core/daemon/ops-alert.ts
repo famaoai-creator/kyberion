@@ -9,7 +9,6 @@ import {
   notifyOperatorSync,
   resolveOperatorNotificationRoute,
 } from '../surface/operator-notifications.js';
-import { createHash } from 'node:crypto';
 import {
   appendOpsAlertLogRecord,
   ensureRegularOpsAlertLogFile,
@@ -21,6 +20,7 @@ import {
   resolveOpsAlertLogPath,
   validateOpsAlertLogRecord,
 } from './ops-alert-log.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type OpsAlertSeverity = 'info' | 'warning' | 'critical';
 
@@ -316,7 +316,7 @@ export interface ParsedOpsAlertRecord {
 }
 
 export function fingerprintOpsAlertLine(line: string): string {
-  return `f:${createHash('sha256').update(line).digest('hex').slice(0, 16)}`;
+  return `f:${sha256Hex(line).slice(0, 16)}`;
 }
 
 function classifyOpsAlertRecord(raw: Record<string, unknown>): OpsAlertLogRecordKind {

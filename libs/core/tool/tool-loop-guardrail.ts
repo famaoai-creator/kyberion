@@ -1,4 +1,5 @@
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 
 export interface ToolCallLike {
   name: string;
@@ -27,25 +28,12 @@ const DEFAULT_GUARDRAIL_CONFIG: Required<ToolLoopGuardrailConfig> = {
   maxTotalCalls: 8,
 };
 
-function stableSerialize(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableSerialize(item)).join(',')}]`;
-  }
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-      a.localeCompare(b)
-    );
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableSerialize(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
 export function normalizeToolCallSignature(toolCall: ToolCallLike): string {
   const toolName = toolCall.name.trim();
   const rawArguments = toolCall.arguments.trim();
   if (!rawArguments) return `${toolName}()`;
   try {
-    return `${toolName}:${stableSerialize(parseSafeJsonInput(rawArguments, 'tool arguments'))}`;
+    return `${toolName}:${canonicalJson(parseSafeJsonInput(rawArguments, 'tool arguments'))}`;
   } catch {
     return `${toolName}:${rawArguments}`;
   }

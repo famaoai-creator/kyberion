@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { currentScopeEnvelope, runtimeScopeIdentity } from '@agent/core/scope-envelope';
 import { readChronosScheduleEntryDeliveryState } from '@agent/core/chronos-delivery';
 import type { ScheduledPipeline } from '@agent/core/pipeline/pipeline-scheduler';
 import type { EventScopeInput } from '@agent/core/event-scope';
 import { loadScopedPipelineResult } from './scoped-pipeline-result.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type DeliveryState = ReturnType<typeof readChronosScheduleEntryDeliveryState>;
 
@@ -20,8 +20,7 @@ export function projectScheduledPipelineStatus(entry: ScheduledPipeline): Schedu
     const selected = currentScopeEnvelope()?.identity ?? runtimeScopeIdentity();
     if (selected.tier === 'personal') {
       const owner = getRegisteredEnvText('KYBERION_NHI_ID')?.trim();
-      if (!owner || createHash('sha256').update(owner).digest('hex') !== entry.lastRunOwnerHash)
-        return entry;
+      if (!owner || sha256Hex(owner) !== entry.lastRunOwnerHash) return entry;
       if (
         selected.tenant_slug ||
         selected.organization_id ||

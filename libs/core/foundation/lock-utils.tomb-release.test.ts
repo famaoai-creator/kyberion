@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 // Real secure-io lock IO (no audit-chain mock): the hard-link rules apply.
@@ -11,6 +10,7 @@ import {
   safeWriteFile,
 } from '../secure-io.js';
 import { acquireLock, releaseLock } from './lock-utils.js';
+import { sha256Hex } from './hash.js';
 
 const RUN = `${process.pid}-${Date.now()}`;
 const id = `vitest-lock-tomb-release-${RUN}`;
@@ -27,9 +27,7 @@ describe('lock release while a recovery tomb links the record', () => {
     const base = path.join(path.dirname(lockFile), longId + '.lock');
     const compact = path.join(
       path.dirname(base),
-      '@tomb-' +
-        createHash('sha256').update(path.basename(base)).digest('hex') +
-        `.stale-${process.pid}-${Date.now()}-1`
+      '@tomb-' + sha256Hex(path.basename(base)) + `.stale-${process.pid}-${Date.now()}-1`
     );
     try {
       expect(await acquireLock(longId, 0)).toBe(true);

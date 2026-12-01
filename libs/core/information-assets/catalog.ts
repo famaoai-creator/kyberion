@@ -1,5 +1,4 @@
 import { organizationOperationalStatePath } from '../organization/organization-operating-model-persistence.js';
-import { createHash } from 'node:crypto';
 import { cutoverProjectAssetReferences } from '../project/project-asset-cutover.js';
 import { withEntityLifecycleLockAsync } from '../organization/entity-lifecycle-lock.js';
 import { mutate, parentResources, visible } from './catalog-management.js';
@@ -49,6 +48,7 @@ import {
   assetsFromProjectReferences,
   resolveProjectAssetReferences,
 } from './project-asset-migration.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function readInformationAssetCatalog(
   scope: InformationAssetScope,
@@ -152,9 +152,9 @@ function datasetVersionPath(
   options: InformationAssetOptions,
   artifactRef?: string
 ): string {
-  const key = createHash('sha256')
-    .update(JSON.stringify(artifactRef ? [assetId, receiptId, artifactRef] : [assetId, receiptId]))
-    .digest('hex');
+  const key = sha256Hex(
+    JSON.stringify(artifactRef ? [assetId, receiptId, artifactRef] : [assetId, receiptId])
+  );
   return path.join(
     path.dirname(informationAssetCatalogPath(scope, options)),
     'asset-versions',
@@ -204,7 +204,7 @@ export async function readManagedDatasetVersion(
     if (!safeExistsSync(file))
       fail('invalid_asset', 404, 'The adopted Dataset content is missing.');
     const content = safeReadFileSnapshot(file, DATASET_VERSION_MAX_BYTES);
-    if (createHash('sha256').update(content).digest('hex') !== version.content_sha256)
+    if (sha256Hex(content) !== version.content_sha256)
       fail(
         'conflict',
         409,
@@ -301,7 +301,7 @@ export async function recordManagedAssetDelivery(
       );
       const versionFile = isAdditional ? additionalFile : primaryFile;
       if (dataset && bytes && versionFile) {
-        const contentDigest = createHash('sha256').update(bytes).digest('hex');
+        const contentDigest = sha256Hex(bytes);
         if (
           asset.kind !== 'dataset' ||
           !delivery.artifact_refs.includes(dataset.artifactRef) ||

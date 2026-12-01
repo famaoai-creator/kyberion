@@ -1,5 +1,4 @@
 /** Exact-scope learning validation, identity and paths; no execution authority. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { assertMemoryScope, type MemoryScopeEnvelope } from './memory-scope.js';
 import { assertPhysicalScopeSegment } from '../storage/physical-namespace.js';
@@ -9,6 +8,7 @@ export type {
   ScopedLearningApproval,
   ScopedLearningPublicationIdentity,
 } from './scoped-learning-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function assertScopedLearningScope(scope: MemoryScopeEnvelope): MemoryScopeEnvelope {
   const allowed = new Set(['tier', 'tenant_slug', 'organization_id', 'project_id']);
@@ -64,8 +64,7 @@ export function isScopedLearningCandidate(candidate: MemoryCandidate): boolean {
     candidate.proposed_memory_kind === 'sop'
   );
 }
-export const learningSha256 = (value: string): string =>
-  createHash('sha256').update(value).digest('hex');
+export const learningSha256 = (value: string): string => sha256Hex(value);
 export function approvedLearningPayloadDigest(candidate: MemoryCandidate): string {
   if (
     !candidate.scope ||

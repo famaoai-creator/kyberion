@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { logger } from '../core.js';
 import { formatDiagnostic } from '../logger.js';
@@ -18,6 +17,7 @@ import { storagePartitionSegments, type StoragePartition } from '../storage-layo
 import { enqueueOperationalLearningSignal } from './operational-learning.js';
 import { persistHints } from './feedback-loop.js';
 import type { KnowledgeHint } from './knowledge-index.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * LS-01: one adapter between the runtime logs that each subsystem writes in
@@ -232,7 +232,7 @@ function saveScopeState(statePath: string, state: ScopeState): void {
 }
 
 function shortHash(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 10);
+  return sha256Hex(value).slice(0, 10);
 }
 
 /** First proposal at `min`, then each time the total doubles since the last one. */
@@ -592,7 +592,7 @@ export function monthsInWindow(window: LearningSignalWindow): string[] {
 }
 
 /** Read one JSONL file, skipping malformed lines; a missing file reads as empty. */
-export function readJsonlRecords(filePath: string): Record<string, unknown>[] {
+export function readSignalRows(filePath: string): Record<string, unknown>[] {
   if (!safeExistsSync(filePath)) return [];
   return readJsonLines<Record<string, unknown>>(filePath, { onMalformed: 'skip' }).filter(
     (row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object'
@@ -600,12 +600,12 @@ export function readJsonlRecords(filePath: string): Record<string, unknown>[] {
 }
 
 /** Read the files in `dir` whose name contains one of `tokens` (e.g. dates). */
-export function readJsonlFilesMatching(dir: string, tokens: string[]): Record<string, unknown>[] {
+export function readSignalFilesMatching(dir: string, tokens: string[]): Record<string, unknown>[] {
   if (!safeExistsSync(dir)) return [];
   const files = safeReaddir(dir)
     .filter((name) => name.endsWith('.jsonl') && tokens.some((token) => name.includes(token)))
     .sort();
-  return files.flatMap((name) => readJsonlRecords(path.join(dir, name)));
+  return files.flatMap((name) => readSignalRows(path.join(dir, name)));
 }
 
 export function stringField(record: Record<string, unknown>, ...keys: string[]): string {

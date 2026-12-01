@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
@@ -15,6 +15,7 @@ import {
   MAX_SAVED_DISCUSSION_ARTIFACT_BYTES,
   readSavedDiscussionArtifact,
 } from './discussion-outcomes.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 vi.mock('../workforce/artifact-record.js', () => ({
   loadArtifactRecord: vi.fn(),
@@ -50,7 +51,7 @@ beforeEach(() => {
       discussion_id: room.id,
       tier: 'confidential',
       content_bytes: bytes.length,
-      content_sha256: createHash('sha256').update(bytes).digest('hex'),
+      content_sha256: sha256Hex(bytes),
     },
   });
   run(() => safeWriteFile(target, bytes));

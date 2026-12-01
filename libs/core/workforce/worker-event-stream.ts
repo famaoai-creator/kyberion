@@ -225,7 +225,7 @@ export function assertBuiltinOnlyWorkerEventStream(stream = getDefaultWorkerEven
 }
 
 /** Append every envelope to a jsonl file; returns the detach function. */
-export function attachJsonlRecorder(stream: WorkerEventStream, filePath: string): () => void {
+export function attachStoreRecorder(stream: WorkerEventStream, filePath: string): () => void {
   const safeFilePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
   const catalog = workerEventCatalog(safeFilePath);
   return stream.subscribe((event) => {
@@ -235,7 +235,7 @@ export function attachJsonlRecorder(stream: WorkerEventStream, filePath: string)
 }
 
 /** Parse a recorded jsonl file back into validated envelopes (replay). */
-export function readWorkerEventStreamJsonl(filePath: string): WorkerEventEnvelope[] {
+export function readWorkerEventRows(filePath: string): WorkerEventEnvelope[] {
   const safeFilePath = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
   ensureRegularWorkerEventFile(safeFilePath);
   const catalog = workerEventCatalog(safeFilePath);

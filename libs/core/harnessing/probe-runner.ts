@@ -8,11 +8,9 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   assertGovernedExec,
   assertSafeRepositoryPath,
-  safeCopyFileSync,
   safeReadFile,
   safeRmSync,
   safeExecResult,
@@ -29,6 +27,7 @@ import { nowIso } from '../foundation/time.js';
 import { admitSandbox } from '../governance/sandbox-enforcement.js';
 import { nodeNetworkPermissionSupported } from './probe-runtime.js';
 import { currentScopeEnvelope, narrowScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ProbeSpec {
   /** Candidate label, e.g. 'base', 'inv1', 'dom1'. */
@@ -84,16 +83,8 @@ export interface RunOutcome {
   recorded_at: string;
 }
 
-export function copyTree(src: string, dst: string): void {
-  safeMkdir(dst, { recursive: true });
-  for (const entry of safeReaddir(src)) {
-    const s = path.join(src, entry);
-    const d = path.join(dst, entry);
-    const stat = safeLstat(s);
-    if (stat.isDirectory()) copyTree(s, d);
-    else if (stat.isFile()) safeCopyFileSync(s, d);
-  }
-}
+import { copyTree } from '../foundation/fs-tree.js';
+export { copyTree };
 
 /**
  * copyTree that returns a sha256 manifest of the bytes AS READ. Use this
@@ -114,7 +105,7 @@ export function copyTreeHashed(src: string, dst: string): Record<string, string>
       } else if (stat.isFile()) {
         const buf = safeReadFile(sp, { encoding: null });
         safeWriteFile(dp, buf);
-        manifest[rel] = createHash('sha256').update(buf).digest('hex');
+        manifest[rel] = sha256Hex(buf);
       }
     }
   };
@@ -141,9 +132,7 @@ function listFiles(dir: string, prefix = ''): string[] {
 export function treeManifest(root: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const rel of listFiles(root)) {
-    out[rel] = createHash('sha256')
-      .update(safeReadFile(path.join(root, rel), { encoding: null }))
-      .digest('hex');
+    out[rel] = sha256Hex(safeReadFile(path.join(root, rel), { encoding: null }));
   }
   return out;
 }

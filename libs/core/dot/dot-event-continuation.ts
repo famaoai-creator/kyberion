@@ -1,6 +1,6 @@
 /** Forward-only event continuation. No automatic initialization, reset or expiry. */
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeLstat, safeReadFileRange, safeReadFileSnapshot, safeWriteFile } from '../secure-io.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
@@ -8,6 +8,7 @@ import { withLockSync } from '../foundation/lock-utils.js';
 import { dotStatePath, DOT_EVENTS_FILE, type DotInboundEvent } from './dot-state-paths.js';
 import type { DotCharter, DotTrigger } from './dot-charter.js';
 import type { DotRuntimeDeps, DotWakeLedgerEntry, DueDotTrigger } from './dot-runtime.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const EVENT_CONTINUATION_BYTES = 4 * 1024 * 1024;
 export const EVENT_CONTINUATION_ROWS = 2000;
@@ -40,7 +41,7 @@ export interface EventContinuationState {
   };
   pending: EventPending[];
 }
-const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
+const digest = (value: string | Buffer): string => sha256Hex(value);
 export function eventContinuationIdentity(c: DotCharter): string {
   return JSON.stringify([
     c.scope.tier,

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { t } from '../localization/t.js';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
@@ -50,6 +49,7 @@ import {
   type CustomerConversationMode,
 } from './customer-conversation-modes.js';
 import { isValidTenantSlug } from '../entity-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * E2E-06 Task 2: customer-mode conversation.
@@ -267,7 +267,7 @@ export async function runCustomerConversation(
     // operator reads the message in the tenant's deal record by its hash.
     const question = replyText.split(ESCALATION_MARKER)[1]?.trim() || input.text.slice(0, 200);
     const stored = input.text.slice(0, DEAL_NOTE_MAX_CHARS);
-    const messageSha256 = createHash('sha256').update(stored, 'utf8').digest('hex');
+    const messageSha256 = sha256Hex(stored);
     // Kept outside the capped deal notes, so the hash in the notification
     // always finds the message, the model's question and the hold reply.
     recordEscalation(tenantSlug, deal.deal_id, messageSha256, {
@@ -588,7 +588,7 @@ export function readCustomerOutboundContent(input: {
   const filePath = resolveCustomerOutboundContentPath(input.tenantSlug, input.source);
   if (!filePath) return null;
   const text = asDealStore(input.tenantSlug, () => readTextFile(filePath));
-  const sha256 = createHash('sha256').update(text, 'utf8').digest('hex');
+  const sha256 = sha256Hex(text);
   return {
     text,
     sha256,
@@ -622,7 +622,7 @@ export function readCustomerQuestion(input: {
   for (let index = notes.length - 1; index >= 0; index -= 1) {
     const note = notes[index];
     if (note.role !== 'customer') continue;
-    if (createHash('sha256').update(note.text, 'utf8').digest('hex') !== input.sha256) continue;
+    if (sha256Hex(note.text) !== input.sha256) continue;
     const reply = notes.slice(index + 1).find((item) => item.role === 'kyberion');
     return {
       deal_id: deal.deal_id,
@@ -743,7 +743,7 @@ export async function sendToCustomer(input: SendToCustomerInput): Promise<SendTo
     floorViolations.length > 0
       ? `${t('deal_ops:customer_outbound_floor_violations', { count: floorViolations.length })} — `
       : '';
-  const bodySha256 = createHash('sha256').update(input.body, 'utf8').digest('hex');
+  const bodySha256 = sha256Hex(input.body);
   const correlationId =
     input.correlationId ||
     `customer-outbound:${input.binding.tenantSlug}:${Date.now().toString(36)}`;

@@ -1,6 +1,6 @@
 import { appendJsonLine } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver, rootDir } from '../path-resolver.js';
 import {
@@ -41,6 +41,7 @@ import type {
   MissionOrchestrationEvent,
   MissionOrchestrationEventType,
 } from './mission-orchestration-event-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const EVENTS_DIR = pathResolver.shared('coordination/orchestration/events');
 const OBS_DIR = pathResolver.shared('observability/mission-control');
@@ -197,7 +198,7 @@ export function queueMissionIssuanceOnce<TPayload>(
   const missionId = input.missionId.toUpperCase();
   const scope = resolveMissionOrchestrationScope(missionId, input.scope);
   const key = missionIssuanceKey(missionId, scope);
-  const digest = createHash('sha256').update(key).digest('hex').slice(0, 24).toUpperCase();
+  const digest = sha256Hex(key).slice(0, 24).toUpperCase();
   const eventId = `ME-ISSUE-${digest}`;
   return withLockSync(`mission-issue:${digest}`, () => {
     const eventPath = getMissionOrchestrationEventPath(eventId);

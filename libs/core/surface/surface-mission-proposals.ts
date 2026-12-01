@@ -1,5 +1,5 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { parseEventScopeInput } from '../event/event-scope.js';
 import { assertScopeContext } from '../foundation/scope-context-validation.js';
 import { resolveScopeResolution } from '../scope-context.js';
@@ -25,7 +25,7 @@ import {
   queueMissionIssuanceOnce,
 } from '../mission/mission-orchestration-events.js';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   writeGovernedArtifactJson,
 } from '../workforce/artifact-store.js';
 import type { AgentRoutingDecision } from '../intent/intent-contract.js';
@@ -100,8 +100,12 @@ function writeJsonAs(role: SurfaceProposalRole, logicalPath: string, record: unk
   return writeGovernedArtifactJson(role, logicalPath, record);
 }
 
-function appendJsonlAs(role: SurfaceProposalRole, logicalPath: string, record: unknown): string {
-  return appendGovernedArtifactJsonl(role, logicalPath, record);
+function appendProposalRow(
+  role: SurfaceProposalRole,
+  logicalPath: string,
+  record: unknown
+): string {
+  return appendGovernedArtifactRow(role, logicalPath, record);
 }
 
 function withSurfaceRole<T>(role: SurfaceProposalRole, fn: () => T): T {
@@ -109,7 +113,7 @@ function withSurfaceRole<T>(role: SurfaceProposalRole, fn: () => T): T {
 }
 
 function emitSlackMissionEvent(event: Record<string, unknown>): string {
-  return appendJsonlAs(
+  return appendProposalRow(
     'slack_bridge',
     'active/shared/observability/channels/slack/missions.jsonl',
     {
@@ -122,12 +126,16 @@ function emitSlackMissionEvent(event: Record<string, unknown>): string {
 }
 
 function emitChronosMissionEvent(event: Record<string, unknown>): string {
-  return appendJsonlAs('chronos_gateway', 'active/shared/observability/chronos/missions.jsonl', {
-    ts: nowIso(),
-    event_id: randomUUID(),
-    channel: 'chronos',
-    ...event,
-  });
+  return appendProposalRow(
+    'chronos_gateway',
+    'active/shared/observability/chronos/missions.jsonl',
+    {
+      ts: nowIso(),
+      event_id: randomUUID(),
+      channel: 'chronos',
+      ...event,
+    }
+  );
 }
 
 function missionProposalStateLogicalPath(
@@ -241,7 +249,7 @@ function buildSurfaceMissionId(
     selected.goal,
     params.sourceText?.trim(),
   ];
-  const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const digest = sha256Hex(JSON.stringify(identity));
   const prefix = sanitizeMissionSlug(selected.surface);
   const slug = sanitizeMissionSlug(selected.goal || selected.missionType);
   return `MSN-${prefix}-${slug}-${digest.slice(0, 20).toUpperCase()}`;
@@ -546,6 +554,7 @@ export function isSlackMissionRejection(text: string): boolean {
 }
 
 import { KNOWLEDGE_TIER_RANK as TIER_RANK } from '../foundation/knowledge-tier.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface MissionIssuanceParams {
   /** Originating surface ('slack' | 'chronos' | 'terminal' | 'telegram' | …). */

@@ -28,7 +28,7 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { logger } from '@agent/core/core';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -67,10 +67,11 @@ import {
   type MeetingDigestSummaryStatus,
   type MeetingIndexRow,
 } from './meeting-digest-format.js';
+import { KEBAB_ID_PATTERN } from '@agent/core/foundation/scope';
 
-const JOB_ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const JOB_ID_RE = KEBAB_ID_PATTERN;
 const NUMERIC_ID_RE = /^\d{1,20}$/;
-const DOMAIN_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const DOMAIN_RE = KEBAB_ID_PATTERN;
 const SPACE_KEY_RE = /^[A-Za-z0-9_~-]{1,64}$/;
 const DEFAULT_LOOKBACK_DAYS = 21;
 const DEFAULT_PROVISIONAL_HOURS = 24;
@@ -508,7 +509,7 @@ function sameInstant(a: string | undefined, b: string): boolean {
 }
 
 function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return sha256Hex(text);
 }
 
 function readIfExists(absolute: string): string | null {

@@ -115,7 +115,7 @@ function normalizeId(value: unknown): string | null {
   return text.length > 0 ? text : null;
 }
 
-function listJsonlFiles(dir: string): string[] {
+function listTraceFiles(dir: string): string[] {
   const safeDir = assertSafeRepositoryPath(dir, { allowMissingLeaf: true });
   if (!safeExistsSync(safeDir) || !safeLstat(safeDir).isDirectory()) return [];
   return safeReaddir(dir)
@@ -186,7 +186,7 @@ function normalizeTraceRecord(value: unknown): TraceRecord | null {
   return candidate as TraceRecord;
 }
 
-function readJsonlRecords<T>(filePath: string, normalize: (value: unknown) => T | null): T[] {
+function readTraceRows<T>(filePath: string, normalize: (value: unknown) => T | null): T[] {
   const safeFile = assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
   if (!safeExistsSync(safeFile) || !safeLstat(safeFile).isFile()) return [];
   return readJsonLines<unknown>(safeFile, { onMalformed: 'skip' }).flatMap((value) => {
@@ -269,10 +269,10 @@ function collectTaskSessionIntentIds(session: TaskSession): string[] {
 }
 
 function collectTraceFiles(dir: string): TraceRecord[] {
-  const traceFiles = listJsonlFiles(dir);
+  const traceFiles = listTraceFiles(dir);
   const traces: TraceRecord[] = [];
   for (const fileName of traceFiles) {
-    traces.push(...readJsonlRecords(path.join(dir, fileName), normalizeTraceRecord));
+    traces.push(...readTraceRows(path.join(dir, fileName), normalizeTraceRecord));
   }
   return traces;
 }
@@ -295,8 +295,8 @@ function collectAuditEntries(
 
   const entries: TraceAuditEntry[] = [];
   for (const auditDir of auditDirs) {
-    for (const fileName of listJsonlFiles(auditDir)) {
-      const fileEntries = readJsonlRecords(path.join(auditDir, fileName), normalizeJsonRecord);
+    for (const fileName of listTraceFiles(auditDir)) {
+      const fileEntries = readTraceRows(path.join(auditDir, fileName), normalizeJsonRecord);
       for (const entry of fileEntries) {
         if (entry.action !== 'approval_gate') continue;
         const metadata = isRecord(entry.metadata) ? entry.metadata : undefined;
@@ -331,15 +331,13 @@ function collectMissionEvidence(
       const state = readOrNullOnMissionRefusal(() => loadState(missionId));
       const evidenceDir = path.join(missionPath, 'evidence');
       const snapshotFile = path.join(evidenceDir, 'intent-snapshots.jsonl');
-      const snapshots = readJsonlRecords(snapshotFile, normalizeSnapshotRecord).filter(
-        (snapshot) => {
-          return (
-            snapshot.mission_id.toLowerCase() === missionId.toLowerCase() ||
-            snapshot.trace_ref === correlationId ||
-            snapshot.snapshot_id === correlationId
-          );
-        }
-      );
+      const snapshots = readTraceRows(snapshotFile, normalizeSnapshotRecord).filter((snapshot) => {
+        return (
+          snapshot.mission_id.toLowerCase() === missionId.toLowerCase() ||
+          snapshot.trace_ref === correlationId ||
+          snapshot.snapshot_id === correlationId
+        );
+      });
 
       const traceIds = new Set<string>();
       if (

@@ -1,4 +1,7 @@
-import { digestDeliverable, hasCompleteAssetDeliveryVersions } from './deliverable-dependency-receipt.js';
+import {
+  digestDeliverable,
+  hasCompleteAssetDeliveryVersions,
+} from './deliverable-dependency-receipt.js';
 export { verifyProjectDependencyAcceptance } from './deliverable-dependency-receipt.js';
 import {
   resolveProjectDeliverableArtifact,
@@ -13,7 +16,7 @@ import {
 import { loadProjectRecord } from '../project/project-registry.js';
 import { loadProjectTrackRecord } from '../project/project-track-registry.js';
 import { missionBelongsToPhase } from '../mission/mission-phase-scope.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { readJsonLines } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -35,6 +38,7 @@ import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-w
 import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
 import { physicalScopedPath } from '../storage/physical-namespace.js';
 import { safeReaddir } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export { ProjectDeliverableDecisionError } from '../project/project-deliverable.js';
 
@@ -171,7 +175,7 @@ function inboxEntryCatalog(filePath: string): GovernedCatalog<DeliverableInboxEn
 }
 
 function withInboxLock<T>(fn: () => T): T {
-  const resource = `deliverable-inbox-${createHash('sha256').update(inboxPath()).digest('hex')}`;
+  const resource = `deliverable-inbox-${sha256Hex(inboxPath())}`;
   return withLockSync(resource, fn, LOCK_TIMEOUT_MS);
 }
 
@@ -493,9 +497,7 @@ export function listInboxEntries(query: DeliverableInboxQuery = {}): Deliverable
   const missionFilter = query.missionId?.trim().toUpperCase() || '';
   const tenantFilter = query.tenant?.trim().toLowerCase() || '';
   const textFilter = query.query?.trim().toLowerCase() || '';
-  const ownerHash = query.ownerNhi
-    ? createHash('sha256').update(query.ownerNhi).digest('hex')
-    : undefined;
+  const ownerHash = query.ownerNhi ? sha256Hex(query.ownerNhi) : undefined;
   const files = query.scope
     ? [inboxPath(assertMemoryScope(query.scope))]
     : inboxFiles().filter((file) => {
@@ -716,7 +718,10 @@ function resolveProjectSubmissionCommitment(entry: DeliverableInboxEntry) {
     project.tenant_slug !== scope.tenant_slug ||
     project.organization_id !== scope.organization_id
   ) {
-    throw new ProjectDeliverableDecisionError('scope', 'Project commitment is unavailable in this scope');
+    throw new ProjectDeliverableDecisionError(
+      'scope',
+      'Project commitment is unavailable in this scope'
+    );
   }
   const deliverable = project.deliverables?.find(
     (commitment) => commitment.deliverable_id === entry.deliverable_id
@@ -829,7 +834,11 @@ export function acceptInboxEntryWithHumanReceipt(input: {
           !phase.required_deliverable_ids?.includes(entry.deliverable_id) ||
           (scope.mission_id && !missionBelongsToPhase(scope, entry.phase_id)) ||
           [...artifacts.values()].some((artifact) => artifact.track_id !== entry.phase_id)
-        ) throw new ProjectDeliverableDecisionError('scope', 'Submission no longer matches the selected Phase');
+        )
+          throw new ProjectDeliverableDecisionError(
+            'scope',
+            'Submission no longer matches the selected Phase'
+          );
       }
       const submitted = new Set(
         entry.artifact_paths.map((ref) => {
@@ -930,11 +939,10 @@ export function finalizeAcceptedDeliverable(input: {
     }
     const receipt = entry.delivery_receipt;
     const assetDelivery = input.destination.trim().startsWith('asset:');
-    if (
-      assetDelivery &&
-      (!entry.deliverable_id || !hasCompleteAssetDeliveryVersions(entry))
-    )
-      throw new Error('[POLICY_VIOLATION] Asset delivery requires complete accepted Artifact versions');
+    if (assetDelivery && (!entry.deliverable_id || !hasCompleteAssetDeliveryVersions(entry)))
+      throw new Error(
+        '[POLICY_VIOLATION] Asset delivery requires complete accepted Artifact versions'
+      );
     if (entry.deliverable_id && receipt) {
       if (
         receipt.artifact_digest !== digest ||

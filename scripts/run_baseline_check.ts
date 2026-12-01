@@ -1,5 +1,7 @@
 import * as path from 'node:path';
 import { SovereignSentinel } from '@agent/core/pfc/SovereignSentinel';
+import { isPidAlive } from '@agent/core/workforce/workspace-process-identity';
+export { isPidAlive };
 import { validateService } from '@agent/core/service/service-validator';
 import { pathResolver } from '@agent/core/path-resolver';
 import { inspectInstalledIdentity } from './lib/installed-identity.js';
@@ -241,16 +243,6 @@ export function schedulerHealthEvaluationFailure(reason: string): SchedulerHealt
     },
     healthy: false,
   };
-}
-
-export function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM means the pid exists but belongs to another user — still alive.
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 /**

@@ -1,4 +1,5 @@
 import { spawnManagedProcess } from '@agent/core/managed-process';
+import { isPidAlive } from '@agent/core/workforce/workspace-process-identity';
 import { safeReadFile, safeExistsSync, safeMkdir } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import { logger } from '@agent/core/core';
@@ -143,14 +144,5 @@ export async function stopMirrorDaemonSession(
     const message = error instanceof Error ? error.message : String(error);
     if (/ESRCH/.test(message)) return { stopped: false, pid: state.pid };
     throw error;
-  }
-}
-
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }

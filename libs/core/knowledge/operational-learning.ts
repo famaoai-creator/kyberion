@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { logger } from '../core.js';
 import { formatDiagnostic } from '../logger.js';
 import { resolveIdentityContext, withStoreGrant } from '../authority.js';
@@ -16,6 +15,7 @@ import {
 import { resolveScopeResolution } from '../scope-context.js';
 import { sendOpsAlert } from '../daemon/ops-alert.js';
 import { NHI_IDENTITY_ENV } from '../organization/nhi-session-admission.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * One configuration alert per day while personal-tier signals have no owner:
@@ -304,12 +304,9 @@ export function enqueueOperationalLearningCandidateOnce(
   const scope = resolveLearningScope(signal, options);
   if (!scope) return null;
   const dedupeKey = signal.dedupeKey ?? signal.learningId;
-  const lockId = `operational-learning-${scope.tier}-${scope.tenantSlug || 'shared'}-${createHash(
-    'sha256'
-  )
-    .update(dedupeKey)
-    .digest('hex')
-    .slice(0, 24)}`;
+  const lockId = `operational-learning-${scope.tier}-${scope.tenantSlug || 'shared'}-${sha256Hex(
+    dedupeKey
+  ).slice(0, 24)}`;
   return withLockSync(lockId, () =>
     withStoreGrant(
       'operational_learning_writer',

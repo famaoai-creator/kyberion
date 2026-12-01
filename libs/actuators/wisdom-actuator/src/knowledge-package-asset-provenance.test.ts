@@ -9,7 +9,7 @@
 // Hermetic: tenant profile + ledger live under a fixture rootDir in
 // active/shared/tmp via the ingest-ledger path seam.
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendAssetRecord, deriveAssetId } from '@agent/core/ingest-asset-ledger';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -18,6 +18,7 @@ import {
   createKnowledgePackage,
   resolveIngestAssetProvenance,
 } from './knowledge/knowledge-package.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 describe('resolveIngestAssetProvenance (DA-05 KKP connection)', () => {
   const CONTENT_SHA = '1'.repeat(64);
@@ -141,7 +142,7 @@ describe('resolveIngestAssetProvenance (DA-05 KKP connection)', () => {
       originTenantId: 'acme-corp',
       sourceTier: 'confidential',
       requestedTargetTier: 'confidential',
-      contentHash: createHash('sha256').update(rawData).digest('hex'),
+      contentHash: sha256Hex(rawData),
       createdAt: '2026-07-28T00:00:00.000Z',
       provenance: ['knowledge/confidential/acme-corp/reports/q7.md', ref],
       contentPath: 'knowledge/confidential/acme-corp/reports/q7.md',

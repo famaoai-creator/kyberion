@@ -1,9 +1,10 @@
 /** Real scoped learning stores with an isolated review principal; no production human-auth claim. */
 import * as path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemoryCandidate } from '../knowledge/memory-promotion-queue.js';
+import { sha256Hex } from '../foundation/hash.js';
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const root = path.join(sourceRoot, 'active/shared/tmp', `vitest-judgment-learning-${randomUUID()}`);
 let bootstrap: typeof import('../secure-io.js'), io: typeof import('../secure-io.js');
@@ -20,7 +21,7 @@ let members: typeof import('./member-registry.js');
 let projects: typeof import('../project/project-registry.js');
 let audit: typeof import('../governance/audit-chain.js');
 let approvalLocation: typeof import('../governance/approval-store-location.js');
-const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const sha = (value: string) => sha256Hex(value);
 beforeAll(async () => {
   bootstrap = await import('../secure-io.js');
   bootstrap.safeMkdir(root, { recursive: true });

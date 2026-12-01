@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { ValidateFunction } from 'ajv';
 import { compileSchema } from '../foundation/ajv.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -6,6 +5,7 @@ import { nowIso } from '../foundation/time.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
 import type { DeliverableKind } from '../task/deliverable-quality.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type ArtifactReviewVerdict = 'approved' | 'changes_requested' | 'rejected';
 
@@ -105,7 +105,7 @@ function artifactReviewReceiptCatalog(filePath: string) {
 }
 
 export function artifactReviewSha256(value: string | Uint8Array): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 function assertRegularArtifactReviewFile(filePath: string, label: string): string {

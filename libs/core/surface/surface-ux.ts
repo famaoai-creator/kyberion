@@ -98,6 +98,8 @@ export interface SurfaceDoctorSummary {
   counts: { must: number; should: number; nice: number };
 }
 
+// Deliberate domain variant of isPidAlive: UX liveness asks "can I signal it",
+// so EPERM (exists but another user) counts as dead — not the canonical contract.
 function isProcessRunning(pid: number | undefined): boolean {
   if (!pid || pid <= 0) return false;
   try {

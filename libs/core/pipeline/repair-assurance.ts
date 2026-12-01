@@ -1,5 +1,6 @@
 /** Calibrated contract checks and saved-byte recovery; never execution authority. */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { assertSafeRepositoryPath, safeLstat, safeReadFile, safeWriteFile } from '../secure-io.js';
 import { resolveStorageFloor } from '../storage-layout.js';
 import { runtimeScopeIdentity } from '../scope-envelope.js';
@@ -79,7 +80,7 @@ export function withMeasuredAdfRepair(input: {
   /** Additional narrowing verifier runs before releasing the same target lock. */
   postRepairValidation?: () => Promise<unknown>;
 }): Promise<AssuredRepairResult> {
-  const resource = createHash('sha256').update(input.target).digest('hex');
+  const resource = sha256Hex(input.target);
   return withLock(`adf-repair:${resource}`, async () => {
     const original = readTextFile(regularFile(input.target));
     try {
@@ -262,7 +263,7 @@ export interface RepairSnapshot {
 const issuedSnapshots = new WeakSet<RepairSnapshot>();
 
 function digest(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
+  return sha256Hex(bytes);
 }
 
 function regularFile(filePath: string): string {

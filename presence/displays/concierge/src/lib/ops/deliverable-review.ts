@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   ensureGovernedArtifactDir,
   listGovernedArtifacts,
   readGovernedArtifactJson,
@@ -161,7 +161,7 @@ export function reviewDeliverable(input: DeliverableReviewInput): {
   state.latest_version = reviewSequence;
   state.reviews.push(review);
   writeReviewState(role, state);
-  appendGovernedArtifactJsonl(role, REVIEW_LOG, review);
+  appendGovernedArtifactRow(role, REVIEW_LOG, review);
 
   return { review, state, artifact };
 }

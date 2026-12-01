@@ -3,7 +3,6 @@ import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import type { ValidateFunction } from 'ajv';
 import { getRegisteredEnvBool, getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
 import { randomUUID } from 'node:crypto';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { compileSchema } from '../foundation/ajv.js';
@@ -38,6 +37,7 @@ import {
 import { assertMemoryWriteCapability } from './memory-capability-token.js';
 import { resolvePromotionLane, type PromotionLane } from './promotion-lanes.js';
 import type { HumanDecidedBy } from '../mission/mission-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type MemoryCandidateSourceType =
   'mission' | 'task_session' | 'artifact' | 'incident' | 'authored';
@@ -427,7 +427,7 @@ function normalizeContent(value: string): string {
 }
 
 function computeContentHash(candidate: Pick<MemoryCandidate, 'summary'>): string {
-  return createHash('sha256').update(normalizeContent(candidate.summary)).digest('hex');
+  return sha256Hex(normalizeContent(candidate.summary));
 }
 
 function resolveContentHash(candidate: Pick<MemoryCandidate, 'summary' | 'content_hash'>): string {
@@ -454,9 +454,9 @@ export function memoryPromotionScopeKey(scope?: MemoryScopeEnvelope): string {
 export function memoryPromotionCandidateKey(
   candidate: Pick<MemoryCandidate, 'candidate_id' | 'scope'>
 ): string {
-  return createHash('sha256')
-    .update(JSON.stringify([candidate.candidate_id, memoryPromotionScopeKey(candidate.scope)]))
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([candidate.candidate_id, memoryPromotionScopeKey(candidate.scope)])
+  );
 }
 
 function normalizeOccurrenceCount(value: unknown): number {
@@ -1024,9 +1024,8 @@ export function reviseQueuedMemoryProposal(input: {
 }
 
 function withMemoryCandidateMutationLock<T>(candidateId: string, run: () => T): T {
-  return withLockSync(
-    'scoped-learning-publication:' + createHash('sha256').update(candidateId).digest('hex'),
-    () => withLockSync('memory-promotion-queue-mutations', run)
+  return withLockSync('scoped-learning-publication:' + sha256Hex(candidateId), () =>
+    withLockSync('memory-promotion-queue-mutations', run)
   );
 }
 function updateMemoryPromotionCandidateStatusUnlocked(
@@ -1362,67 +1361,60 @@ export function withScopedLearningCandidateReview<T>(
   open: (candidate: MemoryCandidate) => T
 ): T {
   const scope = assertScopedLearningScope(input.scope);
-  return withLockSync(
-    'scoped-learning-publication:' + createHash('sha256').update(input.candidateId).digest('hex'),
-    () =>
-      withLockSync('memory-promotion-queue-mutations', () => {
-        const rows = listMemoryPromotionCandidates(scope).filter(
-          (row) =>
-            row.candidate_id === input.candidateId &&
-            memoryPromotionScopeKey(row.scope) === memoryPromotionScopeKey(scope)
+  return withLockSync('scoped-learning-publication:' + sha256Hex(input.candidateId), () =>
+    withLockSync('memory-promotion-queue-mutations', () => {
+      const rows = listMemoryPromotionCandidates(scope).filter(
+        (row) =>
+          row.candidate_id === input.candidateId &&
+          memoryPromotionScopeKey(row.scope) === memoryPromotionScopeKey(scope)
+      );
+      if (rows.length !== 1)
+        throw new Error('[LEARNING_CANDIDATE_CONFLICT] Expected exactly one scoped candidate');
+      let candidate = rows[0]!;
+      const digest = approvedLearningPayloadDigest(candidate);
+      if (input.expectedPayloadDigest !== undefined && input.expectedPayloadDigest !== digest)
+        throw new Error('[LEARNING_STALE_PAYLOAD] Candidate changed; reload before editing');
+      if (
+        input.expectedCandidate &&
+        approvedLearningPayloadDigest({
+          ...input.expectedCandidate,
+          curation: candidate.curation,
+        }) !== digest
+      )
+        throw new Error(
+          '[LEARNING_STALE_PAYLOAD] Detached candidate differs from durable candidate'
         );
-        if (rows.length !== 1)
-          throw new Error('[LEARNING_CANDIDATE_CONFLICT] Expected exactly one scoped candidate');
-        let candidate = rows[0]!;
-        const digest = approvedLearningPayloadDigest(candidate);
-        if (input.expectedPayloadDigest !== undefined && input.expectedPayloadDigest !== digest)
-          throw new Error('[LEARNING_STALE_PAYLOAD] Candidate changed; reload before editing');
+      if (input.curation && JSON.stringify(input.curation) !== JSON.stringify(candidate.curation)) {
         if (
           input.expectedCandidate &&
-          approvedLearningPayloadDigest({
-            ...input.expectedCandidate,
-            curation: candidate.curation,
-          }) !== digest
-        )
-          throw new Error(
-            '[LEARNING_STALE_PAYLOAD] Detached candidate differs from durable candidate'
-          );
-        if (
-          input.curation &&
-          JSON.stringify(input.curation) !== JSON.stringify(candidate.curation)
-        ) {
-          if (
-            input.expectedCandidate &&
-            candidate.curation &&
-            input.expectedPayloadDigest === undefined
-          )
-            throw new Error(
-              '[LEARNING_STALE_PAYLOAD] Existing curation must be changed with compare-and-set'
-            );
-          if (candidate.status !== 'queued')
-            throw new Error('[LEARNING_APPROVAL_IMMUTABLE] Only a queued draft can be curated');
-          candidate = updateMemoryPromotionCandidateStatusUnlocked({
-            candidateId: input.candidateId,
-            scope,
-            status: 'queued',
-            expectedPayloadDigest: digest,
-            curation: input.curation,
-          })!;
-        }
-        const validation = validateMemoryPromotionCandidate(candidate);
-        if (!validation.valid)
-          throw new Error('[LEARNING_CURATION_INVALID] ' + validation.errors.join('; '));
-        if (
           candidate.curation &&
-          (candidate.curation.evidence_refs.length === 0 ||
-            candidate.curation.evidence_refs.some((ref) => !candidate.evidence_refs.includes(ref)))
+          input.expectedPayloadDigest === undefined
         )
           throw new Error(
-            '[LEARNING_CURATION_INVALID] Curation must select original evidence refs'
+            '[LEARNING_STALE_PAYLOAD] Existing curation must be changed with compare-and-set'
           );
-        assertScopedLearningReviewUnchanged(candidate, candidate);
-        return open(candidate);
-      })
+        if (candidate.status !== 'queued')
+          throw new Error('[LEARNING_APPROVAL_IMMUTABLE] Only a queued draft can be curated');
+        candidate = updateMemoryPromotionCandidateStatusUnlocked({
+          candidateId: input.candidateId,
+          scope,
+          status: 'queued',
+          expectedPayloadDigest: digest,
+          curation: input.curation,
+        })!;
+      }
+      const validation = validateMemoryPromotionCandidate(candidate);
+      if (!validation.valid)
+        throw new Error('[LEARNING_CURATION_INVALID] ' + validation.errors.join('; '));
+      if (
+        candidate.curation &&
+        (candidate.curation.evidence_refs.length === 0 ||
+          candidate.curation.evidence_refs.some((ref) => !candidate.evidence_refs.includes(ref)))
+      )
+        throw new Error('[LEARNING_CURATION_INVALID] Curation must select original evidence refs');
+      assertScopedLearningReviewUnchanged(candidate, candidate);
+      return open(candidate);
+    })
   );
 }
 

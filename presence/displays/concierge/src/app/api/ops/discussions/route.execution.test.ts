@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 
@@ -74,14 +73,13 @@ vi.mock('../../../../lib/ops/ops-viewer', () => ({
 import { POST } from './route';
 import { POST as commandPOST } from './[id]/command/route';
 import { POST as reviewPOST } from './[id]/review/route';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const request = (body: unknown) =>
   ({
     json: async () => ({
       request_id: 'cc4e1edb-e0a6-4e53-8fd4-7f5287679a91',
-      scope_digest: createHash('sha256')
-        .update(JSON.stringify(['fixture-tenant', null, null, null, 'confidential']))
-        .digest('hex'),
+      scope_digest: sha256Hex(JSON.stringify(['fixture-tenant', null, null, null, 'confidential'])),
       ...(body as object),
     }),
   }) as NextRequest;

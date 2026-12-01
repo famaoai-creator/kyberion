@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { logger } from '../core.js';
 import { pathResolver } from '../path-resolver.js';
 import { segmentWords } from '../foundation/locale-normalize.js';
@@ -256,12 +256,8 @@ function canonicalInventory(inventory: RoleDraftInventory): string {
   });
 }
 
-function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
-}
-
 export function digestRoleDraftInventory(inventory: RoleDraftInventory): string {
-  return sha256(canonicalInventory(inventory)).slice(0, 16);
+  return sha256Hex(canonicalInventory(inventory)).slice(0, 16);
 }
 
 function normalizeIntentText(intent: string): string {
@@ -270,7 +266,7 @@ function normalizeIntentText(intent: string): string {
 
 /** Same sentence + same inventory → same id, so a retried draft never forks. */
 export function deriveRoleDraftId(intent: string, inventoryDigest: string): string {
-  return `role-draft-${sha256(['role-intent-draft', normalizeIntentText(intent), inventoryDigest].join('\0')).slice(0, 16)}`;
+  return `role-draft-${sha256Hex(['role-intent-draft', normalizeIntentText(intent), inventoryDigest].join('\0')).slice(0, 16)}`;
 }
 
 // ── schema + prompt ──────────────────────────────────────────────────────────

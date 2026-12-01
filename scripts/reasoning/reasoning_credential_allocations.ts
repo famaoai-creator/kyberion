@@ -38,6 +38,7 @@ import {
 import { resolveRevoker } from '../cli/cli-grants.js';
 import { readTenantProfile } from '@agent/core/organization/tenant-registry';
 import { ScriptExitError } from '../lib/harness.js';
+import { isValidTenantSlug } from '@agent/core/foundation/scope';
 
 export const ALLOCATION_ACTIONS = new Set([
   'assign',
@@ -234,7 +235,7 @@ export async function runCredentialAllocationCommand(
     return registerCredential(values, print);
   }
   const tenant = values.tenant;
-  if (!tenant || !/^[a-z][a-z0-9-]{1,30}$/.test(tenant))
+  if (!tenant || !isValidTenantSlug(tenant))
     throw new ScriptExitError(2, 'A valid --tenant is required.');
   const identity = credentialExecutionIdentity();
   if (identity.tenantSlug && identity.tenantSlug !== tenant)

@@ -1,5 +1,5 @@
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import {
@@ -77,7 +77,7 @@ export function recordAutonomousActionNotice(
   notice: Omit<AutonomousActionNotice, 'ts'> & { ts?: string }
 ): AutonomousActionNotice {
   const entry: AutonomousActionNotice = { ...notice, ts: notice.ts ?? nowIso() };
-  appendGovernedArtifactJsonl(role, autonomousActionNoticeLogicalPath(), entry);
+  appendGovernedArtifactRow(role, autonomousActionNoticeLogicalPath(), entry);
   return entry;
 }
 

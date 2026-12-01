@@ -1360,6 +1360,211 @@
       "rationale": "CX-08 per-file AST adoption budget; prevent new duplicate mechanisms while preserving domain contracts."
     },
     {
+      "id": "jsonl_helper_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "jsonl_helper_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: file-local *Jsonl* helper functions re-implement the canonical readers/writers in foundation/json.ts and storage/jsonl-*.ts; new ones may not land."
+    },
+    {
+      "id": "sha256_digest_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "sha256_digest_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: one-shot createHash('sha256').update(x).digest('hex'|'base64'|'base64url') chains route through foundation/hash.ts sha256Hex/sha256Base64/sha256Base64Url/sha256FileDigest; multi-update streaming hashers are not counted."
+    },
+    {
+      "id": "slug_pattern_literal_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "slug_pattern_literal_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: tenant-slug regex literals re-declare the governed grammar owned by foundation/scope.ts (TENANT_SLUG_PATTERN, isValidTenantSlug); drifted variants silently accept slugs the registry rejects."
+    },
+    {
+      "id": "canonical_json_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "canonical_json_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: file-local canonicalJson/canonicalize/stableSerialize implementations diverge on undefined handling and key ordering; new ones route through foundation/canonical-json.ts (persisted-signature wrappers use domain names and stay uncounted)."
+    },
+    {
+      "id": "copy_tree_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "copy_tree_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: file-local copyTree implementations duplicate foundation/fs-tree.ts; new ones delegate to the canonical copy."
+    },
+    {
+      "id": "is_pid_alive_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "is_pid_alive_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: file-local isPidAlive implementations diverge on EPERM handling; new ones delegate to workforce/workspace-process-identity.ts."
+    },
+    {
+      "id": "text_truncation_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "text_truncation_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: three truncation semantics shared one name (hard cut / ellipsis / whitespace-collapse); only the plain variant keeps the truncateText name in foundation/text-truncation.ts."
+    },
+    {
+      "id": "sleep_sync_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "sleep_sync_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: the Atomics.wait SharedArrayBuffer busy-wait is a one-liner that must live once in foundation/time.ts."
+    },
+    {
+      "id": "random_id_impl_budget",
+      "scope": "full",
+      "executable": "node",
+      "args": [
+        "--import",
+        "./scripts/ts-loader.mjs",
+        "scripts/check/check_concept_consolidation.ts",
+        "--metric",
+        "random_id_impl_budget"
+      ],
+      "baseline": "knowledge/product/governance/concept-consolidation-baseline.json",
+      "paths": [
+        "libs/**",
+        "scripts/**",
+        "presence/**",
+        "satellites/**",
+        "knowledge/product/governance/concept-consolidation-baseline.json",
+        "knowledge/product/governance/ci-gates.json"
+      ],
+      "owner": "architecture",
+      "rationale": "CX ratchet: prefixed randomId helpers were copied verbatim across mesh/workforce files; new ones delegate to foundation/id.ts."
+    },
+    {
       "id": "union-literal-branches",
       "scope": "pr",
       "executable": "node",

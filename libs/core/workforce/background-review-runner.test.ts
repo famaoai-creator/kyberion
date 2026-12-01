@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
@@ -40,6 +39,7 @@ import {
   runBackgroundReviewFork,
   triggerBackgroundReviewFork,
 } from './background-review-runner.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // KP-02: mocked so the delegation-context tests below are deterministic and
 // do not depend on the real knowledge/product/evolution corpus contents.
@@ -162,7 +162,7 @@ describe('background-review-runner', () => {
     const delegateTask = vi.fn(async (prompt: string) => {
       expect(prompt).toContain('Reuse-first reference inventory');
       expect(prompt).toContain(target);
-      expect(prompt).toContain(createHash('sha256').update(content).digest('hex'));
+      expect(prompt).toContain(sha256Hex(content));
       expect(prompt).toContain('Use no_action if it already covers the lesson');
       expect(prompt).toContain('Never copy private source details into a public reference asset');
       return JSON.stringify({ action: 'no_action' });
@@ -503,7 +503,7 @@ describe('background-review-runner', () => {
     );
     const duplicateRequest = createBackgroundReviewApprovalRequest({
       candidateId,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       missionId: 'MSN-BACKGROUND-REVIEW-E2E',
     });
     expect(duplicateRequest.id).toBe(approval.id);
@@ -517,7 +517,7 @@ describe('background-review-runner', () => {
     expect(decided).toMatchObject({ handled: true, record: { status: 'approved' } });
     const applied = applyBackgroundReviewPipelinePatch({
       candidateId,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       approvedBy: 'e2e-operator',
       approvalRef: approval.id,
     });

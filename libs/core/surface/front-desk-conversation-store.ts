@@ -32,7 +32,7 @@ export {
 import { isFirstJobDiagnosticMapping } from './first-job-admission.js';
 import { frontDeskExecutionProposal } from './front-desk-execution-proposal.js';
 import { frontDeskExecutionArtifactPath } from './front-desk-execution-artifact.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   loadFrontDeskExecutionPolicy,
   FIRST_JOB_DIAGNOSTIC_PROTOCOL,
@@ -112,6 +112,7 @@ export {
   type FrontDeskConversationWorkTask,
   type FrontDeskConversationWorkArtifact,
 } from './front-desk-conversation-history.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Known/registered credentials are redacted; arbitrary passwords cannot be inferred. */
 function storedText(text: string, limit: number): string {
@@ -529,9 +530,9 @@ export function reserveConversationTurn(
     (!revisionInput || text !== frontDeskArtifactRevisionCommand(revisionInput.format))
   )
     throw new ConversationStoreError('invalid_revision');
-  const turnDigest = createHash('sha256')
-    .update(revisionInput ? JSON.stringify({ text, artifactRevision: revisionInput }) : text)
-    .digest('hex');
+  const turnDigest = sha256Hex(
+    revisionInput ? JSON.stringify({ text, artifactRevision: revisionInput }) : text
+  );
   if (
     !Number.isFinite(requestCreatedAt) ||
     requestCreatedAt > Date.now() + 60_000 ||
@@ -656,9 +657,9 @@ export function reserveConversationTurn(
           request.revision += 1;
           request.status =
             routed.decision.kind === 'cancellation' ? 'cancel_requested' : 'invalidated';
-          request.requestDigest = createHash('sha256')
-            .update(JSON.stringify({ previous: request.requestDigest, text }))
-            .digest('hex');
+          request.requestDigest = sha256Hex(
+            JSON.stringify({ previous: request.requestDigest, text })
+          );
           if (routed.decision.kind === 'cancellation') {
             routed.decision.reply = t('front_desk:execution_cancel_requested', undefined, locale);
           }
@@ -890,7 +891,7 @@ function executionAdmission(
     };
     state.tasks.push(task);
   }
-  const requestDigest = createHash('sha256').update(text).digest('hex');
+  const requestDigest = sha256Hex(text);
   const binding: FrontDeskExecutionBinding = {
     ...(isFirstJobDiagnosticMapping(mapping)
       ? { diagnostic_protocol: FIRST_JOB_DIAGNOSTIC_PROTOCOL }
@@ -903,10 +904,10 @@ function executionAdmission(
     request_digest: requestDigest,
     work_item_id:
       'WI-FD-' +
-      createHash('sha256')
-        .update(JSON.stringify([mapping.id, digest, ref.key, requestId, 1, requestDigest]))
-        .digest('hex')
-        .slice(0, 48),
+      sha256Hex(JSON.stringify([mapping.id, digest, ref.key, requestId, 1, requestDigest])).slice(
+        0,
+        48
+      ),
   };
   task.workItemId = binding.work_item_id;
   task.state = 'needs_execution';
@@ -996,19 +997,16 @@ function admitArtifactRevision(
     request_digest: requestDigest,
     work_item_id:
       'WI-FD-' +
-      createHash('sha256')
-        .update(
-          JSON.stringify([
-            mapping.id,
-            parent.binding.config_digest,
-            ref.key,
-            requestId,
-            input.revision + 1,
-            requestDigest,
-          ])
-        )
-        .digest('hex')
-        .slice(0, 48),
+      sha256Hex(
+        JSON.stringify([
+          mapping.id,
+          parent.binding.config_digest,
+          ref.key,
+          requestId,
+          input.revision + 1,
+          requestDigest,
+        ])
+      ).slice(0, 48),
     parent_request_id: input.requestId,
     parent_revision: input.revision,
     parent_sha256: input.sha256,

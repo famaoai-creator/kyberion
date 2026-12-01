@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -29,6 +28,7 @@ import {
   runScratchPromotion,
   type ScratchFile,
 } from './scratch_promote.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Tenants named vitestledger* resolve to a knowledge root inside a tmp
 // fixture, so tenant promotions (tool files + asset ledger) stay hermetic.
@@ -320,7 +320,7 @@ describe('scratch:promote', () => {
           asset_id: assetId,
           source_system: 'scratch',
           source_id: source,
-          content_sha256: createHash('sha256').update(toolJson).digest('hex'),
+          content_sha256: sha256Hex(toolJson),
           ingested_by: 'vitest-promoter',
           visible_to: [tenant],
           transform_chain: ['scratch_promote:tool'],

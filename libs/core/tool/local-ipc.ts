@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { getPlatformFacts } from '../platform-facts.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Resolve a stable filesystem socket identity to the current platform's local IPC address. */
 export function resolveLocalIpcAddress(
@@ -12,7 +12,7 @@ export function resolveLocalIpcAddress(
   }
 
   const stableIdentity = identity.replaceAll('/', String.fromCharCode(92)).toLowerCase();
-  const digest = createHash('sha256').update(stableIdentity).digest('hex').slice(0, 40);
+  const digest = sha256Hex(stableIdentity).slice(0, 40);
   return `${pipePrefix}kyberion-${digest}`;
 }
 

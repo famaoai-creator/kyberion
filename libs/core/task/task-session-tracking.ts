@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { resolveIdentityContext } from '../authority.js';
 import { currentScope } from '../scope-context.js';
 import {
@@ -101,7 +101,7 @@ export function trackTaskSession(sessionId: string, itemId?: string): string {
   const session = updateTaskSession(sessionId, (current) => {
     const scope = sessionTrackingScope(current);
     const sourceRef = `task-session:${current.session_id}`;
-    const trackingId = `witem-task-session-${createHash('sha256').update(sourceRef).digest('hex')}`;
+    const trackingId = `witem-task-session-${sha256Hex(sourceRef)}`;
     // Recover the Issue if the process stopped after creating it but before saving the session.
     const recovered = current.work_item_id ? null : getWorkItem(trackingId);
     if (recovered && (recovered.source !== 'local' || recovered.source_ref !== sourceRef)) {

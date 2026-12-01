@@ -12,7 +12,6 @@ import { nowIso } from '../foundation/time.js';
  * `migrateLegacyExecutionFeedbackCandidates` imports their pending items with
  * the scope the record declares, and reports unscoped ones (never guessed).
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { pathResolver } from '../path-resolver.js';
@@ -33,6 +32,7 @@ import {
   type FacadeProposalRecord,
   type FacadeProposalSpec,
 } from './facade-proposal-rows.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const EXECUTION_FEEDBACK_PROPOSAL: FacadeProposalSpec = {
   recordKind: 'execution_feedback',
@@ -67,7 +67,7 @@ export function executionFeedbackScopeRoot(scope: MemoryScopeEnvelope): string {
     throw new Error(
       '[FEEDBACK_SCOPE_UNSUPPORTED] Private feedback requires an explicit tenant or owner namespace'
     );
-  const key = createHash('sha256').update(scopeKey).digest('hex');
+  const key = sha256Hex(scopeKey);
   return pathResolver.rootResolve(
     physicalScopedPath(
       'active/shared/runtime',

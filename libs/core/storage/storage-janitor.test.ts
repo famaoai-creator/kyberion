@@ -254,8 +254,8 @@ import {
   scratchCandidateId,
   scratchPromotionCandidatesWarning,
 } from './scratch-promotion-grace.js';
-import { createHash } from 'node:crypto';
 import { readJsonLines } from '../foundation/json.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function writeFile(filePath: string, content = 'x'): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -493,7 +493,7 @@ describe('storage-janitor', () => {
         );
         // Salted: not the bare path hash an outsider could recompute.
         expect(result.codeGrace?.[0].id).not.toBe(
-          createHash('sha256').update('active/shared/tmp/deck-job').digest('hex').slice(0, 16)
+          sha256Hex('active/shared/tmp/deck-job').slice(0, 16)
         );
         const file = readCandidates();
         expect(file.code_grace_days).toBe(2);

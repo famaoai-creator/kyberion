@@ -1,6 +1,5 @@
 /** Durable round-robin continuation, advanced before an executor awaits work. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { readJson, writeJson } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -8,14 +7,13 @@ import { pathResolver } from '../path-resolver.js';
 import { safeLstat, safeMkdir } from '../secure-io.js';
 import { DOT_STATE_ROOT } from './dot-state-paths.js';
 import type { DotCharter, LoadedDotCharter } from './dot-charter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function identity(c: DotCharter): string {
   return (
     c.dot_id +
     ':' +
-    createHash('sha256')
-      .update(JSON.stringify([c.scope.tenant_slug ?? null, c.scope.organization_id ?? null]))
-      .digest('hex')
+    sha256Hex(JSON.stringify([c.scope.tenant_slug ?? null, c.scope.organization_id ?? null]))
   );
 }
 function file(rootDir?: string): string {
@@ -85,10 +83,7 @@ export function inspectExecutorSchedulingCursor(rootDir?: string): {
 function guarded<T>(rootDir: string | undefined, fn: (p: string) => T): T {
   const p = file(rootDir);
   return withExecutionContext('infrastructure_sentinel', () =>
-    withLockSync(
-      'dot-executor-schedule:' + createHash('sha256').update(path.resolve(p)).digest('hex'),
-      () => fn(p)
-    )
+    withLockSync('dot-executor-schedule:' + sha256Hex(path.resolve(p)), () => fn(p))
   );
 }
 export function orderExecutorCharters(

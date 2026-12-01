@@ -1,11 +1,11 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { DecisionRecord } from '../decision-ledger/model.js';
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import type { JudgmentEvidenceRequest, JudgmentEvidenceDeps } from './judgment-evidence.js';
 import type { SemanticJudgmentResult } from './semantic-judgment.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const fixtureRoot = path.join(
@@ -417,9 +417,7 @@ describe('judgment evidence with actual isolated scoped artifact attempts', () =
     const file = path.join(fixtureRoot, saved.reference.artifact_ref);
     const envelope = JSON.parse(io.safeReadFile(file, { encoding: 'utf8' }) as string);
     envelope.content.parent_token_allowance = 100; // usage=70 fits; configured cap=500 cannot start.
-    envelope.content_hash = createHash('sha256')
-      .update(JSON.stringify(envelope.content), 'utf8')
-      .digest('hex');
+    envelope.content_hash = sha256Hex(JSON.stringify(envelope.content));
     io.safeWriteFile(file, JSON.stringify(envelope, null, 2));
     expect(
       evidence.reuseJudgmentEvidence(

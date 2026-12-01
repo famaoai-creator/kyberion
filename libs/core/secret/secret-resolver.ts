@@ -20,7 +20,6 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import type { AccountProvisioner, AccountProvisionRequest } from './account-broker.js';
 import { assertAccountProvisionRequest } from '../foundation/account-provision-admission.js';
 import { logger } from '../core.js';
@@ -38,6 +37,7 @@ import {
   createSeamLifecycle,
   type SeamProviderMetadata,
 } from '../seam.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ResolveSecretInput {
   key: string;
@@ -267,9 +267,7 @@ export class ShellSecretResolver implements SecretResolver {
       const timeout = Number.isFinite(options.timeoutMs)
         ? Math.max(1, Math.min(options.timeoutMs!, 10_000))
         : 5_000;
-      const id = createHash('sha256')
-        .update(JSON.stringify([this.options.command, command, shell, timeout]))
-        .digest('hex');
+      const id = sha256Hex(JSON.stringify([this.options.command, command, shell, timeout]));
       this.accountProvisioner = Object.freeze({
         id,
         provision: (input: AccountProvisionRequest) => {

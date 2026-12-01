@@ -3,6 +3,7 @@ import * as path from 'node:path';
 
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
+import { sha256Base64Url } from '../foundation/hash.js';
 import { writeJson } from '../foundation/json.js';
 import { parseSafeJsonObjectValue } from '../foundation/safe-json.js';
 import { readTextFile } from '../foundation/text.js';
@@ -199,7 +200,7 @@ export function randomUrlSafe(length = 48): string {
 }
 
 export function buildCodeChallenge(codeVerifier: string): string {
-  return crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  return sha256Base64Url(codeVerifier);
 }
 
 export function savePendingOAuthSession(session: PendingOAuthSession): void {

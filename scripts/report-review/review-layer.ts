@@ -25,7 +25,6 @@
  * `rvedit:<reportId>`（`reportId` = レポート識別子のハッシュ）。旧キー `rvedit:<path>` は
  * パスがレポート固有の場合（file://）のみ読む。
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { getUiMessageBundle } from '@agent/core';
 import { resolveLocale } from '@agent/core/locale';
@@ -42,6 +41,7 @@ import {
   padTexts,
   toPadInlineJson,
 } from '../lib/pad-ui.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const RV_LAYER_OPEN = '<!--RV-LAYER-->';
 export const RV_LAYER_CLOSE = '<!--/RV-LAYER-->';
@@ -80,7 +80,7 @@ export interface ReviewLayerOptions {
 export function reviewLayerReportId(identity: string | undefined): string | undefined {
   const value = typeof identity === 'string' ? identity.trim() : '';
   if (!value) return undefined;
-  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+  return sha256Hex(value).slice(0, 16);
 }
 
 /** Vocabulary the browser layer reads via `t(key)`. */

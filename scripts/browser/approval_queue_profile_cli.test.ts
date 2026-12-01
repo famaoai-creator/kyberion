@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 
 const files = vi.hoisted(() => new Map<string, string>());
 
@@ -31,6 +30,7 @@ vi.mock('@agent/core/secret/secret-identity', () => {
 });
 
 import { describeApprovalQueueProfile, main } from './approval_queue_profile_cli.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const PROFILE_PATH = 'knowledge/confidential/acme/approval-queues/shonin-time.json';
 const CONTENT = `${JSON.stringify(
@@ -56,7 +56,7 @@ files.set(`/repo/${PROFILE_PATH}`, CONTENT);
 describe('approval-queue profile CLI', () => {
   it('prints the exact grant a charter signs, hashing the file bytes', () => {
     const summary = describeApprovalQueueProfile(PROFILE_PATH);
-    const hash = createHash('sha256').update(CONTENT).digest('hex');
+    const hash = sha256Hex(CONTENT);
     expect(summary).toMatchObject({
       tenant: 'acme',
       delegable: true,

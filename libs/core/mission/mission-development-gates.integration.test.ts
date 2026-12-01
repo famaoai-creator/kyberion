@@ -1,9 +1,10 @@
 /** Real standard process definitions + stored gate evaluation; publication transport is synthetic. */
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedFirstJobTestRoot } from '../../../scripts/fixtures/first-job-approval-fixture.js';
 import { safeRmSync as removeRoot } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 const transport = vi.hoisted(() => ({
   proof: vi.fn(async (): Promise<{ ok: boolean; reason: string; waiting?: boolean }> => ({
     ok: false,
@@ -115,7 +116,7 @@ describe('stored development completion gates', () => {
           operation_key: 'admitted:mission:improve',
           request_hash: 'a'.repeat(64),
           development,
-          development_hash: createHash('sha256').update(JSON.stringify(development)).digest('hex'),
+          development_hash: sha256Hex(JSON.stringify(development)),
         };
         io.safeWriteFile(
           path.join(directory, 'evidence/continuous-owner.json'),

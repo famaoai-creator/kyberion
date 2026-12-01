@@ -5,10 +5,10 @@ import {
   STORAGE_FLOOR_ROOTS,
   SURFACE_MANAGEMENT_ROOT_PATH,
 } from './foundation/runtime-state-roots.js';
-import { createHash } from 'node:crypto';
 import { rootDir } from './path-resolver.js';
 import { isReservedScopeName, isValidTenantSlug } from './foundation/scope.js';
 import type { KnowledgeTier } from './foundation/knowledge-tier.js';
+import { sha256Hex } from './foundation/hash.js';
 
 export { PARTITIONED_RUNTIME_STATE_ROOTS, PARTITIONED_RUNTIME_LEDGER_ROOTS, STORAGE_FLOOR_ROOTS };
 
@@ -511,7 +511,7 @@ export function protectedRuntimeStatePrefixes(): string[] {
  * append made while it ran.
  */
 export function metricsLedgerLockId(filePath: string): string {
-  const digest = createHash('sha256').update(path.resolve(filePath), 'utf8').digest('hex');
+  const digest = sha256Hex(path.resolve(filePath));
   return `metrics-ledger-${digest}`;
 }
 

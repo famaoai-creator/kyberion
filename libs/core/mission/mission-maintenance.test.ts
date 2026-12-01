@@ -21,7 +21,6 @@ import {
 } from './mission-maintenance.js';
 import { removeMissionFixture } from '../testing/mission-fixture.js';
 import { inferProviderFromActorId, recordDirectCliTaskUsage } from './mission-direct-cli-usage.js';
-import { createHash } from 'node:crypto';
 import { acquireLock, releaseLock } from '../foundation/lock-utils.js';
 import { appendMissionExecutionLedgerEntry } from './mission-team-binding.js';
 import {
@@ -31,6 +30,7 @@ import {
   clearWorkCoordinationStore,
   setWorkCoordinationNamespace,
 } from '../workforce/work-coordination.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const mocks = vi.hoisted(() => ({ spawnManagedProcess: vi.fn() }));
 // Route the shared usage ledger to a per-test collector so record-evidence
@@ -470,7 +470,7 @@ describe('direct-CLI usage accounting', () => {
           ? {}
           : {
               artifactPath: 'evidence/report.md',
-              artifactSha256: createHash('sha256').update(safeReadFile(artifact)).digest('hex'),
+              artifactSha256: sha256Hex(safeReadFile(artifact)),
             }),
       };
       expect(await acquireLock(`mission-${missionId}`)).toBe(true);
@@ -867,9 +867,7 @@ describe('direct-CLI usage accounting', () => {
         task_id: 'impl',
       },
       artifactPath: 'evidence/report.md',
-      artifactSha256: createHash('sha256')
-        .update(safeReadFile(`${missionPath}/evidence/report.md`))
-        .digest('hex'),
+      artifactSha256: sha256Hex(safeReadFile(`${missionPath}/evidence/report.md`)),
     };
     await expect(
       recordEvidence({

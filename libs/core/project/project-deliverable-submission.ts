@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { addInboxEntry } from '../task/deliverable-inbox.js';
 import { resolveProjectDeliverableArtifact } from './project-deliverable-artifact.js';
@@ -7,6 +6,7 @@ import { assertManagedProjectId } from './project-managed-record.js';
 import { loadProjectRecord } from './project-registry.js';
 import { loadProjectTrackRecord } from './project-track-registry.js';
 import { missionBelongsToPhase } from '../mission/mission-phase-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function submitProjectDeliverable(input: {
   projectId: string;
@@ -102,17 +102,15 @@ export function submitProjectDeliverable(input: {
       };
     });
 
-  const key = createHash('sha256')
-    .update(
-      JSON.stringify([
-        scope,
-        input.deliverableId,
-        artifactPaths,
-        criterionEvidence,
-        ...(input.phaseId === undefined ? [] : [input.phaseId]),
-      ])
-    )
-    .digest('hex');
+  const key = sha256Hex(
+    JSON.stringify([
+      scope,
+      input.deliverableId,
+      artifactPaths,
+      criterionEvidence,
+      ...(input.phaseId === undefined ? [] : [input.phaseId]),
+    ])
+  );
   return addInboxEntry({
     entryId: `INBOX-DEL-${key}`,
     ifAbsent: true,

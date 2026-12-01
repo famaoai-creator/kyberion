@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertSafeRepositoryPath,
@@ -19,6 +18,7 @@ import {
   readSavedDiscussionArtifact,
   MAX_SAVED_DISCUSSION_ARTIFACT_BYTES,
 } from './discussion-outcomes.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 vi.mock('../secure-io.js', async (original) => ({
   ...(await original<typeof import('../secure-io.js')>()),
@@ -39,7 +39,7 @@ vi.mock('./discussion-store.js', async (original) => ({
   appendDiscussionEvent: vi.fn(),
 }));
 
-const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+const digest = (bytes: string | Buffer) => sha256Hex(bytes);
 
 beforeEach(() => {
   vi.clearAllMocks();

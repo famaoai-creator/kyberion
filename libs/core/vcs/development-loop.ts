@@ -1,7 +1,6 @@
 /** Prepared WorkItem promotion. Implementation and repairs stay with the existing
  * mission executor; this host never interprets caller pass flags as authority. */
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { missionPathOrNull } from '../mission/mission-lookup.js';
 import { parseSafeJsonInput, parseSafeJsonObjectValue } from '../foundation/safe-json.js';
 import { readTextFile } from '../foundation/text.js';
@@ -29,6 +28,7 @@ import type { VcsHostMutation } from './publication-host.js';
 import { developmentReviewDiff } from './development-review-content.js';
 import { resolveMissionDevelopmentBranch } from './development-branch.js';
 import { runHardenedGitProbe } from '../shell/git-probe-hardening.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface PreparedDevelopmentInput {
   cwd: string;
@@ -364,8 +364,7 @@ export function readReviewedDevelopmentManifest(
     Buffer.from(readTextFile(filePath), 'utf8')
 ): Record<string, unknown> {
   const bytes = Buffer.from(readBytes(artifactPath));
-  if (createHash('sha256').update(bytes).digest('hex') !== expectedSha256)
-    throw new Error('Reviewed manifest changed');
+  if (sha256Hex(bytes) !== expectedSha256) throw new Error('Reviewed manifest changed');
   return parseSafeJsonObjectValue(
     parseSafeJsonInput(bytes.toString('utf8'), 'reviewed development manifest'),
     'reviewed development manifest'

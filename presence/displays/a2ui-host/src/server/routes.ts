@@ -13,6 +13,7 @@ import { rateLimit } from 'express-rate-limit';
 import * as path from 'node:path';
 import type { FetchLike } from '../framework/actions.js';
 import { findProvider, type A2UIProvider } from './providers.js';
+import { isValidTenantSlug } from '@agent/core/foundation/scope';
 
 export interface A2UIHostRouteOptions {
   providers: readonly A2UIProvider[];
@@ -54,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function tenantHint(req: express.Request): string | undefined {
   const header = req.header(TENANT_HEADER);
-  if (typeof header === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/u.test(header)) return header;
+  if (typeof header === 'string' && isValidTenantSlug(header)) return header;
   return undefined;
 }
 

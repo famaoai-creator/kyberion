@@ -18,11 +18,11 @@ import type { SupportedLocale } from '@agent/core/foundation/locale-normalize';
 import { safeExistsSync, safeMkdir, safeWriteFile } from '@agent/core/secure-io';
 import { withLock } from '@agent/core/foundation/lock-utils';
 import { assertSafeRepositoryPath } from '@agent/core/path-resolver';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { LocalPadContext } from '../lib/local-artifact-pad.js';
 import { readSafeJsonFile } from '../lib/json-input.js';
 import type { EventScope } from '@agent/core/event-scope';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export type PersonalWorkbenchAction = 'email' | 'calendar' | 'ocr' | 'knowledge';
 
@@ -80,10 +80,7 @@ function writeLocalEmailDraft(
   if (!body) throw new Error('body_markdown is required');
   const to = String(payload.to || '').trim();
   const subject = String(payload.subject || '').trim() || 'Re: Inbox update';
-  const draftId = createHash('sha256')
-    .update(JSON.stringify({ to, subject, body }))
-    .digest('hex')
-    .slice(0, 24);
+  const draftId = sha256Hex(JSON.stringify({ to, subject, body })).slice(0, 24);
   const draftDir = path.join(outDir, 'email-drafts');
   const markdownPath = path.join(draftDir, `${draftId}.md`);
   const jsonPath = path.join(draftDir, `${draftId}.json`);
@@ -216,10 +213,7 @@ function withReconciliationMarker(description: string | undefined, token: string
 }
 
 function calendarProposalLockId(outDir: string, approvalRequestId: string): string {
-  return `personal-workbench-calendar-${createHash('sha256')
-    .update(`${outDir}:${approvalRequestId}`)
-    .digest('hex')
-    .slice(0, 32)}`;
+  return `personal-workbench-calendar-${sha256Hex(`${outDir}:${approvalRequestId}`).slice(0, 32)}`;
 }
 
 export function calendarProposalPath(outDir: string, approvalRequestId: string): string {

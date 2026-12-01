@@ -13,7 +13,6 @@ import {
   issueProjectDeliveryEnvelope,
 } from '../project/project-delivery-envelope.js';
 /** A bounded VCS stage of the existing continuous mission owner, not another owner. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withLock } from '../foundation/lock-utils.js';
 import { parseSafeJsonObjectValue } from '../foundation/safe-json.js';
@@ -92,6 +91,7 @@ import {
   recordRequiredCiTaskEvidence,
   type RecordRequiredCiEvidence,
 } from './mission-development-ci-evidence.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface MissionDevelopmentSpec {
   cwd: string;
@@ -144,7 +144,7 @@ interface ContinuationState {
   factory_veto_head_sha?: string;
   factory_veto_window?: ApprovalVetoWindow;
 }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const digest = (value: unknown) => sha256Hex(JSON.stringify(value));
 const closed = new Set(['completed', 'done', 'accepted', 'reviewed']);
 
 function isValidVetoWindow(value: unknown): value is ApprovalVetoWindow {
@@ -341,7 +341,9 @@ export async function advanceMissionDevelopment(
       };
       try {
         if (spec.factory_envelope?.authority_kind === 'project_grant' && !spec.project_delivery)
-          throw new Error('A Project Grant requires the approved Project delivery budget descriptor.');
+          throw new Error(
+            'A Project Grant requires the approved Project delivery budget descriptor.'
+          );
         check();
         const sourcePaths = validateTaskSourcePaths(spec.source_edit_paths);
         const validateEnvelope = () => {
@@ -443,9 +445,7 @@ export async function advanceMissionDevelopment(
               (state.relationships?.project?.project_id !== undefined &&
                 current.context.project_id !== state.relationships.project.project_id)
             )
-              throw new Error(
-                'Development implementation WorkItem is outside its mission scope.'
-              );
+              throw new Error('Development implementation WorkItem is outside its mission scope.');
             assertVerifiedWorkDependenciesReady(current, getWorkItem);
           };
         }
@@ -461,7 +461,11 @@ export async function advanceMissionDevelopment(
             throw new Error(
               'Project delivery requires a registered Project and execution principal.'
             );
-          if (project.plan?.budget.currency === 'USD' && state.tenant_slug && state.organization_id) {
+          if (
+            project.plan?.budget.currency === 'USD' &&
+            state.tenant_slug &&
+            state.organization_id
+          ) {
             const spendScope = {
               tenantSlug: state.tenant_slug,
               organizationId: state.organization_id,
@@ -645,14 +649,23 @@ export async function advanceMissionDevelopment(
           if (item.metadata?.last_independent_reviewer_status === 'refuted') {
             if (terminal)
               return result('blocked', 'Terminal mission has rejected implementation output');
-            return queueRepair(input, state, item, progress, maxRepairs, assertChild, deps, result, {
-              kind: 'implementation_acceptance_failure',
-              reviewer_status: 'refuted',
-              reviewer_excerpt: String(item.metadata.last_independent_reviewer_excerpt ?? '').slice(
-                0,
-                4000
-              ),
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'implementation_acceptance_failure',
+                reviewer_status: 'refuted',
+                reviewer_excerpt: String(
+                  item.metadata.last_independent_reviewer_excerpt ?? ''
+                ).slice(0, 4000),
+              }
+            );
           }
           return result('running', 'Waiting for canonical implementation acceptance');
         }
@@ -901,12 +914,22 @@ export async function advanceMissionDevelopment(
               'Post-publication CI failed; preserve merge evidence for operator recovery'
             );
           if (!spec.factory_envelope) {
-            return queueRepair(input, state, item, progress, maxRepairs, assertChild, deps, result, {
-              kind: 'ci_failure',
-              head_sha: pr.headSha,
-              required_checks: ci.requiredChecks,
-              reasons: ci.reasons,
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'ci_failure',
+                head_sha: pr.headSha,
+                required_checks: ci.requiredChecks,
+                reasons: ci.reasons,
+              }
+            );
           }
           let syncPlan: FactoryMainSyncPlan | undefined;
           if (deps.syncBaseSha) {
@@ -1069,7 +1092,7 @@ export async function advanceMissionDevelopment(
                 work_item_id: item.item_id,
                 ci_policy_sha256: ci.policyDigest,
                 code_diff: codeDiff.stdout,
-                code_diff_sha256: createHash('sha256').update(codeDiff.stdout).digest('hex'),
+                code_diff_sha256: sha256Hex(codeDiff.stdout),
               },
               { missionId: state.mission_id, missionPath: dir }
             );
@@ -1102,14 +1125,24 @@ export async function advanceMissionDevelopment(
           }
           if (reviewer.status === 'blocked') return pendingWorkItem(reviewer, result);
           if (reviewer.status === 'done' || reviewer.status === 'review')
-            return queueRepair(input, state, item, progress, maxRepairs, assertChild, deps, result, {
-              kind: 'independent_review',
-              head_sha: pr.headSha,
-              review_task_id: spec.review_task_id,
-              receipt_ref: reviewTask.artifact_review_receipt,
-              findings: reviewTask.review_findings ?? [],
-              admission_reason: review.reason,
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'independent_review',
+                head_sha: pr.headSha,
+                review_task_id: spec.review_task_id,
+                receipt_ref: reviewTask.artifact_review_receipt,
+                findings: reviewTask.review_findings ?? [],
+                admission_reason: review.reason,
+              }
+            );
           const reviewAncestors = implementationAncestors(tasks, spec.review_task_id);
           await dispatch(
             scoped
@@ -1403,7 +1436,7 @@ function queueRepair(
     { mission_id: state.mission_id, work_item_id: item.item_id, observations },
     { missionId: state.mission_id, missionPath: dir }
   );
-  const evidenceHash = createHash('sha256').update(readTextFile(evidence)).digest('hex');
+  const evidenceHash = sha256Hex(readTextFile(evidence));
   const current = assertChild();
   (deps.update ?? updateWorkItem)({
     itemId: current.item_id,

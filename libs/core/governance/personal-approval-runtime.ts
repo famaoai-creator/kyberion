@@ -8,7 +8,6 @@
  * `personal_approval_store`. While it is open the caller keeps its own role and persona and runs
  * unbound (no tenant, no organization), as the role assumption bound it.
  */
-import { createHash } from 'node:crypto';
 import { currentScopeEnvelope, runtimeScopeIdentity } from '../scope-envelope.js';
 import { assertStoreGrantIssuanceAllowed } from '../authority.js';
 import { currentExecutionScope, runInExecutionScope } from '../foundation/execution-scope.js';
@@ -18,6 +17,7 @@ import {
 } from '../foundation/personal-approval-io-capability.js';
 import { TENANT_APPROVAL_ROOT_PATH } from '../foundation/runtime-state-roots.js';
 import { VITEST_APPROVAL_STORE_ROOT } from './approval-store-paths.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Where the former `personal_approval_store` role's policy grant let it write: the personal owner
@@ -39,7 +39,7 @@ function asUnboundCaller<T>(action: () => T): T {
   return runInExecutionScope({ ...current, tenantBound: false }, action);
 }
 export function personalApprovalOwnerHash(nhi?: string): string {
-  return nhi ? createHash('sha256').update(nhi).digest('hex') : 'unbound';
+  return nhi ? sha256Hex(nhi) : 'unbound';
 }
 export function currentPersonalApprovalOwnerHash(): string | undefined {
   const envelope = currentScopeEnvelope();

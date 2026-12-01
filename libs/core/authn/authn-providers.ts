@@ -24,7 +24,6 @@
  */
 
 import {
-  createHash,
   createHmac,
   createPublicKey,
   randomBytes,
@@ -94,6 +93,7 @@ import {
   type AuthnResolveDeps,
   type ResolvedPrincipal,
 } from './authn-principal-resolver.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -866,10 +866,7 @@ function claimsToPrincipal(
       // External subject that is not a known member: keep a grammar-valid,
       // unregistered human actor id (member-membership authz will deny it —
       // fail closed by default).
-      const digest = createHash('sha256')
-        .update(sub || 'anonymous')
-        .digest('hex')
-        .slice(0, 10);
+      const digest = sha256Hex(sub || 'anonymous').slice(0, 10);
       actor = humanActor(`ext-${digest}`);
     }
   }

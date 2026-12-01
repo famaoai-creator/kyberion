@@ -1,7 +1,6 @@
 import type { ReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
 import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation/env';
 import { baseRoleEnvText } from '@agent/core/foundation';
-import { createHash } from 'node:crypto';
 import { currentExecutionScope } from '@agent/core/foundation';
 import { currentScopeEnvelope, runtimeScopeIdentity } from '@agent/core/scope-envelope';
 import { resolveIdentityContext } from '@agent/core/authority';
@@ -93,6 +92,7 @@ export {
   runValidatedSteps,
 } from './pipeline-execution-part-validated.js';
 import { runValidatedSteps } from './pipeline-execution-part-validated.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 async function recordPipelineFeedback(
   status: 'succeeded' | 'failed',
@@ -384,7 +384,9 @@ async function executePipelineFileOnce(
     !options.delegatedWorkItem &&
     !options.journalRunId &&
     (options.resumeState?.started?.library_execution?.execution_mode === 'ordinary' ||
-      (!options.assertExecutionCurrent && !options.executionSignal && !options.validateLoadedPipeline)) &&
+      (!options.assertExecutionCurrent &&
+        !options.executionSignal &&
+        !options.validateLoadedPipeline)) &&
     options.manifestBinding !== false &&
     Object.keys(options.context ?? {}).length === 0 &&
     steps.some((step) => step.op === 'core:await_decision') &&
@@ -419,7 +421,7 @@ async function executePipelineFileOnce(
   }
   if ((delegated || ordinary) && !options.executionMode) {
     const scope = currentExecutionScope();
-    const sourceHash = createHash('sha256').update(loadedSource).digest('hex');
+    const sourceHash = sha256Hex(loadedSource);
     const resumed = options.resumeState?.started?.library_execution;
     if (options.resumeState) {
       if (
@@ -532,7 +534,7 @@ async function executePipelineFileOnce(
       {
         pipeline_id: pipelineId,
         input_path: pathResolver.rootResolve(inputPath),
-        pipeline_sha256: createHash('sha256').update(loadedSource).digest('hex'),
+        pipeline_sha256: sha256Hex(loadedSource),
         trace_id: trace.traceId,
         ...(options.collectorExecution ? { collector_execution: options.collectorExecution } : {}),
         ...(missionId ? { mission_id: missionId } : {}),
@@ -605,7 +607,8 @@ async function executePipelineFileOnce(
     };
   }
   const failed = result.results.some((entry) => entry.status === 'failed');
-  const deferSuccess = !failed && Boolean(options.assertExecutionCurrent || options.executionSignal);
+  const deferSuccess =
+    !failed && Boolean(options.assertExecutionCurrent || options.executionSignal);
   if (libraryJournal && !deferSuccess)
     libraryJournal.append('run_finished', { status: failed ? 'failed' : 'succeeded' });
   // Preserve local diagnostic evidence even when a late observer makes final publication unsafe.
@@ -1078,9 +1081,7 @@ async function runPipelineInput({
           {
             pipeline_id: pipelineId,
             input_path: String(argv.input),
-            ...(loadedSource !== undefined
-              ? { pipeline_sha256: createHash('sha256').update(loadedSource).digest('hex') }
-              : {}),
+            ...(loadedSource !== undefined ? { pipeline_sha256: sha256Hex(loadedSource) } : {}),
             trace_id: trace.traceId,
             ...(missionId ? { mission_id: missionId } : {}),
             step_ids: stepsToRun.map((step, index) => step.id || `__step_${index}`),

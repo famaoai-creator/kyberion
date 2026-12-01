@@ -29,7 +29,7 @@
  * caller injects `deps.fetchJson`. The id_token is never stored.
  */
 
-import { createHash, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 
 import {
   AuthnError,
@@ -44,6 +44,7 @@ import {
 } from '../authn/authn-providers.js';
 import { withExecutionContext } from '../authority.js';
 import { getRegisteredEnvText, isVitestProcess } from '../foundation/env.js';
+import { sha256Base64Url } from '../foundation/hash.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { linkMemberExternalIdentity } from '../organization/member-identity-link.js';
 import {
@@ -62,6 +63,7 @@ import {
   loadStoredOidcLoginSettings,
   type StoredOidcLoginSettings,
 } from './oidc-login-settings.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const DEFAULT_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const TX_TTL_SECONDS = 10 * 60;
@@ -466,7 +468,7 @@ export async function startOidcLogin(
   const state = randomBytes(18).toString('base64url');
   const nonce = randomBytes(18).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const challenge = sha256Base64Url(verifier);
   const redirectUri = `${origin}/auth/callback`;
   const authorize = new URL(discovery.authorization_endpoint);
   authorize.searchParams.set('response_type', 'code');
@@ -674,7 +676,7 @@ export async function completeOidcLogin(
   // Mint, then prove the session resolves to a bound ACTIVE member. Going
   // through the resolver (not a private lookup) keeps this on exactly the
   // path every later request takes.
-  const subjectDigest = createHash('sha256').update(`${iss}#${subject}`).digest('hex').slice(0, 12);
+  const subjectDigest = sha256Hex(`${iss}#${subject}`).slice(0, 12);
   let minted;
   try {
     minted = mintBrowserSessionToken(

@@ -3,6 +3,7 @@ import { readIngestedCardRevision } from '../information-assets/ingest-asset-led
 import { resolveIdentityContext, withExecutionContext } from '../authority.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Hex } from '../foundation/hash.js';
 import { createApprovalRequest } from '../governance/approval-request-create.js';
 import { isAuthenticatedScopedLearningDecision } from './scoped-learning-approval-verifier.js';
 import { assertApprovalUsable } from '../governance/approval-separation-of-duties.js';
@@ -29,7 +30,6 @@ import {
   updateMemoryPromotionCandidateStatus,
   type MemoryWriteCapability,
 } from './memory-promotion-queue.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import {
   contextSecurityScopeFromEnvelope,
@@ -355,19 +355,17 @@ export function evaluateOntologyCandidate(
       (entry.content.kind !== 'concept' || entry.content.status !== 'candidate')
   );
   const fixtureGraph = openDomainOntology(scope, fixture);
-  const fixtureRevision = createHash('sha256')
-    .update(
-      JSON.stringify(
-        fixture
-          .filter(
-            ({ content, fragment_id }) =>
-              content.kind !== 'assertion' || fixtureGraph.hasAssertion(fragment_id)
-          )
-          .map((entry) => canonicalJson(entry))
-          .sort()
-      )
+  const fixtureRevision = sha256Hex(
+    JSON.stringify(
+      fixture
+        .filter(
+          ({ content, fragment_id }) =>
+            content.kind !== 'assertion' || fixtureGraph.hasAssertion(fragment_id)
+        )
+        .map((entry) => canonicalJson(entry))
+        .sort()
     )
-    .digest('hex');
+  );
   const graph = openDomainOntology(
     scope,
     [
@@ -606,7 +604,7 @@ function draftRevision(
   scope: ReturnType<typeof activeDraftScope>['scope'],
   draft: OntologyCandidateBundle
 ): string {
-  return createHash('sha256').update(JSON.stringify({ scope, draft })).digest('hex');
+  return sha256Hex(JSON.stringify({ scope, draft }));
 }
 
 function draftName(revision: string): string {
@@ -664,7 +662,7 @@ export async function extractOntologyDraft(
     source.content.kind !== 'evidence' ||
     !sourceText.trim() ||
     Buffer.byteLength(sourceText) > 128_000 ||
-    source.content.revision !== createHash('sha256').update(sourceText).digest('hex')
+    source.content.revision !== sha256Hex(sourceText)
   )
     throw new Error(
       '[ONTOLOGY_EVIDENCE] A visible source with a matching content revision is required'
@@ -1288,7 +1286,7 @@ export function describeOntologyAlignment(input: unknown) {
     throw new Error('[ONTOLOGY_ALIGNMENT] Expected two distinct tenant-owned concept IDs');
   if (proposal.left.tenant > proposal.right.tenant)
     [proposal.left, proposal.right] = [proposal.right, proposal.left];
-  const digest = createHash('sha256').update(JSON.stringify(proposal)).digest('hex');
+  const digest = sha256Hex(JSON.stringify(proposal));
   return { proposal, digest };
 }
 

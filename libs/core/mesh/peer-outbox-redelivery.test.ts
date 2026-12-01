@@ -42,7 +42,7 @@ import {
   sendPeerConversationMessageToPeer,
 } from './peer-conversation.js';
 import { deliverPeerAutoReply } from './peer-auto-reply.js';
-import { appendGovernedArtifactJsonl } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow } from '../workforce/artifact-store.js';
 import { pathResolver } from '../path-resolver.js';
 import { acquireLock, releaseLock } from '../foundation/lock-utils.js';
 import { withExecutionContext } from '../authority.js';
@@ -221,7 +221,7 @@ describe('peer outbox redelivery', () => {
         { response: { ok: false, error: 'receiver_overloaded', retryable: true } },
       ],
     ] as const) {
-      appendGovernedArtifactJsonl('surface_runtime', legacyPath, {
+      appendGovernedArtifactRow('surface_runtime', legacyPath, {
         sent_at: new Date(T0).toISOString(),
         destination_url: DESTINATION,
         status: 'failed',
@@ -759,7 +759,7 @@ describe('peer outbox redelivery', () => {
     // views nor parks the message.
     const disk = envelopeFor('PM-RETRY-AFTER-ON-DISK');
     for (const value of [1e300, -5, 'soon']) {
-      appendGovernedArtifactJsonl(
+      appendGovernedArtifactRow(
         'surface_runtime',
         peerRuntimeLogicalPath(TENANT, SENDER, 'outbox.jsonl'),
         {
@@ -1164,7 +1164,7 @@ describe('peer outbox redelivery', () => {
   });
 
   it('does not throw on a hand-edited row whose time is at the edge of the date range', async () => {
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'surface_runtime',
       peerRuntimeLogicalPath(TENANT, SENDER, 'outbox.jsonl'),
       {

@@ -25,13 +25,14 @@ import { safeReadFile } from '@agent/core/secure-io';
 import { createFacadeSpawner } from './src/server/facade.js';
 import { buildBundles, renderCustomerRoomPage } from './src/server/page.js';
 import { registerCustomerRoomRoutes } from './src/server/routes.js';
+import { isValidTenantSlug, TENANT_SLUG_PATTERN } from '@agent/core/foundation/scope';
 
-export const TENANT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+export { TENANT_SLUG_PATTERN };
 
 /** The configured tenant, or null when missing or not a valid slug. */
 export function resolveRoomTenant(raw: string | undefined): string | null {
   const value = (raw ?? '').trim();
-  return TENANT_SLUG_PATTERN.test(value) ? value : null;
+  return isValidTenantSlug(value) ? value : null;
 }
 
 export function createCustomerRoomApp(

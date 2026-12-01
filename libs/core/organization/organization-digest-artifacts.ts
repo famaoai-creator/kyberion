@@ -7,11 +7,11 @@
  * digests/<YYYY-MM-DD>.json`) and published, so a tenant viewer only ever sees
  * its own organizations' digests in surfaces.
  */
-import { createHash } from 'node:crypto';
 import { calendarDateInZone } from '../temporal/business-calendar.js';
 import { createLogger } from '../logger.js';
 import { writeScopedArtifact } from '../workforce/artifact-store.js';
 import type { OrganizationDigest, OrganizationDigestEntry } from './organization-digest.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('organization-digest-artifacts');
 
@@ -42,7 +42,7 @@ function digestDateStamp(digest: OrganizationDigest): string {
  */
 function digestArtifactId(entry: OrganizationDigestEntry, stamp: string): string {
   const scopeKey = `${entry.tier}/${entry.tenant_slug || 'shared'}/${entry.organization_id}`;
-  const digest = createHash('sha256').update(scopeKey).digest('hex').slice(0, 20).toUpperCase();
+  const digest = sha256Hex(scopeKey).slice(0, 20).toUpperCase();
   return `ART-ORGDIGEST-${stamp.replace(/-/gu, '')}-${digest}`;
 }
 

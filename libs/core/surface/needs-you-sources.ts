@@ -12,7 +12,6 @@
  */
 
 import { STORAGE_DATA_TIERS, type StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import {
   createProjectDeliverableProjection,
@@ -48,6 +47,7 @@ import {
   viewerPersonIds,
   type SurfaceAuthorizationContext,
 } from './surface-authorization.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('needs-you-sources');
 
@@ -253,14 +253,11 @@ const FAILURE_STATUSES = new Set(['attention', 'blocked', 'failed', 'error']);
 
 /** A stable id for a failure notification with no request/notification id. */
 function failureFallbackId(notification: Record<string, unknown>): string {
-  const digest = createHash('sha256')
-    .update(
-      [notification.surface, notification.channel, notification.created_at, notification.title]
-        .map((part) => String(part ?? ''))
-        .join('\u0000')
-    )
-    .digest('hex')
-    .slice(0, 16);
+  const digest = sha256Hex(
+    [notification.surface, notification.channel, notification.created_at, notification.title]
+      .map((part) => String(part ?? ''))
+      .join('\u0000')
+  ).slice(0, 16);
   return `exception-${digest}`;
 }
 

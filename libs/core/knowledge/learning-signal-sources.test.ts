@@ -29,7 +29,7 @@ vi.mock('../governance/approval-store-reader.js', async (importOriginal) => ({
   loadApprovalRequest: mocks.approval,
 }));
 vi.mock('../workforce/worker-event-stream.js', () => ({
-  readWorkerEventStreamJsonl: mocks.workerEvents,
+  readWorkerEventRows: mocks.workerEvents,
 }));
 vi.mock('../reasoning/reasoning-failover.js', () => ({
   reasoningFailoverEventsPath: () => mocks.failoverPath.value,

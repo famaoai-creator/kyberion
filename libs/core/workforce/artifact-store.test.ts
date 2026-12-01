@@ -801,11 +801,7 @@ describe('writeScopedArtifact (AL-02)', () => {
       store.writeGovernedArtifactJson('mission_controller', result.repo_relative_path, replacement)
     ).toThrow('[SCOPED_ARTIFACT_PUBLISHED]');
     expect(() =>
-      store.appendGovernedArtifactJsonl(
-        'mission_controller',
-        result.repo_relative_path,
-        replacement
-      )
+      store.appendGovernedArtifactRow('mission_controller', result.repo_relative_path, replacement)
     ).toThrow('[SCOPED_ARTIFACT_PUBLISHED]');
     expect(JSON.parse(fs.readFileSync(result.absolute_path, 'utf8'))).toEqual(input.content);
     expect(readIndex(result.index_path)).toEqual(initialIndex);
@@ -902,7 +898,7 @@ describe('writeScopedArtifact (AL-02)', () => {
 
     try {
       expect(() =>
-        store.appendGovernedArtifactJsonl('mission_controller', logicalPath, { value: true })
+        store.appendGovernedArtifactRow('mission_controller', logicalPath, { value: true })
       ).toThrow('governed artifact must be a regular file');
       expect(() =>
         store.writeGovernedArtifactJson('mission_controller', logicalPath, { value: true })

@@ -2,7 +2,6 @@ import { assertScopedLearningApproval } from './scoped-learning-approval-verific
 /** Read-only learning evidence and explicit handoff to the existing memory workflow.
  * Never decides a human review, invokes a model, or edits the procedure catalog.
  */
-import { createHash } from 'node:crypto';
 import {
   assertScopedLearningScope,
   verifyScopedLearningPublication,
@@ -20,6 +19,7 @@ import {
   loadMemoryPromotionCandidate,
   type MemoryCandidate,
 } from './memory-promotion-queue.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 interface LearningLink {
   candidate_id: string;
@@ -37,7 +37,7 @@ export interface ExecutionFeedbackLearningReview {
   blockers: string[];
   next_action: string;
 }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const digest = (value: unknown) => sha256Hex(JSON.stringify(value));
 function sourceDigest(row: ExecutionFeedbackCandidate): string {
   return digest({
     id: row.candidate_id,

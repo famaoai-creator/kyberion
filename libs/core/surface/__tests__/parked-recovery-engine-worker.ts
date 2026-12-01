@@ -4,7 +4,7 @@ import { physicalScopedPath } from '../../storage/physical-namespace.js';
 /** Source-loaded child fixture. Every store, authority check and lock is real. */
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { withExecutionContext } from '../../authority.js';
 import { mutateTenant } from '../../organization/tenant-governance.js';
 import { safeMkdir, safeLstat, safeWriteFile } from '../../secure-io.js';
@@ -90,6 +90,7 @@ const syntheticFirstJobOwner = (tenant: string): MemberProfile => ({
 });
 import { createDraftDotCharter, transitionDotCharterStatus } from '../../dot/dot-lifecycle.js';
 import type { SurfaceViewerScope } from '../../surface/surface-mutation-guard.js';
+import { sha256Hex } from '../../foundation/hash.js';
 
 const fixture = 'active/shared/runtime/parked-recovery-fixture.json';
 const requestId = '00000000-0000-4000-8000-000000000001';
@@ -282,7 +283,7 @@ function seedRevision(validChildProof = false) {
     mapping,
     conversationRef(viewer).sessionId
   );
-  const sha = createHash('sha256').update(body).digest('hex');
+  const sha = sha256Hex(body);
   const artifact = writeScopedArtifact({
     create_only: true,
     scope: { tenant: 'fixture-recovery' },

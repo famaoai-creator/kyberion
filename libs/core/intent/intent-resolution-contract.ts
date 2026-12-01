@@ -1,5 +1,4 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import { assessContextualClarification } from './contextual-intent-clarification-policy.js';
 import { buildContextualIntentFrame } from './contextual-intent-frame.js';
 import { classifyTaskSessionIntent } from '../task/task-session.js';
@@ -32,6 +31,7 @@ export type {
   IntentResolutionNextAction,
   IntentResolutionShape,
 } from './intent-resolution-contract-parser.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface IntentResolutionContractOptions {
   packet?: IntentResolutionPacket;
@@ -107,7 +107,7 @@ function inferOutcomeKind(
 }
 
 function requestIdFrom(text: string): string {
-  const digest = createHash('sha256').update(text).digest('hex').slice(0, 12);
+  const digest = sha256Hex(text).slice(0, 12);
   return `ir_${digest}`;
 }
 

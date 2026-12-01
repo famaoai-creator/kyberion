@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { safeReadFileSnapshot } from '../secure-io.js';
 import type { ArtifactRecord } from '../workforce/artifact-record.js';
 import { loadArtifactRecord } from '../workforce/artifact-record.js';
 import { recordTierOf } from './project-mission-index.js';
 import { ProjectDeliverableDecisionError } from './project-deliverable.js';
 import type { ProjectRecord } from './project-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function resolveProjectDeliverableArtifact(
   ref: string,
@@ -46,23 +46,19 @@ export function snapshotDeliverableArtifact(
 ): DeliverableArtifactVersion {
   return {
     artifact_ref: artifactRef,
-    record_sha256: createHash('sha256')
-      .update(
-        JSON.stringify([
-          artifact.artifact_id,
-          artifact.kind,
-          artifact.storage_class,
-          artifact.path ?? null,
-          artifact.external_ref ?? null,
-          artifact.mission_id ?? null,
-        ])
-      )
-      .digest('hex'),
+    record_sha256: sha256Hex(
+      JSON.stringify([
+        artifact.artifact_id,
+        artifact.kind,
+        artifact.storage_class,
+        artifact.path ?? null,
+        artifact.external_ref ?? null,
+        artifact.mission_id ?? null,
+      ])
+    ),
     ...(artifact.path
       ? {
-          content_sha256: createHash('sha256')
-            .update(safeReadFileSnapshot(artifact.path, 64 * 1024 * 1024))
-            .digest('hex'),
+          content_sha256: sha256Hex(safeReadFileSnapshot(artifact.path, 64 * 1024 * 1024)),
         }
       : {}),
   };

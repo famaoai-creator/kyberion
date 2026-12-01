@@ -12,6 +12,7 @@ import type {
   TaskProviderProvenance,
 } from '../foundation/credential-binding.js';
 import { assertServiceCredentialAllocation } from '../governance/service-credential-allocation.js';
+import { KEBAB_ID_PATTERN } from '../foundation/scope.js';
 
 export const TASK_BINDING_SECRET_KEY = '__KYBERION_TASK_BINDING__';
 type BindingInput = Readonly<{ scope: Readonly<ScopeContext>; workItemId: string }>;
@@ -208,10 +209,7 @@ export async function bindShellTaskCredentials(
       throw denied();
     providerEnvironments = {};
     for (const [provider, env] of Object.entries(value.providerEnvironments)) {
-      if (
-        !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(provider) ||
-        ['constructor', 'prototype'].includes(provider)
-      )
+      if (!KEBAB_ID_PATTERN.test(provider) || ['constructor', 'prototype'].includes(provider))
         throw denied();
       const configured = strings(env);
       assertIsolatedProviderHome(configured, input.scope.tenant_slug!);

@@ -7,7 +7,7 @@
  * here, never paths inferred from a directory layout.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -25,6 +25,7 @@ import {
 import { tryResolveOwnerScope, type OwnerScope } from '../governance/owner-scope.js';
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type WorkspaceKind = 'git-worktree' | 'scratch-dir' | 'git-index';
 
@@ -172,7 +173,7 @@ function nowIsoOf(options: WorkspaceLedgerOptions): string {
 }
 
 function lockIdOf(ledgerPath: string): string {
-  return `workspace-ledger-${createHash('sha256').update(ledgerPath, 'utf8').digest('hex')}`;
+  return `workspace-ledger-${sha256Hex(ledgerPath)}`;
 }
 
 function isStrictlyInside(root: string, candidate: string): boolean {

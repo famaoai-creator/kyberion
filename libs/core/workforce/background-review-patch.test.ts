@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -36,6 +35,7 @@ import {
   inspectBackgroundReviewRollback,
 } from './background-review-patch.js';
 import { approvalRequestLogicalPath, decideApprovalRequest } from '../governance/approval-store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const createdCandidateIds: string[] = [];
 const createdPipelineRefs: string[] = [];
@@ -153,7 +153,7 @@ function saveProposal(input: {
 function approvePatch(candidateId: string, before: string, rollback = false): string {
   const request = createBackgroundReviewApprovalRequest({
     candidateId,
-    expectedSha256: createHash('sha256').update(before).digest('hex'),
+    expectedSha256: sha256Hex(before),
     requestedBy: 'background-review-fork-test',
     missionId: 'MSN-BACKGROUND-REVIEW-PATCH-TEST',
     ...(rollback ? { rollback: true } : {}),
@@ -233,7 +233,7 @@ describe('background-review-patch', () => {
     const forwardApproval = approvePatch(candidate.candidate_id, before);
     const forward = applyBackgroundReviewPipelinePatch({
       candidateId: candidate.candidate_id,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       approvedBy: 'operator-test',
       approvalRef: forwardApproval,
     });
@@ -285,7 +285,7 @@ describe('background-review-patch', () => {
     });
     const input = {
       candidateId: candidate.candidate_id,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       requestedBy: 'operator-test',
       missionId: 'MSN-BACKGROUND-REVIEW-PATCH-TEST',
     };
@@ -388,7 +388,7 @@ describe('background-review-patch', () => {
 
     const result = applyBackgroundReviewPipelinePatch({
       candidateId: candidate.candidate_id,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       approvedBy: 'operator-test',
       approvalRef: approvePatch(candidate.candidate_id, before),
     });
@@ -519,7 +519,7 @@ describe('background-review-patch', () => {
     expect(() =>
       applyBackgroundReviewPipelinePatch({
         candidateId: candidate.candidate_id,
-        expectedSha256: createHash('sha256').update(before).digest('hex'),
+        expectedSha256: sha256Hex(before),
         approvedBy: 'operator-test',
         approvalRef: 'approval-test-3',
       })
@@ -545,7 +545,7 @@ describe('background-review-patch', () => {
     expect(() =>
       applyBackgroundReviewPipelinePatch({
         candidateId: candidate.candidate_id,
-        expectedSha256: createHash('sha256').update(before).digest('hex'),
+        expectedSha256: sha256Hex(before),
         approvedBy: 'operator-test',
         approvalRef: 'approval-test-4',
       })
@@ -567,7 +567,7 @@ describe('background-review-patch', () => {
 
     const result = applyBackgroundReviewSkillPatch({
       candidateId: candidate.candidate_id,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       approvedBy: 'operator-test',
       approvalRef: approvePatch(candidate.candidate_id, before),
     });
@@ -599,7 +599,7 @@ describe('background-review-patch', () => {
     expect(() =>
       applyBackgroundReviewSkillPatch({
         candidateId: candidate.candidate_id,
-        expectedSha256: createHash('sha256').update(before).digest('hex'),
+        expectedSha256: sha256Hex(before),
         approvedBy: 'operator-test',
         approvalRef: 'approval-skill-2',
       })
@@ -623,7 +623,7 @@ describe('background-review-patch', () => {
 
     const result = applyBackgroundReviewMemoryConsolidationPatch({
       candidateId: candidate.candidate_id,
-      expectedSha256: createHash('sha256').update(before).digest('hex'),
+      expectedSha256: sha256Hex(before),
       approvedBy: 'operator-test',
       approvalRef: approvePatch(candidate.candidate_id, before),
     });
@@ -653,7 +653,7 @@ describe('background-review-patch', () => {
     expect(() =>
       applyBackgroundReviewSkillPatch({
         candidateId: candidate.candidate_id,
-        expectedSha256: createHash('sha256').update(before).digest('hex'),
+        expectedSha256: sha256Hex(before),
         approvedBy: 'operator-test',
         approvalRef: 'approval-skill-3',
       })
@@ -692,7 +692,7 @@ describe('background-review-patch', () => {
     expect(() =>
       applyBackgroundReviewPipelinePatch({
         candidateId: candidate.candidate_id,
-        expectedSha256: createHash('sha256').update(before).digest('hex'),
+        expectedSha256: sha256Hex(before),
         approvedBy: 'operator-test',
         approvalRef: '00000000-0000-0000-0000-000000000000',
       })

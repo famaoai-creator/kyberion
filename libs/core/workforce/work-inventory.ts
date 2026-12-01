@@ -9,7 +9,6 @@
  * `applyClassification` always re-derive it from the rules, per
  * docs/developer/improvement-plans-2026-08/WORK_INVENTORY_PLAN_2026-09-22.ja.md §2.2.
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import type { ValidateFunction } from 'ajv';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -28,6 +27,7 @@ import {
 } from '../secure-io.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { resolveKnowledgeScopeSet } from '../knowledge/knowledge-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -564,10 +564,7 @@ function generateWorkInventoryEntryId(
 ): string {
   const datePart = createdAt.slice(0, 10).replaceAll('-', '');
   const slug = slugify(title, { maxLength: 40 }).replace(/^-+|-+$/g, '');
-  const digest = createHash('sha256')
-    .update(`${title}\n${workInventoryScopeKey(scope)}\n${createdAt}`, 'utf8')
-    .digest('hex')
-    .slice(0, 8);
+  const digest = sha256Hex(`${title}\n${workInventoryScopeKey(scope)}\n${createdAt}`).slice(0, 8);
   return slug ? `WI-${datePart}-${slug}-${digest}` : `WI-${datePart}-${digest}`;
 }
 

@@ -1,6 +1,6 @@
 /** Actual scoped receipts/admission/claim; eligibility observation never invokes a pipeline. */
 import * as path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { DotCharter } from './dot-charter.js';
@@ -10,6 +10,7 @@ import type {
 } from './dot-judgment-pre-effect.js';
 import type { SemanticVerdict } from '../organization/judgment-contract.js';
 import type { AutonomousOpsGateResult } from '../governance/autonomous-ops-gate.js';
+import { sha256Hex } from '../foundation/hash.js';
 const notifications = vi.hoisted(() => ({ notify: vi.fn(() => true) }));
 vi.mock('../surface/operator-notifications.js', async (original) => ({
   ...(await original<typeof import('../surface/operator-notifications.js')>()),
@@ -491,9 +492,7 @@ describe('observed synthetic pre-effect eligibility from actual owned stores', (
         ],
         missing_facts: [],
       };
-      envelope.content_hash = createHash('sha256')
-        .update(JSON.stringify(envelope.content), 'utf8')
-        .digest('hex');
+      envelope.content_hash = sha256Hex(JSON.stringify(envelope.content));
       io.safeWriteFile(file, JSON.stringify(envelope));
       expect(
         evidence.readHistoricalJudgmentEvidence({

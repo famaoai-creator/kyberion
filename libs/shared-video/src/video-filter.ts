@@ -6,6 +6,7 @@ import {
 } from '@agent/core/seam';
 import { runExternalOperation } from '@agent/core/governance/external-operation';
 import { isDelegableExternalOperation } from '@agent/core/governance/external-operation-target';
+import { KEBAB_ID_PATTERN } from '@agent/core/foundation/scope';
 
 export const VIDEO_FILTER_TYPES = ['color_correction', 'chroma_key', 'crop'] as const;
 export type VideoFilterType = (typeof VIDEO_FILTER_TYPES)[number];
@@ -205,7 +206,7 @@ export function registerVideoFilterProvider(
   provider: VideoFilterProvider,
   metadata: SeamProviderMetadata = { provenance: 'plugin', source: 'video-filter-extension' }
 ): () => void {
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(provider.provider_id))
+  if (!KEBAB_ID_PATTERN.test(provider.provider_id))
     throw new Error('[VIDEO_FILTER_PROVIDER_INVALID] Invalid provider id');
   if (
     !Array.isArray(provider.capabilities.filter_types) ||

@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   EnsureContinuousMissionInput,
@@ -22,6 +21,7 @@ import {
   fingerprintMissionGateInputs,
   type MissionGateRecord,
 } from '@agent/core/mission/mission-process-planning';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const managed = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock('./continuous_owner_process.js', () => ({ runContinuousOwnerProcess: managed.run }));
@@ -37,21 +37,29 @@ const projectInput: EnsureContinuousProjectInput = {
   project_id: 'project-simple',
   name: 'Operations',
   summary: 'Improve reliability',
-  plan: { start_date: '2026-11-01', end_date: '2026-12-01', milestones: [], budget: { currency: 'USD', amount_minor: 100 }, resources: { member_ids: [], nhi_ids: [], max_parallel: 1 } },
+  plan: {
+    start_date: '2026-11-01',
+    end_date: '2026-12-01',
+    milestones: [],
+    budget: { currency: 'USD', amount_minor: 100 },
+    resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+  },
   objective_ids: ['reliability'],
-  deliverables: [{
-    deliverable_id: 'DEL-REPORT',
-    accepting_actor_id: 'human:owner',
-    outcome: {
-      outcome_id: 'OUT-REPORT',
-      requested_result: 'Publish verified report',
-      deliverable_kind: 'report',
-      success_criteria: ['Report complete'],
-      evidence_required: true,
-      expected_artifacts: [],
-      verification_method: 'human_acceptance',
+  deliverables: [
+    {
+      deliverable_id: 'DEL-REPORT',
+      accepting_actor_id: 'human:owner',
+      outcome: {
+        outcome_id: 'OUT-REPORT',
+        requested_result: 'Publish verified report',
+        deliverable_kind: 'report',
+        success_criteria: ['Report complete'],
+        evidence_required: true,
+        expected_artifacts: [],
+        verification_method: 'human_acceptance',
+      },
     },
-  }],
+  ],
   scope,
   operation_key: 'project-creation',
 };
@@ -212,9 +220,7 @@ function harness(
   if (present) files.set(path.join(directory, 'evidence/mission-brief.json'), initialBrief);
   files.set(path.join(directory, 'evidence/continuous-owner.json'), {
     operation_key: missionInput.operation_key,
-    ...(present
-      ? { brief_hash: createHash('sha256').update(JSON.stringify(initialBrief)).digest('hex') }
-      : {}),
+    ...(present ? { brief_hash: sha256Hex(JSON.stringify(initialBrief)) } : {}),
   });
   return {
     deps,
@@ -239,10 +245,8 @@ function harness(
       files.set(file, {
         ...(files.get(file) as Record<string, unknown>),
         development: developmentSpec,
-        brief_hash: createHash('sha256').update(JSON.stringify(brief)).digest('hex'),
-        development_hash: createHash('sha256')
-          .update(JSON.stringify(developmentSpec))
-          .digest('hex'),
+        brief_hash: sha256Hex(JSON.stringify(brief)),
+        development_hash: sha256Hex(JSON.stringify(developmentSpec)),
       });
     },
     setProjectPresent(value: boolean) {
@@ -712,10 +716,12 @@ describe('continuous work production owner ports', () => {
       >;
     organization.mockReturnValue(result([projectInput.project_id]));
     expect(h.ports.verifyCreatedProject?.(projectInput)).toBe(true);
-    expect(h.ports.verifyCreatedProject?.({
-      ...projectInput,
-      deliverables: [{ ...projectInput.deliverables![0]!, accepting_actor_id: 'human:other' }],
-    })).toBe(false);
+    expect(
+      h.ports.verifyCreatedProject?.({
+        ...projectInput,
+        deliverables: [{ ...projectInput.deliverables![0]!, accepting_actor_id: 'human:other' }],
+      })
+    ).toBe(false);
     expect(h.ports.verifyCreatedProject?.({ ...projectInput, objective_ids: ['other'] })).toBe(
       false
     );
@@ -831,21 +837,24 @@ describe('continuous work production owner ports', () => {
       expectedVersion: ownership.version,
       dependsOn: [edge],
     });
-    ownership.depends_on = [{
-      ...edge,
-      handoff: {
-        acceptance_ref: 'receipt:proof',
-        accepted_artifact_refs: ['artifact:proof'],
-        evidence_refs: ['proof:report'],
+    ownership.depends_on = [
+      {
+        ...edge,
+        handoff: {
+          acceptance_ref: 'receipt:proof',
+          accepted_artifact_refs: ['artifact:proof'],
+          evidence_refs: ['proof:report'],
+        },
       },
-    }];
+    ];
     await h.ports.ensureMission(input);
     expect(h.updateItem).toHaveBeenCalledOnce();
-    await expect(h.ports.ensureMission({
-      ...input,
-      work_dependencies: [{ ...edge, condition: 'accepted_and_converged' }],
-    })).rejects.toThrow(/specification drift/);
-
+    await expect(
+      h.ports.ensureMission({
+        ...input,
+        work_dependencies: [{ ...edge, condition: 'accepted_and_converged' }],
+      })
+    ).rejects.toThrow(/specification drift/);
   });
 
   it('pins the approved Project Deliverable in the Mission brief and refuses drift', async () => {
@@ -882,9 +891,7 @@ describe('continuous work production owner ports', () => {
       operation_key: missionInput.operation_key,
       project_id: missionInput.project_id,
       scope,
-      request_hash: createHash('sha256')
-        .update(JSON.stringify({ ...missionInput, signal: undefined }))
-        .digest('hex'),
+      request_hash: sha256Hex(JSON.stringify({ ...missionInput, signal: undefined })),
     });
     const brief = h.files.get(path.join(directory, 'evidence/mission-brief.json'));
     expect(brief).toMatchObject({
@@ -1276,19 +1283,21 @@ describe('continuous work production owner ports', () => {
     h.files.set(file, {
       ...(h.files.get(file) as object),
       work_dependencies,
-      work_dependencies_hash: createHash('sha256').update(JSON.stringify(work_dependencies)).digest('hex'),
+      work_dependencies_hash: sha256Hex(JSON.stringify(work_dependencies)),
     });
     const to_item_id = 'mission-ownership:' + missionInput.mission_id;
     const graph: ReturnType<NonNullable<ContinuousOwnerAdapterDeps['projectGraph']>>['graph'] = {
       project_id: missionInput.project_id,
       nodes: [],
-      edges: [{
-        from_item_id: dependency.predecessor_item_id,
-        to_item_id,
-        dependency: dependency.predecessor_item_id,
-        control: dependency,
-        waiting_reason: 'acceptance_missing',
-      }],
+      edges: [
+        {
+          from_item_id: dependency.predecessor_item_id,
+          to_item_id,
+          dependency: dependency.predecessor_item_id,
+          control: dependency,
+          waiting_reason: 'acceptance_missing',
+        },
+      ],
       diagnostics: [],
       valid: true,
       ready_item_ids: [],
@@ -1308,7 +1317,9 @@ describe('continuous work production owner ports', () => {
       verdict: 'pending',
       reasons: [],
     });
-    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({ status: 'pending_approval' });
+    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({
+      status: 'pending_approval',
+    });
     expect(h.assessApproval).toHaveBeenCalledOnce();
     h.assessApproval.mockImplementationOnce(() => {
       graph.edges[0]!.waiting_reason = 'evidence_unverified';
@@ -1319,7 +1330,9 @@ describe('continuous work production owner ports', () => {
         reasons: [],
       };
     });
-    await expect(h.ports.advanceMission(advanceInput)).rejects.toThrow(/Waiting for accepted Deliverable DEL-REPORT/);
+    await expect(h.ports.advanceMission(advanceInput)).rejects.toThrow(
+      /Waiting for accepted Deliverable DEL-REPORT/
+    );
     expect(h.exec).not.toHaveBeenCalled();
     graph.edges[0]!.waiting_reason = undefined;
     vi.useFakeTimers();
@@ -1327,12 +1340,14 @@ describe('continuous work production owner ports', () => {
       let signal: AbortSignal | undefined;
       h.exec.mockImplementationOnce(async (_command, _args, options) => {
         signal = options.signal;
-        return new Promise((resolve) => signal?.addEventListener('abort', () =>
-          resolve({ stdout: '', stderr: '', status: 1 })
-        ));
+        return new Promise((resolve) =>
+          signal?.addEventListener('abort', () => resolve({ stdout: '', stderr: '', status: 1 }))
+        );
       });
       const operation = h.ports.advanceMission(advanceInput);
-      const rejected = expect(operation).rejects.toThrow(/Waiting for accepted Deliverable DEL-REPORT/);
+      const rejected = expect(operation).rejects.toThrow(
+        /Waiting for accepted Deliverable DEL-REPORT/
+      );
       await vi.advanceTimersByTimeAsync(0);
       expect(signal?.aborted).toBe(false);
       graph.edges[0]!.waiting_reason = 'evidence_unverified';
@@ -1342,8 +1357,6 @@ describe('continuous work production owner ports', () => {
     } finally {
       vi.useRealTimers();
     }
-
-
   });
 
   it('closes verified Mission ownership only after its lease is released', async () => {

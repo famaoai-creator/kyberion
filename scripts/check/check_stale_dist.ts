@@ -21,6 +21,7 @@ import {
   PACKAGE_BUILD_OUTPUTS,
   ROOT_SOURCE_EXCLUSIONS,
 } from '../build-output-layout.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
 
@@ -185,7 +186,7 @@ function hashFile(filePath: string): string | null {
     ) {
       return memo.hash;
     }
-    const hash = createHash('sha256').update(readTextFile(filePath), 'utf8').digest('hex');
+    const hash = sha256Hex(readTextFile(filePath));
     contentHashMemo.set(filePath, {
       ino: stat.ino,
       size: stat.size,

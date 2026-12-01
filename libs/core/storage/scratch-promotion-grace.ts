@@ -9,7 +9,7 @@
  * rewritten whole on every non-dry run so it only lists live grace windows.
  * Classifiers live in scratch-promotion.ts.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as nodePath from 'node:path';
 import { loadJsonIfPresent, writeJson } from '../foundation/json.js';
 import { rootDir, shared } from '../path-resolver.js';
@@ -29,6 +29,7 @@ import {
   type ScratchPromotionCandidatesFile,
 } from './scratch-promotion.js';
 import { STORAGE_FLOOR_ROOTS, SYSTEM_PARTITION_SEGMENT } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CANDIDATES_REPO_PATH = `active/shared/${SCRATCH_PROMOTION_CANDIDATES_SUBPATH}`;
@@ -225,7 +226,7 @@ export function loadScratchCandidateSalt(options: { create: boolean }): string |
 
 /** Opaque, stable candidate id for a job directory (salted, see loadScratchCandidateSalt). */
 export function scratchCandidateId(dir: string, salt: string): string {
-  return createHash('sha256').update(`${salt}\0${dir}`).digest('hex').slice(0, 16);
+  return sha256Hex(`${salt}\0${dir}`).slice(0, 16);
 }
 
 /** The command shown for a tier-partitioned candidate (no dir, no tenant slug). */

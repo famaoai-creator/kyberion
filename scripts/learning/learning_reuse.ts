@@ -5,9 +5,9 @@ import { safeReadFileSnapshot } from '@agent/core/secure-io';
 import { inspectKnowledgeReuse } from '@agent/core/knowledge/knowledge-verification';
 import { inspectPipelineReuse } from '@agent/core/pipeline/pipeline-reuse';
 import { validatePipelineAdf } from '@agent/core/pipeline/pipeline-contract';
-import { createHash } from 'node:crypto';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { parseGuardedCliArgs } from '../lib/cli/cli-guard.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const runLearningReuse = defineScript({
   name: 'learning-reuse',
@@ -51,7 +51,7 @@ export const runLearningReuse = defineScript({
       (json as Record<string, unknown>).action === 'pipeline';
     const kind = requestedKind ?? (looksLikePipeline ? 'pipeline' : 'knowledge');
     if (kind === 'pipeline') validatePipelineAdf(json);
-    const sourceSha256 = createHash('sha256').update(snapshot).digest('hex');
+    const sourceSha256 = sha256Hex(snapshot);
     const documentPath = pathResolver.toRepoRelative(file);
     const scope = currentScope();
     const input = { documentPath, sourceSha256, scope };

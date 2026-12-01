@@ -1,11 +1,11 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   normalizeEventScope,
   type EventScope,
   type EventScopeInput,
 } from '../event/event-scope.js';
 import { storagePartitionSegments } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Physical tenant namespace root. The unqualified base path is the system namespace. */
 export const PHYSICAL_TENANT_NAMESPACE = 'tenants';
@@ -31,12 +31,7 @@ export function physicalScopeNamespace(scopeInput: EventScopeInput): string {
   if (!scope.tenant_slug && !personal) return '';
 
   const segments = personal
-    ? [
-        'personal',
-        scope.tenant_slug || 'shared',
-        'owners',
-        createHash('sha256').update(scope.nhi_id!).digest('hex'),
-      ]
+    ? ['personal', scope.tenant_slug || 'shared', 'owners', sha256Hex(scope.nhi_id!)]
     : [PHYSICAL_TENANT_NAMESPACE, assertPhysicalScopeSegment(scope.tenant_slug!, 'tenant_slug')];
   const entitySegments: Array<[keyof EventScope, string]> = [
     ['organization_id', 'organizations'],

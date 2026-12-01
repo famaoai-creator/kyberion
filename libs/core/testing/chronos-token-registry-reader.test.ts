@@ -2,8 +2,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * TR-01: the operations console (served by Concierge since
@@ -32,7 +33,7 @@ const original: Record<string, string | undefined> = {};
 
 function runtimeToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString('hex');
-  return { token, hash: createHash('sha256').update(token).digest('hex') };
+  return { token, hash: sha256Hex(token) };
 }
 
 type LoadedModules = {
