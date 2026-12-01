@@ -10,6 +10,7 @@ import {
   type ApprovalRequestSource,
 } from '@agent/core/governance/approval-store';
 import { findMissionPath as resolveMissionPath, rootDir } from '@agent/core/path-resolver';
+import { validateMissionBriefDeliverables } from './brief-deliverables.js';
 import { evaluateAutonomousOpsAction } from '@agent/core/governance/autonomous-ops-gate';
 import { observeMandateCoverage } from '@agent/core/governance/mandate-shadow';
 import {
@@ -120,6 +121,11 @@ export function openAlignmentApproval(
       briefPath,
       reason: `Alignment brief is invalid: ${error instanceof Error ? error.message : String(error)}`,
     };
+  }
+
+  const deliverableError = validateMissionBriefDeliverables(brief, missionId, missionDir);
+  if (deliverableError) {
+    return { missionId, created: false, briefPath, reason: deliverableError };
   }
 
   if (isStrictRequirementsFramingEnabled(brief, options.strictRequirementsFraming)) {

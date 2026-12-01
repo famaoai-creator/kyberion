@@ -1,0 +1,6 @@
+{
+  "path": "active/shared/runtime/provider-installs",
+  "artifact_class": "state",
+  "action": "review_required",
+  "note": "Managed third-party provider declarations (libs/core/provider/provider-managed-install.ts): approval-bound egress facts for providers not in the shipped policy — human judgment, never auto-deleted."
+}

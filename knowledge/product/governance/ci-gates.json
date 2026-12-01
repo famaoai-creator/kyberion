@@ -418,6 +418,14 @@
       "rationale": "Keeps forge access on the vcs-host seam: production code may not exec the gh CLI outside the allowlisted provider/diagnostic files, nor reference the deprecated sync gh verbs of libs/core/vcs/github.ts (VCS host API seam design, stage 5)."
     },
     {
+      "id": "fetch-boundary",
+      "scope": "pr",
+      "executable": "node",
+      "args": ["--import", "./scripts/ts-loader.mjs", "scripts/check/check_fetch_boundary.ts"],
+      "owner": "security",
+      "rationale": "Keeps outbound HTTP on governed transports: raw fetch calls may only live in files declared by fetch-boundary-allowlist.json with a reason class; undeclared callers and stale declarations both fail."
+    },
+    {
       "id": "role-assumption-reachability",
       "scope": "pr",
       "executable": "node",

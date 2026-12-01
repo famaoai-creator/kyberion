@@ -8,14 +8,14 @@ const state = vi.hoisted(() => ({
   },
   binding: {} as Record<string, unknown>,
   org: { status: 'active', tenant_slug: 'acme', organization_id: 'org-a' },
-  project: { status: 'active', tenant_slug: 'acme', organization_id: 'org-a' },
+  project: { status: 'active', tier: 'confidential', tenant_slug: 'acme', organization_id: 'org-a' },
 }));
 vi.mock('../foundation/execution-scope.js', () => ({ currentExecutionScope: () => state.current }));
 vi.mock('../organization/organization-operating-model-persistence.js', () => ({
   loadOrganizationOperationalState: () => state.org,
 }));
 vi.mock('../project/project-registry.js', () => ({ loadProjectRecord: () => state.project }));
-vi.mock('../service/service-binding-registry.js', () => ({
+vi.mock('../service/service-binding-reader.js', () => ({
   loadServiceBindingRecord: () => state.binding,
 }));
 vi.mock('../organization/organization-people-access.js', () => ({

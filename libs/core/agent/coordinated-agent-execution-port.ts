@@ -5,9 +5,11 @@ import {
   listActiveWorkLeases,
   releaseWorkItem,
   updateWorkItem,
+  WorkCoordinationError,
   type WorkItem,
   type WorkItemStatus,
 } from '../workforce/work-coordination.js';
+import { assertVerifiedWorkDependenciesReady } from '../workforce/work-dependency-evidence.js';
 import type {
   AgentExecutionPort,
   AgentExecutionReceipt,
@@ -253,16 +255,36 @@ export class CoordinatedAgentExecutionPort implements AgentExecutionPort {
         actorPeerId: this.actorPeerId,
         reason: stored.error || stored.output || 'transport outcome unknown',
       });
-    } else
-      closeWorkItem(
-        claimed.item,
-        this.actorPeerId,
-        terminalStatus,
-        stored.error || stored.output || `agent execution ${stored.status}`,
-        attemptId,
-        stored,
-        request.security_scope
-      );
+    } else {
+      try {
+        closeWorkItem(
+          claimed.item,
+          this.actorPeerId,
+          terminalStatus,
+          stored.error || stored.output || `agent execution ${stored.status}`,
+          attemptId,
+          stored,
+          request.security_scope
+        );
+      } catch (error) {
+        if (
+          terminalStatus === 'blocked' ||
+          !(error instanceof WorkCoordinationError) ||
+          typeof error.details.blocked_predecessor_item_id !== 'string'
+        )
+          throw error;
+        closeWorkItem(
+          claimed.item,
+          this.actorPeerId,
+          'blocked',
+          error.message,
+          attemptId,
+          undefined,
+          request.security_scope
+        );
+        throw error;
+      }
+    }
     return {
       ...receipt,
       work_item_id: item.item_id,
@@ -303,10 +325,51 @@ export async function delegateCoordinatedAgentTask(
  */
 export async function delegateCoordinatedCliSubagentTask(
   request: CoordinatedAgentTaskEnvelope,
-  execute: () => Promise<AgentExecutionReceipt>,
-  actorPeerId?: string
+  execute: (signal?: AbortSignal) => Promise<AgentExecutionReceipt>,
+  actorPeerId?: string,
+  parentSignal?: AbortSignal
 ): Promise<CoordinatedAgentExecutionReceipt> {
-  return delegateCoordinatedAgentTask(request, { delegate: async () => execute() }, actorPeerId);
+  return delegateCoordinatedAgentTask(
+    request,
+    {
+      delegate: async () => {
+        const claimed = getWorkItem(request.work_item_id);
+        if (!claimed?.depends_on?.length) return execute(parentSignal);
+        const controller = new AbortController();
+        const signal = parentSignal
+          ? AbortSignal.any([parentSignal, controller.signal])
+          : controller.signal;
+        const check = () => {
+          if (signal.aborted) return;
+          try {
+            const current = getWorkItem(claimed.item_id);
+            if (
+              !current ||
+              current.lease_id !== claimed.lease_id ||
+              current.status !== 'in_progress'
+            )
+              throw new Error('WorkItem lease changed during CLI delegation.');
+            assertVerifiedWorkDependenciesReady(current, getWorkItem);
+          } catch (error) {
+            controller.abort(error);
+          }
+        };
+        check();
+        signal.throwIfAborted();
+        const timer = setInterval(check, 1_000);
+        timer.unref?.();
+        try {
+          const result = await execute(signal);
+          check();
+          signal.throwIfAborted();
+          return result;
+        } finally {
+          clearInterval(timer);
+        }
+      },
+    },
+    actorPeerId
+  );
 }
 
 function closeWorkItem(

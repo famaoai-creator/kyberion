@@ -58,6 +58,13 @@ KYBERION_BASE_ROLE=<persona> node_modules/.bin/tsx scripts/report-review/server.
 
 ## mission-brief.json スキーマ（`mission-brief.example.json` 参照）
 
+Project の成果を対象にする場合は、Mission に紐付く Project ID を `projectId` に、
+登録済みの Deliverable ID を `deliverableIds` に記載します。承認要求を作るときと
+承認ゲートを評価するときに、Mission と Project のスコープ、および ID の登録を照合します。
+既存の自由記述の `deliverables` も読み込めます。
+`NEXT_TASKS.json` では対象タスクの `deliverable_id` にその ID を記載できます。
+既存の `deliverable` はタスクが生成するファイルの指定として使えます。
+
 | キー                                                             | 内容                                                  |
 | ---------------------------------------------------------------- | ----------------------------------------------------- |
 | `missionId`                                                      | ミッションID（起動コマンドに使用）                    |

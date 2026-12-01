@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@agent/core/authority', () => ({
   withExecutionContext: (_role: string, fn: () => unknown) => fn(),
 }));
-vi.mock('@agent/core/secure-io', () => ({
+vi.mock('@agent/core/secure-io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/secure-io')>()),
   withSensitivePathMediation: (fn: () => unknown) => fn(),
 }));
 vi.mock('@agent/core/organization/member-registry', () => ({

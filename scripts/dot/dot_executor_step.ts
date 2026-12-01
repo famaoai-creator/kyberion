@@ -195,7 +195,8 @@ async function defaultExecutePipeline(
   ctx: Record<string, unknown>,
   charter: DotCharter,
   deps: DotExecutorStepDeps = {},
-  assertExecutionCurrent?: () => void
+  assertExecutionCurrent?: () => void,
+  executionSignal?: AbortSignal
 ): ReturnType<DotExecutorPorts['runPipeline']> {
   const { executePipelineFile, isPipelineNotStartedError } =
     await import('../pipeline/pipeline-execution-part-results.js');
@@ -241,6 +242,7 @@ async function defaultExecutePipeline(
   }
   const result = await executePipelineFile(ref, {
     assertExecutionCurrent,
+    executionSignal,
     ...(diagnostic
       ? {
           executionMode: 'front_desk_diagnostic' as const,
@@ -494,7 +496,7 @@ export function buildDotExecutorPorts(
         );
       return deps.executePipeline
         ? deps.executePipeline(ref, ctx, charter, signal, assertCurrent)
-        : defaultExecutePipeline(ref, ctx, charter, deps, assertCurrent);
+        : defaultExecutePipeline(ref, ctx, charter, deps, assertCurrent, signal);
     },
   };
 }

@@ -31,6 +31,7 @@ vi.mock('../secure-io.js', async (original) => {
       file === bodyPath ? mocks.body : actual.safeReadFile(file, options),
   };
 });
+import { readGitRemotePublicationHead } from './git-publication-source.js';
 import { gitRun, gitPush, gitFetch, gitStatus, type VcsCommandRunner } from './git.js';
 import {
   ghPrCreate,
@@ -102,6 +103,18 @@ describe('canonical VCS external governance', () => {
     mocks.body = 'reviewed body';
     mocks.gate.mockReturnValue({ allowed: false, status: 'human_required' });
   });
+  it('accepts one exact branch advertisement and rejects additional fields or lines', () => {
+    const ref = 'refs/heads/main';
+    const head = 'a'.repeat(40);
+    const read = (stdout: string) =>
+      readGitRemotePublicationHead('/fixture', remote, () => ({ status: 0, stdout, stderr: '' }), ref);
+    expect(read(`${head.toUpperCase()}\t${ref}\r\n`)).toEqual({ verified: true, head });
+    expect(read(`${head}\t${ref}\t\n`)).toEqual({ verified: false });
+    expect(read(`${head}\t${ref} \n`)).toEqual({ verified: false });
+    expect(read(`${head}\t${ref}\n\n`)).toEqual({ verified: false });
+    expect(read(`${head}\tHEAD\n`)).toEqual({ verified: false });
+  });
+
   it('blocks direct canonical push/create/merge with no trusted authority', async () => {
     await expect(gitPush('/fixture', { ref: 'feature' }, run)).rejects.toThrow(
       'EXTERNAL_APPROVAL_REQUIRED'

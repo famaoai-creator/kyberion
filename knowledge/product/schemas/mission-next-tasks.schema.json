@@ -6,6 +6,7 @@
   "items": {
     "type": "object",
     "properties": {
+      "deliverable_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
       "source_workspace": {
         "type": "object",
         "required": ["version", "baseline_commit", "source_paths"],

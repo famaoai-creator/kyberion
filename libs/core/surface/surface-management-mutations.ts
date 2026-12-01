@@ -1,6 +1,9 @@
+import { proveWorkItemTenantRegistration } from '../workforce/work-coordination-identity.js';
+import { reconcileProjectWorkRoot } from '../project/project-work-root.js';
 import { checkAuthorizationShape, validate } from './surface-management-validation.js';
 import {
   digest,
+  isProjectManagementResource,
   fail,
   requireGrant,
   version,
@@ -62,6 +65,7 @@ interface Receipt {
   actorId: string;
   result: SurfaceManagementResult;
   auditPending: boolean;
+  workRootPending?: boolean;
 }
 const TIER = 'confidential' as const;
 function relative(file: string): string {
@@ -426,6 +430,7 @@ async function executeSurfaceManagementMutationUnderLock(
               tier: TIER,
               name: command.name,
               summary: command.summary,
+              plan: command.plan,
             });
           else
             updateManagedProjectMetadata(
@@ -440,6 +445,7 @@ async function executeSurfaceManagementMutationUnderLock(
             commandHash,
             actorId: auth.actorId,
             auditPending: true,
+            ...(isProjectManagementResource(resource) && resource.record.plan ? { workRootPending: true } : {}),
             result: {
               operation: command.operation,
               ...target,
@@ -472,10 +478,26 @@ async function executeSurfaceManagementMutationUnderLock(
         // The durable receipt proves commitment. Retry audit, never replay writes.
       }
     }
+    if (receipt.workRootPending && target.projectId) {
+      try {
+        const { current, registration } = await scoped(auth, target, reads, [], () => ({
+          current: readResource(auth, target),
+          registration: proveWorkItemTenantRegistration(auth.tenantSlug, target.projectId!),
+        }));
+        if (!isProjectManagementResource(current)) fail('invalid_state', 409, 'Project root cannot be reconciled.');
+        reconcileProjectWorkRoot(current.record, undefined, registration);
+        const projected = { ...receipt, workRootPending: false };
+        await scoped(auth, target, [receiptPath], [receiptPath], () => writeJson(receiptPath, projected));
+        receipt = projected;
+      } catch {
+        // The Project already committed. Replay retries only its projection.
+      }
+    }
     return {
       ...receipt.result,
       replayed,
       ...(receipt.auditPending ? { auditPending: true as const } : {}),
+      ...(receipt.workRootPending ? { workRootPending: true as const } : {}),
     };
   } catch (error) {
     if (admitted) {

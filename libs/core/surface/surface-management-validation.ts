@@ -1,3 +1,4 @@
+import { validateProjectRecord } from '../project/project-registry.js';
 /** Domain validation for the bounded management command contract. */
 import { humanActor } from '../contracts/actor.js';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -49,7 +50,7 @@ export function validate(command: SurfaceManagementCommand): void {
       'name',
       'purpose',
     ],
-    'project.create': ['operation', 'requestId', 'organizationId', 'name', 'summary'],
+    'project.create': ['operation', 'requestId', 'organizationId', 'name', 'summary', 'plan'],
     'project.update': [
       'operation',
       'requestId',
@@ -74,7 +75,25 @@ export function validate(command: SurfaceManagementCommand): void {
     text(command.purpose, 'Purpose', 10000);
   if ('summary' in command && command.summary !== undefined)
     text(command.summary, 'Summary', 10000);
-  if (command.operation === 'project.create') text(command.summary, 'Summary', 10000);
+  if (command.operation === 'project.create') {
+    text(command.summary, 'Summary', 10000);
+    if (
+      !command.plan ||
+      !validateProjectRecord({
+        project_id: 'PRJ-PREVIEW',
+        tier: 'public',
+        status: 'active',
+        name: command.name,
+        summary: command.summary,
+        plan: command.plan,
+      })
+    )
+      fail(
+        'invalid_command',
+        400,
+        'A valid Project schedule, budget and resource plan is required.'
+      );
+  }
   try {
     if ('organizationId' in command) assertOrganizationId(command.organizationId);
     if ('projectId' in command && assertManagedProjectId(command.projectId) !== command.projectId)

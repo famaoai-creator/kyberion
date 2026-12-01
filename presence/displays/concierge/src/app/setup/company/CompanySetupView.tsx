@@ -1,3 +1,5 @@
+import { ProjectPlanFields } from '../../management/ProjectPlanFields';
+import { blankProjectPlan } from '../../management/management-client';
 import * as React from 'react';
 import { Callout, PageHeader, SettingRow, SettingsGroup, StatusPill } from '@agent/shared-ui';
 import type { ConciergeMessageKey } from '../../../lib/i18n';
@@ -291,6 +293,14 @@ export function CompanySetupView({
               title={t('company_setup.prepare_title')}
               description={t('company_setup.prepare_hint')}
             >
+              {setup.firstWorkRequiresProject ? (
+                <ProjectPlanFields
+                  value={state.draft.projectPlan ?? blankProjectPlan}
+                  disabled={busy || Boolean(review)}
+                  t={t}
+                  onChange={(projectPlan) => updateDraft({ projectPlan })}
+                />
+              ) : null}
               <div className="settings-row-actions settings-row-actions--start">
                 {action('preview_first_work', 'company_setup.preview_first_work', 'primary')}
               </div>

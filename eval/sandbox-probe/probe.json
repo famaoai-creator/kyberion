@@ -1,0 +1,6 @@
+{
+  "name": "sandbox-process-permissions",
+  "workspace_dir": "eval/sandbox-probe",
+  "command": ["node", "--permission", "check.mjs"],
+  "description": "Verifies that a trusted evaluation probe runs with its stage directory writable and network and child-process access denied."
+}

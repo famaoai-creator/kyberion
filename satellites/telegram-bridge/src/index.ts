@@ -30,6 +30,7 @@ import {
   runChannelTurn,
   type ChannelAdapter,
 } from '@agent/core/surface/channel-adapter';
+import { channelCapabilityRow } from '@agent/core/surface/channel-capabilities';
 import {
   buildBridgeEmptyReplyText,
   chunkSurfaceMessage,
@@ -724,6 +725,7 @@ async function handleTelegramUpdateInner(
   const channelAdapter: ChannelAdapter = {
     channel: 'telegram',
     actorId: message.from?.id == null ? 'unknown' : String(message.from.id),
+    capabilities: channelCapabilityRow('telegram')?.capabilities,
     threadContext: () => priorThreadContext || undefined,
     typing: () =>
       // C7: shared typing guard (4s cadence preserved).

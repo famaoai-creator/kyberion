@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
+import { mintScopeEnvelope, withScopeEnvelope } from '@agent/core/scope-envelope';
 
 const mocks = vi.hoisted(() => ({
   exec: vi.fn(),
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   policy: vi.fn(),
   workspace: vi.fn(),
   workspaces: vi.fn(),
+  scopedScratch: vi.fn((_id: string, run: () => unknown) => run()),
+  artifact: vi.fn(),
 }));
 vi.mock('@agent/core/secure-io', async () => ({
   ...(await vi.importActual<typeof import('@agent/core/secure-io')>('@agent/core/secure-io')),
@@ -31,6 +34,10 @@ vi.mock('@agent/core/secure-io', async () => ({
   safeReaddir: mocks.readdir,
 }));
 vi.mock('@agent/core/tool/tool-binary-resolvers', () => ({ resolveFfprobeBin: () => 'ffprobe' }));
+vi.mock('@agent/core/workforce/artifact-store', () => ({
+  withScratchWorkspace: mocks.scopedScratch,
+  promoteScratchArtifact: mocks.artifact,
+}));
 vi.mock('@agent/core/media/media-backend-registry', () => ({ resolveVideoBackend: mocks.backend }));
 vi.mock('./video-render-runtime-policy.js', () => ({ getVideoRenderRuntimePolicy: mocks.policy }));
 vi.mock('@agent/core/workforce/workspace-ledger', async () => ({
@@ -219,6 +226,42 @@ describe('subtitle gap recut planning', () => {
 });
 
 describe('local preparation and exact renderer', () => {
+  it('promotes a public mission recut after the renderer output is verified', async () => {
+    const { bundle_dir: _omitted, ...automatic } = request;
+    const mission_id = 'MSN-RECUT-SANDBOX';
+    const owner = { mission_id, task_id: 'recut' };
+    const workspace = {
+      id: 'ws-recut-test',
+      path: automaticBundle,
+      kind: 'scratch-dir',
+      live: true,
+      owner,
+    };
+    mocks.workspace.mockReturnValue(workspace);
+    mocks.workspaces.mockReturnValue([workspace]);
+    mocks.artifact.mockReturnValue({ absolute_path: '/scoped/recut.mp4' });
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: { ...owner, tier: 'public' },
+      policy: { purpose: 'public mission recut' },
+    });
+    await withScopeEnvelope(envelope, async () => {
+      const prepared = await prepareVideoRecut(automatic);
+      mocks.exec
+        .mockResolvedValueOnce({ status: 0, stdout: '', stderr: '' })
+        .mockResolvedValueOnce(metadata(prepared.duration_sec));
+      await expect(renderVideoRecut(prepared)).resolves.toEqual({
+        output_path: '/scoped/recut.mp4',
+      });
+    });
+    expect(mocks.workspace).toHaveBeenCalledWith(expect.objectContaining(owner));
+    expect(mocks.scopedScratch).toHaveBeenCalledTimes(2);
+    expect(mocks.artifact).toHaveBeenCalledWith(
+      workspace.id,
+      'output.mp4',
+      expect.objectContaining({ artifact_class: 'export' })
+    );
+  });
   it('allocates an omitted output directory through the shared scratch workspace helper', async () => {
     const { bundle_dir: _omitted, ...automatic } = request;
     const prepared = await prepareVideoRecut(automatic);

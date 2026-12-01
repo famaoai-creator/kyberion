@@ -2008,6 +2008,10 @@
       "types": "./dist/governance/pr-shadow.d.ts",
       "default": "./dist/governance/pr-shadow.js"
     },
+    "./governance/sandbox-enforcement": {
+      "types": "./dist/governance/sandbox-enforcement.d.ts",
+      "default": "./dist/governance/sandbox-enforcement.js"
+    },
     "./governance/work-effect-release-request": {
       "types": "./dist/governance/work-effect-release-request.d.ts",
       "default": "./dist/governance/work-effect-release-request.js"
@@ -2155,6 +2159,10 @@
     "./information-assets/recipes": {
       "types": "./dist/information-assets/recipes.d.ts",
       "default": "./dist/information-assets/recipes.js"
+    },
+    "./information-assets/repository-asset-proof": {
+      "types": "./dist/information-assets/repository-asset-proof.d.ts",
+      "default": "./dist/information-assets/repository-asset-proof.js"
     },
     "./information-assets/types": {
       "types": "./dist/information-assets/types.d.ts",
@@ -3668,6 +3676,10 @@
       "types": "./dist/mission/mission-state.d.ts",
       "default": "./dist/mission/mission-state.js"
     },
+    "./mission/mission-development-revert": {
+      "types": "./dist/mission/mission-development-revert.d.ts",
+      "default": "./dist/mission/mission-development-revert.js"
+    },
     "./mission/mission-state-reader": {
       "types": "./dist/mission/mission-state-reader.d.ts",
       "default": "./dist/mission/mission-state-reader.js"
@@ -4752,6 +4764,10 @@
       "types": "./dist/project/project-trust.d.ts",
       "default": "./dist/project/project-trust.js"
     },
+    "./project/project-delivery-budget": {
+      "types": "./dist/project/project-delivery-budget.d.ts",
+      "default": "./dist/project/project-delivery-budget.js"
+    },
     "./project/project-management": {
       "types": "./dist/project/project-management.d.ts",
       "default": "./dist/project/project-management.js"
@@ -5187,6 +5203,14 @@
     "./provider/provider-managed-env": {
       "types": "./dist/provider/provider-managed-env.d.ts",
       "default": "./dist/provider/provider-managed-env.js"
+    },
+    "./provider/provider-managed-install": {
+      "types": "./dist/provider/provider-managed-install.d.ts",
+      "default": "./dist/provider/provider-managed-install.js"
+    },
+    "./provider/provider-managed-install-governance": {
+      "types": "./dist/provider/provider-managed-install-governance.d.ts",
+      "default": "./dist/provider/provider-managed-install-governance.js"
     },
     "./provider/provider-permission-profiles": {
       "types": "./dist/provider/provider-permission-profiles.d.ts",
@@ -6431,6 +6455,10 @@
     "./surface/channel-adapter-registry": {
       "types": "./dist/surface/channel-adapter-registry.d.ts",
       "default": "./dist/surface/channel-adapter-registry.js"
+    },
+    "./surface/channel-capabilities": {
+      "types": "./dist/surface/channel-capabilities.d.ts",
+      "default": "./dist/surface/channel-capabilities.js"
     },
     "./surface/channel-directory": {
       "types": "./dist/surface/channel-directory.d.ts",

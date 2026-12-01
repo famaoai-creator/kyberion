@@ -110,7 +110,7 @@ function holdsCoordinationMutation(): boolean {
 }
 
 /** All item/lease/event transitions share one synchronous reentrant inter-process fence. */
-export function withCoordinationMutation<T>(fn: () => T): T {
+export function withCoordinationMutation<T>(fn: () => T, tenantSlug?: string): T {
   const key = coordinationFenceKey();
   if (heldCoordinationMutations.has(key)) return fn();
   return withExecutionContext('infrastructure_sentinel', () =>
@@ -121,7 +121,7 @@ export function withCoordinationMutation<T>(fn: () => T): T {
       } finally {
         heldCoordinationMutations.delete(key);
       }
-    })
+    }), undefined, tenantSlug
   );
 }
 
@@ -228,8 +228,28 @@ export function currentWorkItems(): WorkItem[] {
 export function currentWorkItem(itemId: string): WorkItem | null {
   const normalized = String(itemId || '').trim();
   if (!normalized) return null;
-  const items = currentWorkItems();
-  return items.find((item) => item.item_id === normalized) || null;
+  // The journal yields fresh objects in publication order. Keep only the
+  // latest matching snapshot, while still reading through corruption checks.
+  let latest: WorkItem | null = null;
+  for (const item of streamJsonl<WorkItem>(itemsPath())) {
+    if (item.item_id === normalized) latest = item;
+  }
+  return latest;
+}
+
+/** A lookup for one synchronous dependency check under the mutation fence. */
+export function dependencyWorkItemLookup(): (itemId: string) => WorkItem | null {
+  let items: Map<string, WorkItem> | undefined;
+  return (id) => {
+    if (!items) {
+      const latest = new Map<string, WorkItem>();
+      for (const item of streamJsonl<WorkItem>(itemsPath())) {
+        if (typeof item.item_id === 'string' && item.item_id) latest.set(item.item_id, item);
+      }
+      items = latest;
+    }
+    return items.get(id.trim()) ?? null;
+  };
 }
 
 export function currentLeaseRecords(): WorkLease[] {

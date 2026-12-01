@@ -200,6 +200,7 @@ function parsePersistedHeldAction(value: unknown, index: number): PersistedRecor
       'effectBinding',
       'payloadHash',
       'dependsOn',
+      'sandboxCheckpoint',
     ],
     label
   );
@@ -222,6 +223,12 @@ function parsePersistedHeldAction(value: unknown, index: number): PersistedRecor
     ...(record.params !== undefined ? { params: record.params } : {}),
     ...(record.persistParams === true ? { persistParams: true } : {}),
   };
+  if (record.sandboxCheckpoint !== undefined) {
+    const checkpoint = persistedString(record, 'sandboxCheckpoint', label);
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(checkpoint))
+      throw new Error(`${label}.sandboxCheckpoint is invalid`);
+    normalized.sandboxCheckpoint = checkpoint;
+  }
   if (record.applyClaim !== undefined) {
     const claim = persistedRecord(record.applyClaim, `${label}.applyClaim`);
     assertPersistedFields(claim, ['by', 'at'], `${label}.applyClaim`);
@@ -979,4 +986,28 @@ export function foldPersistedState(
   for (const [kind, records] of batches) {
     if (records.length > 0) applyControlPlaneJournalEvent(collections, { kind, records });
   }
+}
+
+/** How the files of a mission checkpoint relate to the current mission HEAD. */
+export type SandboxCheckpointFiles = 'retained' | 'reverted' | 'unchanged' | 'unknown';
+
+export function assertSandboxEffectSettled(
+  effect: { id?: unknown; status?: unknown; applyClaim?: unknown; appliedAt?: unknown },
+  files: SandboxCheckpointFiles
+): void {
+  if (
+    (files === 'retained' && effect.status === 'applied') ||
+    // A checkpoint without file changes settles with any terminal effect.
+    (files === 'unchanged' &&
+      ['applied', 'rejected', 'cancelled', 'failed'].includes(String(effect.status))) ||
+    // A failed apply ran no effect to keep, so it settles once the files are reverted.
+    (files === 'reverted' &&
+      (effect.status === 'rejected' ||
+        effect.status === 'failed' ||
+        (effect.status === 'cancelled' && (!effect.applyClaim || effect.appliedAt))))
+  )
+    return;
+  throw new Error(
+    `[SANDBOX_SETTLEMENT_PENDING] Held effect ${String(effect.id)} is ${String(effect.status)}; checkpoint files are ${files}`
+  );
 }

@@ -46,6 +46,7 @@ const allowedRuntimeChildProcessConsumers = [
   'libs/core/secret/secret-bridge.ts',
   'libs/core/secret/secret-resolver.ts',
   'libs/core/secure-io.ts',
+  'libs/core/secure-io/secure-io.exec-options.test.ts',
   'libs/core/shell/shell-claude-cli-backend.ts',
   'libs/core/shell/shell-grok-cli-backend.ts',
   'libs/core/provider/cursor-cli-reasoning-backend.ts',

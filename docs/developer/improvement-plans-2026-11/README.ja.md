@@ -28,6 +28,14 @@ status: active
 
 外部操作の共通実行境界では、テナント照合と操作区分の検査を実装済みです。サービスのリソース検査は直接 API と対応する GitHub プリセットで実行対象を解決します。開示例外は内容と個別の HTTP(S) 宛先に結び付きます。未対応のサービスでの対象解決と、共通検査の警告モードから強制モードへの段階移行が残っています。[設計](../../../knowledge/product/architecture/scope-governance-plane.md) · [運用時の確認項目](../../OPERATOR_UX_GUIDE.md#authorization-and-disclosure-checks)
 
+## 概念モデル v3 の移行
+
+- [Concept Model v3 の移行計画](./CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md) — active
+
+## ナレッジとオントロジー
+
+- [テナントのドメインオントロジー構築の計画 (ON-00〜08)](./DOMAIN_ONTOLOGY_PLAN_2026-11-30.ja.md) — planned
+
 ## 外部パターンの選択的採択
 
 - [PiBot 選択的採択計画 (PB-00〜06)](./PIBOT_SELECTIVE_ADOPTION_PLAN_2026-11-22.ja.md) — active（#1563 Owner Grant continuity 上に実装。効果分析: [EFFECT_ANALYSIS](./PIBOT_SELECTIVE_ADOPTION_EFFECT_ANALYSIS_2026-11-22.ja.md)）

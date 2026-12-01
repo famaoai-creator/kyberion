@@ -166,6 +166,27 @@ describe('work-coordination write-time compaction', () => {
     });
   });
 
+  it('refuses to renew a lease whose WorkItem snapshot is missing', () => {
+    inRoot(() => {
+      createWorkItemIfAbsent({
+        itemId: 'orphaned-lease',
+        title: 'Orphaned lease',
+        description: 'Companion snapshot unavailable',
+        status: 'ready',
+        rootDir: fixtureRoot,
+      });
+      const { lease } = claimWorkItem({
+        itemId: 'orphaned-lease',
+        actorPeerId: 'peer-a',
+        purpose: 'test',
+      });
+      const before = lines(leasesPath());
+      safeMoveSync(itemsPath(), path.join(fixtureRoot, 'displaced-items.jsonl'));
+      expect(() => renewWorkItemLease({ leaseId: lease.lease_id })).toThrow(/item not found/);
+      expect(lines(leasesPath())).toEqual(before);
+    });
+  });
+
   it('fails closed on a torn item record but skips a torn event line', () => {
     inRoot(() => {
       createWorkItemIfAbsent({

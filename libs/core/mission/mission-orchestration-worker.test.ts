@@ -1243,12 +1243,17 @@ describe('mission-orchestration-worker', { timeout: 60_000 }, () => {
 
   it('persists planner packets into PLAN.md and NEXT_TASKS.json', async () => {
     const { missionDir } = await import('../path-resolver.js');
-    const { safeReadFile } = await import('../secure-io.js');
+    const { safeReadFile, safeWriteFile } = await import('../secure-io.js');
     const { listWorkItems } = await import('../workforce/work-coordination.js');
     const { persistPlanningPacket } = await import('./mission-orchestration-worker.js');
     const { loadProvisionedEntryRecords } = await import('./mission-orchestration-journal.js');
 
     const missionPath = missionDir('MSN-FOLLOWUP', 'public');
+    const statePath = `${missionPath}/mission-state.json`;
+    const state = JSON.parse(safeReadFile(statePath, { encoding: 'utf8' }) as string);
+    state.relationships.project.project_id = 'PRJ-PLANNER-PACKET';
+    state.organization_id = 'ORG-PLANNER-PACKET';
+    safeWriteFile(statePath, JSON.stringify(state));
     persistPlanningPacket('MSN-FOLLOWUP', {
       mission_id: 'MSN-FOLLOWUP',
       summary: 'Collect active mission state',
@@ -1283,17 +1288,25 @@ describe('mission-orchestration-worker', { timeout: 60_000 }, () => {
         estimated_scope: 'M',
       }),
     ]);
-    expect(listWorkItems({ projectId: 'MSN-FOLLOWUP' })).toEqual([
+    const projectItems = listWorkItems({ projectId: 'PRJ-PLANNER-PACKET' });
+    expect(projectItems).toHaveLength(2);
+    expect(projectItems).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        item_id: 'mission-ownership:MSN-FOLLOWUP',
+        context: expect.objectContaining({ project_id: 'PRJ-PLANNER-PACKET' }),
+      }),
       expect.objectContaining({
         source_ref: 'mission:MSN-FOLLOWUP:task-1',
+        parent_item_id: 'mission-ownership:MSN-FOLLOWUP',
         context: expect.objectContaining({
           mission_id: 'MSN-FOLLOWUP',
-          project_id: 'MSN-FOLLOWUP',
+          project_id: 'PRJ-PLANNER-PACKET',
+          organization_id: 'ORG-PLANNER-PACKET',
           task_id: 'task-1',
         }),
         metadata: expect.objectContaining({ task_id: 'task-1', team_role: 'operator' }),
       }),
-    ]);
+    ]));
     expect(
       loadProvisionedEntryRecords('MSN-FOLLOWUP')
         .slice(-2)

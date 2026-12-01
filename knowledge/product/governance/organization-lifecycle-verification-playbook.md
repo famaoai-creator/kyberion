@@ -116,7 +116,7 @@ detected -> triaging -> mitigating -> resolved -> closed
 # Sovereign is required: project creation updates organization state.
 KYBERION_BASE_ROLE=sovereign pnpm project create --project-id <prj> --name "<name>" \
   --summary "<summary>" --tier confidential --tenant-slug <slug> \
-  --organization-id <org> --json
+  --organization-id <org> --plan '<plan JSON>' --json
 
 pnpm project track create --track-id <trk> --project-id <prj> \
   --name "<name>" --summary "<summary>" --json

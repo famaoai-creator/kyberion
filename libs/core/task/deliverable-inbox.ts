@@ -1,3 +1,18 @@
+import { digestDeliverable, hasCompleteAssetDeliveryVersions } from './deliverable-dependency-receipt.js';
+export { verifyProjectDependencyAcceptance } from './deliverable-dependency-receipt.js';
+import {
+  resolveProjectDeliverableArtifact,
+  snapshotDeliverableArtifact,
+  type DeliverableArtifactVersion,
+} from '../project/project-deliverable-artifact.js';
+import {
+  ProjectDeliverableDecisionError,
+  validateProjectDeliverableAcceptance,
+  type DeliverableCriterionEvidence,
+} from '../project/project-deliverable.js';
+import { loadProjectRecord } from '../project/project-registry.js';
+import { loadProjectTrackRecord } from '../project/project-track-registry.js';
+import { missionBelongsToPhase } from '../mission/mission-phase-scope.js';
 import { createHash, randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { readJsonLines } from '../foundation/json.js';
@@ -20,6 +35,8 @@ import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-w
 import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
 import { physicalScopedPath } from '../storage/physical-namespace.js';
 import { safeReaddir } from '../secure-io.js';
+
+export { ProjectDeliverableDecisionError } from '../project/project-deliverable.js';
 
 export type DeliverableInboxStatus =
   'unread' | 'read' | 'accepted' | 'rejected' | 'changes_requested';
@@ -48,6 +65,10 @@ export interface DeliverableInboxEntry {
   owner_nhi?: string;
   organization_id?: string;
   project_id?: string;
+  deliverable_id?: string;
+  phase_id?: string;
+  criterion_evidence?: DeliverableCriterionEvidence[];
+  artifact_versions?: DeliverableArtifactVersion[];
   kind?: string;
   /** SU-03: reviewer note attached with a rejected / changes_requested verdict. */
   verdict_note?: string;
@@ -106,8 +127,7 @@ const INBOX_ENTRY_SCHEMA_PATH = pathResolver.knowledge(
 const inboxEntryFiles = new WeakMap<DeliverableInboxEntry, string>();
 
 /** Existing shared history plus physically isolated lanes; symlinks are never followed. */
-function inboxFiles(): string[] {
-  const base = path.dirname(INBOX_PATH);
+function inboxFiles(base = path.dirname(INBOX_PATH)): string[] {
   const visit = (dir: string): string[] => {
     if (!safeExistsSync(dir)) return [];
     const stat = safeLstat(dir);
@@ -287,6 +307,9 @@ export function addInboxEntry(input: {
   summary?: string;
   tenantSlug?: string;
   scope?: MemoryScopeEnvelope;
+  deliverableId?: string;
+  phaseId?: string;
+  criterionEvidence?: DeliverableCriterionEvidence[];
   kind?: string;
   status?: DeliverableInboxStatus;
   entryId?: string;
@@ -303,6 +326,11 @@ export function addInboxEntry(input: {
     throw new Error('[DELIVERABLE_INBOX] Conflicting tenant scope');
   if (scope?.mission_id && input.missionId && scope.mission_id !== input.missionId.trim())
     throw new Error('[DELIVERABLE_INBOX] Conflicting mission scope');
+  if (input.deliverableId && !scope?.project_id) {
+    throw new Error('[DELIVERABLE_INBOX] A project deliverable requires a scoped project');
+  }
+  if (input.phaseId && !input.deliverableId)
+    throw new Error('[DELIVERABLE_INBOX] Phase submission requires a Project Deliverable');
   const filePath = inboxPath(scope);
   const now = nowIso();
   // Persisted paths are repo-relative and portable: an absolute path embeds
@@ -332,6 +360,12 @@ export function addInboxEntry(input: {
           ...(scope.project_id ? { project_id: scope.project_id } : {}),
         }
       : {}),
+    deliverable_id: input.deliverableId,
+    ...(input.phaseId ? { phase_id: input.phaseId } : {}),
+    criterion_evidence: input.criterionEvidence?.map((entry) => ({
+      criterion: entry.criterion.trim(),
+      evidence_refs: entry.evidence_refs.map(normalizeStoredRef),
+    })),
     kind: input.kind?.trim() || undefined,
     ...(input.roleSections?.length
       ? {
@@ -375,6 +409,9 @@ function assertSameInboxIdentity(
     existing.title !== entry.title ||
     existing.summary !== entry.summary ||
     existing.kind !== entry.kind ||
+    existing.deliverable_id !== entry.deliverable_id ||
+    existing.phase_id !== entry.phase_id ||
+    JSON.stringify(existing.criterion_evidence) !== JSON.stringify(entry.criterion_evidence) ||
     existing.mission_id !== entry.mission_id ||
     existing.tenant_slug !== entry.tenant_slug ||
     JSON.stringify(existing.scope) !== JSON.stringify(entry.scope) ||
@@ -588,6 +625,27 @@ export function repointMissionInboxPaths(
   });
 }
 
+function assertProjectSubmissionScope(
+  entry: DeliverableInboxEntry,
+  requested: MemoryScopeEnvelope | undefined
+): void {
+  if (!entry.deliverable_id) return;
+  const scope = entry.scope;
+  if (
+    !scope?.project_id ||
+    !requested ||
+    requested.tier !== scope.tier ||
+    requested.tenant_slug !== scope.tenant_slug ||
+    requested.organization_id !== scope.organization_id ||
+    requested.project_id !== scope.project_id ||
+    requested.mission_id !== scope.mission_id ||
+    requested.task_id !== scope.task_id ||
+    requested.session_id !== scope.session_id
+  ) {
+    throw new ProjectDeliverableDecisionError('scope', 'Submission is unavailable in this scope');
+  }
+}
+
 export function markInboxEntry(
   entryId: string,
   status: DeliverableInboxStatus,
@@ -614,11 +672,29 @@ export function markInboxEntry(
     );
     const index = entries.findIndex((entry) => entry.entry_id === normalizedId);
     if (index < 0) return null;
+    const entry = entries[index];
+    assertProjectSubmissionScope(entry, options.scope);
+    if (entry.deliverable_id && entry.status === 'accepted') {
+      if (status === 'read') return entry;
+      throw new ProjectDeliverableDecisionError(
+        'closed',
+        'An accepted project deliverable cannot be revised'
+      );
+    }
     const verdictNote = options.verdictNote?.trim();
     const reviewedBy = options.reviewedBy?.trim();
+    if (entry.deliverable_id && (status === 'changes_requested' || status === 'rejected')) {
+      const { deliverable } = resolveProjectSubmissionCommitment(entry);
+      if (!reviewedBy || reviewedBy !== deliverable.accepting_actor_id) {
+        throw new ProjectDeliverableDecisionError(
+          'accepting_party',
+          'The Project deliverable verdict requires its designated accepting party'
+        );
+      }
+    }
     const verdictReasonCategory = options.verdictReasonCategory;
     entries[index] = {
-      ...entries[index],
+      ...entry,
       status,
       ...(verdictNote ? { verdict_note: verdictNote } : {}),
       ...(verdictReasonCategory ? { verdict_reason_category: verdictReasonCategory } : {}),
@@ -630,15 +706,65 @@ export function markInboxEntry(
   });
 }
 
-function digestDeliverable(entry: DeliverableInboxEntry): string {
-  const payload = JSON.stringify({
-    entry_id: entry.entry_id,
-    mission_id: entry.mission_id || null,
-    title: entry.title,
-    summary: entry.summary,
-    artifact_paths: [...entry.artifact_paths].sort(),
-  });
-  return createHash('sha256').update(payload).digest('hex');
+function resolveProjectSubmissionCommitment(entry: DeliverableInboxEntry) {
+  const scope = entry.scope;
+  const project = scope?.project_id ? loadProjectRecord(scope.project_id) : null;
+  if (
+    !scope ||
+    !project ||
+    project.tier !== scope.tier ||
+    project.tenant_slug !== scope.tenant_slug ||
+    project.organization_id !== scope.organization_id
+  ) {
+    throw new ProjectDeliverableDecisionError('scope', 'Project commitment is unavailable in this scope');
+  }
+  const deliverable = project.deliverables?.find(
+    (commitment) => commitment.deliverable_id === entry.deliverable_id
+  );
+  if (!deliverable)
+    throw new ProjectDeliverableDecisionError('requirements', 'Unknown project commitment');
+  return { scope, project, deliverable };
+}
+
+/** Read accepted commitments in the project lane and its mission sublanes. */
+export function readProjectDeliverableAcceptances(
+  scope: MemoryScopeEnvelope
+): ReadonlyMap<string | undefined, ReadonlySet<string>> {
+  const project = assertMemoryScope(scope);
+  const accepted = new Map<string | undefined, Set<string>>();
+  if (!project.project_id || project.tier === 'personal') return accepted;
+  const projectFile = inboxPath(project);
+  const files = project.tenant_slug ? inboxFiles(path.dirname(projectFile)) : [projectFile];
+  for (const file of files) {
+    for (const entry of readInboxEntries(file)) {
+      if (
+        entry.status === 'accepted' &&
+        entry.deliverable_id &&
+        entry.scope?.project_id === project.project_id &&
+        entry.scope.tier === project.tier &&
+        entry.scope.tenant_slug === project.tenant_slug &&
+        entry.scope.organization_id === project.organization_id &&
+        entry.acceptance_receipt?.authenticated === true &&
+        entry.acceptance_receipt.actor_type === 'human' &&
+        entry.acceptance_receipt.artifact_digest === digestDeliverable(entry)
+      ) {
+        const phase = accepted.get(entry.phase_id);
+        if (phase) phase.add(entry.deliverable_id);
+        else accepted.set(entry.phase_id, new Set([entry.deliverable_id]));
+      }
+    }
+  }
+  return accepted;
+}
+
+export function acceptedProjectDeliverableIds(
+  scope: MemoryScopeEnvelope,
+  phaseId?: string
+): Set<string> {
+  const accepted = readProjectDeliverableAcceptances(scope);
+  return phaseId === undefined
+    ? new Set([...accepted.values()].flatMap((ids) => [...ids]))
+    : new Set([...(accepted.get(undefined) ?? []), ...(accepted.get(phaseId) ?? [])]);
 }
 
 /**
@@ -676,9 +802,79 @@ export function acceptInboxEntryWithHumanReceipt(input: {
     const index = entries.findIndex((entry) => entry.entry_id === input.entryId.trim());
     if (index < 0) return null;
     const entry = entries[index];
+    let versioned = entry;
+    if (entry.deliverable_id) {
+      assertProjectSubmissionScope(entry, input.scope);
+      const { scope, project, deliverable } = resolveProjectSubmissionCommitment(entry);
+      validateProjectDeliverableAcceptance({
+        deliverable,
+        actorId: input.actorId.trim(),
+        artifactRefs: entry.artifact_paths,
+        criterionEvidence: entry.criterion_evidence ?? [],
+      });
+      const refs = new Set([
+        ...entry.artifact_paths,
+        ...(entry.criterion_evidence ?? []).flatMap((item) => item.evidence_refs),
+      ]);
+      const artifacts = new Map(
+        [...refs].map((ref) => [ref, resolveProjectDeliverableArtifact(ref, project)])
+      );
+      if (entry.phase_id) {
+        const phase = loadProjectTrackRecord(entry.phase_id);
+        if (
+          !phase ||
+          phase.project_id !== project.project_id ||
+          phase.tier !== project.tier ||
+          phase.tenant_slug !== project.tenant_slug ||
+          !phase.required_deliverable_ids?.includes(entry.deliverable_id) ||
+          (scope.mission_id && !missionBelongsToPhase(scope, entry.phase_id)) ||
+          [...artifacts.values()].some((artifact) => artifact.track_id !== entry.phase_id)
+        ) throw new ProjectDeliverableDecisionError('scope', 'Submission no longer matches the selected Phase');
+      }
+      const submitted = new Set(
+        entry.artifact_paths.map((ref) => {
+          const artifact = artifacts.get(ref)!;
+          if (entry.mission_id && artifact.mission_id !== entry.mission_id) {
+            throw new ProjectDeliverableDecisionError(
+              'requirements',
+              'Submitted artifact no longer belongs to the mission'
+            );
+          }
+          return `${artifact.kind}:${artifact.storage_class}`;
+        })
+      );
+      for (const expected of deliverable.outcome.expected_artifacts) {
+        if (!submitted.has(`${expected.kind}:${expected.storage_class}`)) {
+          throw new ProjectDeliverableDecisionError(
+            'requirements',
+            'A required artifact has not been submitted'
+          );
+        }
+      }
+      if (!entry.acceptance_receipt || entry.artifact_versions) {
+        const versions = [...artifacts.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([ref, artifact]) => snapshotDeliverableArtifact(ref, artifact));
+        versioned = { ...entry, artifact_versions: versions };
+      }
+    }
+    const digest = digestDeliverable(versioned);
+    const receipt = entry.acceptance_receipt;
+    if (entry.status === 'accepted' && receipt) {
+      if (
+        receipt.actor_id !== input.actorId.trim() ||
+        receipt.artifact_digest !== digest ||
+        receipt.responsibility_statement !== input.responsibilityStatement.trim()
+      ) {
+        throw new Error(
+          '[POLICY_VIOLATION] Deliverable already has a different acceptance receipt'
+        );
+      }
+      return entry;
+    }
     const now = nowIso();
     const updated: DeliverableInboxEntry = {
-      ...entry,
+      ...versioned,
       status: 'accepted',
       updated_at: now,
       reviewed_by: input.actorId.trim(),
@@ -688,7 +884,7 @@ export function acceptInboxEntryWithHumanReceipt(input: {
         actor_type: 'human',
         authenticated: true,
         auth_method: input.authMethod,
-        artifact_digest: digestDeliverable(entry),
+        artifact_digest: digest,
         responsibility_statement: input.responsibilityStatement.trim(),
         accepted_at: now,
       },
@@ -724,6 +920,7 @@ export function finalizeAcceptedDeliverable(input: {
     const index = entries.findIndex((entry) => entry.entry_id === input.entryId.trim());
     if (index < 0) return null;
     const entry = entries[index];
+    assertProjectSubmissionScope(entry, input.scope);
     if (entry.status !== 'accepted' || !entry.acceptance_receipt) {
       throw new Error('[POLICY_VIOLATION] Deliverable must have a human acceptance receipt first');
     }
@@ -731,6 +928,42 @@ export function finalizeAcceptedDeliverable(input: {
     if (digest !== entry.acceptance_receipt.artifact_digest) {
       throw new Error('[POLICY_VIOLATION] Deliverable changed after human acceptance');
     }
+    const receipt = entry.delivery_receipt;
+    const assetDelivery = input.destination.trim().startsWith('asset:');
+    if (
+      assetDelivery &&
+      (!entry.deliverable_id || !hasCompleteAssetDeliveryVersions(entry))
+    )
+      throw new Error('[POLICY_VIOLATION] Asset delivery requires complete accepted Artifact versions');
+    if (entry.deliverable_id && receipt) {
+      if (
+        receipt.artifact_digest !== digest ||
+        receipt.destination !== input.destination.trim() ||
+        receipt.actor_id !== input.actorId.trim()
+      ) {
+        throw new Error('[POLICY_VIOLATION] Deliverable already has a different delivery receipt');
+      }
+      if (!assetDelivery) return entry;
+    }
+    if (entry.artifact_versions) {
+      const scope = entry.scope;
+      if (!scope?.project_id) throw new Error('Accepted artifact version has no Project scope.');
+      for (const version of entry.artifact_versions) {
+        const current = snapshotDeliverableArtifact(
+          version.artifact_ref,
+          resolveProjectDeliverableArtifact(version.artifact_ref, {
+            ...scope,
+            project_id: scope.project_id,
+          })
+        );
+        if (
+          current.record_sha256 !== version.record_sha256 ||
+          current.content_sha256 !== version.content_sha256
+        )
+          throw new Error('[POLICY_VIOLATION] Artifact version changed after human acceptance');
+      }
+    }
+    if (entry.deliverable_id && receipt) return entry;
     const now = nowIso();
     const updated: DeliverableInboxEntry = {
       ...entry,

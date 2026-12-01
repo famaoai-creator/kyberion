@@ -2,6 +2,7 @@ import { withCompanyFanoutInvalidation } from '../../../../lib/company-fanout-ca
 import { NextRequest, NextResponse } from 'next/server';
 import {
   acceptInboxEntryWithHumanReceipt,
+  ProjectDeliverableDecisionError,
   listInboxEntries,
   markInboxEntry,
   type DeliverableInboxStatus,
@@ -113,10 +114,36 @@ async function handlePost(req: NextRequest, context: { params: Promise<{ id: str
         { status: 404 }
       );
     }
+    if (entry.deliverable_id) {
+      // The personal queue aggregates company entries within the full viewer scope.
+      const viewer = selected.selection.mode === 'personal' ? selected.viewer : selected.context;
+      const scope = entry.scope;
+      if (
+        !scope?.project_id ||
+        !viewer.tierAccess.includes(scope.tier) ||
+        (scope.tenant_slug
+          ? viewer.tenantSlugs !== 'all' && !viewer.tenantSlugs.includes(scope.tenant_slug)
+          : !viewer.includeUntenanted) ||
+        (viewer.organizationIds !== 'all' &&
+          (!scope.organization_id || !viewer.organizationIds.includes(scope.organization_id))) ||
+        (viewer.projectIds !== 'all' && !viewer.projectIds.includes(scope.project_id))
+      ) {
+        return NextResponse.json(
+          { ok: false, error: conciergeText('api.outcome_not_found', requestLocale(req)) },
+          { status: 404 }
+        );
+      }
+    }
     const decisionDenied = conciergeDecisionDenied(resolved.context, entry.tenant_slug);
     if (decisionDenied) return decisionDenied;
     const decidedBy = resolveConciergeDecidedBy(resolved.context, entry.tenant_slug);
-    const updated =
+    if (entry.deliverable_id && !decidedBy) {
+      return NextResponse.json(
+        { ok: false, error: 'Project deliverable decisions require a verified member.' },
+        { status: 403 }
+      );
+    }
+    const writeVerdict = () =>
       status === 'accepted'
         ? acceptInboxEntryWithHumanReceipt({
             entryId: id,
@@ -133,6 +160,16 @@ async function handlePost(req: NextRequest, context: { params: Promise<{ id: str
             verdictNote: typeof body?.note === 'string' ? body.note : undefined,
             reviewedBy: decidedBy?.id ?? 'concierge',
           });
+    const updated = entry.deliverable_id
+      ? withExecutionContext(
+          'sovereign_concierge',
+          writeVerdict,
+          undefined,
+          entry.scope?.tenant_slug,
+          entry.scope?.organization_id,
+          { projectId: entry.scope?.project_id, missionId: entry.scope?.mission_id, taskId: entry.scope?.task_id }
+        )
+      : writeVerdict();
     if (!updated) {
       return NextResponse.json(
         { ok: false, error: conciergeText('api.outcome_not_found', requestLocale(req)) },
@@ -141,6 +178,19 @@ async function handlePost(req: NextRequest, context: { params: Promise<{ id: str
     }
     return NextResponse.json({ ok: true, entry: updated });
   } catch (error) {
+    if (error instanceof ProjectDeliverableDecisionError) {
+      const outcomes = {
+        scope: { status: 404, key: 'api.outcome_not_found' },
+        accepting_party: { status: 403, key: 'api.outcome_accepting_party' },
+        requirements: { status: 409, key: 'api.outcome_requirements' },
+        closed: { status: 409, key: 'api.outcome_already_accepted' },
+      } as const;
+      const { status, key } = outcomes[error.code];
+      return NextResponse.json(
+        { ok: false, code: key, error: conciergeText(key, requestLocale(req)) },
+        { status }
+      );
+    }
     return conciergeErrorResponse(error, 500);
   }
 }

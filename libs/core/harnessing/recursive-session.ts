@@ -12,6 +12,7 @@
  */
 
 import * as path from 'node:path';
+import { auditSandboxAdoption } from '../governance/sandbox-enforcement.js';
 import {
   assertSafeRepositoryPath,
   loadJson,
@@ -86,6 +87,7 @@ export interface RoundRecord {
   base_dir: string;
   decision: DecisionReport;
   selection: BlindRecommendation | null;
+  base?: RunOutcome;
   outcomes: RunOutcome[];
   /** Cumulative — includes rejections from earlier rounds (session-level trail). */
   rejected: Array<{ label: string; path: string; reason: string }>;
@@ -503,6 +505,7 @@ async function runSessionLoop(
       base_dir: currentBase,
       decision,
       selection,
+      ...(base.sandbox_id ? { base } : {}),
       outcomes,
       rejected: [...rejected],
       ...(baseDrifted ? { base_drifted: true } : {}),
@@ -561,6 +564,7 @@ async function runSessionLoop(
         driftReason = 'manifest unreadable — drifted';
       }
       if (driftReason || !adoptionSource) {
+        if (winnerOutcome?.sandbox_id) auditSandboxAdoption(winnerOutcome.sandbox_id, 'denied');
         const rejection = {
           label: `r${round}:${decision.winner}`,
           path: '.',
@@ -601,6 +605,7 @@ async function runSessionLoop(
           safeRmSync(nextBase);
           throw new Error('materialized base failed post-copy integrity check');
         }
+        if (winnerOutcome?.sandbox_id) auditSandboxAdoption(winnerOutcome.sandbox_id, 'completed');
         adopted.push(`r${round}:${decision.winner}`);
         // Carry the verified state into the next round's baseline check.
         pendingBaseManifest = expected;
@@ -899,6 +904,7 @@ export async function resumeRecursiveSession(
       safeRmSync(nextBase);
       throw new Error('materialized base failed post-copy integrity check');
     }
+    if (outcome.sandbox_id) auditSandboxAdoption(outcome.sandbox_id, 'completed');
     verifiedManifest = expected;
   } catch (error) {
     resumeFailure = error instanceof Error ? error.message : String(error);

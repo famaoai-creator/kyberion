@@ -140,6 +140,7 @@ export type PipelineStep =
         | 'knowledge_import'
         | 'knowledge_inject'
         | 'log'
+        | 'ontology_candidate_extract'
         | 'peer_advice'
         | 'pptx_diff'
         | 'propose_tool_calls'
@@ -168,8 +169,23 @@ export type PipelineStep =
       op: 'if' | 'while';
       params?: PipelineParams;
     };
+export type KnowledgeSearchParams = {
+  query?: string;
+  about?: string;
+  tier?: KnowledgeTier;
+  limit?: number;
+  export_as?: ExportAs;
+} & KnowledgeSearchParams1;
 export type KnowledgeTier = StorageDataTier;
 export type ExportAs = string;
+export type KnowledgeSearchParams1 =
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      tier?: 'public' | 'confidential';
+      [k: string]: unknown;
+    };
 export type KnowledgeImportParams = KnowledgeImportParams1 & {
   package_path?: string;
   source_path?: string;
@@ -190,12 +206,6 @@ export interface PipelineOptions {
   max_steps?: number;
   timeout_ms?: number;
   compatibility_mode?: boolean;
-}
-export interface KnowledgeSearchParams {
-  query: string;
-  tier?: KnowledgeTier;
-  limit?: number;
-  export_as?: ExportAs;
 }
 export interface KnowledgeReadParams {
   path: string;

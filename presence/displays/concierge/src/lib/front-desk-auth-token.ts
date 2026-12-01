@@ -6,9 +6,21 @@
  */
 
 let authRevision = 0;
+const authListeners = new Set<() => void>();
 let storageFailed = false;
 export function getFrontDeskAuthRevision(): number {
   return authRevision;
+}
+
+export function subscribeFrontDeskAuthRevision(listener: () => void): () => void {
+  authListeners.add(listener);
+  return () => {
+    authListeners.delete(listener);
+  };
+}
+
+function notifyAuthRevision(): void {
+  for (const listener of authListeners) listener();
 }
 
 const TOKEN_STORAGE_KEY = 'front-desk.token';
@@ -49,6 +61,8 @@ export function storeFrontDeskToken(token: string): boolean {
   } catch {
     storageFailed = true;
     return false;
+  } finally {
+    notifyAuthRevision();
   }
 }
 
@@ -57,12 +71,14 @@ export function clearFrontDeskToken(): boolean {
   try {
     window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     if (window.sessionStorage.getItem(TOKEN_STORAGE_KEY) !== null) return false;
+    storageFailed = false;
+    setTokenHintCookie(false);
+    return true;
   } catch {
     return false;
+  } finally {
+    notifyAuthRevision();
   }
-  storageFailed = false;
-  setTokenHintCookie(false);
-  return true;
 }
 
 /** Network callers fail closed when browser storage is inaccessible or a save failed. */

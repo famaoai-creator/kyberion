@@ -62,6 +62,7 @@ import { type PipelineAdfStep } from '@agent/core/pipeline/pipeline-contract';
 import { buildPipelinePromptVisibilityContext } from './pipeline-reasoning-visibility.js';
 import {
   assertPipelineExecutionCurrent,
+  runWithPipelineAuthority,
   PipelineSuspendedError,
   resolveStepType,
   resolveSemanticActuatorStepKind,
@@ -344,7 +345,8 @@ export function isSkip(value: unknown): value is AdfSkippedStep {
 export async function dispatchReasoningLeaf(
   params: Record<string, unknown>,
   ctx: Record<string, unknown>,
-  stepPolicy: ReasoningStepPolicy
+  stepPolicy: ReasoningStepPolicy,
+  opts: RunStepsOptions
 ): Promise<Record<string, unknown>> {
   const { getReasoningBackend } = await import('@agent/core/reasoning/reasoning-backend');
   const { installReasoningBackends } = await import('@agent/core/reasoning/reasoning-bootstrap');
@@ -390,29 +392,42 @@ export async function dispatchReasoningLeaf(
       `Reasoning budget exceeded${stepPolicy.budget?.approval_required ? '; approval required' : ''}: ${preCallBudgetError}`
     );
   }
-  const rawResponse = shouldUseSubagentForReasoningStep(params)
-    ? await backend.delegateTask(
+  const runReasoning = (signal?: AbortSignal) => {
+    const callOptions = { ...reasoningCallOptions, ...(signal ? { signal } : {}) };
+    if (shouldUseSubagentForReasoningStep(params))
+      return backend.delegateTask(
         [String(resolvedInstruction || 'Analyze the context.'), workingPrinciples, runtimeNote]
           .filter(Boolean)
           .join('\n\n'),
         JSON.stringify(resolvedContext),
-        reasoningCallOptions as any
-      )
-    : await retry(() => backend.prompt(prompt, reasoningCallOptions as any), {
+        callOptions as any
+      );
+    return retry(
+      () => {
+        signal?.throwIfAborted();
+        return backend.prompt(prompt, callOptions as any);
+      },
+      {
         maxRetries: 2,
         initialDelayMs: 3000,
         maxDelayMs: 15000,
         factor: 2,
         shouldRetry: (err: Error) =>
-          err.message.includes('timed out') ||
-          err.message.includes('INVALID_STREAM') ||
-          err.message.includes('empty response') ||
-          err.message.includes('missing "response"'),
+          !signal?.aborted &&
+          (err.message.includes('timed out') ||
+            err.message.includes('INVALID_STREAM') ||
+            err.message.includes('empty response') ||
+            err.message.includes('missing "response"')),
         onRetry: (err: Error, attempt: number) =>
           logger.warn(
             `  [REASONING] Retry ${attempt}/2 for reasoning:analyze — ${err.message.slice(0, 120)}`
           ),
-      });
+      }
+    );
+  };
+  const rawResponse = opts.assertExecutionCurrent || opts.executionSignal
+    ? await runWithPipelineAuthority(opts, runReasoning)
+    : await runReasoning();
   const postCallBudgetError = isReasoningBudgetExceeded(
     stepPolicy,
     prompt,
@@ -448,7 +463,8 @@ export async function dispatchProgrammaticToolCall(
   const allowedOps = resolveList(params.allowed_ops ?? params.allowedOps);
   const grantedOps = resolveList(params.granted_ops ?? params.grantedOps ?? ctx.__ptc_granted_ops);
   const { executeProgrammaticToolCall } = await import('@agent/core/programmatic-tool-calling');
-  const result = await executeProgrammaticToolCall({
+  const execute = (signal?: AbortSignal) => executeProgrammaticToolCall({
+    signal,
     request: {
       code: String(params.code || ''),
       allowed_ops: allowedOps.map(String),
@@ -471,7 +487,7 @@ export async function dispatchProgrammaticToolCall(
         type: resolveStepType({ op: normalizedOp, params: callParams }),
         params: { ...callParams, export_as: exportKey },
       } as PipelineAdfStep;
-      const nextContext = await dispatchLeafOp(callStep, ctx, rootDir, shellBin, opts, stepPolicy);
+      const nextContext = await dispatchLeafOp(callStep, ctx, rootDir, shellBin, { ...opts, executionSignal: signal }, stepPolicy);
       return Object.hasOwn(nextContext, exportKey) ? nextContext[exportKey] : null;
     },
     on_call: (event) => {
@@ -483,6 +499,9 @@ export async function dispatchProgrammaticToolCall(
       });
     },
   });
+  const result = opts.assertExecutionCurrent || opts.executionSignal
+    ? await runWithPipelineAuthority(opts, execute)
+    : await execute();
   const exportKey = String(params.export_as || 'ptc_stdout');
   return { ...ctx, [exportKey]: result.stdout };
 }
@@ -618,6 +637,10 @@ async function runLeafEffect<T>(
     opts.validateDiagnosticEffect();
     return effect();
   }
+  const executeCurrentEffect = () => {
+    assertPipelineExecutionCurrent(opts);
+    return effect();
+  };
   const params = resolveParamsRecursive(actualParams, ctx) as Record<string, unknown>;
   const target = runtimeDelegatedTarget(normalizePipelineOp(step.op), params, step.id || step.op);
   const strict =
@@ -631,13 +654,13 @@ async function runLeafEffect<T>(
       strict ? { target: target!, runId: opts.runId! } : undefined
     ))
   ) {
-    if (!strict) return effect();
+    if (!strict) return executeCurrentEffect();
     const ref = step.budget?.approval_ref;
     const decision =
       typeof ref === 'string' ? (ctx[ref] as Record<string, unknown> | undefined) : undefined;
     // Scenario approvals are admitted only when a fixture intercepts the op.
-    if (!decision) return effect();
-    return requestHumanExecutionAuthorization(step, target!, opts, effect, {
+    if (!decision) return executeCurrentEffect();
+    return requestHumanExecutionAuthorization(step, target!, opts, executeCurrentEffect, {
       channel: String(decision.storage_channel),
       requestId: String(decision.approval_request_id),
     });
@@ -650,8 +673,8 @@ async function runLeafEffect<T>(
       allowed: authorization.allowed,
       reason: authorization.reason,
     });
-    if (authorization.allowed) return runDelegatedExecution(target, effect);
-    return requestHumanExecutionAuthorization(step, target, opts, effect);
+    if (authorization.allowed) return runDelegatedExecution(target, executeCurrentEffect);
+    return requestHumanExecutionAuthorization(step, target, opts, executeCurrentEffect);
   }
   if (
     opts.delegatedExecution === 'require' &&
@@ -661,9 +684,9 @@ async function runLeafEffect<T>(
       throw new Error(
         `[DELEGATED_EXECUTION_REQUIRED] ${step.op} needs a trusted task or mission identity`
       );
-    return requestHumanExecutionAuthorization(step, target, opts, effect);
+    return requestHumanExecutionAuthorization(step, target, opts, executeCurrentEffect);
   }
-  return effect();
+  return executeCurrentEffect();
 }
 
 /** Suspend the original run before effects; human approval is a separate one-shot capability. */
@@ -689,8 +712,8 @@ export async function requestHumanExecutionAuthorization<T>(
   }
   const { record, channel } = await awaitHumanExecutionAuthorization(step, target, opts, explicit);
   const { recordApprovalApplyResult } = await import('@agent/core/governance/approval-store');
-  const claimed = claimHumanExecutionAuthorization(target, { channel, requestId: record.id });
   assertPipelineExecutionCurrent(opts);
+  const claimed = claimHumanExecutionAuthorization(target, { channel, requestId: record.id });
   // An exception leaves the durable claim intact, requiring reconciliation.
   const result = await runHumanExecutionAuthorization(
     target,
@@ -944,9 +967,9 @@ const INLINE_OP_HANDLERS: Record<string, InlineOpHandler> = {
     return runInlineSystemAssert(params, ctx);
   },
   'system:exec': async (dctx) => {
-    const { params, ctx, rootDir } = dctx;
+    const { params, ctx, rootDir, opts } = dctx;
 
-    return runInlineSystemExec(params, ctx, rootDir);
+    return runInlineSystemExec(params, ctx, rootDir, opts);
   },
   'system:write_file': async (dctx) => {
     const { params, ctx, rootDir } = dctx;
@@ -954,14 +977,14 @@ const INLINE_OP_HANDLERS: Record<string, InlineOpHandler> = {
     return runInlineSystemWriteFile(params, ctx, rootDir);
   },
   'system:shell': async (dctx) => {
-    const { params, ctx, rootDir, shellBin } = dctx;
+    const { params, ctx, rootDir, shellBin, opts } = dctx;
 
-    return runInlineSystemShell(params, ctx, rootDir, shellBin);
+    return runInlineSystemShell(params, ctx, rootDir, shellBin, opts);
   },
   'core:wait': async (dctx) => {
-    const { params, ctx } = dctx;
+    const { params, ctx, opts } = dctx;
 
-    return runInlineCoreWait(params, ctx);
+    return runInlineCoreWait(params, ctx, opts);
   },
   'core:run_janitor': async (dctx) => {
     const { step, params, ctx } = dctx;
@@ -1284,30 +1307,33 @@ const INLINE_OP_HANDLERS: Record<string, InlineOpHandler> = {
     return runInlineCoreTransform(step, params, ctx);
   },
   'reasoning:analyze': async (dctx) => {
-    const { step, params, ctx, stepPolicy } = dctx;
+    const { step, params, ctx, stepPolicy, opts } = dctx;
 
     return dispatchReasoningLeaf(
       { ...params, _facets: step.facets, _step_id: step.id || step.op },
       ctx,
-      stepPolicy
+      stepPolicy,
+      opts
     );
   },
   'reasoning:transform': async (dctx) => {
-    const { step, params, ctx, stepPolicy } = dctx;
+    const { step, params, ctx, stepPolicy, opts } = dctx;
 
     return dispatchReasoningLeaf(
       { ...params, _facets: step.facets, _step_id: step.id || step.op },
       ctx,
-      stepPolicy
+      stepPolicy,
+      opts
     );
   },
   'reasoning:synthesize': async (dctx) => {
-    const { step, params, ctx, stepPolicy } = dctx;
+    const { step, params, ctx, stepPolicy, opts } = dctx;
 
     return dispatchReasoningLeaf(
       { ...params, _facets: step.facets, _step_id: step.id || step.op },
       ctx,
-      stepPolicy
+      stepPolicy,
+      opts
     );
   },
 };

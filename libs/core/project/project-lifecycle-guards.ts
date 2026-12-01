@@ -56,3 +56,8 @@ export function assertProjectLifecycleOwner(): void {
       'Project management mutations require the mission owner; workers cannot change project lifecycle or tracks.'
     );
 }
+
+export function projectStatusAfterRestore(project: ProjectRecord): 'draft' | 'active' | 'paused' {
+  const prior = project.metadata?.status_before_archive;
+  return prior === 'draft' || prior === 'active' || prior === 'paused' ? prior : 'active';
+}

@@ -9,6 +9,7 @@ import {
 } from '../secure-io.js';
 import {
   buildTrackGateReadinessSummary,
+  buildTrackGateReadinessSummaries,
   buildTrackNextWorkProposal,
   materializeTrackArtifactSkeleton,
 } from './sdlc-gate-readiness.js';
@@ -32,6 +33,35 @@ describe('sdlc-gate-readiness', () => {
   afterEach(() => {
     safeRmSync(symlinkRoot, { recursive: true, force: true });
     safeRmSync(externalRoot, { recursive: true, force: true });
+  });
+
+  it('honors a registered profile and resolves legacy policy labels by lifecycle', () => {
+    const track = {
+      track_id: 'TRK-INCIDENT',
+      project_id: 'PRJ-INCIDENT',
+      name: 'Incident',
+      summary: 'Contain and remediate',
+      status: 'active',
+      track_type: 'incident',
+      lifecycle_model: 'incident_response',
+      tier: 'public',
+    } as const;
+    const readiness = (gate_profile_id?: string) =>
+      buildTrackGateReadinessSummary({ track: { ...track, gate_profile_id }, artifacts: [] });
+    expect(readiness('incident').current_gate_id).toBe('gate-incident-severity');
+    expect(readiness('strict').current_gate_id).toBe('gate-incident-severity');
+    expect(readiness('sdlc').current_gate_id).toBe('gate-requirements-baseline');
+    expect(readiness('unregistered')).toMatchObject({
+      current_gate_id: 'gate-profile-unavailable',
+      ready: false,
+      next_required_artifacts: [],
+    });
+    expect(
+      buildTrackGateReadinessSummaries({
+        tracks: [track, { ...track, track_id: 'TRK-EXPLICIT-SDLC', gate_profile_id: 'sdlc' }],
+        artifacts: [],
+      }).map((entry) => entry.current_gate_id)
+    ).toEqual(['gate-incident-severity', 'gate-requirements-baseline']);
   });
 
   it('marks the current gate from missing required artifacts', () => {
@@ -92,13 +122,20 @@ describe('sdlc-gate-readiness', () => {
       artifacts: [],
     });
 
-    const proposal = buildTrackNextWorkProposal({
+    const request: Parameters<typeof buildTrackNextWorkProposal>[0] = {
       project: {
         project_id: 'PRJ-SDLC-2',
         name: 'Payments Modernization',
         summary: 'Project',
         status: 'active',
         tier: 'public',
+        plan: {
+          start_date: '2026-12-01',
+          end_date: '2026-12-31',
+          milestones: [],
+          budget: { currency: 'JPY', amount_minor: 1000 },
+          resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+        },
       },
       track: {
         track_id: 'TRK-SDLC-2',
@@ -111,12 +148,54 @@ describe('sdlc-gate-readiness', () => {
         tier: 'public',
       },
       readiness,
-    });
+    };
+    const proposal = buildTrackNextWorkProposal(request);
 
+    expect(proposal?.proposed_work_item).toMatchObject({
+      parentItemId: 'project-phase:PRJ-SDLC-2:TRK-SDLC-2',
+      context: { project_id: 'PRJ-SDLC-2', work_shape: 'solution_project' },
+    });
     expect(proposal?.seed_id).toBe('MSD-TRK-SDLC-2-REQUIREMENTS-DEFINITION');
     expect(proposal?.target_path).toBe('tracks/TRK-SDLC-2/02_define/requirements-definition.md');
     expect(proposal?.work_loop.context?.track_id).toBe('TRK-SDLC-2');
     expect(proposal?.work_loop.outcome_design?.outcome_ids).toEqual(['requirements-definition']);
+    const delivery = {
+      ...request,
+      track: { ...request.track, required_deliverable_ids: ['DEL-RELEASE'] },
+      project: {
+        ...request.project,
+        deliverables: [{
+          deliverable_id: 'DEL-RELEASE',
+          accepting_actor_id: 'user:owner',
+          outcome: {
+            outcome_id: 'OUT-RELEASE',
+            requested_result: 'Verify the release report',
+            deliverable_kind: 'report' as const,
+            success_criteria: ['Report covers the release'],
+            expected_artifacts: [],
+            evidence_required: true,
+            verification_method: 'human_acceptance' as const,
+          },
+        }],
+      },
+      readiness: { ...readiness, missing_deliverable_ids: ['DEL-RELEASE'], next_required_artifacts: [] },
+    };
+    const candidate = buildTrackNextWorkProposal(delivery);
+    expect(candidate).toMatchObject({
+      deliverable_id: 'DEL-RELEASE',
+      target_path: '',
+      proposed_work_item: {
+        parentItemId: 'project-phase:PRJ-SDLC-2:TRK-SDLC-2',
+        metadata: { deliverable_id: 'DEL-RELEASE', acceptance_criteria: ['Report covers the release'] },
+      },
+    });
+    expect(buildTrackNextWorkProposal(delivery)?.proposed_work_item?.itemId)
+      .toBe(candidate?.proposed_work_item?.itemId);
+    expect(buildTrackNextWorkProposal({
+      ...delivery,
+      readiness: { ...delivery.readiness, missing_deliverable_ids: [] },
+      artifactId: 'DEL-RELEASE',
+    })).toBeNull();
   });
 
   it('materializes a blueprint skeleton into the governed project root', () => {

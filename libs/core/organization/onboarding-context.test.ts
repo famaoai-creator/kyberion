@@ -1,3 +1,4 @@
+import { getWorkItem } from '../workforce/work-coordination.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as path from 'node:path';
 import {
@@ -373,12 +374,26 @@ describe('onboarding context binding', () => {
         projectId: 'PRJ-ONB-ROOT-ISOLATION',
         name: 'Customer portal',
         summary: 'First onboarding project',
+        plan: {
+          start_date: '2026-11-01',
+          end_date: '2026-11-30',
+          milestones: [],
+          budget: { currency: 'JPY', amount_minor: 100 },
+          resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+        },
       },
     });
 
     expect(result.action).toBe('project_bootstrapped');
     expect(result.project?.project.project_id).toBe('PRJ-ONB-ROOT-ISOLATION');
-    expect(loadProjectRecord('PRJ-ONB-ROOT-ISOLATION', { rootDir })?.tenant_slug).toBe('acme-prod');
+    expect(loadProjectRecord('PRJ-ONB-ROOT-ISOLATION', { rootDir })).toMatchObject({
+      tenant_slug: 'acme-prod',
+      plan: { start_date: '2026-11-01', end_date: '2026-11-30' },
+    });
+    expect(getWorkItem('project-root:PRJ-ONB-ROOT-ISOLATION', { rootDir })).toMatchObject({
+      start_date: '2026-11-01',
+      due_date: '2026-11-30',
+    });
     expect(result.project?.project.project_os_path?.startsWith(rootDir)).toBe(true);
     expect(result.saved_paths.every((filePath) => filePath.startsWith(rootDir))).toBe(true);
   });

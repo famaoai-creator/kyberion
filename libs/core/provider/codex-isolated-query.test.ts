@@ -1,3 +1,4 @@
+import { auditChain } from '../governance/audit-chain.js';
 import { withTaskCredentialBinding } from '../foundation/credential-binding.js';
 import { withExecutionContext } from '../authority.js';
 import { runInExecutionScope } from '../foundation/execution-scope.js';
@@ -298,9 +299,17 @@ describe('runCodexIsolatedQuery', () => {
     vi.stubEnv('PATH', '/usr/bin');
     scriptChildren(version(), events(BENIGN, agentMessage('{"reply":"hello"}')));
 
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     const result = await run();
 
     expect(result.parsed).toEqual({ reply: 'hello' });
+    expect(auditChain.loadAll()).toContainEqual(
+      expect.objectContaining({
+        id: sandboxAudit.mock.results[0].value.id,
+        action: 'sandbox:substrate',
+        metadata: expect.objectContaining({ kind: 'provider-sandbox', enforcement: 'cooperative' }),
+      })
+    );
     expect(calls).toHaveLength(2);
     expect(calls[0].args).toEqual(['--version']);
     const exec = calls[1];

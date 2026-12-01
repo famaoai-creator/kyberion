@@ -1,8 +1,14 @@
+import { assertInformationAssetScope, type InformationAssetOptions } from './catalog-scope.js';
+export {
+  assertInformationAssetScope,
+  assertCurrentInformationAssetScope,
+  assertInformationAssetRegularPath,
+  type InformationAssetOptions,
+} from './catalog-scope.js';
 import * as path from 'node:path';
-import { currentExecutionScope } from '../foundation/execution-scope.js';
 import { loadOrganizationOperationalState } from '../organization/organization-operating-model-persistence.js';
 import { loadProjectRecord } from '../project/project-registry.js';
-import { loadServiceBindingRecord } from '../service/service-binding-registry.js';
+import { loadServiceBindingRecord } from '../service/service-binding-reader.js';
 import { resolveBindingOwner } from '../service/service-binding-owner.js';
 import {
   fail,
@@ -11,7 +17,6 @@ import {
 } from '../surface/surface-management-contract.js';
 import { authorizeOrganizationPeople } from '../organization/organization-people-access.js';
 import { pathResolver } from '../path-resolver.js';
-import { safeLstat, assertSafeRepositoryPath } from '../secure-io.js';
 import { withConciergeManagementAccess } from '../surface/concierge-management-access.js';
 import type { InformationAssetScope, InformationAssetLocation } from './types.js';
 import { subjectAuthorization } from '../foundation/authorization-registry.js';
@@ -37,38 +42,10 @@ export function assertInformationAssetCatalogAuthorization(mutation = false): vo
     );
 }
 
-export interface InformationAssetOptions {
-  rootDir?: string;
-}
-export function assertInformationAssetScope(scope: InformationAssetScope): void {
-  for (const value of [
-    scope.tenant_slug,
-    scope.organization_id,
-    ...(scope.project_id === undefined ? [] : [scope.project_id]),
-  ])
-    if (
-      typeof value !== 'string' ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value) ||
-      ['shared', 'system', 'personal', 'confidential', 'public'].includes(value)
-    )
-      fail('invalid_scope', 400, 'Information asset scope requires explicit entity identifiers.');
-}
-export function assertCurrentInformationAssetScope(scope: InformationAssetScope): void {
-  assertInformationAssetScope(scope);
-  const current = currentExecutionScope();
-  if (
-    !current?.tenantBound ||
-    current.tenantSlug !== scope.tenant_slug ||
-    current.organizationId !== scope.organization_id ||
-    (current.executionIdentity?.projectId &&
-      current.executionIdentity.projectId !== scope.project_id)
-  )
-    fail('forbidden', 403, 'Information asset scope does not match current execution scope.');
-}
 export function assertInformationAssetParents(
   scope: InformationAssetScope,
   options: InformationAssetOptions = {}
-): void {
+) {
   assertInformationAssetScope(scope);
   const org = loadOrganizationOperationalState(scope.organization_id, {
     tier: 'confidential',
@@ -91,6 +68,7 @@ export function assertInformationAssetParents(
     if (
       !project ||
       project.status !== 'active' ||
+      project.tier !== 'confidential' ||
       project.tenant_slug !== scope.tenant_slug ||
       project.organization_id !== scope.organization_id
     )
@@ -99,7 +77,9 @@ export function assertInformationAssetParents(
         403,
         'Information asset project is missing, inactive or outside organization.'
       );
+    return project;
   }
+  return undefined;
 }
 export async function authorizeInformationAssetManagement(
   auth: SurfaceManagementAuthorization,
@@ -150,20 +130,6 @@ export function withInformationAssetResources<T>(
     },
     action
   );
-}
-export function assertInformationAssetRegularPath(file: string): void {
-  const root = pathResolver.rootDir();
-  const relative = path.relative(root, file);
-  if (relative.startsWith('..') || path.isAbsolute(relative))
-    fail('invalid_path', 400, 'Catalog outside repository.');
-  assertSafeRepositoryPath(file, { allowMissingLeaf: true });
-  try {
-    const stat = safeLstat(file);
-    if (!stat.isFile() || stat.isSymbolicLink())
-      fail('invalid_path', 400, 'Information asset catalog must be a regular file.');
-  } catch (error) {
-    if ((error as { code?: string }).code !== 'ENOENT') throw error;
-  }
 }
 export function assertInformationAssetBinding(
   location: InformationAssetLocation,

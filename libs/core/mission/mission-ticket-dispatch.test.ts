@@ -143,16 +143,20 @@ describe('mission ticket dispatch', () => {
     expect(manifest.records[0].ticket_files.length).toBe(2);
 
     const items = listWorkItems({ projectId });
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
+    expect(items).toHaveLength(2);
+    const ticket = items.find((item) => item.item_id === manifest.records[0].work_item_id)!;
+    expect(ticket).toMatchObject({
       title: `${missionId}: Implement ticket dispatch flow`,
       status: 'ready',
       project_id: projectId,
       source: 'local',
     });
-    expect(items[0].description).toContain('Assignee role: implementer');
-    expect(items[0].description).toContain('Assignee agent: implementation-architect');
-    expect(items[0].metadata).toMatchObject({
+    expect(items.find((item) => item.item_id === ticket.parent_item_id)).toMatchObject({
+      context: { mission_id: missionId, project_id: projectId },
+    });
+    expect(ticket.description).toContain('Assignee role: implementer');
+    expect(ticket.description).toContain('Assignee agent: implementation-architect');
+    expect(ticket.metadata).toMatchObject({
       risk: 'low',
       estimated_scope: 'S',
       review_target: 'task-0',

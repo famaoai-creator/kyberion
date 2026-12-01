@@ -1,3 +1,7 @@
+import {
+  projectDeliveryGrantCovers,
+  type ProjectDeliveryGrantUse,
+} from './project-delivery-grant-scope.js';
 /**
  * PG-03: one decision API over every kind of grant —
  * `resolveGrant({ capability, context })`.
@@ -49,6 +53,7 @@ export interface GrantResolveContext {
   credential_provider?: string;
   credential_ref?: string;
   mission_id?: string;
+  project_delivery?: ProjectDeliveryGrantUse;
   meeting?: { url?: string; series_id?: string };
   now?: Date;
 }
@@ -65,6 +70,8 @@ const OS_SETTINGS_REMEDY: Record<'microphone' | 'camera' | 'screen_recording', s
 
 function standingGrantRemedy(capability: string, context: GrantResolveContext): string {
   const tenant = context.tenant_slug ?? '<tenant>';
+  if (capability === 'factory.project_delivery')
+    return `pnpm kyberion grants grant --capability ${capability} --tenant ${tenant} --project-delivery '<scope-json>' --purpose "<purpose>" --request-approval`;
   const meeting = context.meeting?.series_id
     ? ` --meeting-series ${context.meeting.series_id}`
     : context.meeting?.url
@@ -122,6 +129,12 @@ export function resolveStandingGrant(
       remedy,
     };
   }
+  if (policy.scope_keys.includes('project_delivery') && !context.project_delivery)
+    return {
+      allowed: false,
+      reason: 'Project delivery requires an exact project and principal context.',
+      remedy,
+    };
   let records: GrantRecord[];
   try {
     records = listGrants({ capability, ...(tenant ? { tenant_slug: tenant } : {}) });
@@ -141,7 +154,11 @@ export function resolveStandingGrant(
       (!policy.scope_keys.includes('credential_provider') ||
         (!!context.credential_provider &&
           record.scope.credential_provider === context.credential_provider)) &&
-      (!policy.scope_keys.includes('meeting') || grantMatchesMeeting(record, context.meeting))
+      (!policy.scope_keys.includes('meeting') || grantMatchesMeeting(record, context.meeting)) &&
+      (!policy.scope_keys.includes('project_delivery') ||
+        ((!context.project_delivery?.grant_id ||
+          record.grant_id === context.project_delivery.grant_id) &&
+          projectDeliveryGrantCovers(record.scope.project_delivery, context.project_delivery)))
   );
   // One approval creates one record: when several records name the same
   // approval (a copy under a new id), none of them grants.
@@ -157,19 +174,22 @@ export function resolveStandingGrant(
       grantStatusAt(record, now) === 'active' && uniqueBasis(record) && verifyGrantBasis(record)
   );
   if (active) return { allowed: true, source: 'standing', grant_id: active.grant_id };
+  const scopeLabel = policy.scope_keys.includes('project_delivery')
+    ? 'this Project'
+    : 'this meeting';
   if (matching.some((record) => grantStatusAt(record, now) === 'active')) {
     return {
       allowed: false,
-      reason: `the ${capability} standing grant for this meeting no longer rests on a valid human approval`,
+      reason: `the ${capability} standing grant for ${scopeLabel} no longer rests on a valid human approval`,
       remedy,
     };
   }
   const statuses = new Set(matching.map((record) => grantStatusAt(record, now)));
   const reason = statuses.has('revoked')
-    ? `the ${capability} standing grant for this meeting was revoked`
+    ? `the ${capability} standing grant for ${scopeLabel} was revoked`
     : statuses.has('expired')
-      ? `the ${capability} standing grant for this meeting expired`
-      : `no ${capability} standing grant covers this meeting for tenant ${tenant}`;
+      ? `the ${capability} standing grant for ${scopeLabel} expired`
+      : `no ${capability} standing grant covers ${scopeLabel} for tenant ${tenant}`;
   return { allowed: false, reason, remedy };
 }
 

@@ -21,8 +21,20 @@ export function continuousDevelopmentConsentSummary(
     `Scope: ${scope.tier}; organization: ${scope.organization_id ?? 'none'}; tenant: ${scope.tenant_slug ?? 'none'}.`,
     `Branches: ${resolveMissionDevelopmentBranch(development.branch)} → main.`,
     `Exact source files: ${development.source_edit_paths.length}; maximum code repairs: ${development.max_repairs ?? 2}.`,
-    'Automatic effects: implement, test, repair, push, create PR, independent review, merge and verify merge CI.',
-    'CODE_REVIEW and DELIVERY use actual independent review and merge/CI proof instead of another per-step human confirmation.',
+    ...(development.project_delivery
+      ? [
+          `Project Grant: ${development.project_delivery.grant_id}. Requested merge mode: ${development.project_delivery.merge_mode}.`,
+          `Deliverables: ${development.project_delivery.deliverable_ids.join(', ')}. Project budget reservation: ${development.project_delivery.budget_reservation_minor} minor units.`,
+        ]
+      : []),
+    ...(development.project_delivery
+      ? [
+          'Delivery runs within the current Project Grant and tenant policy. The Phase may require a veto window or a human merge decision.',
+        ]
+      : [
+          'Automatic effects: implement, test, repair, push, create PR, independent review, merge and verify merge CI.',
+          'CODE_REVIEW and DELIVERY use actual independent review and merge/CI proof instead of another per-step human confirmation.',
+        ]),
     'Review every exact file and the complete descriptor in the linked evidence before approving.',
   ].join('\n');
   if (summary.length > DECISION_CARD_LIMITS.text)

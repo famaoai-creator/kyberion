@@ -202,6 +202,7 @@ const DEFAULT_DELEGATED_WAKE_TIMEOUT_MS = 15 * 60 * 1000;
  * `runGoalDrivenLoop` (or a test double) through {@link DotRuntimeDeps.runLoop}.
  */
 export interface DotWakeLoopOptions {
+  signal?: AbortSignal;
   objective: string;
   goalId?: string;
   /** Accountable actor on the goal driver's tool-call audit records (`dot:<id>`). */
@@ -289,6 +290,7 @@ export interface DueDotTrigger {
 }
 
 export interface DotRuntimeDeps {
+  signal?: AbortSignal;
   /** Explicit offline-fixture observation only; no production budget/provider adapter. */
   semanticJudgment?: DotWakeSemanticFixtureInjection;
   /** Internal durable event claim, minted immediately before provider invocation. */
@@ -1248,10 +1250,12 @@ async function runFencedWake(
     current,
     backend,
     prompt,
-    current.goal.budget?.wall_clock_ms_per_wake ?? DEFAULT_DELEGATED_WAKE_TIMEOUT_MS
+    current.goal.budget?.wall_clock_ms_per_wake ?? DEFAULT_DELEGATED_WAKE_TIMEOUT_MS,
+    deps.signal
   );
   const tokens = estimateWakeTokensFromText({ prompt, result: { text, toolCalls: [] } });
   recordDotTokenUsage(current.dot_id, tokens, deps);
+  deps.signal?.throwIfAborted();
   const parsed = parseDotProposalsFromText(text);
   const wakeTools = parseDotWakeToolFences(text);
   const actions = governProposals(current, parsed.proposals, deps, capture);
@@ -1440,6 +1444,7 @@ async function runDotWakeBaseline(
     const suspension = (deps.suspensionMonitor ?? startDotWakeSuspensionMonitor)();
     try {
       const execution = deps.resolveWakeExecution ? await deps.resolveWakeExecution(current) : deps;
+      deps.signal?.throwIfAborted();
       if (execution.backendUnavailable) throw new Error(execution.backendUnavailable);
       let backend = execution.backend ?? getReasoningBackend();
       if (execution.backend === undefined) {
@@ -1513,6 +1518,7 @@ async function runDotWakeBaseline(
       try {
         result = await withWakeUsage(() =>
           runLoop({
+            signal: deps.signal,
             onPromptVisible: (content) => {
               // A new prompt means the previous turn completed.
               if (promptsSent > 0) completedPromptTokens += lastPromptTokens;
@@ -1540,6 +1546,7 @@ async function runDotWakeBaseline(
               ...DOT_WAKE_TOOLS.map((tool) => tool.definition),
             ],
             executeTool: (call) => {
+              deps.signal?.throwIfAborted();
               toolCallsSeen += 1;
               if (call.name === DOT_PROPOSE_TOOL_NAME) {
                 if (
@@ -1596,6 +1603,7 @@ async function runDotWakeBaseline(
         const nothingCollected =
           proposalInputs.length === 0 && Object.keys(toolOutputs).length === 0;
         if (
+          !deps.signal?.aborted &&
           realBackend &&
           !deps.eventAttemptId &&
           turnsCompleted === 0 &&
@@ -1624,6 +1632,7 @@ async function runDotWakeBaseline(
       }
       const tokens = result.goal.budgetStats?.tokensUsed ?? 0;
       recordDotTokenUsage(current.dot_id, tokens, { ...deps, accounting_id });
+      deps.signal?.throwIfAborted();
       if (deps.eventAttemptId && result.finalState !== 'complete') {
         throw new Error(
           'Durable event goal did not complete; dispatched attempt retained for operator recovery'

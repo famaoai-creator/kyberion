@@ -28,7 +28,8 @@ import * as pathResolver from '../path-resolver.js';
 import { defineCatalog, type GovernedCatalog } from '../foundation/governed-catalog.js';
 import { resolveTenant, type TenantRegistryPathOptions } from '../organization/tenant-registry.js';
 import { isValidTenantSlug } from '../entity-scope.js';
-import { assertSafeRepositoryPath } from '../secure-io.js';
+import type { ContextSecurityScope } from '../governance/context-security-scope.js';
+import { assertSafeRepositoryPath, safeLstat, safeReadFile } from '../secure-io.js';
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
@@ -49,6 +50,8 @@ export interface IngestAssetRecord {
   source_url?: string;
   source_version?: string;
   content_sha256: string;
+  /** Digest of the exact scrubbed card landed by the commit ceremony. */
+  card_sha256?: string;
   retrieved_at: string;
   ingested_at: string;
   /** Who performed the ingest ceremony (KYBERION_BASE_ROLE / MISSION_ROLE). */
@@ -163,6 +166,9 @@ function assertAssetRecord(record: IngestAssetRecord): void {
   if (!SHA256_RE.test(String(record.content_sha256 || ''))) {
     problems.push('content_sha256 must be a sha256 hex digest');
   }
+  if (record.card_sha256 !== undefined && !SHA256_RE.test(record.card_sha256)) {
+    problems.push('card_sha256 must be a sha256 hex digest');
+  }
   if (!String(record.retrieved_at || '').trim()) problems.push('retrieved_at is required');
   if (!String(record.ingested_at || '').trim()) problems.push('ingested_at is required');
   if (!String(record.ingested_by || '').trim()) problems.push('ingested_by is required');
@@ -211,6 +217,9 @@ export function normalizeIngestAssetRecord(
   const sourceSystem = requiredString(value.source_system);
   const sourceId = requiredString(value.source_id);
   const contentSha256 = requiredString(value.content_sha256);
+  const cardSha256 = value.card_sha256;
+  if (cardSha256 !== undefined && (typeof cardSha256 !== 'string' || !SHA256_RE.test(cardSha256)))
+    return null;
   const retrievedAt = requiredString(value.retrieved_at);
   const ingestedAt = requiredString(value.ingested_at);
   const ingestedBy = requiredString(value.ingested_by);
@@ -269,6 +278,7 @@ export function normalizeIngestAssetRecord(
       ? {}
       : { source_version: optionalString(value.source_version) }),
     content_sha256: contentSha256,
+    ...(typeof cardSha256 === 'string' ? { card_sha256: cardSha256 } : {}),
     retrieved_at: retrievedAt,
     ingested_at: ingestedAt,
     ingested_by: ingestedBy,
@@ -409,6 +419,80 @@ export async function assetLineage(
   return chain.map((record) =>
     record.version === maxVersion ? record : { ...record, status: 'superseded' as const }
   );
+}
+
+/**
+ * Resolve the exact currently active landed card through the trusted ledger.
+ * Scope comes from the caller's issued work envelope, never the asset input.
+ */
+export async function readIngestedCardRevision(
+  scope: ContextSecurityScope,
+  input: { assetId: string; version: number },
+  options: IngestLedgerPathOptions = {}
+): Promise<{ text: string; sourceRef: string; digest: string; ingestedAt: string }> {
+  const tenant = scope.tenant_slug;
+  const unavailable = () => new Error('[ONTOLOGY_EVIDENCE] Ingested card revision is unavailable');
+  if (
+    !tenant ||
+    tenant === COMMON_TENANT_SLUG ||
+    !scope.read_tiers.includes('confidential') ||
+    !/^ing-[a-f0-9]{16}$/u.test(input.assetId) ||
+    !Number.isSafeInteger(input.version) ||
+    input.version < 1
+  )
+    throw unavailable();
+  const chain = await assetLineage(tenant, input.assetId, options);
+  const active = chain.at(-1);
+  if (
+    !active?.card_sha256 ||
+    active.status !== 'active' ||
+    active.version !== input.version ||
+    !active.visible_to.includes(tenant) ||
+    chain.filter(({ version }) => version === input.version).length !== 1
+  )
+    throw unavailable();
+
+  const root = tenantIngestKnowledgeRoot(tenant, options).split(path.sep).join('/');
+  const segments = active.target_path.split('/');
+  if (
+    root !== 'knowledge/confidential/' + tenant ||
+    !active.target_path.startsWith(root + '/') ||
+    active.target_path.includes('\\') ||
+    segments.some((segment) => !segment || segment === '.' || segment === '..') ||
+    !active.target_path.endsWith('.md')
+  )
+    throw unavailable();
+
+  const ownerFields = new Map([
+    ['organizations', scope.organization_id],
+    ['projects', scope.project_id],
+    ['missions', scope.mission_id],
+    ['tasks', scope.task_id],
+    ['sessions', scope.session_id],
+  ]);
+  const relativeSegments = segments.slice(root.split('/').length);
+  for (let i = 0; i < relativeSegments.length - 1; i++) {
+    const directory = relativeSegments[i].toLowerCase();
+    if (!ownerFields.has(directory)) continue;
+    if (directory !== relativeSegments[i]) throw unavailable();
+    if (ownerFields.get(directory) !== relativeSegments[i + 1] || i + 2 >= relativeSegments.length)
+      throw unavailable();
+    i++;
+  }
+
+  const file = assertSafeRepositoryPath(
+    path.resolve(options.rootDir ?? pathResolver.rootDir(), active.target_path)
+  );
+  const stat = safeLstat(file);
+  if (!stat.isFile() || stat.size > 128_000) throw unavailable();
+  const text = safeReadFile(file, { encoding: 'utf8' }).toString();
+  if (createHash('sha256').update(text).digest('hex') !== active.card_sha256) throw unavailable();
+  return {
+    text,
+    sourceRef: assetProvenanceRef(active),
+    digest: active.card_sha256,
+    ingestedAt: active.ingested_at,
+  };
 }
 
 /** One current-source observation supplied by the caller for staleness comparison. */

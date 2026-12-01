@@ -72,6 +72,123 @@ afterEach(() => {
 });
 
 describe('MO-11 alignment gate end-to-end', () => {
+  it('binds a registered Deliverable to the mission project and rechecks the scope at the gate', async () => {
+    const { projectRecordPath, saveProjectRecord } =
+      await import('@agent/core/project/project-registry');
+    const projectId = `PRJ-MO11-E2E-${process.pid}`;
+    const missionStatePath = path.join(MISSION_DIR, 'mission-state.json');
+    const state = {
+      mission_id: MISSION_ID,
+      tier: 'public',
+      status: 'planned',
+      execution_mode: 'local',
+      org_role: 'worker',
+      priority: 1,
+      confidence_score: 1,
+      git: { branch: '', start_commit: '', latest_commit: '', checkpoints: [] },
+      history: [],
+      relationships: { project: { project_id: projectId, relationship_type: 'belongs_to' } },
+    };
+    try {
+      saveProjectRecord({
+        project_id: projectId,
+        tier: 'public',
+        status: 'active',
+        name: 'Search',
+        summary: 'Improve search',
+        deliverables: [
+          {
+            deliverable_id: 'DEL-SEARCH',
+            accepting_actor_id: 'user:owner',
+            outcome: {
+              outcome_id: 'OUT-SEARCH',
+              requested_result: 'Search finds archived records',
+              deliverable_kind: 'report',
+              success_criteria: ['Find archived records'],
+              evidence_required: true,
+              expected_artifacts: [],
+              verification_method: 'human_acceptance',
+            },
+          },
+        ],
+      });
+      writeBrief({ ...BRIEF, projectId, deliverableIds: ['DEL-UNKNOWN'] });
+      safeWriteFile(missionStatePath, JSON.stringify(state));
+      expect(openAlignmentApproval(MISSION_ID)).toMatchObject({
+        created: false,
+        reason: expect.stringContaining('unregistered'),
+      });
+      writeBrief({ ...BRIEF, projectId, deliverableIds: ['DEL-SEARCH'] });
+      const board = path.join(MISSION_DIR, 'NEXT_TASKS.json');
+      safeWriteFile(board, JSON.stringify([{ task_id: 'search', deliverable_id: 'DEL-OTHER' }]));
+      expect(openAlignmentApproval(MISSION_ID)).toMatchObject({
+        created: false,
+        reason: expect.stringContaining('outside the alignment brief'),
+      });
+      const output = 'evidence/search.md';
+      safeWriteFile(path.join(MISSION_DIR, output), '# Search result');
+      safeWriteFile(
+        board,
+        JSON.stringify([
+          {
+            task_id: 'search',
+            deliverable_id: 'DEL-SEARCH',
+            deliverable: output,
+          },
+        ])
+      );
+      const opened = openAlignmentApproval(MISSION_ID);
+      expect(opened).toMatchObject({ created: true });
+      decideApprovalRequest('surface_runtime', {
+        channel: 'brief',
+        storageChannel: 'brief',
+        requestId: opened.requestId!,
+        decision: 'approved',
+        decidedBy: 'concierge',
+        decidedByRole: 'sovereign',
+        authMethod: 'surface_session',
+        decidedByType: 'human',
+        authenticated: true,
+        payloadHash: opened.payloadHash,
+      });
+      expect(assessAlignmentDecision(MISSION_ID)).toMatchObject({
+        satisfied: true,
+        deliverableScope: { projectId, deliverableIds: ['DEL-SEARCH'] },
+      });
+      const { resolveTaskDeliverable } =
+        await import('../mission-alignment-gate/task-deliverable.js');
+      const alignment = assessAlignmentDecision(MISSION_ID);
+      expect(resolveTaskDeliverable(alignment, 'search', 'DEL-SEARCH')).toEqual({
+        taskId: 'search',
+        artifactPath: pathResolver.toRepoRelative(path.join(MISSION_DIR, output)),
+      });
+      expect(() => resolveTaskDeliverable(alignment, 'search', 'DEL-OTHER')).toThrow(
+        'The selected task must reference this project deliverable.'
+      );
+      safeWriteFile(board, JSON.stringify([{ task_id: 'search', deliverable_id: 'DEL-OTHER' }]));
+      expect(assessAlignmentDecision(MISSION_ID)).toMatchObject({
+        verdict: 'brief_incomplete',
+        satisfied: false,
+        reasons: [expect.stringContaining('outside the alignment brief')],
+      });
+      safeWriteFile(board, JSON.stringify([{ task_id: 'search', deliverable_id: 'DEL-SEARCH' }]));
+
+      safeWriteFile(
+        missionStatePath,
+        JSON.stringify({
+          ...state,
+          relationships: { project: { project_id: 'PRJ-OTHER', relationship_type: 'belongs_to' } },
+        })
+      );
+      expect(assessAlignmentDecision(MISSION_ID)).toMatchObject({
+        verdict: 'brief_incomplete',
+        satisfied: false,
+      });
+    } finally {
+      safeRmSync(projectRecordPath(projectId), { force: true });
+    }
+  });
+
   it('passes the gate only after a real decision, and only for the approved brief', () => {
     writeBrief(BRIEF);
 

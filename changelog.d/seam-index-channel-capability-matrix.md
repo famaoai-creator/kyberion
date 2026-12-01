@@ -1,0 +1,5 @@
+---
+category: Added
+---
+
+- **Generated seam index and channel capability matrix close the discoverability gap** — `pnpm kyberion generate capability-seams` now also emits `docs/developer/SEAM_INDEX.md`: every `coreSeamCatalog` seam with its purpose (explicit or the declaration file's doc), a stability tier (`beta` for named provider-facing seams, `internal` for sole seams, overridable per entry), its declaring module, and the `seam-provider-selection/<key>.json` policy that governs provider choice when one exists. The existing completeness rule now also demands a resolvable purpose, so a new seam cannot land undocumented. Separately, `libs/core/surface/channel-capabilities.ts` declares which surface features each channel bridge supports (`supported`/`partial`/`unsupported`, fail-closed conservative), each satellite adapter carries its row via `ChannelAdapter.capabilities`, and `pnpm kyberion generate channel-capability-matrix` renders the catalog as `docs/developer/CHANNEL_CAPABILITY_MATRIX.md` — unsupported features now surface as a declared answer (`unsupportedChannelCapabilityMessage`) instead of being silently absent.

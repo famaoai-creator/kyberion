@@ -43,7 +43,7 @@ const ACTION_FIELDS: Record<string, readonly string[]> = {
   close_browser_session: ['action', 'sessionId', 'tenant'],
   restart_browser_session: ['action', 'sessionId', 'tenant'],
   promote_mission_seed: ['action', 'seedId', 'tenant'],
-  create_track_seed: ['action', 'trackId', 'artifactId', 'tenant'],
+  create_track_seed: ['action', 'trackId', 'artifactId', 'tenant', 'expectedProposalDigest'],
   mission_control: ['action', 'missionId', 'operation', 'tenant'],
   intervention_respond: ['action', 'missionId', 'response', 'question', 'tenant'],
   surface_control: ['action', 'surfaceId', 'operation'],
@@ -244,6 +244,11 @@ export function parseChronosIntelligenceInput(value: unknown): ChronosIntelligen
       requireIdentifier(value, 'trackId');
       if (value.artifactId !== undefined && value.artifactId !== null) {
         requireIdentifier(value, 'artifactId');
+      }
+      if (value.expectedProposalDigest !== undefined) {
+        requireIdentifier(value, 'artifactId');
+        if (!/^[a-f0-9]{64}$/u.test(requireString(value, 'expectedProposalDigest')))
+          throw new Error('expectedProposalDigest must be a SHA-256 digest');
       }
       break;
     case 'mission_control':

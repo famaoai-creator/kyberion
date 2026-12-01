@@ -1016,6 +1016,12 @@
       "note": "System / person custody provider attestations (libs/core/provider/custody-provider-attestation-store.ts): system/attestations.json and personal/shared/<owner>.json, approval-mediated contract statements that expire by policy TTL — human judgment, never auto-deleted."
     },
     {
+      "path": "active/shared/runtime/provider-installs",
+      "artifact_class": "state",
+      "action": "review_required",
+      "note": "Managed third-party provider declarations (libs/core/provider/provider-managed-install.ts): approval-bound egress facts for providers not in the shipped policy — human judgment, never auto-deleted."
+    },
+    {
       "path": "active/shared/runtime/delegations",
       "artifact_class": "state",
       "action": "review_required",

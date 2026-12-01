@@ -6,6 +6,7 @@ import { assertDotAccountabilityCharter } from './dot-authority.js';
 import { dotMissionAdmissionRefusal } from './dot-mission-admission-bounds.js';
 import {
   CONTINUOUS_MANAGED_WORK_PIPELINE,
+  isProjectWorkPlan,
   parseContinuousWorkPlan,
 } from '../organization/continuous-work-plan.js';
 import { DOT_ACTION_IDS } from './dot-proposals.js';
@@ -19,7 +20,8 @@ export function checkDotProposalScopeWithShapes(
   charter: DotCharter,
   proposal: DotScopedProposal,
   deps: DotDispatchDeps,
-  resolveShapes: () => DotExecutionShape[]
+  resolveShapes: () => DotExecutionShape[],
+  readLegacyMissionGroup = false
 ): DotBoundsVerdict {
   try {
     assertDotAccountabilityCharter(charter, deps);
@@ -32,7 +34,9 @@ export function checkDotProposalScopeWithShapes(
   if (informationRefusal) return informationRefusal;
   if (proposal.continuous_work) {
     try {
-      parseContinuousWorkPlan(proposal.continuous_work);
+      const plan = parseContinuousWorkPlan(proposal.continuous_work, { readLegacyMissionGroup });
+      if (!isProjectWorkPlan(plan) && !charter.scope.project_id)
+        return { ok: false, reason: 'Managed mission work requires an existing Project in the charter scope.' };
     } catch (error) {
       return { ok: false, reason: String(error) };
     }

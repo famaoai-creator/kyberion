@@ -1,7 +1,11 @@
+import { runSteps } from '../pipeline/pipeline-execution-part-execution.js';
+import { randomUUID } from 'node:crypto';
+import { getDefaultLifecycleHookEngine } from '@agent/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DotCharter } from '@agent/core/dot/dot-charter';
 import type { WorkItem } from '@agent/core/workforce/work-coordination-types';
 import {
+  claimWorkItem,
   clearWorkCoordinationNamespace,
   clearWorkCoordinationStore,
   createWorkItem,
@@ -10,7 +14,8 @@ import {
   releaseWorkItem,
   setWorkCoordinationNamespace,
 } from '@agent/core/workforce/work-coordination';
-import { safeMkdir, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
+import { safeExecResultAsync, safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
+import * as reasoningBackend from '@agent/core/reasoning/reasoning-backend';
 import { withExecutionContextAsync } from '@agent/core/authority';
 import {
   stubReasoningBackend,
@@ -305,6 +310,150 @@ describe('buildDotExecutorPorts', () => {
     expect(String(error)).toMatch(/did not start/);
   });
 
+  it('passes cancellation into the production Pipeline port after the run starts', async () => {
+    const key = randomUUID();
+    const ref = `active/shared/tmp/dot-signal-${key}.json`;
+    const controller = new AbortController();
+    const entered = vi.fn();
+    setWorkCoordinationNamespace(`dot-pipeline-signal-${key}`);
+    const dispose = getDefaultLifecycleHookEngine().register({
+      id: `cancel-dot-pipeline-${key}`,
+      event: 'pre_tool_use',
+      matcher: '^core:wait$',
+      handler() {
+        entered();
+        setImmediate(() => controller.abort(new Error('Dot runner cancelled live pipeline')));
+        return { block: false };
+      },
+    });
+    try {
+      safeWriteFile(ref, JSON.stringify({
+        pipeline_id: 'dot-cancellation-fixture',
+        steps: [{ op: 'core:wait', params: { duration_ms: 60_000 } }],
+      }));
+      const work = createWorkItem({ title: 'Signal fixture', description: 'Verify cancellation', status: 'ready' });
+      const { item } = claimWorkItem({ itemId: work.item_id, actorPeerId: 'dot:step-dot', purpose: 'test' });
+      const ports = buildDotExecutorPorts(CHARTER, { backend: textBackend });
+      await expect(ports.runPipeline(ref, {
+        work_item_id: item.item_id,
+        attempt_id: item.current_attempt_id,
+        lease_id: item.lease_id,
+      }, controller.signal)).rejects.toThrow('Dot runner cancelled live pipeline');
+      expect(entered).toHaveBeenCalledOnce();
+    } finally {
+      dispose();
+      controller.abort();
+      safeRmSync(ref, { force: true });
+      clearWorkCoordinationStore();
+      clearWorkCoordinationNamespace();
+    }
+  });
+
+  it.each(['wait', 'command'] as const)('stops a Pipeline %s after a separate process adds a dependency', async (mode) => {
+    const key = randomUUID();
+    const namespace = `dot-pipeline-dependency-${key}`;
+    const rootDir = `active/shared/tmp/${namespace}`;
+    const ref = `${rootDir}/pipeline.json`;
+    const ready = `${rootDir}/command-pid.txt`;
+    setWorkCoordinationNamespace(namespace);
+    const charter: DotCharter = {
+      ...CHARTER,
+      authority: { ...CHARTER.authority, allowed_execution_shapes: ['pipeline'], allowed_pipelines: [ref] },
+    };
+    try {
+      safeMkdir(rootDir, { recursive: true });
+      safeWriteFile(ref, JSON.stringify({
+        pipeline_id: 'dot-dependency-fixture',
+        steps: [{ op: 'core:wait', params: { duration_ms: 60_000 } }],
+      }));
+      const predecessor = createWorkItem({ title: 'Predecessor', description: 'Await acceptance', status: 'ready' });
+      const work = createWorkItem({
+        title: 'Pipeline', description: 'Await current dependencies', status: 'ready',
+        metadata: {
+          dot_id: charter.dot_id, action_ref: 'dact-cross-process',
+          requested_work_shape: 'pipeline', pipeline_ref: ref,
+        },
+      });
+      let mutation: ReturnType<typeof safeExecResultAsync> | undefined;
+      const addDependency = () => {
+        mutation = safeExecResultAsync(process.execPath, [
+            '--import', './scripts/ts-loader.mjs', '--input-type=module', '-e',
+            `import { setWorkCoordinationNamespace, updateWorkItem } from './libs/core/workforce/work-coordination.js';
+             setWorkCoordinationNamespace(${JSON.stringify(namespace)});
+             updateWorkItem(${JSON.stringify({
+               itemId: work.item_id,
+               dependsOn: [{ predecessor_item_id: predecessor.item_id, condition: 'accepted' }],
+             })});`,
+          ], { timeoutMs: 5_000 });
+      };
+      const dispose = getDefaultLifecycleHookEngine().register({
+        id: `add-dependency-${key}`, event: 'pre_tool_use', matcher: '^core:wait$',
+        handler() {
+          addDependency();
+          return { block: false };
+        },
+      });
+      const observedFailure = vi.fn(() => ({ block: false }));
+      const disposeFailure = getDefaultLifecycleHookEngine().register({
+        id: `observe-aborted-wait-${key}`,
+        event: 'post_tool_use_failure',
+        matcher: '^core:wait$',
+        handler: observedFailure,
+      });
+      let commandRun: ReturnType<typeof runSteps> | undefined;
+      let commandPid: number | undefined;
+      try {
+        const rows = await runDotExecutorStep(
+          new Date(), [{ path: 'dots/step-dot.json', charter }], {
+            backend: textBackend,
+            rootDir,
+            ...(mode === 'command' ? {
+              executePipeline: async (_ref, ctx, _charter, signal, assertExecutionCurrent) => {
+                commandRun = runSteps([{
+                  op: 'system:exec',
+                  params: {
+                    command: 'node',
+                    args: ['--import', './scripts/ts-loader.mjs', '--input-type=module', '-e',
+                      `import { safeWriteFile } from './libs/core/secure-io.js';
+                       safeWriteFile(${JSON.stringify(ready)}, String(process.pid));
+                       setTimeout(() => {}, 10000);`],
+                  },
+                }], ctx, { executionSignal: signal, assertExecutionCurrent, quiet: true });
+                commandPid = await vi.waitFor(() => {
+                  const pid = Number(safeReadFile(ready, { encoding: 'utf8' }));
+                  expect(process.kill(pid, 0)).toBe(true);
+                  return pid;
+                }, { timeout: 4_000 });
+                addDependency();
+                const outcome = await commandRun;
+                return { status: outcome.status, summary: 'Command ended' };
+              },
+            } : {}),
+          }
+        );
+        expect(await mutation).toMatchObject({ status: 0, stderr: '' });
+        expect(rows).toMatchObject([{ status: 'blocked', summary: expect.stringContaining('awaiting accepted') }]);
+        expect(getWorkItem(work.item_id)?.status).toBe('blocked');
+        if (mode === 'wait') {
+          await vi.waitFor(() => expect(observedFailure).toHaveBeenCalledOnce());
+        } else {
+          expect(commandPid).toBeGreaterThan(0);
+          expect(await commandRun).toMatchObject({ status: 'failed' });
+          expect(() => process.kill(commandPid!, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+        }
+      } finally {
+        disposeFailure();
+        dispose();
+        await mutation;
+        await commandRun;
+      }
+    } finally {
+      clearWorkCoordinationStore();
+      clearWorkCoordinationNamespace();
+      safeRmSync(rootDir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
   it('uses a bounded delegated turn when no live tool candidate exists', async () => {
     const ports = buildDotExecutorPorts(CHARTER, { backend: textBackend });
     expect(ports.goalMode?.(CHARTER)).toBe('delegated');
@@ -373,8 +522,13 @@ describe('buildDotExecutorPorts', () => {
 
   it('reports the process-default stub as unavailable (items stay unclaimed)', () => {
     vi.stubEnv('KYBERION_REASONING_BACKEND', 'claude-cli');
-    const ports = buildDotExecutorPorts(CHARTER, {});
-    expect(ports.goalMode?.(CHARTER)).toEqual({ unavailable: expect.any(String) });
+    const backend = vi.spyOn(reasoningBackend, 'getReasoningBackend').mockReturnValue(stubReasoningBackend);
+    try {
+      const ports = buildDotExecutorPorts(CHARTER, {});
+      expect(ports.goalMode?.(CHARTER)).toEqual({ unavailable: expect.any(String) });
+    } finally {
+      backend.mockRestore();
+    }
   });
 
   it('passes pipeline work to the pipeline port with the charter', async () => {
