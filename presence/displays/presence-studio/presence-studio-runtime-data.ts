@@ -29,7 +29,8 @@ import {
   projectAnyFacadeProposal,
 } from '@agent/core/knowledge/facade-proposal-rows';
 import type { MemoryScopeEnvelope } from '@agent/core/knowledge/memory-scope';
-import { listProjectRecords } from '@agent/core/project/project-registry';
+import { inferProjectIdForApprovalRecord } from './approval-project-projection.js';
+import type { ApprovalRequestRecord } from '@agent/core/governance/approval-store';
 import { listTaskSessions } from '@agent/core/task/task-session';
 import { logger } from '@agent/core/core';
 import { t } from '@agent/core/t';
@@ -151,25 +152,6 @@ export async function loadSurfaceLauncherPayload(): Promise<Record<string, unkno
   return payload;
 }
 
-export function inferProjectIdForApprovalRecord(record: any): string | undefined {
-  const projects = listProjectRecords();
-  const missionId = record?.requestedByContext?.missionId;
-  const serviceId = record?.target?.serviceId;
-  if (missionId) {
-    const byMission = projects.find((project) =>
-      (project.active_missions || []).includes(missionId)
-    );
-    if (byMission) return byMission.project_id;
-  }
-  if (serviceId) {
-    const byService = projects.find((project) =>
-      (project.service_bindings || []).some((bindingId) => bindingId.includes(serviceId))
-    );
-    if (byService) return byService.project_id;
-  }
-  return undefined;
-}
-
 /** The fields the /work "learned" links read; nothing else leaves the server. */
 export interface PresenceStudioReuseItem {
   candidate_id: string;
@@ -249,11 +231,17 @@ export function listReuseItemsForViewer(viewer: {
   return [...proposals, ...history];
 }
 
-export function buildApprovalInboxItem(record: any) {
+export function buildApprovalInboxItem(record: ApprovalRequestRecord) {
   const projectId = inferProjectIdForApprovalRecord(record);
   const learned = projectId
     ? listDistillCandidateRecords()
-        .filter((candidate) => candidate.project_id === projectId && candidate.promoted_ref)
+        .filter((candidate) =>
+          candidate.project_id === projectId && candidate.promoted_ref &&
+          candidate.scope?.project_id === projectId &&
+          candidate.scope?.tier === record.scope?.tier &&
+          candidate.scope?.tenant_slug === record.scope?.tenant_slug &&
+          candidate.scope?.organization_id === record.scope?.organization_id
+        )
         .slice(0, 2)
         .map((candidate) => candidate.title)
     : [];

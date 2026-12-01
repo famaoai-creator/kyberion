@@ -4,7 +4,8 @@ import {
 } from '../foundation/resource-access-scope.js';
 import { baseRoleEnvText } from '../foundation/base-role-env.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
-import { getActiveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
+import { getActiveSandboxPolicy } from '../shell/sandbox-policy.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
@@ -279,12 +280,14 @@ export function withDelegationHostLeafIo<T>(filePath: string, io: () => T): T {
     scope?.tenantSlug ||
     resolvePolicyIdentityContext().tenantSlug;
   if (policy?.mode !== 'read-only') return run();
-  // A read-only delegation still owns its host bookkeeping: narrow the sandbox
-  // to exactly this leaf instead of writing under the read-only policy, for
-  // untenanted (system) delegations as well as tenant ones.
+  // Host bookkeeping can write the exact leaf and its missing parents.
+  // The delegated execution policy stays read-only.
   const narrowed = () =>
-    withSandboxPolicy(
-      { ...policy, mode: 'workspace-write', writableRoots: [directory, ...mkdirPaths] },
+    executionAuthorityContext.run(
+      {
+        ...executionAuthorityContext.getStore(),
+        hostWritePaths: [filePath, ...mkdirPaths].map((file) => path.resolve(file)),
+      },
       run
     );
   if (!tenantSlug) return narrowed();

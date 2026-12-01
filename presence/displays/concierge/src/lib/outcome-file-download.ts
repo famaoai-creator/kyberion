@@ -2,6 +2,7 @@ import { getFrontDeskAuthRevision, readFrontDeskRequestToken } from './front-des
 import { frontDeskFetch } from './front-desk-fetch';
 import { outcomeDownloadUrl, type OutcomeFile } from './outcome-files-response';
 
+const MAX_PREVIEW_BYTES = 256 * 1024;
 const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 type AvailableFile = Extract<OutcomeFile, { status: 'available' }>;
@@ -11,8 +12,17 @@ export interface OutcomeFileDownloadState {
   busy: boolean;
   error: boolean;
   index?: number;
+  preview?: { name: string; text: string };
 }
 const initial = (): OutcomeFileDownloadState => ({ busy: false, error: false });
+
+export function canPreviewOutcomeFile(file: OutcomeFile): boolean {
+  return (
+    file.status === 'available' &&
+    file.bytes <= MAX_PREVIEW_BYTES &&
+    /\.(?:md|markdown|txt|json|csv|log|ya?ml)$/iu.test(file.name)
+  );
+}
 
 function validateFile(entryId: string, file: OutcomeFile): asserts file is AvailableFile {
   if (
@@ -156,6 +166,65 @@ export function createOutcomeFileDownloadController(
     release?.();
     release = undefined;
   };
+  async function read(file: OutcomeFile, mode: 'download' | 'preview') {
+    if (state.busy || (mode === 'preview' && !canPreviewOutcomeFile(file))) return;
+    invalidate();
+    const selectedGeneration = generation;
+    let token: string | null = null;
+    const authRevision = getFrontDeskAuthRevision();
+    const selectedAbort = new AbortController();
+    abort = selectedAbort;
+    const assertCurrent = () => {
+      if (
+        generation !== selectedGeneration ||
+        selectedAbort.signal.aborted ||
+        token !== readFrontDeskRequestToken() ||
+        authRevision !== getFrontDeskAuthRevision()
+      )
+        throw new DOMException('Outcome file request context changed', 'AbortError');
+    };
+    publish({ busy: true, error: false, index: file.index });
+    const timeout = setTimeout(() => selectedAbort.abort(), DOWNLOAD_TIMEOUT_MS);
+    let response: Response | undefined;
+    try {
+      token = readFrontDeskRequestToken();
+      validateFile(entryId, file);
+      assertCurrent();
+      response = await request(file.download_url, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: selectedAbort.signal,
+      });
+      assertCurrent();
+      const blob = await readBoundedAttachment(response, file, selectedAbort.signal, assertCurrent);
+      assertCurrent();
+      if (mode === 'preview') {
+        if (blob.type !== 'text/plain; charset=utf-8')
+          throw new Error('Preview requires plain text');
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer());
+        assertCurrent();
+        publish({ ...initial(), preview: { name: file.name, text } });
+        return;
+      }
+      const saved = save(blob, file.name, assertCurrent);
+      try {
+        assertCurrent();
+      } catch (error) {
+        saved();
+        throw error;
+      }
+      release = saved;
+      publish(initial());
+    } catch {
+      if (selectedGeneration === generation)
+        publish({ busy: false, error: true, index: file.index });
+    } finally {
+      clearTimeout(timeout);
+      if (response?.body && !response.body.locked) void response.body.cancel().catch(() => {});
+      if (selectedGeneration === generation) abort = undefined;
+    }
+  }
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) {
@@ -164,62 +233,8 @@ export function createOutcomeFileDownloadController(
         listeners.delete(listener);
       };
     },
-    async download(file: OutcomeFile) {
-      if (state.busy) return;
-      invalidate();
-      const selectedGeneration = generation;
-      let token: string | null = null;
-      const authRevision = getFrontDeskAuthRevision();
-      const selectedAbort = new AbortController();
-      abort = selectedAbort;
-      const assertCurrent = () => {
-        if (
-          generation !== selectedGeneration ||
-          selectedAbort.signal.aborted ||
-          token !== readFrontDeskRequestToken() ||
-          authRevision !== getFrontDeskAuthRevision()
-        )
-          throw new DOMException('Outcome file request context changed', 'AbortError');
-      };
-      publish({ busy: true, error: false, index: file.index });
-      const timeout = setTimeout(() => selectedAbort.abort(), DOWNLOAD_TIMEOUT_MS);
-      let response: Response | undefined;
-      try {
-        token = readFrontDeskRequestToken();
-        validateFile(entryId, file);
-        assertCurrent();
-        response = await request(file.download_url, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-          redirect: 'error',
-          signal: selectedAbort.signal,
-        });
-        assertCurrent();
-        const blob = await readBoundedAttachment(
-          response,
-          file,
-          selectedAbort.signal,
-          assertCurrent
-        );
-        assertCurrent();
-        const saved = save(blob, file.name, assertCurrent);
-        try {
-          assertCurrent();
-        } catch (error) {
-          saved();
-          throw error;
-        }
-        release = saved;
-        publish(initial());
-      } catch {
-        if (selectedGeneration === generation)
-          publish({ busy: false, error: true, index: file.index });
-      } finally {
-        clearTimeout(timeout);
-        if (response?.body && !response.body.locked) void response.body.cancel().catch(() => {});
-        if (selectedGeneration === generation) abort = undefined;
-      }
-    },
+    download: (file: OutcomeFile) => read(file, 'download'),
+    preview: (file: OutcomeFile) => read(file, 'preview'),
     cancel() {
       invalidate();
       publish(initial());

@@ -12,6 +12,7 @@ import type {
   SurfaceConversationAttachment,
   SurfaceConversationResult,
 } from './channel-surface-types.js';
+import type { ChannelCapabilityRow } from './channel-capabilities.js';
 import { appendDotInboxEntry, isDotWakeChannel } from '../dot/dot-inbox.js';
 import {
   CHANNEL_REPLY_RECEIPT_INTENT,
@@ -73,6 +74,12 @@ export function formatChannelThreadContext(
 export interface ChannelAdapter {
   readonly channel: SurfaceAsyncChannel;
   readonly actorId: string;
+  /**
+   * The channel's declared feature row (`channel-capabilities.ts` catalog).
+   * Optional so bridges built ad hoc still type-check; catalogued satellites
+   * always carry it, letting callers answer `unsupported` explicitly.
+   */
+  readonly capabilities?: ChannelCapabilityRow['capabilities'];
   threadContext?(input: ChannelTurnInput): string | undefined | Promise<string | undefined>;
   typing?(
     input: ChannelTurnInput

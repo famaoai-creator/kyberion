@@ -16,6 +16,140 @@ export { FACTORY_BRANCH_PATTERN, MISSION_DEVELOPMENT_BRANCH, resolveMissionDevel
 import { assertVcsCwdScope } from '../vcs/cwd-scope.js';
 import { pathResolver } from '../path-resolver.js';
 
+const commitSha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+export const DEVELOPMENT_REVERT_CANDIDATE_LIMIT = 64;
+const rawDiff = [
+  'diff', '--raw', '--no-abbrev', '--no-relative', '--no-renames', '--no-ext-diff',
+  '--no-textconv', '--ignore-submodules=none', '-z',
+];
+
+function readDevelopmentGit(cwd: string) {
+  assertVcsCwdScope(cwd);
+  return (args: string[]) =>
+    safeExecResult(
+      'git',
+      args,
+      hardenedLocalWorkspaceGitOptions({
+        cwd,
+        timeoutMs: 10_000,
+        maxOutputMB: 2,
+        env: { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+      })
+    );
+}
+
+/** Find first-parent changes to one affected path, without relying on commit messages. */
+export function findDevelopmentRevertCandidates(input: {
+  cwd: string;
+  mergeCommit: string;
+  publicationHead: string;
+}): string[] {
+  const { cwd, mergeCommit, publicationHead } = input;
+  if (![mergeCommit, publicationHead].every((id) => commitSha.test(id)))
+    throw new Error('Revert discovery requires immutable publication commits.');
+  const read = readDevelopmentGit(cwd);
+  const ancestor = read(['merge-base', '--is-ancestor', mergeCommit, publicationHead]);
+  if (ancestor.status !== 0 || ancestor.error)
+    throw new Error('Revert discovery could not verify the original merge in the publication history.');
+  const original = read([...rawDiff, `${mergeCommit}^1`, mergeCommit, '--']);
+  const samplePath = original.stdout.split('\0', 2)[1];
+  if (original.status !== 0 || original.error || !samplePath ||
+    samplePath.includes('\ufffd') || Buffer.byteLength(samplePath, 'utf8') > 12 * 1024)
+    throw new Error('Revert discovery requires a usable path from the original published change.');
+  const result = read([
+    '--literal-pathspecs',
+    'log',
+    '--first-parent',
+    '--full-history',
+    '--format=%H',
+    `--max-count=${DEVELOPMENT_REVERT_CANDIDATE_LIMIT}`,
+    `${mergeCommit}..${publicationHead}`,
+    '--',
+    samplePath,
+  ]);
+  if (result.status !== 0 || result.error)
+    throw new Error('Revert discovery requires the verified publication history in the repository.');
+  const candidates = result.stdout.trim().split('\n').filter(Boolean);
+  if (!candidates.every((candidate) => commitSha.test(candidate)))
+    throw new Error('Revert discovery returned invalid publication commits.');
+  return candidates;
+}
+
+/** Verify that the observed main still contains the original first-parent reversal. */
+export function verifyExactDevelopmentRevert(input: {
+  cwd: string;
+  mergeCommit: string;
+  revertCommit: string;
+  publicationHead: string;
+  historical?: boolean;
+}): boolean {
+  const { cwd, mergeCommit, revertCommit, publicationHead } = input;
+  if (![mergeCommit, revertCommit, publicationHead].every((id) => commitSha.test(id))) return false;
+  if (mergeCommit === revertCommit) return false;
+  const read = readDevelopmentGit(cwd);
+  for (const commit of [mergeCommit, revertCommit, publicationHead]) {
+    const object = read(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`]);
+    if (object.status !== 0 || object.error || object.stdout.trim() !== commit) return false;
+  }
+  for (const [ancestor, descendant] of [
+    [mergeCommit, `${revertCommit}^1`],
+    [revertCommit, publicationHead],
+  ]) {
+    const lineage = read(['merge-base', '--is-ancestor', ancestor!, descendant!]);
+    if (lineage.status !== 0 || lineage.error) return false;
+  }
+  const original = read([...rawDiff, `${mergeCommit}^1`, mergeCommit, '--']);
+  const reversed = read([...rawDiff, revertCommit, `${revertCommit}^1`, '--']);
+  const exactReverse =
+    original.status === 0 &&
+    reversed.status === 0 &&
+    !original.error &&
+    !reversed.error &&
+    original.stdout.length > 0 &&
+    !original.stdout.includes('\ufffd') &&
+    original.stdout === reversed.stdout;
+  if (!exactReverse) return false;
+  if (revertCommit === publicationHead) return true;
+  if (input.historical)
+    return findDevelopmentRevertCandidates({ cwd, mergeCommit, publicationHead }).includes(revertCommit);
+  const affected = original.stdout
+    .split('\0')
+    .slice(0, -1)
+    .filter((_field, index) => index % 2 === 1);
+  // Compare only the reverted paths. Keep both argv and output bounded even
+  // when the original change touched many files.
+  const maxPathArgumentBytes = 12 * 1024;
+  const unchanged = (paths: string[]) => {
+    const result = read([
+      '--literal-pathspecs',
+      'diff',
+      '--quiet',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--ignore-submodules=none',
+      revertCommit,
+      publicationHead,
+      '--',
+      ...paths,
+    ]);
+    return result.status === 0 && !result.error;
+  };
+  let batch: string[] = [];
+  let bytes = 0;
+  for (const file of affected) {
+    const size = Buffer.byteLength(file, 'utf8') + 16;
+    if (!file || size > maxPathArgumentBytes) return false;
+    if (bytes + size > maxPathArgumentBytes) {
+      if (!unchanged(batch)) return false;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(file);
+    bytes += size;
+  }
+  return batch.length > 0 && unchanged(batch);
+}
+
 /** Pre-allocation check, not a lock: main may move later; clone then fails closed. */
 export function assertReviewedLocalDevelopmentBaseline(
   source: string,

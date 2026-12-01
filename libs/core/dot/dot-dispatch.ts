@@ -329,11 +329,11 @@ export type DotBoundsVerdict =
 function checkDotProposalScope(
   charter: DotCharter,
   proposal: DotScopedProposal,
-  deps: DotDispatchDeps
+  deps: DotDispatchDeps,
+  readLegacyMissionGroup = false
 ): DotBoundsVerdict {
-  return checkDotProposalScopeWithShapes(charter, proposal, deps, () =>
-    effectiveDotExecutionShapes(charter, deps)
-  );
+  return checkDotProposalScopeWithShapes(charter, proposal, deps,
+    () => effectiveDotExecutionShapes(charter, deps), readLegacyMissionGroup);
 }
 
 /** Charter bounds that never depend on the gate: action, shape, handoff acceptance, concurrency. */
@@ -798,7 +798,7 @@ function reconcileDotAdmission(
   return reconcileAdmittedDotAction(charter, record, deps, {
     find:
       deps.findWorkItemByActionRef ?? ((ref) => defaultFindWorkItemByActionRef(ref, deps.rootDir)),
-    scope: (proposal) => checkDotProposalScope(charter, proposal, deps),
+    scope: (proposal) => checkDotProposalScope(charter, proposal, deps, true),
     preGate: (proposal) => runDotPreGateChecks(charter, proposal, deps),
     gate: (proposal) => evaluateDotProposalGate(charter, proposal, deps).gate,
     shadow: (proposal, action_ref, gate) =>
@@ -1457,7 +1457,7 @@ export function settleDotParkedActions(
         );
         return;
       }
-      const scope = checkDotProposalScope(charter, row, deps);
+      const scope = checkDotProposalScope(charter, row, deps, true);
       if (scope.ok === false) {
         settled.push(
           declineParked(charter, row, `approved but no longer in scope: ${scope.reason}`, deps)

@@ -93,6 +93,8 @@
       "active/shared/runtime/seam-selection-defaults/confidential/",
       "active/shared/runtime/provider-attestations/personal/",
       "active/shared/runtime/provider-attestations/confidential/",
+      "active/shared/runtime/provider-installs/personal/",
+      "active/shared/runtime/provider-installs/confidential/",
       "active/shared/runtime/hints/personal/",
       "active/shared/runtime/hints/confidential/",
       "active/shared/runtime/model-performance/personal/",

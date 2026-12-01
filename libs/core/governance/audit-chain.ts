@@ -1,4 +1,5 @@
 import { currentExecutionScope } from '../foundation/execution-scope.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 import { createLogger } from '../logger.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import * as path from 'node:path';
@@ -482,7 +483,11 @@ export function registerTenantMirrorWriterContext(context: TenantMirrorWriterCon
 }
 
 function asAuditStoreWriter<T>(tenantSlug: string, fn: () => T): T {
-  return tenantMirrorWriterContext ? tenantMirrorWriterContext(tenantSlug, fn) : fn();
+  if (!tenantMirrorWriterContext) return fn();
+  const context = executionAuthorityContext.getStore();
+  return tenantMirrorWriterContext(tenantSlug, () =>
+    executionAuthorityContext.run({ ...context, auditStorePersistence: true }, fn)
+  );
 }
 
 /**

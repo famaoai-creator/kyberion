@@ -4,6 +4,7 @@ import { parseCodexCliUsage, recordCliUsage } from './cli-usage-metering.js';
 import path from 'node:path';
 import { z, type ZodType } from 'zod';
 import { logger } from '../core.js';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { resolveManagedProviderCliBinary } from './provider-managed-env.js';
@@ -183,6 +184,11 @@ class CodexCliQuery {
       let completionChars = 0;
       let status: 'success' | 'error' = 'error';
       try {
+        recordSandboxSubstrate({
+          kind: 'provider-sandbox',
+          enforcement: 'cooperative',
+          mechanism: 'codex-cli-sandbox-request',
+        });
         await this.spawnCli(
           args,
           prompt,

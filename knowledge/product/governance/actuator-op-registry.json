@@ -900,6 +900,7 @@
         "knowledge_inject",
         "knowledge_validation_sweep",
         "log",
+        "ontology_candidate_extract",
         "peer_advice",
         "perspective_fanout",
         "pptx_diff",

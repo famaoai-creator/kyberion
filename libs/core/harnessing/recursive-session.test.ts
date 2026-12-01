@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { auditChain } from '../governance/audit-chain.js';
+import { mintScopeEnvelope, withScopeEnvelope } from '../scope-envelope.js';
 import * as path from 'node:path';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
 import { runRecursiveSession, resumeRecursiveSession } from './recursive-session.js';
 import { copyTreeHashed, manifestsEqual, runProbe, treeManifest } from './probe-runner.js';
 import { lookupLessons } from './experience-library.js';
+import * as probeRuntime from './probe-runtime.js';
+
+/** Runtime enforcement of network denial under `--permission` (absent on Node 24). */
+const NATIVE_NETWORK_PERMISSION = probeRuntime.nodeNetworkPermissionSupported();
+/** Exercise the restricted filesystem and adoption paths independently of network support. */
+const assumeNetworkPermission = () =>
+  vi.spyOn(probeRuntime, 'nodeNetworkPermissionSupported').mockReturnValue(true);
 
 const ROOT = path.join(process.cwd(), 'active/shared/tmp/harnessing-recursive-test');
 
@@ -29,6 +38,99 @@ const base = () => ({
 });
 
 describe('runRecursiveSession', () => {
+  const restrictedProbe = (label: string, operation: string) => {
+    const scenarioDir = path.join(ROOT, `scenario-restricted-${label}`);
+    safeMkdir(scenarioDir, { recursive: true });
+    safeWriteFile(
+      path.join(scenarioDir, 'probe.mjs'),
+      `import { writeFileSync } from 'node:fs';\ntry { ${operation}; } catch (error) { console.error(error.cause?.code ?? error.code); process.exit(1); }\nwriteFileSync('out.txt', 'passed');`
+    );
+    return runProbe({
+      label: 'restricted',
+      scenarioDir,
+      command: ['node', '--permission', 'probe.mjs'],
+      expectOutputs: ['out.txt'],
+      runRoot: path.join(ROOT, `run-restricted-${label}`),
+    });
+  };
+
+  it('restricted probe denies outside write', () => {
+    using _runtime = assumeNetworkPermission();
+    const outcome = restrictedProbe('write', "writeFileSync('../outside.txt', 'blocked')");
+    expect(outcome.delivered).toBe(false);
+    expect(outcome.error).toMatch(/ERR_ACCESS_DENIED/);
+  });
+
+  it('restricted probe denies network or refuses a runtime that cannot', () => {
+    using audit = vi.spyOn(auditChain, 'recordDurable');
+    const outcome = restrictedProbe('network', "await fetch('http://127.0.0.1:12345')");
+    expect(outcome.delivered).toBe(false);
+    if (NATIVE_NETWORK_PERMISSION) {
+      expect(outcome.error).toMatch(/ERR_ACCESS_DENIED/);
+      return;
+    }
+    // Fail closed: the probe never starts, and admission records the refusal.
+    expect(outcome.error).toMatch(/SANDBOX_ENFORCEMENT_DENIED.*unsupported_runtime/);
+    expect(outcome.exit_code).toBeNull();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'sandbox:admit',
+        result: 'denied',
+        metadata: expect.objectContaining({ unavailable: 'unsupported_runtime' }),
+      })
+    );
+  });
+
+  it('adopts a restricted probe candidate through the verified snapshot', async () => {
+    using _runtime = assumeNetworkPermission();
+    using audit = vi.spyOn(auditChain, 'recordDurable');
+    const scenarioDir = path.join(ROOT, 'scenario-restricted-adopt');
+    safeMkdir(scenarioDir, { recursive: true });
+    safeWriteFile(
+      path.join(scenarioDir, 'probe.mjs'),
+      [
+        "import { readFileSync, writeFileSync } from 'node:fs';",
+        "if (Object.keys(process.env).some((key) => key !== '__CF_USER_TEXT_ENCODING')) throw new Error('unexpected inherited environment');",
+        "writeFileSync('out.txt', readFileSync('pass_marker'));",
+      ].join('\n')
+    );
+    const runRoot = path.join(ROOT, 'run-restricted-adopt');
+    const candidate = overlay('restricted-win', { pass_marker: '1' });
+    const envelope = mintScopeEnvelope({
+      env: {} as NodeJS.ProcessEnv,
+      identity: { tier: 'public', session_id: 'restricted-adopt' },
+      policy: { purpose: 'restricted evaluation adoption' },
+    });
+    const result = await withScopeEnvelope(envelope, () =>
+      runRecursiveSession({
+        scenarioDir,
+        command: ['node', '--permission', 'probe.mjs'],
+        expectOutputs: ['out.txt'],
+        session_id: 'restricted-adopt',
+        runRoot,
+        candidates: [{ label: 'win', overlayDir: candidate }],
+        rounds: 2,
+      })
+    );
+    expect(result.rounds[0].outcomes.find((outcome) => outcome.label === 'win')?.delivered).toBe(
+      true
+    );
+    expect(String(safeReadFile(path.join(runRoot, 'bases', 'round-2', 'pass_marker')))).toBe('1');
+    const winner = result.rounds[0].outcomes.find((outcome) => outcome.label === 'win');
+    expect(winner?.sandbox_id).toBeTruthy();
+    expect(result.rounds[0].base).toMatchObject({
+      label: 'base',
+      sandbox_id: expect.any(String),
+      sandbox_enforcement: 'process',
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'sandbox:adopt',
+        operation: winner?.sandbox_id,
+        result: 'completed',
+      })
+    );
+  });
   it('auto_advance in round 1 materializes the winner into the round-2 base', async () => {
     // ov1 provides pass_marker -> wins r1; r2's base now HAS pass_marker,
     // so base delivers and ov2 (empty overlay) can't dominate -> keep_base.
@@ -521,46 +623,68 @@ describe('resumeRecursiveSession (human_gate resume)', () => {
     metrics: [{ key: 'produced_files', direction: 'higher' as const }],
   });
 
-  it('adopts the picked candidate verified bytes, then runs remaining rounds', async () => {
-    const scenDir = scenario();
-    const ovA = overlay('res-a', { pass_marker: '1', tag_a: 'A' });
-    const ovB = overlay('res-b', { pass_marker: '1', tag_b: 'B' });
-    const halted = await runRecursiveSession(
-      haltSpec(path.join(ROOT, 'run-resume-halt'), ovA, ovB)
-    );
-    expect(halted.halted_by).toBe('human_gate');
-    // Mutate the LIVE overlay after the halt — the resume must adopt the
-    // probed snapshot bytes ('A'), never the post-halt mutation.
-    safeWriteFile(path.join(ovA, 'tag_a'), 'MUTATED');
-    const resumed = await resumeRecursiveSession(
-      {
-        ...haltSpec(path.join(ROOT, 'run-resumed'), ovA, ovB),
-        session_id: 'rec-resumed',
-        scenarioDir: scenDir,
-      },
-      { fromReport: halted.report_path, adopt: 'a' }
-    );
-    // The resume adoption is labelled distinctly — never 'r1:a' auto_advance.
-    expect(resumed.adopted_overlays[0]).toBe('resume:r1:a');
-    expect(resumed.resume).toEqual({
-      from: halted.report_path,
-      adopt: 'a',
-      halted_round: 1,
-    });
-    // Materialized round-2 base carries the PROBED bytes, not 'MUTATED'.
-    const adoptedTag = path.join(ROOT, 'run-resumed', 'bases', 'round-2', 'tag_a');
-    expect(String(safeReadFile(adoptedTag)).trim()).toBe('A');
-    // Remaining rounds ran with continuing round numbers; the adopted base
-    // delivers now, so round 2 resolves keep_base (nothing dominates it).
-    expect(resumed.rounds.map((x) => x.round)).toEqual([2]);
-    expect(resumed.halted_by).toBe('keep_base');
-    const report = JSON.parse(String(safeReadFile(resumed.report_path)));
-    expect(report.resumed_from).toBe(halted.report_path);
-    expect(report.resumed_adopt).toBe('a');
-    expect(report.adopted_via).toBe('human_gate_resume');
-    expect(report.resumed_after_round).toBe(1);
-    expect(report.declared_rounds).toBe(2); // remaining budget, honestly declared
-  });
+  it.each(['legacy', 'restricted'])(
+    'adopts verified %s candidate bytes after resume',
+    async (mode) => {
+      using _runtime = assumeNetworkPermission();
+      using audit = vi.spyOn(auditChain, 'recordDurable');
+      const scenDir = scenario();
+      const command =
+        mode === 'restricted' ? ['node', '--permission', 'resume.mjs'] : base().command;
+      if (mode === 'restricted') {
+        safeWriteFile(
+          path.join(scenDir, 'resume.mjs'),
+          "import { readFileSync, writeFileSync } from 'node:fs'; writeFileSync('out.txt', readFileSync('pass_marker'));"
+        );
+      }
+      const ovA = overlay('res-a', { pass_marker: '1', tag_a: 'A' });
+      const ovB = overlay('res-b', { pass_marker: '1', tag_b: 'B' });
+      const halted = await runRecursiveSession({
+        ...haltSpec(path.join(ROOT, `run-resume-halt-${mode}`), ovA, ovB),
+        command,
+      });
+      expect(halted.halted_by).toBe('human_gate');
+      // Mutate the LIVE overlay after the halt — the resume must adopt the
+      // probed snapshot bytes ('A'), never the post-halt mutation.
+      safeWriteFile(path.join(ovA, 'tag_a'), 'MUTATED');
+      const resumed = await resumeRecursiveSession(
+        {
+          ...haltSpec(path.join(ROOT, `run-resumed-${mode}`), ovA, ovB),
+          command,
+          session_id: 'rec-resumed',
+          scenarioDir: scenDir,
+        },
+        { fromReport: halted.report_path, adopt: 'a' }
+      );
+      // The resume adoption is labelled distinctly — never 'r1:a' auto_advance.
+      expect(resumed.adopted_overlays[0]).toBe('resume:r1:a');
+      expect(resumed.resume).toEqual({
+        from: halted.report_path,
+        adopt: 'a',
+        halted_round: 1,
+      });
+      // Materialized round-2 base carries the PROBED bytes, not 'MUTATED'.
+      const adoptedTag = path.join(ROOT, `run-resumed-${mode}`, 'bases', 'round-2', 'tag_a');
+      expect(String(safeReadFile(adoptedTag)).trim()).toBe('A');
+      // Remaining rounds ran with continuing round numbers; the adopted base
+      // delivers now, so round 2 resolves keep_base (nothing dominates it).
+      expect(resumed.rounds.map((x) => x.round)).toEqual([2]);
+      expect(resumed.halted_by).toBe('keep_base');
+      const report = JSON.parse(String(safeReadFile(resumed.report_path)));
+      expect(report.resumed_from).toBe(halted.report_path);
+      expect(report.resumed_adopt).toBe('a');
+      expect(report.adopted_via).toBe('human_gate_resume');
+      expect(report.resumed_after_round).toBe(1);
+      expect(report.declared_rounds).toBe(2); // remaining budget, honestly declared
+      if (mode === 'restricted') {
+        const id = halted.rounds[0].outcomes.find((outcome) => outcome.label === 'a')?.sandbox_id;
+        expect(id).toBeTruthy();
+        expect(audit).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'sandbox:adopt', operation: id, result: 'completed' })
+        );
+      }
+    }
+  );
 
   it('refuses with materialization_error when the adopted snapshot was tampered', async () => {
     const ovA = overlay('tamp-a', { pass_marker: '1', tag_a: 'A' });

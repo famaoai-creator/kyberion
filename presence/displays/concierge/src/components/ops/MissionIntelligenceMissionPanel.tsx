@@ -1,6 +1,7 @@
 /* Mission control cards are kept separate from the data/effect controller. */
 'use client';
 
+import { ProjectDependencyWaits } from './ProjectDependencyWaits';
 import type { ReactNode } from 'react';
 import {
   Badge,
@@ -223,7 +224,7 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                 mission.tier,
                 mission.projectId ? `${mt('chronos_project', 'Project')} ${mission.projectId}` : '',
                 mission.trackId
-                  ? `${mt('chronos_track', 'Track')} ${mission.trackName || mission.trackId}`
+                  ? `${mt('chronos_track', 'Phase')} ${mission.trackName || mission.trackId}`
                   : '',
               ]
                 .filter(Boolean)
@@ -775,7 +776,7 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                           ? [
                               {
                                 label: mt('chronos_project_lineage', 'project lineage'),
-                                value: `${management.lineage.tracks.length} ${mt('chronos_tracks', 'tracks')} · ${management.lineage.tasks.length} ${mt('chronos_tasks', 'tasks')} · ${management.lineage.missions.length} ${mt('chronos_missions', 'missions')} · ${management.lineage.task_sessions.length} ${mt('chronos_task_sessions', 'task sessions')} · ${management.lineage.pipelines.length} ${mt('chronos_pipelines', 'pipelines')}`,
+                                value: `${management.lineage.tracks.length} ${mt('chronos_tracks', 'phases')} · ${management.lineage.tasks.length} ${mt('chronos_tasks', 'tasks')} · ${management.lineage.missions.length} ${mt('chronos_missions', 'missions')} · ${management.lineage.task_sessions.length} ${mt('chronos_task_sessions', 'task sessions')} · ${management.lineage.pipelines.length} ${mt('chronos_pipelines', 'pipelines')}`,
                               },
                             ]
                           : []),
@@ -791,6 +792,9 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                           : []),
                       ]}
                     />
+                    {focused ? (
+                      <ProjectDependencyWaits waits={management?.dependency_waits} mt={mt} />
+                    ) : null}
                     <WorkLoopDetail workLoop={workLoop} mt={mt} />
                     <div>
                       <Button
@@ -823,10 +827,10 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
       <Panel
         id="tracks"
         visible={panelVisible('tracks')}
-        title={mt('chronos_tracks', 'Tracks')}
+        title={mt('chronos_tracks', 'Phases')}
         description={mt(
           'chronos_tracks_description',
-          'Tracks are the SDLC and gating lanes inside a project. Focus a track to review evidence, approvals, and durable work without assuming one project equals one lifecycle.'
+          'Select a phase to review its evidence, approvals, and active work.'
         )}
       >
         {hydratedTracks.length === 0 ? (
@@ -862,7 +866,9 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                               },
                               {
                                 label: mt('chronos_current_gate', 'current gate'),
-                                value: gate.current_gate_id || (gate.ready ? 'ready' : '-'),
+                                value: gate.current_gate_id === 'gate-profile-unavailable'
+                                  ? mt('chronos_gate_profile_unavailable', 'Check the Phase gate profile')
+                                  : gate.current_gate_id || (gate.ready ? 'ready' : '-'),
                                 mono: true,
                               },
                             ]
@@ -877,6 +883,13 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                                 mono: true,
                               },
                             ]
+                          : []),
+                        ...(gate?.missing_deliverable_ids?.length
+                          ? [{
+                              label: mt('chronos_deliverables_awaiting_acceptance', 'Deliverables awaiting acceptance'),
+                              value: gate.missing_deliverable_ids.join(', '),
+                              mono: true,
+                            }]
                           : []),
                         ...(track.release_id
                           ? [
@@ -922,18 +935,24 @@ export function MissionIntelligenceMissionPanel({ context }: { context: Record<s
                       />
                       <Button
                         disabled={
-                          !gate?.next_required_artifacts?.length ||
+                          (!gate?.next_required_artifacts?.length &&
+                            !(gate?.missing_deliverable_ids?.length &&
+                              gate.current_gate_id !== 'gate-profile-unavailable' &&
+                              data.projects.some((project: { project_id: string; plan?: unknown }) =>
+                                project.project_id === track.project_id && project.plan
+                              ))) ||
                           trackSeedTarget === track.track_id
                         }
                         label={
                           trackSeedTarget === track.track_id
                             ? mt('chronos_processing', 'processing')
-                            : mt('chronos_seed_next_work', 'seed next work')
+                            : mt('chronos_seed_next_work', 'Propose next work')
                         }
                         onClick={() =>
                           createTrackSeed(
                             track.track_id,
-                            gate?.next_required_artifacts?.[0]?.artifact_id
+                            gate?.next_required_artifacts?.[0]?.artifact_id ??
+                              gate?.missing_deliverable_ids?.[0]
                           )
                         }
                       />

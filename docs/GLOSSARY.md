@@ -2,6 +2,26 @@
 
 This glossary translates Kyberion's ecosystem language into practical terms for contributors and operators.
 
+## Project vocabulary
+
+An organization pursues an **Objective** through a time-boxed **Project**. The
+project commits to **Deliverables** and organizes **WorkItems** to produce
+**Artifacts**. The accepting party checks the artifacts and evidence against
+the deliverable criteria. The accepted result can then be handed over and
+incorporated into an **Asset** that operations maintain after the project ends.
+
+| Term                        | Meaning                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| [Objective](#objective)     | The organizational goal the project advances.                                               |
+| [Project](#project)         | The time-boxed body of work with agreed scope, schedule, budget and resources.              |
+| [Deliverable](#deliverable) | A result the project commits to hand over, with acceptance criteria and an accepting party. |
+| [WorkItem](#workitem)       | A unit of work tracked within the project.                                                  |
+| [Artifact](#artifact)       | A concrete output produced by the work.                                                     |
+| [Asset](#asset)             | A durable, governed resource that can incorporate accepted results.                         |
+
+The table describes the [Concept Model v3 migration target](../knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md).
+The contributor reference below describes the current runtime and existing records.
+
 ## How to use this glossary
 
 - **First-win vocabulary**: the words you will see in CLI output during the first run.
@@ -232,7 +252,7 @@ Distilled operational knowledge or reusable method stored in the knowledge tier,
 
 A declarative, per-mission-class process definition in the mission workflow catalog (`knowledge/product/governance/mission-workflow-catalog.json`): an ordered phase list where each phase may declare default tasks, entry/exit gates, and the pipeline that executes it. At mission creation (or via `mission_controller plan-tasks`), phases expand deterministically into `NEXT_TASKS.json` tasks and gate definitions, so the process (e.g. audience → story → content → design → review → production for presentation decks) is executable rather than a label. See MO-01.
 
-### Mission Process Registry (three layers)
+### Mission Process Registry
 
 The manifest at `knowledge/product/governance/mission-process-registry.json` declares the boundary between **Runtime (R)** definitions, **Verification (V)** golden/controlled-failure packs, and **Knowledge (K)** human-facing playbooks and lifecycle runbooks. R is consumed by runtime code, V executes R to detect drift, and K is retrieved for people/context packs without being parsed as executable workflow logic.
 
@@ -282,6 +302,20 @@ A lane within a [Project](#project) for a release or change. Use a track to
 coordinate [Missions](#mission) against a lifecycle model or gate profile and
 identify the [Artifacts](#artifact) required to advance. A mission can carry a
 track ID when it contributes to that lane.
+
+### Objective
+
+An organizational goal or benefit advanced by one or more projects.
+
+### Deliverable
+
+A committed, verifiable project result with acceptance criteria and an accepting party.
+Artifacts and evidence support acceptance. Delivery hands over the accepted result.
+
+### Asset
+
+A durable, governed resource, such as a repository, service, dataset or knowledge collection.
+See the [information asset scope model](./developer/improvement-plans-2026-11/INFORMATION_ASSET_SCOPE_MODEL_DESIGN_2026-11-05.ja.md) for custody, disclosure and processing.
 
 ### Outcome
 
@@ -457,6 +491,10 @@ The phase where actual changes are made and validated.
 The cleanup and learning phase. A finished mission is _distilled_ into memory candidates, and approved candidates are _promoted_ into knowledge (see [Memory Candidate](#memory-candidate)).
 
 ## Architecture terms
+
+### Sandbox
+
+A principal-bound execution unit with an authority envelope, an execution substrate, and a governed promotion boundary. See the [Sandbox model](../knowledge/product/architecture/sandbox-model.md).
 
 ### Brain
 
@@ -636,6 +674,14 @@ Generic base type for document format design protocols. Implements a dual-layer 
 ### Artifact Actuator
 
 A governed actuator for reading, writing, listing, and appending coordination and observability artifacts under approved runtime paths such as `active/shared/coordination/` and `active/shared/observability/`.
+
+### Approval Request
+
+A governed request for a decision on a specific action or effect. The Approval Store owns its decision and apply history.
+
+### Decision Record
+
+A versioned entry in the Decision Ledger for a choice about an item and key within a case. Its basis identifies the sources and versions used by the decider.
 
 ### Approval Actuator
 
@@ -832,13 +878,25 @@ A task-profile-driven placement rule declared in `knowledge/product/governance/k
 
 ### Knowledge Card
 
-A concise, frontmatter-backed knowledge artifact placed in the appropriate governed knowledge tier so later mission context retrieval can find and reuse it.
+A concise, frontmatter-backed knowledge artifact stored in a governed knowledge tier. Its [Knowledge Taxonomy](#knowledge-taxonomy) fields classify the document. Its optional `about` field points to registered concepts that the document covers. Candidate `relations` cite a source revision. See the [knowledge card contract](../knowledge/product/schemas/knowledge-card.schema.json).
+
+### Knowledge Taxonomy
+
+The classification used for knowledge placement and retrieval. `kind` identifies the document category, `authority` describes the document's standing, and `scope` describes its applicability. Access is determined by the governed storage tier and scope policy. See the [taxonomy schema](../knowledge/product/schemas/knowledge-taxonomy.schema.json).
+
+### Domain Ontology
+
+A tenant's typed vocabulary and relations for a business domain. It can reference product concepts and cite scoped business records. Decision and Approval state comes from the owner records. See the [domain ontology decision](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md).
+
+### Competency Question
+
+A question used to verify that an ontology can return the expected business answer and evidence for fixed inputs.
 
 ### Design Cascade
 
 The ordered resolution of creative design defaults from explicit mission choices through theme, pattern, and engine defaults. It keeps semantic content separate from per-element style literals.
 
-### Trace / Span / Event
+### Execution Trace
 
 Unified observability model inspired by OpenTelemetry. A Trace contains a tree of Spans (timed operations), each with Events (point-in-time occurrences) and Artifacts (screenshots, files).
 
@@ -886,6 +944,22 @@ The combined protection model around tier isolation, operational governance, and
 
 The requirement for explicit sovereign approval before riskier or architectural actions are taken.
 
+## Promotion
+
+_Promotion_ is a homonym — name the sense: [memory](#promotion-memory), [scratch](#promotion-scratch), or [pipeline](#promotion-pipeline).
+
+### Promotion (Memory)
+
+Turning an approved [Memory Candidate](#memory-candidate) into knowledge: _promote_ = candidate → knowledge (the record lands under `knowledge/` and the candidate receipt records `promoted_ref`). Capturing a candidate is not promotion: nominating a volatile face only enqueues a candidate (the face's sidecar records `promotion_candidate_id`; its legacy `status: promoted` value means "nominated"). _Distill_ = mission → candidate; _wisdom_ names only the `wisdom-actuator`.
+
+### Promotion (Scratch)
+
+Routing a file out of a scratch workspace into the governed artifact store via `withPromotedScratchFile`, under a minted same-tier [Scope Envelope](#scope-envelope) — a tenant-bound destination also needs the mission binding. A denied store write records a denied promotion; `discardScratchWorkspace` releases the workspace instead. → [Sandbox model](../knowledge/product/architecture/sandbox-model.md)
+
+### Promotion (Pipeline)
+
+`pipeline:promote` — advancing a validated ADF draft into a registered pipeline after the required trust approval and a verified engine run, as with the playground's `--emit-adf` → approval → promote path.
+
 ## Volatile Knowledge Layer
 
 ### Volatile Knowledge / Working Memory
@@ -911,10 +985,6 @@ Moving unfinished items (e.g. incomplete TODOs) from the current face to the nex
 ### Rollup
 
 Aggregating a lower-cadence face into a higher-cadence face at period-end (daily × 7 → weekly, weekly → distill candidate). Recorded in the sidecar as `rollup_to`.
-
-### Promotion (Memory)
-
-Turning an approved [Memory Candidate](#memory-candidate) into knowledge: _promote_ = candidate → knowledge (the record lands under `knowledge/` and the candidate receipt records `promoted_ref`). Capturing a candidate is not promotion: nominating a volatile face only enqueues a candidate (the face's sidecar records `promotion_candidate_id`; its legacy `status: promoted` value means "nominated"). _Distill_ = mission → candidate; _wisdom_ names only the `wisdom-actuator`.
 
 ### Memory Candidate
 

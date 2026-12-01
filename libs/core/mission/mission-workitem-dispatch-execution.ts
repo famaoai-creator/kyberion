@@ -691,6 +691,7 @@ export async function obtainTaskResultResponse(input: {
   taskModelHint: TaskModelHint;
   mode: MissionWorkItemDispatchMode;
   executionSurface?: MissionExecutionSurface;
+  signal?: AbortSignal;
   securityScope: ContextSecurityScope;
   adapters: WorkItemDispatchAdapters;
 }): Promise<
@@ -734,7 +735,7 @@ export async function obtainTaskResultResponse(input: {
         adapters: input.adapters,
         signal,
         contextMode,
-      })
+      }), input.signal
     );
   let response = await route(attemptPrompt, 'fresh');
   let parsed = parseTaskResultResponse(response.responseText);

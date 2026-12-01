@@ -1,3 +1,4 @@
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from './continuous-work-plan.js';
 /** Bounded snapshot-to-work orchestration. Source acquisition belongs to tenant-ingest. */
 import '../dot/dot-extension-bootstrap.js';
 import * as path from 'node:path';
@@ -23,6 +24,7 @@ import {
 } from './organization-cadence.js';
 import {
   parseContinuousOperationsConfig,
+  listContinuousHeldRules,
   parseContinuousObservations,
   evaluateContinuousOperations,
   type ContinuousOperationsConfig,
@@ -76,6 +78,7 @@ export interface ContinuousOperationsReport {
   applied: boolean;
   state_path: string;
   inventory: ContinuousOperationsInventoryRow[];
+  held_rules?: { rule_id: string; reason: string }[];
 }
 /** Injectable persistence/authority seams keep tests hermetic; production callers omit these. */
 export interface ContinuousOperationsDeps {
@@ -210,7 +213,7 @@ export function runContinuousOperations(
   } = {},
   deps: ContinuousOperationsDeps = {}
 ): ContinuousOperationsReport {
-  const config = parseContinuousOperationsConfig(input);
+  const config = parseContinuousOperationsConfig(input, READ_LEGACY_CONTINUOUS_WORK_PLAN);
   const now = options.now ?? new Date();
   const root = options.rootDir ?? pathResolver.rootDir();
   const currentCharter = () =>
@@ -365,8 +368,10 @@ export function runContinuousOperations(
       (a, b) =>
         ADMISSION_PRIORITY[a.priority ?? 'normal'] - ADMISSION_PRIORITY[b.priority ?? 'normal']
     );
+    const heldRules = listContinuousHeldRules(config);
+    const heldRuleIds = new Set(heldRules.map((rule) => rule.rule_id));
     for (const rule of rules) {
-      if (withheldSources.has(rule.source_id)) continue;
+      if (withheldSources.has(rule.source_id) || heldRuleIds.has(rule.rule_id)) continue;
       if (
         pipelineSources.has(rule.source_id) &&
         sourceWithheld(rule.source_id, currentCharter()?.authority.allowed_pipelines)
@@ -584,6 +589,7 @@ export function runContinuousOperations(
       scope: config.scope,
       applied: apply,
       state_path: statePath,
+      held_rules: heldRules,
       inventory: inventory.map((row) => {
         const episode = state.rules[row.rule_id];
         return row.action_ref &&

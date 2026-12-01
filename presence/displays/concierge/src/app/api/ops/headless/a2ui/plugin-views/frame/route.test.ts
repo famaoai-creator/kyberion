@@ -11,6 +11,7 @@ import {
 } from '@agent/core/governance/approval-store';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 import { pluginViewFrameResponseHeaders } from '@agent/core/plugin/plugin-view-frame';
+import { auditChain } from '@agent/core/governance/audit-chain';
 
 const state = vi.hoisted(() => ({
   managedRoot: '',
@@ -152,8 +153,16 @@ afterAll(() => {
 describe('GET /api/headless/a2ui/plugin-views/frame (PH-02)', () => {
   it('serves the iframe view document with exactly the frame response headers', async () => {
     const record = install(fixtureSource());
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     const response = await frame(record.pluginId);
     expect(response.status).toBe(200);
+    expect(auditChain.loadAll()).toContainEqual(
+      expect.objectContaining({
+        id: sandboxAudit.mock.results[0].value.id,
+        action: 'sandbox:substrate',
+        metadata: expect.objectContaining({ kind: 'browser-iframe', enforcement: 'process' }),
+      })
+    );
     expect(await response.text()).toBe(
       String(safeReadFile(path.join(FIXTURE_DIR, 'views/frame.html'), { encoding: 'utf8' }))
     );

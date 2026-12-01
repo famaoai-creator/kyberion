@@ -98,11 +98,13 @@ describe('FD-00c/FD-01c front-desk contract (concierge)', () => {
       'decide_stop',
       'decide_remember',
       'decide_forget',
-      'decide_receive',
       'decide_return',
       'decide_later',
     ])
       expect(page).toContain(`f('${key}'`);
+    expect(page).toContain(
+      "f(outcome.project_deliverable ? 'decide_accept_deliverable' : 'decide_receive')"
+    );
     expect(page).not.toContain("f('decide_allow_always'");
     expect(page).not.toContain("f('decide_reassign'");
     expect(page).toContain("frontDeskText('decide_deferred', locale");

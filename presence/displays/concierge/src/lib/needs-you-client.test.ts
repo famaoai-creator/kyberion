@@ -1,5 +1,18 @@
-import { describe, expect, it } from 'vitest';
-import { inboxHref, parseInboxFilters } from './needs-you-client';
+import { describe, expect, it, vi } from 'vitest';
+import { inboxHref, parseInboxFilters, postReviewVerdict } from './needs-you-client';
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock('./front-desk-fetch', () => ({ frontDeskFetch: request }));
+
+it.each([
+  ['api.outcome_requirements', 'api.outcome_requirements'],
+  ['private diagnostic', 'verdict_failed'],
+])('maps review failure %s without exposing server prose', async (code, expected) => {
+  request.mockResolvedValueOnce(
+    Response.json({ code, error: 'internal server details' }, { status: 409 })
+  );
+  await expect(postReviewVerdict('INBOX-1', 'accepted')).rejects.toThrow(expected);
+});
 
 describe('inbox URL filter state', () => {
   it('reads known reasons and the overdue flag, ignoring anything else', () => {

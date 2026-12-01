@@ -48,6 +48,8 @@ import {
 } from '../workforce/artifact-store.js';
 import { withExecutionContext } from '../authority.js';
 import { auditChain } from '../governance/audit-chain.js';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
+
 import { nowIso } from '../foundation/time.js';
 import { createLogger } from '../logger.js';
 import { resolveActuatorOperation } from '../actuator/actuator-op-registry.js';
@@ -62,6 +64,15 @@ import {
 } from './plugin-view-contract.js';
 
 const logger = createLogger('plugin-view-actions');
+
+export function recordPluginViewSandbox(tenantSlug?: string): void {
+  recordSandboxSubstrate({
+    kind: 'browser-iframe',
+    enforcement: 'process',
+    mechanism: 'browser-csp-sandbox',
+    tenantSlug,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Types

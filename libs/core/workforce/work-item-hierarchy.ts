@@ -7,6 +7,86 @@
 import { WorkCoordinationError } from './work-coordination-error.js';
 import type { WorkItem, WorkItemContext, WorkItemStatus } from './work-coordination-types.js';
 
+export function projectWorkRootId(projectId: string): string {
+  return `project-root:${projectId}`;
+}
+
+export function isProjectWorkRoot(item: WorkItem | undefined): boolean {
+  return Boolean(
+    item &&
+    item.item_id === projectWorkRootId(item.project_id) &&
+    item.source_ref === item.item_id &&
+    item.context?.work_shape === 'solution_project'
+  );
+}
+
+export function projectPhaseWorkItemId(projectId: string, trackId: string): string {
+  return `project-phase:${encodeURIComponent(projectId)}:${encodeURIComponent(trackId)}`;
+}
+
+export function isProjectPhaseWorkItem(item: WorkItem | undefined): boolean {
+  return Boolean(
+    item &&
+    item.parent_item_id === projectWorkRootId(item.project_id) &&
+    item.item_id === item.source_ref &&
+    item.item_id.startsWith(`project-phase:${encodeURIComponent(item.project_id)}:`) &&
+    item.context?.work_shape === 'solution_project'
+  );
+}
+
+export function workItemProjectId(item: WorkItem): string {
+  return item.context?.project_id || item.project_id;
+}
+
+export function isProjectStructureWorkItem(item: WorkItem | undefined): boolean {
+  return (
+    isProjectWorkRoot(item) ||
+    isProjectPhaseWorkItem(item) ||
+    (item?.project_id === 'orchestrator-sessions' &&
+      item.metadata?.kind === 'mission_ownership' &&
+      item.item_id === `mission-ownership:${item.context?.mission_id}`)
+  );
+}
+
+export function attachProjectWorkRoot(
+  item: WorkItem,
+  lookup: (itemId: string) => WorkItem | null
+): WorkItem {
+  if (
+    item.parent_item_id ||
+    isProjectWorkRoot(item) ||
+    item.context?.project_id !== item.project_id ||
+    item.context.work_shape === 'service_operation'
+  ) {
+    return item;
+  }
+  const parent = lookup(projectWorkRootId(item.project_id));
+  if (
+    !parent ||
+    !isProjectWorkRoot(parent) ||
+    parent.context?.tenant_slug !== item.context.tenant_slug ||
+    parent.context?.organization_id !== item.context.organization_id
+  ) {
+    return item;
+  }
+  return { ...item, parent_item_id: parent.item_id };
+}
+
+export function assertWorkItemIsClaimable(item: WorkItem): void {
+  if (isProjectWorkRoot(item)) {
+    throw new WorkCoordinationError(
+      'validation_error',
+      'Claim a child WorkItem instead of the Project root.'
+    );
+  }
+  if (isProjectPhaseWorkItem(item)) {
+    throw new WorkCoordinationError(
+      'validation_error',
+      'Claim a child WorkItem instead of the Phase.'
+    );
+  }
+}
+
 /** Most levels (an item plus its ancestors) accepted; deeper chains are refused. */
 export const MAX_WORK_ITEM_DEPTH = 8;
 

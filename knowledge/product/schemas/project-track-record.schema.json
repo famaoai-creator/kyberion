@@ -57,6 +57,11 @@
       "type": "array",
       "items": { "type": "string" }
     },
+    "required_deliverable_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+    },
     "metadata": {
       "type": "object",
       "additionalProperties": true

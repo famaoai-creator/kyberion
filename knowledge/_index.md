@@ -157,12 +157,14 @@
 - [Provider CLI Capability Report](./product/architecture/provider-cli-capability-report.md) (public | Unknown)
 - [Provider Capability Scan Framework](./product/architecture/provider-capability-scan-framework.md) (public | Unknown)
 - [Provider Native Capability Bridge](./product/architecture/provider-native-capability-bridge.md) (public | Unknown)
+- [Provider managed-install declarations](./product/architecture/provider-managed-install.md) (public | Unknown)
 - [Realtime Media Session, Meeting Intelligence, and Avatar Model](./product/architecture/realtime-media-session-architecture.md) (public | Ecosystem Architect)
 - [Remote Compute Actuator and Seam Provider Model](./product/architecture/remote-compute-actuator-model.md) (public | Ecosystem Architect)
 - [Resident Dot Model — always-on agents in Kyberion](./product/architecture/resident-dot-model.md) (public | Ecosystem Architect)
 - [Runtime Storage Layout](./product/architecture/runtime-storage-layout.md) (public | Unknown)
 - [RustXNG as a Local Search Runtime — Integration](./product/architecture/rustxng-search-runtime.md) (public | ecosystem_architect)
 - [SDLC Gating Model](./product/architecture/sdlc-gating-model.md) (public | Kyberion)
+- [Sandbox model](./product/architecture/sandbox-model.md) (public | Unknown)
 - [Satellite Architecture Model (Hybrid-C)](./product/architecture/satellite-model.md) (public | Unknown)
 - [Scope Governance Plane](./product/architecture/scope-governance-plane.md) (public | Unknown)
 - [Scope-aware continuous workplaces](./product/architecture/scope-aware-workplaces.md) (public | Unknown)
@@ -216,10 +218,11 @@
 
 ## 📁 product/architecture/decisions
 - [Concept Model v2: WorkItem as Issue, one Lease, Tenant 1:N Organization, Stance as acting-for, Grant = principal × scope × operation, one intent resolver, a closed memory loop](./product/architecture/decisions/2026-11-10-concept-model-v2.md) (public | Ecosystem Architect)
-- [Concept Model v3 (proposed): a time-boxed Project, Deliverable as the scope promise, Asset as what outlives it, one work graph, and Software Factory as a capability](./product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md) (public | Ecosystem Architect)
+- [Concept Model v3: a time-boxed Project, Deliverable as the scope promise, Asset as what outlives it, one work graph, and Software Factory as a capability](./product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md) (public | Ecosystem Architect)
 - [Constrain Mesh Hub v1 to a Same-Tenant Single-Writer Control Plane](./product/architecture/decisions/2026-06-24-mesh-hub-v1-boundaries.md) (public | Ecosystem Architect)
 - [Keep Nine Mission Classes and Treat `knowledge_lifecycle` as a Category](./product/architecture/decisions/2026-06-22-knowledge-lifecycle-taxonomy-decision.md) (public | Ecosystem Architect)
 - [Outcome, Artifact, Evidence, Delivery and Result](./product/architecture/decisions/2026-11-12-outcome-result-model.md) (public | Unknown)
+- [Tenant domain ontology and canonical concept references](./product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) (public | Unknown)
 
 ## 📁 product/capability-assets
 - [Legacy Capability Resources](./product/capability-assets/README.md) (public | Ecosystem Architect)

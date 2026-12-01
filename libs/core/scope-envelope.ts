@@ -1,4 +1,11 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { executionAuthorityContext } from './foundation/execution-authority-context.js';
+import * as path from 'node:path';
+import {
+  executionRestrictionsNarrow,
+  getActiveSandboxPolicy,
+  normalizeSandboxHost,
+  type ExecutionRestrictions,
+} from './shell/sandbox-policy.js';
 import { randomUUID } from 'node:crypto';
 import { registerCredentialScopeReader } from './foundation/credential-binding.js';
 import type { TierLevel } from './types.js';
@@ -38,6 +45,7 @@ export interface ScopePolicy {
   purpose: string;
   external_egress?: 'deny' | 'allow';
   readonly allowed_reasoning_backends?: readonly string[];
+  readonly execution?: ExecutionRestrictions;
 }
 
 export interface ScopeEnvelope {
@@ -54,6 +62,7 @@ export interface ScopePolicyInput {
   purpose: string;
   external_egress?: 'deny' | 'allow';
   allowed_reasoning_backends?: readonly string[];
+  execution?: ExecutionRestrictions;
 }
 
 export interface ScopeMintInput {
@@ -80,16 +89,8 @@ import {
 /** Mint ledger: mint_ref → the envelope as issued. Module-local, runtime-owned. */
 const mintLedger = new Map<string, ScopeEnvelope>();
 
-const ENVELOPE_STORAGE_KEY = '__kyberion_scope_envelope_storage__';
-const envelopeStorage: AsyncLocalStorage<ScopeEnvelope> =
-  ((globalThis as Record<string, unknown>)[
-    ENVELOPE_STORAGE_KEY
-  ] as AsyncLocalStorage<ScopeEnvelope>) ??
-  (((globalThis as Record<string, unknown>)[ENVELOPE_STORAGE_KEY] =
-    new AsyncLocalStorage<ScopeEnvelope>()) as AsyncLocalStorage<ScopeEnvelope>);
-
 registerCredentialScopeReader(() => {
-  const identity = envelopeStorage.getStore()?.identity;
+  const identity = currentScopeEnvelope()?.identity;
   return (
     identity && {
       tenantSlug: identity.tenant_slug,
@@ -110,6 +111,19 @@ function freezeEnvelope(identity: ScopeContext, policy: ScopePolicy): ScopeEnvel
       read_tiers: Object.freeze([...policy.read_tiers]),
       ...(policy.allowed_reasoning_backends
         ? { allowed_reasoning_backends: Object.freeze([...policy.allowed_reasoning_backends]) }
+        : {}),
+      ...(policy.execution
+        ? {
+            execution: Object.freeze({
+              ...policy.execution,
+              ...(policy.execution.writableRoots
+                ? { writableRoots: Object.freeze([...policy.execution.writableRoots]) }
+                : {}),
+              ...(policy.execution.networkAllowlist
+                ? { networkAllowlist: Object.freeze([...policy.execution.networkAllowlist]) }
+                : {}),
+            }),
+          }
         : {}),
     }),
     minted_at: new Date().toISOString(),
@@ -137,6 +151,27 @@ function validatePolicy(policy: ScopePolicy): string[] {
     policy.external_egress !== 'allow'
   ) {
     errors.push("policy.external_egress must be 'deny' or 'allow'");
+  }
+  if (policy.execution !== undefined) {
+    const execution = policy.execution;
+    if (
+      !execution ||
+      !['read-only', 'workspace-write', 'danger-full-access'].includes(execution.mode) ||
+      typeof execution.networkAccess !== 'boolean' ||
+      (execution.writableRoots !== undefined &&
+        (!Array.isArray(execution.writableRoots) ||
+          !execution.writableRoots.length ||
+          !execution.writableRoots.every(
+            (root) => typeof root === 'string' && path.isAbsolute(root)
+          ))) ||
+      (execution.networkAllowlist !== undefined &&
+        (!Array.isArray(execution.networkAllowlist) ||
+          !execution.networkAllowlist.every(
+            (host) => typeof host === 'string' && Boolean(normalizeSandboxHost(host))
+          )))
+    ) {
+      errors.push('policy.execution must declare valid filesystem and network restrictions');
+    }
   }
   return errors;
 }
@@ -249,6 +284,17 @@ export function identityNarrowErrors(parent: ScopeContext, child: ScopeContext):
  */
 export function policyNarrowErrors(parent: ScopePolicy, request: Partial<ScopePolicy>): string[] {
   const errors: string[] = [];
+  if (request.execution !== undefined) {
+    const requested = { ...parent, execution: request.execution };
+    const executionErrors = validatePolicy(requested);
+    if (executionErrors.length) errors.push(...executionErrors);
+    else if (
+      parent.execution &&
+      !executionRestrictionsNarrow(parent.execution, request.execution)
+    ) {
+      errors.push('policy.execution may not widen beyond the minted envelope');
+    }
+  }
   if (
     request.read_tiers !== undefined &&
     request.read_tiers.some((tier) => !parent.read_tiers.includes(tier))
@@ -294,6 +340,9 @@ function narrowedPolicy(parent: ScopePolicy, request: Partial<ScopePolicy>): Sco
     read_tiers: childReadTiers,
     write_tier: request.write_tier ?? parent.write_tier,
     purpose: request.purpose?.trim() || parent.purpose,
+    ...(request.execution || parent.execution
+      ? { execution: request.execution ?? parent.execution }
+      : {}),
     ...(request.external_egress !== undefined || parent.external_egress !== undefined
       ? { external_egress: request.external_egress ?? parent.external_egress }
       : {}),
@@ -387,6 +436,7 @@ export function mintScopeEnvelope(input: ScopeMintInput): ScopeEnvelope {
         : TIERS_BY_RANK.filter((tier) => TIER_RANK[tier] <= TIER_RANK[identity.tier])),
     write_tier: input.policy.write_tier ?? identity.tier,
     purpose: input.policy.purpose,
+    ...(input.policy.execution !== undefined ? { execution: input.policy.execution } : {}),
     ...(input.policy.external_egress !== undefined
       ? { external_egress: input.policy.external_egress }
       : {}),
@@ -428,12 +478,16 @@ export function runtimeScopeIdentity(env: NodeJS.ProcessEnv = process.env): Scop
 
 /** The envelope active in the current async context, set by withScopeEnvelope. */
 export function currentScopeEnvelope(): ScopeEnvelope | undefined {
-  return envelopeStorage.getStore();
+  return executionAuthorityContext.getStore()?.envelope;
 }
 
 /** Run `fn` with `envelope` as the active scope for every governed op inside. */
 export function withScopeEnvelope<T>(envelope: ScopeEnvelope, fn: () => T): T {
-  return envelopeStorage.run(envelope, fn);
+  const parent = executionAuthorityContext.getStore();
+  return executionAuthorityContext.run(
+    { ...parent, sandboxPolicy: getActiveSandboxPolicy(), envelope },
+    fn
+  );
 }
 
 /** Look up a previously minted envelope by its mint_ref. */

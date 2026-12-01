@@ -31,6 +31,7 @@ export type SurfaceManagementCommand =
       organizationId: string;
       name: string;
       summary: string;
+      plan: NonNullable<ProjectRecord['plan']>;
     }
   | {
       operation: 'project.update';
@@ -56,6 +57,7 @@ export interface SurfaceManagementResult {
   version: string;
   replayed: boolean;
   auditPending?: true;
+  workRootPending?: true;
 }
 export class SurfaceManagementError extends Error {
   constructor(

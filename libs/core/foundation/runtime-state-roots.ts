@@ -39,6 +39,7 @@ export const PARTITIONED_RUNTIME_STATE_ROOTS = {
   hints: 'active/shared/runtime/hints',
   operator_notification_receipts: 'active/shared/runtime/operator-notification-receipts',
   model_performance: 'active/shared/runtime/model-performance',
+  provider_installs: 'active/shared/runtime/provider-installs',
 } as const;
 
 export const PARTITIONED_RUNTIME_LEDGER_ROOTS = {
@@ -154,6 +155,9 @@ export const BROWSER_CONTROL_ROOT_PATH = 'active/shared/runtime/browser-control'
 /** Logical names preserve existing layouts; registration never grants access. */
 export const RUNTIME_STATE_PATHS = {
   'pipeline.scheduleRegistry': 'active/shared/runtime/pipeline-schedules.json',
+  'provider.cache': 'active/shared/runtime/provider-cache.json',
+  'provider.capabilityRegistry': 'active/shared/runtime/provider-capability-registry.json',
+  'trigger.deliveryJournal': 'active/shared/runtime/trigger-deliveries.jsonl',
   'dot.wakeLedger': 'active/shared/runtime/dot-wake-ledger.jsonl',
   'dot.actionLedger': 'active/shared/runtime/dot-action-ledger.jsonl',
   'task.workspacesRoot': 'active/shared/runtime/workspaces',

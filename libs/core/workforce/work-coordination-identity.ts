@@ -69,6 +69,24 @@ export function workItemContextUpdate(
     : {};
 }
 
+export interface WorkItemTenantRegistration {
+  readonly tenantSlug: string;
+  readonly projectId: string;
+}
+
+const registrations = new WeakSet<WorkItemTenantRegistration>();
+
+/** Carry an exact registration check across resource ceilings without carrying a role. */
+export function proveWorkItemTenantRegistration(
+  tenantSlug: string,
+  projectId: string
+): WorkItemTenantRegistration {
+  resolveTenant(tenantSlug, { env: process.env });
+  const proof = Object.freeze({ tenantSlug, projectId });
+  registrations.add(proof);
+  return proof;
+}
+
 /**
  * Reject a work item whose tenant is not registered and active. Call it under
  * the CALLER's authority, before entering the store fence: the fence assumes
@@ -77,9 +95,21 @@ export function workItemContextUpdate(
  */
 export function assertWorkItemTenantRegistered(
   input: Pick<CreateWorkItemInput, 'context' | 'projectId'>,
-  rootDir?: string
-): void {
+  rootDir?: string,
+  proof?: WorkItemTenantRegistration
+): WorkItemTenantRegistration | undefined {
   const tenantSlug = input.context?.tenant_slug;
+  if (
+    !rootDir &&
+    proof &&
+    registrations.has(proof) &&
+    proof.tenantSlug === tenantSlug &&
+    proof.projectId === input.projectId &&
+    proof.projectId === input.context?.project_id
+  ) {
+    registrations.delete(proof);
+    return proof;
+  }
   if (
     tenantSlug &&
     (getRegisteredEnvText('KYBERION_ENTITY_GOVERNANCE') === 'enforce' || !isVitestProcess())
@@ -89,6 +119,7 @@ export function assertWorkItemTenantRegistered(
       env: process.env,
     });
   }
+  return undefined;
 }
 
 export function buildWorkItemCreation(input: CreateWorkItemInput): WorkItem {
@@ -118,6 +149,7 @@ export function buildWorkItemCreation(input: CreateWorkItemInput): WorkItem {
     ...(input.assigneeUserId ? { assignee_user_id: input.assigneeUserId } : {}),
     labels: [...(input.labels || [])],
     dependencies: [...(input.dependencies || [])],
+    ...(input.dependsOn ? { depends_on: input.dependsOn } : {}),
     ...workItemScheduleCreation(input),
     version: 1,
     created_at: now,

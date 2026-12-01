@@ -62,7 +62,7 @@ import { sha256 } from '../organization/marketing-workload.js';
 import { withLock } from '../foundation/lock-utils.js';
 import { loadState, saveState } from './mission-state.js';
 import { loadMissionNextTaskObjectsAtPath } from './mission-next-task-reader.js';
-import { readCanonicalWorkGraphTasks } from '../workforce/work-graph-projection.js';
+import { readCanonicalMissionWorkGraphTasks } from '../workforce/work-graph-projection.js';
 import { writeDispatchArtifact } from './mission-dispatch-lifecycle.js';
 import { readMissionNextTasks, writeMissionNextTasks } from './mission-lifecycle-completion.js';
 
@@ -819,7 +819,7 @@ function updateLinkedWorkItem(
 }
 
 function readPlannedTasks(missionId: string): PlannedTask[] {
-  const canonicalTasks = readCanonicalWorkGraphTasks(missionId).filter(
+  const canonicalTasks = readCanonicalMissionWorkGraphTasks(missionId).filter(
     (entry): entry is PlannedTask => Boolean(entry && typeof entry === 'object')
   );
   if (canonicalTasks.length > 0) return canonicalTasks;

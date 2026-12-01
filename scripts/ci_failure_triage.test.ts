@@ -194,10 +194,48 @@ describe('ci failure triage', () => {
     ]);
   });
 
+  it('classifies a never-assigned runner (needs result `abandoned`) as infra', () => {
+    // cross-os-result summarize log when GitHub abandons a queued macOS job
+    // before any runner picks it up (real shape from 2026-11-30).
+    const report = triageCiLog(
+      [
+        'code changed: true',
+        'changes=success',
+        'build-artifacts=success',
+        'build-and-smoke=abandoned',
+        'windows-native=success',
+        '##[error]Cross-OS jobs did not all pass; see the per-OS jobs in this run.',
+        '##[error]Process completed with exit code 1.',
+      ].join('\n')
+    );
+    expect(report.failures).toEqual([
+      expect.objectContaining({
+        class: 'infra',
+        title: 'infrastructure: a needed job was abandoned or cancelled — runner-capacity flake',
+        evidence: ['build-and-smoke=abandoned'],
+      }),
+    ]);
+    expect(report.failures[0]?.next.join('\n')).toContain('gh run rerun --job <job-id>');
+  });
+
   it('falls back to unknown with the first error block', () => {
     const report = triageCiLog('setup ok\nError: something odd happened\n  at x (y.js:1:1)\n');
     expect(report.failures[0]).toMatchObject({ class: 'unknown' });
     expect(report.failures[0]?.evidence[0]).toBe('Error: something odd happened');
+  });
+
+  it('anchors unknown evidence on ##[error] and captures the failing step tail', () => {
+    const report = triageCiLog(
+      [
+        'echo "::warning::apt attempt failed; retrying in 15s"',
+        'printf "%s failed\\n" "step prepare"',
+        'worker exited without writing a result file',
+        '##[error]Process completed with exit code 1.',
+      ].join('\n')
+    );
+    const unknown = report.failures.find((f) => f.class === 'unknown');
+    expect(unknown?.evidence[0]).toContain('worker exited without writing');
+    expect(unknown?.evidence.at(-1)).toContain('##[error]Process completed');
   });
 
   it('does not mistake passing gates or warn-level chatter for an error block', () => {

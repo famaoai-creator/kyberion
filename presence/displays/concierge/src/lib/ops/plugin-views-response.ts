@@ -17,6 +17,7 @@ import {
   dispatchPluginViewAction,
   executeApprovedPluginViewAction,
   listPluginViewActionRequests,
+  recordPluginViewSandbox,
   type PluginViewActionOutcome,
   type PluginViewActionRequestSummary,
 } from '@agent/core/plugin/plugin-view-actions';
@@ -295,6 +296,7 @@ export function readVisiblePluginViewFrame(
       `view '${pluginId}/${viewId}' has no frame document`
     );
   }
+  recordPluginViewSandbox(view.tenantSlug);
   return view.html;
 }
 

@@ -114,7 +114,10 @@ vi.mock('./onboarding-context.js', () => ({
     st.first = { intent: input.intent };
   },
 }));
-vi.mock('../project/project-registry.js', () => ({ loadProjectRecord: () => st.project }));
+vi.mock('../project/project-registry.js', () => ({
+  loadProjectRecord: () => st.project,
+  validateProjectRecord: () => true,
+}));
 vi.mock('./tenant-activation.js', () => ({ loadTenantActivation: () => st.activation }));
 vi.mock('./tenant-activation-probe.js', () => ({
   runTenantActivationProbes: vi.fn(async () => {
@@ -373,6 +376,43 @@ describe('company setup workflow mediation', () => {
     ).rejects.toThrow('project access');
     expect(st.firstWrites).toBe(0);
   });
+  it('binds the Project plan to the first-work review and refuses changed values', async () => {
+    await register();
+    st.activation = { status: 'active' };
+    await expect(
+      executeCompanySetup(auth, { action: 'preview_first_work' }, principal)
+    ).rejects.toThrow(/Project schedule/);
+    const plan = {
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 1000 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    };
+    const projectPlan = JSON.stringify(plan);
+    const preview = await executeCompanySetup(
+      auth,
+      { action: 'preview_first_work', projectPlan },
+      principal
+    );
+    if (!('review' in preview) || !preview.review) throw new Error('First-work review missing');
+    expect(preview.review.summary).toContain('Budget: JPY 1000 minor units');
+    const command = { action: 'apply_first_work' as const, reviewDigest: preview.review.digest };
+    await expect(
+      executeCompanySetup(
+        auth,
+        {
+          ...command,
+          projectPlan: JSON.stringify({ ...plan, end_date: '2026-12-01' }),
+        },
+        principal
+      )
+    ).rejects.toThrow(/Review the current first-work plan/);
+    expect(st.firstWrites).toBe(0);
+    await executeCompanySetup(auth, { ...command, projectPlan }, principal);
+    expect(st.firstWrites).toBe(1);
+  });
+
   it('refuses an existing project instead of silently reusing it', async () => {
     await register();
     st.activation = { status: 'active' };

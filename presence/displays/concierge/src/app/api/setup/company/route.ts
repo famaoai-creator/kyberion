@@ -21,8 +21,8 @@ const allowed: Record<string, readonly string[]> = {
   probe: [],
   request_activation: [],
   apply_activation: ['requestId'],
-  preview_first_work: [],
-  apply_first_work: ['reviewDigest'],
+  preview_first_work: ['projectPlan'],
+  apply_first_work: ['reviewDigest', 'projectPlan'],
 };
 function failure(error: unknown) {
   if (error instanceof SurfaceManagementError)
@@ -96,6 +96,7 @@ export async function POST(req: NextRequest) {
       'tenantSlug',
       'vertical',
       'firstWork',
+      'projectPlan',
       'reviewDigest',
       'requestId',
     ]);

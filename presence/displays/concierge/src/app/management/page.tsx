@@ -1,5 +1,7 @@
 'use client';
 
+import { blankProjectPlan, managementProjectPlan } from './management-client';
+
 import * as React from 'react';
 import { Button, Callout, PageHeader } from '@agent/shared-ui';
 import { useConciergeI18n } from '../../lib/use-concierge-i18n';
@@ -20,7 +22,7 @@ import {
   type Operation,
 } from './management-client';
 import { ManagementOverview } from './ManagementOverview';
-import { ManagementEditor } from './ManagementEditor';
+import { ManagementEditor, type ManagementDraft } from './ManagementEditor';
 import { OrganizationParticipantsPanel } from './OrganizationParticipantsPanel';
 import '../settings/settings.css';
 import './management.css';
@@ -35,7 +37,7 @@ type Notice =
   | 'saved'
   | 'audit_pending'
   | 'changed';
-type Draft = { operation: Operation; name: string; description: string };
+type Draft = ManagementDraft;
 export default function ManagementPage() {
   const { t } = useConciergeI18n();
   const fence = React.useRef<ManagementFence | null>(null);
@@ -46,7 +48,7 @@ export default function ManagementPage() {
   scopeRef.current = scope;
   const [data, setData] = React.useState<ManagementData | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [receipt, setReceipt] = React.useState<'saved' | 'audit_pending' | null>(null);
+  const [receipt, setReceipt] = React.useState<'saved' | 'audit_pending' | 'work_root_pending' | null>(null);
   const [notice, setNotice] = React.useState<Notice | null>(null);
   const [draft, setDraft] = React.useState<Draft | null>(null);
   const [pending, setPending] = React.useState<Mutation | null>(null);
@@ -311,12 +313,18 @@ export default function ManagementPage() {
     const organization = draft.operation.startsWith('organization');
     const entity = organization ? data.organization : data.project;
     if (draft.operation.endsWith('update') && !entity) return;
+    const plan =
+      draft.operation === 'project.create'
+        ? managementProjectPlan(draft.plan ?? blankProjectPlan)
+        : undefined;
+    if (draft.operation === 'project.create' && !plan) return;
     setPending({
       ...scope,
       operation: draft.operation,
       requestId: crypto.randomUUID(),
       contextId: data.contextId,
       name: draft.name.trim(),
+      ...(plan ? { plan } : {}),
       ...managementDescription(draft.operation, draft.description, data).fields,
       ...(draft.operation.endsWith('update') ? { expectedVersion: entity!.version } : {}),
     });
@@ -354,7 +362,7 @@ export default function ManagementPage() {
       if (!ticket.current()) return;
       setPending(null);
       setDraft(null);
-      setReceipt(result.auditPending ? 'audit_pending' : 'saved');
+      setReceipt(result.workRootPending ? 'work_root_pending' : result.auditPending ? 'audit_pending' : 'saved');
       const committedScope: Scope = {
         tenant: command.tenant,
         organizationId: result.organizationId,
@@ -362,7 +370,7 @@ export default function ManagementPage() {
           result.projectId ||
           (command.operation === 'organization.create' ? '' : command.projectId),
       };
-      setAuditRetry(result.auditPending ? { command, scope: committedScope } : null);
+      setAuditRetry(result.auditPending || result.workRootPending ? { command, scope: committedScope } : null);
       if (completionOnly) return;
       setScope(committedScope);
       scopeRef.current = committedScope;
@@ -407,13 +415,13 @@ export default function ManagementPage() {
         <div role="status" aria-live="polite">
           <Callout
             tone="success"
-            title={t(receipt === 'audit_pending' ? 'management.audit_pending' : 'management.saved')}
+            title={t(`management.${receipt}`)}
           />
         </div>
       ) : null}
       {auditRetry ? (
         <Button
-          label={t('management.retry_audit')}
+          label={t(receipt === 'work_root_pending' ? 'management.retry_work_root' : 'management.retry_audit')}
           disabled={busy || identityChecking}
           onClick={() => void commit(auditRetry.command, true)}
         />

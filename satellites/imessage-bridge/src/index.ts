@@ -14,6 +14,7 @@ import {
   runChannelTurn,
   type ChannelAdapter,
 } from '@agent/core/surface/channel-adapter';
+import { channelCapabilityRow } from '@agent/core/surface/channel-capabilities';
 import {
   chunkSurfaceMessage,
   buildBridgeEmptyReplyText,
@@ -299,6 +300,7 @@ export function buildIMessageChannelAdapter(msg: IMessageStimulus): ChannelAdapt
   return {
     channel: 'imessage',
     actorId: msg.sender,
+    capabilities: channelCapabilityRow('imessage')?.capabilities,
     threadContext: () =>
       buildThreadContext({
         ...msg,

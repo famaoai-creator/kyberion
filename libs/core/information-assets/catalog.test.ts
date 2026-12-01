@@ -3,6 +3,9 @@ import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import schema from '../../../knowledge/product/schemas/information-asset-catalog.schema.json';
 import definitions from '../../../knowledge/product/orchestration/information-asset-types.json';
+vi.mock('../project/project-asset-cutover.js', () => ({
+  cutoverProjectAssetReferences: vi.fn(),
+}));
 const fixture = vi.hoisted(() => ({
   files: new Map<string, string>(),
   revoked: false,
@@ -13,7 +16,7 @@ vi.mock('../foundation/json.js', () => ({
   readJson: (file: string) => JSON.parse(fixture.files.get(file)!),
   writeJson: (file: string, value: unknown) => fixture.files.set(file, JSON.stringify(value)),
 }));
-vi.mock('../service/service-binding-registry.js', () => ({
+vi.mock('../service/service-binding-reader.js', () => ({
   serviceBindingRecordPath: (id: string) => '/repo/bindings/' + id + '.json',
 }));
 vi.mock('../secure-io.js', () => ({
@@ -27,6 +30,13 @@ vi.mock('../path-resolver.js', () => ({
     rootDir: () => '/repo',
     organizationStateDir: () => '/repo/catalog',
     shared: () => '/repo/bindings',
+  },
+}));
+vi.mock('./catalog-scope.js', () => ({
+  assertInformationAssetScope: () => {},
+  assertCurrentInformationAssetScope: () => {},
+  assertInformationAssetRegularPath: () => {
+    if (fixture.unsafe) throw Error('nonregular');
   },
 }));
 vi.mock('./access.js', () => ({

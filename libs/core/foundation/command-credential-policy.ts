@@ -73,6 +73,7 @@ const MISSION_ACTION_REQUIREMENTS: Readonly<Record<string, CredentialRequirement
   archive: 'none',
   // Thin alias of verify for operator review flows — same code path.
   'review-worker-output': 'none',
+  'reconcile-revert': 'none',
   // Read-only views over mission/organization/outbox/memory state.
   list: 'none',
   status: 'none',

@@ -25,6 +25,7 @@
  * left alone, so a relative path in `args` would resolve against the repo root.
  */
 
+import { validateMissionBriefDeliverables } from '../mission-alignment-gate/brief-deliverables.js';
 import * as path from 'node:path';
 
 import { createStandardYargs } from '@agent/core/cli-utils';
@@ -70,6 +71,7 @@ export interface AlignmentDecisionReport {
   /** True only when the gate should pass. */
   satisfied: boolean;
   briefPath?: string;
+  deliverableScope?: { projectId: string; deliverableIds: string[] };
   requestId?: string;
   status?: ApprovalRequestRecord['status'];
   decidedBy?: string;
@@ -219,6 +221,11 @@ export function assessAlignmentDecision(
     };
   }
 
+  const deliverableError = validateMissionBriefDeliverables(loaded.brief, missionId, missionDir);
+  if (deliverableError) {
+    return { ...base, verdict: 'brief_incomplete', satisfied: false, reasons: [deliverableError] };
+  }
+
   if (isStrictRequirementsFramingEnabled(loaded.brief, options.strictRequirementsFraming)) {
     const framing = validateStrictMissionBriefFraming(loaded.brief);
     if (!framing.ok) {
@@ -233,7 +240,14 @@ export function assessAlignmentDecision(
     }
   }
 
-  return { ...base, verdict: 'approved', satisfied: true, reasons: [] };
+  const { projectId, deliverableIds } = loaded.brief;
+  return {
+    ...base,
+    verdict: 'approved',
+    satisfied: true,
+    reasons: [],
+    ...(projectId && deliverableIds ? { deliverableScope: { projectId, deliverableIds } } : {}),
+  };
 }
 
 export function formatAlignmentDecision(report: AlignmentDecisionReport): string {

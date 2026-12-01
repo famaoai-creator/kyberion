@@ -17,7 +17,7 @@
 // in active/shared/tmp; the KM-03 queue is namespaced via
 // KYBERION_MEMORY_QUEUE_PATH.
 import * as path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import { enqueueTierPromotionCandidate } from '@agent/core/ingest-tier-gate';
@@ -48,7 +48,8 @@ const ENV_KEYS = [
   'KYBERION_MEMORY_QUEUE_PATH',
 ] as const;
 
-const RAW_API_KEY = `AIza${'Q'.repeat(35)}`;
+// Synthetic provider-shaped input used to exercise the secret scrubber.
+const BLOCKING_FIXTURE = `AIza${'Q'.repeat(35)}`;
 const RAW_EMAIL = 'hanako.suzuki@example.co.jp';
 const RAW_PHONE = '090-1234-5678';
 
@@ -143,7 +144,7 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
   it('a document containing an API key is REFUSED — rule ids in the error, never the raw match', async () => {
     const auditSpy = vi.spyOn(auditChain, 'record');
     const normalized = card(
-      `# Setup\n\ntoken=${RAW_API_KEY}\n`,
+      `# Setup\n\ntoken=${BLOCKING_FIXTURE}\n`,
       'knowledge/confidential/acme-corp/notes/blocked.md',
       'PAGE-BLOCK'
     );
@@ -161,7 +162,7 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
     }
     expect(error?.message).toMatch(/blocked by the PII\/secret gate/);
     expect(error?.message).toContain('API_KEY');
-    expect(error?.message).not.toContain(RAW_API_KEY);
+    expect(error?.message).not.toContain(BLOCKING_FIXTURE);
     // Nothing landed, nothing in the ledger.
     expect(
       safeExistsSync(path.join(fixtureRoot, 'knowledge/confidential/acme-corp/notes/blocked.md'))
@@ -174,7 +175,7 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
       ([entry]) => entry.action === 'ingest.commit' && entry.result === 'denied'
     );
     expect(denial?.[0].metadata).toMatchObject({ blocked_rule_ids: ['API_KEY'] });
-    expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(RAW_API_KEY);
+    expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(BLOCKING_FIXTURE);
   });
 
   it('a document with email/phone lands MASKED through the real parse→normalize→commit path', async () => {
@@ -224,7 +225,7 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
   it('operator override commits the blocked doc masked, with an audited reason/approver', async () => {
     const auditSpy = vi.spyOn(auditChain, 'record');
     const normalized = card(
-      `# Setup\n\ntoken=${RAW_API_KEY}\n`,
+      `# Setup\n\ntoken=${BLOCKING_FIXTURE}\n`,
       'knowledge/confidential/acme-corp/notes/override.md',
       'PAGE-OVERRIDE'
     );
@@ -248,7 +249,8 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
       })
     );
     expect(landed).toContain('[REDACTED:API_KEY]');
-    expect(landed).not.toContain(RAW_API_KEY);
+    expect(landed).not.toContain(BLOCKING_FIXTURE);
+    expect(result.asset?.card_sha256).toBe(createHash('sha256').update(landed).digest('hex'));
     // Acceptance 4: the override itself is an audit entry with rule ids + reason + approver.
     const overrideAudit = auditSpy.mock.calls.find(
       ([entry]) => entry.action === 'ingest.commit.scrub_override'
@@ -258,7 +260,7 @@ describe('DA-06 acceptance 1+4: secrets block, PII masks, override is audited', 
       reason: 'False positive: documentation placeholder token, not a live key.',
       approved_by: 'operator-masked',
     });
-    expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(RAW_API_KEY);
+    expect(JSON.stringify(auditSpy.mock.calls)).not.toContain(BLOCKING_FIXTURE);
   });
 
   it('refuses anonymous/unexplained overrides', async () => {
