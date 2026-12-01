@@ -61,6 +61,7 @@ import {
   readWisdomJsonAtPath,
 } from './wisdom-persisted-json.js';
 import { sha256Hex } from '@agent/core/foundation/hash';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 const KNOWLEDGE_TIER_PATTERN = /^(personal|confidential|public)$/;
 const DEFAULT_WISDOM_RETRY = getRetryDefaults('wisdom-actuator:defaults');
@@ -179,11 +180,7 @@ function makeFailureReceipt(
   });
 }
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export interface WisdomDirectAction {
   action:

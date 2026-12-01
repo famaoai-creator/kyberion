@@ -10,6 +10,7 @@ import { resolveLocale } from '../localization/locale.js';
 import { localeToBcp47 } from '../foundation/locale-normalize.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
+import { parseLastJsonLineFromText } from '../foundation/json.js';
 import { isRecord } from '../foundation/text.js';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -344,8 +345,10 @@ export async function probeAppleSpeechAvailability(
         timeoutMs: 30_000,
       });
       value = result.ok
-        ? (parseLastJsonLine(result.stdout, '{"available"', normalizeAppleSpeechAvailability) ??
-          unavailable('unparseable speech readiness response'))
+        ? (parseLastJsonLineFromText(result.stdout, {
+            marker: '{"available"',
+            map: normalizeAppleSpeechAvailability,
+          }) ?? unavailable('unparseable speech readiness response'))
         : unavailable('speech readiness probe failed');
     }
   }
@@ -524,7 +527,10 @@ export async function transcribeAudioLocallyWithAppleSpeech(
     logger.warn(`[apple-fm] transcribe failed: ${result.stderr.slice(0, 200)}`);
     return null;
   }
-  const parsed = parseLastJsonLine(result.stdout, '{"text"', normalizeTextPayload);
+  const parsed = parseLastJsonLineFromText(result.stdout, {
+    marker: '{"text"',
+    map: normalizeTextPayload,
+  });
   const text = parsed?.text.trim() || '';
   return text.length > 0 ? text : null;
 }
@@ -590,11 +596,10 @@ export async function probeAppleImageGeneration(): Promise<AppleImageGenerationA
       if (!result.ok) {
         value = { available: false, reason: `probe failed: ${result.stderr.slice(0, 200)}` };
       } else {
-        const parsed = parseLastJsonLine(
-          result.stdout,
-          '{"available"',
-          normalizeAppleImageGenerationAvailability
-        );
+        const parsed = parseLastJsonLineFromText(result.stdout, {
+          marker: '{"available"',
+          map: normalizeAppleImageGenerationAvailability,
+        });
         value = parsed || {
           available: false,
           reason: `unparseable probe output: ${result.stdout.slice(0, 120)}`,
@@ -638,7 +643,10 @@ export async function generateImageLocallyWithApplePlayground(
     logger.warn(`[apple-fm] imagine failed: ${result.stderr.slice(0, 200)}`);
     return null;
   }
-  return parseLastJsonLine(result.stdout, '{"path"', normalizeAppleImageGenerationResult);
+  return parseLastJsonLineFromText(result.stdout, {
+    marker: '{"path"',
+    map: normalizeAppleImageGenerationResult,
+  });
 }
 
 // ----- SpeechToTextBridge adapter (meeting minutes / requirements audio) -----
@@ -710,29 +718,6 @@ export async function installAppleSpeechToTextBridgeIfAvailable(): Promise<boole
   });
   logger.info('[stt-bridge] installed AppleSpeechToTextBridge (on-device SpeechAnalyzer)');
   return true;
-}
-
-/** macOS frameworks print loader noise to stdout; scan for the last JSON line. */
-function parseLastJsonLine<T>(
-  stdout: string,
-  marker: string,
-  normalize: (value: unknown) => T | undefined
-): T | null {
-  const lines = stdout.split('\n');
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index].trim();
-    const start = line.indexOf(marker);
-    if (start === -1) continue;
-    try {
-      const parsed = normalize(
-        parseSafeJsonInput(line.slice(start), 'Apple Intelligence response')
-      );
-      if (parsed) return parsed;
-    } catch {
-      continue;
-    }
-  }
-  return null;
 }
 
 /** Local one-to-few sentence summary (mission/work-item digests, UI strings). */
@@ -1216,7 +1201,10 @@ export async function probeApplePcc(): Promise<ApplePccProbe> {
           reason: `probe failed: ${result.stderr.slice(0, 200)}`,
         };
       } else {
-        value = parseLastJsonLine(result.stdout, '{"available"', normalizeApplePccProbe) || {
+        value = parseLastJsonLineFromText(result.stdout, {
+          marker: '{"available"',
+          map: normalizeApplePccProbe,
+        }) || {
           available: false,
           class: 'unknown',
           reason: `unparseable probe output: ${result.stdout.slice(0, 120)}`,
@@ -1270,11 +1258,10 @@ export async function probeAppleCoreAi(): Promise<AppleCoreAiAvailability> {
       if (!result.ok) {
         value = { available: false, reason: `probe failed: ${result.stderr.slice(0, 200)}` };
       } else {
-        value = parseLastJsonLine(
-          result.stdout,
-          '{"available"',
-          normalizeAppleCoreAiAvailability
-        ) || {
+        value = parseLastJsonLineFromText(result.stdout, {
+          marker: '{"available"',
+          map: normalizeAppleCoreAiAvailability,
+        }) || {
           available: false,
           reason: `unparseable probe output: ${result.stdout.slice(0, 120)}`,
         };

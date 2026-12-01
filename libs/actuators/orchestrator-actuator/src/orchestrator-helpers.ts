@@ -58,12 +58,9 @@ import {
   collectProjectStatusSnapshot,
 } from './orchestrator-execution-brief-helpers.js';
 import { parseIntentMapping } from './orchestrator-intent-mapping.js';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: any;
-}
+export type { PipelineStep };
 
 export type PipelineBundleJob = {
   id: string;

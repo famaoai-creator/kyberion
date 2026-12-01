@@ -33,6 +33,7 @@ import { DEFAULT_PIPELINE_TIMEOUT_MS } from '@agent/core/contracts/execution-bou
 import { ensureDefaultOpPreflight } from '@agent/core/pipeline/op-preflight-defaults';
 import { defineActuatorPipelineBase } from '@agent/core/actuator/actuator-sdk';
 import * as path from 'node:path';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 const ANDROID_UI_DEFAULTS_PATH = pathResolver.knowledge(
   'product/orchestration/android-ui-defaults.json'
@@ -62,11 +63,7 @@ const androidUiDefaultsCatalog = defineCatalog<AndroidUiDefaults>({
   schema: ANDROID_UI_DEFAULTS_SCHEMA_PATH,
 });
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export interface AndroidAction {
   action: 'pipeline';

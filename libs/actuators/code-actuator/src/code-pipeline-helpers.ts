@@ -42,6 +42,7 @@ import type { EvidenceMeta } from '@agent/core/contracts/evidence';
 import { retainOversizedResult } from './retained-result.js';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 const DEFAULT_CODE_RETRY = getRetryDefaults('code-actuator:defaults');
 
@@ -86,11 +87,7 @@ const {
  * Generic data pipeline engine for source code analysis with Control Flow and Safety Guards.
  */
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export interface CodeAction {
   action: 'pipeline' | 'reconcile';

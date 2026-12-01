@@ -22,16 +22,8 @@
       "scripts/personal-pads/storage.ts"
     ],
     "PipelineStep": [
-      "libs/actuators/android-actuator/src/android-runtime-helpers.ts",
-      "libs/actuators/browser-actuator/src/browser-adf-export.ts",
-      "libs/actuators/browser-actuator/src/browser-interaction-helpers.ts",
-      "libs/actuators/code-actuator/src/code-pipeline-helpers.ts",
-      "libs/actuators/ios-actuator/src/ios-runtime-helpers.ts",
-      "libs/actuators/modeling-actuator/src/modeling-pipeline-helpers.ts",
       "libs/actuators/network-actuator/src/network-pipeline-helpers.ts",
-      "libs/actuators/orchestrator-actuator/src/orchestrator-helpers.ts",
-      "libs/actuators/system-actuator/src/system-pipeline-core-helpers.ts",
-      "libs/actuators/wisdom-actuator/src/wisdom-pipeline-helpers.ts"
+      "libs/core/actuator/actuator-op-registry.ts"
     ],
     "SpeakResult": [
       "libs/core/discussion/discussion-speaker.ts",
@@ -41,14 +33,10 @@
   },
   "files": {
     "libs/actuators/android-actuator/src/android-runtime-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 3
     },
-    "libs/actuators/browser-actuator/src/browser-adf-export.ts": {
-      "exported_type_name_duplication_budget": 1
-    },
     "libs/actuators/browser-actuator/src/browser-interaction-helpers.ts": {
-      "exported_type_name_duplication_budget": 2
+      "exported_type_name_duplication_budget": 1
     },
     "libs/actuators/browser-actuator/src/browser-navigation-confinement.simulation.ts": {
       "json_state_write_budget": 1
@@ -64,7 +52,6 @@
       "json_state_write_budget": 6
     },
     "libs/actuators/code-actuator/src/code-pipeline-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 3
     },
     "libs/actuators/code-actuator/src/retained-result.ts": {
@@ -96,7 +83,6 @@
       "env_direct_read_budget": 1
     },
     "libs/actuators/ios-actuator/src/ios-runtime-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 2
     },
     "libs/actuators/media-actuator/src/media-action-apply.ts": {
@@ -139,7 +125,6 @@
       "json_state_write_budget": 1
     },
     "libs/actuators/modeling-actuator/src/modeling-pipeline-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 5
     },
     "libs/actuators/network-actuator/src/a2a-transport.ts": {
@@ -147,14 +132,13 @@
       "runtime_path_literal_budget": 2
     },
     "libs/actuators/network-actuator/src/network-pipeline-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "exported_type_name_duplication_budget": 1
     },
     "libs/actuators/orchestrator-actuator/src/orchestrator-execution-brief-helpers.ts": {
       "runtime_path_literal_budget": 10
     },
     "libs/actuators/orchestrator-actuator/src/orchestrator-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 3
     },
     "libs/actuators/scheduler-actuator/src/scheduler-helpers.ts": {
@@ -179,8 +163,7 @@
       "json_state_write_budget": 1
     },
     "libs/actuators/system-actuator/src/system-pipeline-core-helpers.ts": {
-      "env_direct_read_budget": 1,
-      "exported_type_name_duplication_budget": 1
+      "env_direct_read_budget": 1
     },
     "libs/actuators/system-actuator/src/system-pipeline-helpers.ts": {
       "json_state_write_budget": 1
@@ -207,11 +190,13 @@
       "json_state_write_budget": 1
     },
     "libs/actuators/wisdom-actuator/src/wisdom-pipeline-helpers.ts": {
-      "exported_type_name_duplication_budget": 1,
       "json_state_write_budget": 2
     },
     "libs/actuators/working-memory-actuator/src/index.ts": {
       "json_state_write_budget": 2
+    },
+    "libs/core/actuator/actuator-op-registry.ts": {
+      "exported_type_name_duplication_budget": 1
     },
     "libs/core/actuator/adapter-default-selection.ts": {
       "json_state_write_budget": 1
@@ -250,8 +235,8 @@
       "json_state_write_budget": 2
     },
     "libs/core/core.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "env_direct_read_budget": 3
+      "env_direct_read_budget": 3,
+      "bespoke_cli_parser_budget": 1
     },
     "libs/core/daemon/baseline-check-cache.ts": {
       "json_state_write_budget": 1
@@ -625,12 +610,12 @@
       "json_state_write_budget": 1
     },
     "libs/core/mission/requirements-draft-store.ts": {
-      "exported_type_name_duplication_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "exported_type_name_duplication_budget": 1
     },
     "libs/core/mission/sdlc-artifact-store.ts": {
-      "exported_type_name_duplication_budget": 1,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "exported_type_name_duplication_budget": 1
     },
     "libs/core/organization/company-bootstrap.ts": {
       "json_state_write_budget": 1
@@ -718,8 +703,8 @@
       "json_state_write_budget": 1
     },
     "libs/core/plugin/skill-wrapper.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "libs/core/project/project-management.ts": {
       "json_state_write_budget": 1
@@ -745,7 +730,6 @@
       "env_direct_read_budget": 1
     },
     "libs/core/provider/apple-intelligence-bridge.ts": {
-      "jsonl_helper_budget": 1,
       "runtime_path_literal_budget": 1
     },
     "libs/core/provider/capability-broker.ts": {
@@ -761,8 +745,7 @@
       "bespoke_cli_parser_budget": 1
     },
     "libs/core/provider/codex-isolated-query.ts": {
-      "json_state_write_budget": 1,
-      "jsonl_helper_budget": 1
+      "json_state_write_budget": 1
     },
     "libs/core/provider/provider-capability-registry.ts": {
       "json_state_write_budget": 1
@@ -973,12 +956,6 @@
     "libs/core/virtual/desktop-recording-compiler.ts": {
       "json_state_write_budget": 2
     },
-    "libs/core/virtual/os-accessibility-detector.ts": {
-      "jsonl_helper_budget": 1
-    },
-    "libs/core/virtual/windows-os-automation.ts": {
-      "jsonl_helper_budget": 1
-    },
     "libs/core/voice/speech-to-text-bridge.ts": {
       "json_state_write_budget": 2
     },
@@ -1096,9 +1073,6 @@
     "libs/shared-vision/src/browser-procedure-promotion.ts": {
       "json_state_write_budget": 1
     },
-    "libs/shared-voice/src/apple-speech-file-stt-bridge.ts": {
-      "jsonl_helper_budget": 1
-    },
     "libs/shared-voice/src/native-tts.ts": {
       "exported_type_name_duplication_budget": 1
     },
@@ -1188,8 +1162,8 @@
       "json_state_write_budget": 1
     },
     "presence/displays/operator-surface/test/selection-runtime-smoke.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "presence/displays/presence-studio/presence-studio-runtime-data.ts": {
       "env_direct_read_budget": 1,
@@ -1239,8 +1213,8 @@
       "bespoke_cli_parser_budget": 2
     },
     "scripts/audit/audit_mirror_reconcile.ts": {
-      "bespoke_cli_parser_budget": 6,
-      "json_state_write_budget": 3
+      "json_state_write_budget": 3,
+      "bespoke_cli_parser_budget": 6
     },
     "scripts/background/background_review_mission_e2e.ts": {
       "json_state_write_budget": 1
@@ -1272,19 +1246,16 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_backend_conformance.ts": {
-      "bespoke_cli_parser_budget": 1,
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_chronos_dom_contrast.ts": {
       "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_chronos_perf_baseline.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
-    },
-    "scripts/check/check_contract_schemas.ts": {
-      "runtime_path_literal_budget": 3
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_contract_schemas_checks_1.ts": {
       "runtime_path_literal_budget": 1
@@ -1292,9 +1263,12 @@
     "scripts/check/check_contract_schemas_policy_checks.ts": {
       "runtime_path_literal_budget": 2
     },
+    "scripts/check/check_contract_schemas.ts": {
+      "runtime_path_literal_budget": 3
+    },
     "scripts/check/check_contract_semver.ts": {
-      "bespoke_cli_parser_budget": 2,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 2
     },
     "scripts/check/check_doc_examples.ts": {
       "bespoke_cli_parser_budget": 2
@@ -1303,12 +1277,12 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_entity_governance.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "runtime_path_literal_budget": 3
+      "runtime_path_literal_budget": 3,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_golden_output.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_i18n_hardcoding.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1317,15 +1291,15 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_module_boundaries.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_orphans.ts": {
       "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_pipeline_shell_independence.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_plugin_views_e2e.ts": {
       "json_state_write_budget": 1
@@ -1334,28 +1308,28 @@
       "runtime_path_literal_budget": 1
     },
     "scripts/check/check_runtime_store_whole_read.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_test_sleep_ratchet.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/check/check_type_ratchet.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/chronos/chronos_daemon.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "runtime_path_literal_budget": 2
+      "runtime_path_literal_budget": 2,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/ci_failure_triage.ts": {
       "bespoke_cli_parser_budget": 1
     },
     "scripts/cli.ts": {
-      "bespoke_cli_parser_budget": 1,
       "env_direct_read_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/cli/cli-capture.ts": {
       "runtime_path_literal_budget": 1
@@ -1378,15 +1352,15 @@
       "json_state_write_budget": 4
     },
     "scripts/company/company_bootstrap.ts": {
-      "bespoke_cli_parser_budget": 2,
-      "env_direct_read_budget": 1
+      "env_direct_read_budget": 1,
+      "bespoke_cli_parser_budget": 2
     },
     "scripts/company/company_onboarding.ts": {
       "bespoke_cli_parser_budget": 3
     },
     "scripts/compose_mission_team.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "env_direct_read_budget": 2
+      "env_direct_read_budget": 2,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/config/config_mission.ts": {
       "json_state_write_budget": 5
@@ -1418,8 +1392,8 @@
       "json_state_write_budget": 1
     },
     "scripts/doc-templates/register.mjs": {
-      "bespoke_cli_parser_budget": 1,
       "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1,
       "sha256_digest_budget": 1
     },
     "scripts/dot/dot_charters.ts": {
@@ -1432,12 +1406,12 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/encrypt_connection_documents.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/entity_governance_cleanup.ts": {
-      "bespoke_cli_parser_budget": 5,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "bespoke_cli_parser_budget": 5
     },
     "scripts/env_config_report.ts": {
       "bespoke_cli_parser_budget": 3
@@ -1455,8 +1429,8 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/export_validation_bundle.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/extract_changelog_section.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1486,13 +1460,13 @@
     "scripts/knowledge.ts": {
       "bespoke_cli_parser_budget": 3
     },
-    "scripts/kyberion.ts": {
+    "scripts/kyberion_home.ts": {
+      "env_direct_read_budget": 2,
+      "json_state_write_budget": 4,
       "bespoke_cli_parser_budget": 1
     },
-    "scripts/kyberion_home.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "env_direct_read_budget": 2,
-      "json_state_write_budget": 4
+    "scripts/kyberion.ts": {
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/lib/local-artifact-pad.ts": {
       "exported_type_name_duplication_budget": 1
@@ -1507,8 +1481,8 @@
       "json_state_write_budget": 5
     },
     "scripts/license_audit.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/marketing/marketing_publish_dry_run.ts": {
       "json_state_write_budget": 1
@@ -1541,14 +1515,14 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/migrate/migrate_peer_tenant_runtime.ts": {
-      "bespoke_cli_parser_budget": 4,
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 4
+      "runtime_path_literal_budget": 4,
+      "bespoke_cli_parser_budget": 4
     },
     "scripts/migrate/migrate_physical_namespaces.ts": {
-      "bespoke_cli_parser_budget": 2,
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 6
+      "runtime_path_literal_budget": 6,
+      "bespoke_cli_parser_budget": 2
     },
     "scripts/minutes_record.ts": {
       "env_direct_read_budget": 1
@@ -1568,13 +1542,13 @@
     "scripts/onboarding/onboarding_context.ts": {
       "bespoke_cli_parser_budget": 4
     },
-    "scripts/onboarding/onboarding_first_job.ts": {
-      "bespoke_cli_parser_budget": 3,
-      "env_direct_read_budget": 2,
-      "json_state_write_budget": 1
-    },
     "scripts/onboarding/onboarding_first_job_status.ts": {
       "env_direct_read_budget": 3
+    },
+    "scripts/onboarding/onboarding_first_job.ts": {
+      "env_direct_read_budget": 2,
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 3
     },
     "scripts/onboarding/onboarding_llm.ts": {
       "bespoke_cli_parser_budget": 8
@@ -1589,8 +1563,8 @@
       "json_state_write_budget": 1
     },
     "scripts/onboarding/onboarding_wizard.ts": {
-      "bespoke_cli_parser_budget": 4,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 4
     },
     "scripts/operations_halt.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1614,8 +1588,8 @@
       "env_direct_read_budget": 1
     },
     "scripts/personal-pads/storage.ts": {
-      "exported_type_name_duplication_budget": 1,
-      "json_state_write_budget": 4
+      "json_state_write_budget": 4,
+      "exported_type_name_duplication_budget": 1
     },
     "scripts/personal-workbench/actions.ts": {
       "json_state_write_budget": 2
@@ -1656,9 +1630,9 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/reconcile/reconcile_knowledge_scopes.ts": {
-      "bespoke_cli_parser_budget": 2,
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 2
     },
     "scripts/refactor/ephemeral-actuator-call.ts": {
       "json_state_write_budget": 1
@@ -1686,8 +1660,8 @@
       "bespoke_cli_parser_budget": 1
     },
     "scripts/report/report_i18n_translation_coverage.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/report/report_team_decision_support.ts": {
       "bespoke_cli_parser_budget": 1
@@ -1717,9 +1691,9 @@
       "env_direct_read_budget": 1
     },
     "scripts/scan/scan_provider_cli_capabilities.ts": {
-      "bespoke_cli_parser_budget": 3,
       "json_state_write_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 3
     },
     "scripts/scenario/scenario_runner.ts": {
       "json_state_write_budget": 1
@@ -1738,16 +1712,16 @@
       "json_state_write_budget": 1
     },
     "scripts/service/service_recording.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 2
+      "json_state_write_budget": 2,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/setup/setup_oauth.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/sign_environment_manifests.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/sketch-input/server.ts": {
       "env_direct_read_budget": 1,
@@ -1760,15 +1734,15 @@
       "json_state_write_budget": 2
     },
     "scripts/soak/soak_restart_e2e.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "json_state_write_budget": 6
+      "json_state_write_budget": 6,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/source/source_archive.ts": {
       "bespoke_cli_parser_budget": 1
     },
     "scripts/sovereign/sovereign_dashboard.ts": {
-      "bespoke_cli_parser_budget": 3,
-      "runtime_path_literal_budget": 3
+      "runtime_path_literal_budget": 3,
+      "bespoke_cli_parser_budget": 3
     },
     "scripts/stage/stage_youtube_upload_package.ts": {
       "json_state_write_budget": 1,
@@ -1778,8 +1752,8 @@
       "json_state_write_budget": 1
     },
     "scripts/summarize/summarize_memory_promotion_queue.ts": {
-      "bespoke_cli_parser_budget": 4,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 4
     },
     "scripts/surface/surface_runtime.ts": {
       "env_direct_read_budget": 1
@@ -1812,15 +1786,15 @@
       "env_direct_read_budget": 1
     },
     "scripts/vital/vital_check.ts": {
-      "bespoke_cli_parser_budget": 1,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 1
     },
     "scripts/voice/voice_upgrade.ts": {
       "json_state_write_budget": 1
     },
     "scripts/watch/watch_knowledge_scope_health.ts": {
-      "bespoke_cli_parser_budget": 4,
-      "runtime_path_literal_budget": 1
+      "runtime_path_literal_budget": 1,
+      "bespoke_cli_parser_budget": 4
     },
     "scripts/watch/watch_tenant_drift.ts": {
       "bespoke_cli_parser_budget": 2
@@ -1829,8 +1803,8 @@
       "bespoke_cli_parser_budget": 2
     },
     "scripts/write_core_dist_scope.mjs": {
-      "bespoke_cli_parser_budget": 2,
-      "json_state_write_budget": 1
+      "json_state_write_budget": 1,
+      "bespoke_cli_parser_budget": 2
     }
   },
   "version": 1
