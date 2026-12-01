@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import {
   canStartEvidenceBackedReview,
   planMonthlyCloseReview,
@@ -42,17 +42,15 @@ export async function replayProcessReview(
   if (cases.length === 0 || caseIds.size !== cases.length) {
     throw new Error('Replay requires a nonempty set of uniquely identified cases');
   }
-  const revision = createHash('sha256')
-    .update(
-      JSON.stringify([
-        'evidence-backed-review:v1',
-        plan.workflowId,
-        plan.stepId,
-        plan.predecessorStepId,
-        [...plan.requiredEvidence].sort(),
-      ])
-    )
-    .digest('hex');
+  const revision = sha256Hex(
+    JSON.stringify([
+      'evidence-backed-review:v1',
+      plan.workflowId,
+      plan.stepId,
+      plan.predecessorStepId,
+      [...plan.requiredEvidence].sort(),
+    ])
+  );
   const results = [];
   for (const sample of cases) {
     const ready = await canStartEvidenceBackedReview(

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ContextSecurityScope } from '@agent/core/context-security-scope';
 import {
   openWorkLoopFeedbackOntology,
@@ -15,6 +15,7 @@ import {
   evaluateContinuousOperations,
   type ContinuousOperationsConfig,
 } from '@agent/core/organization/continuous-operations-policy';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeRmSync } from '@agent/core/secure-io';
 import { storageFloorRelativePath } from '@agent/core/storage-layout';
@@ -35,9 +36,7 @@ const organization = 'close-ops';
 const dot = 'close-followup';
 const metric = 'missing-variance-evidence';
 const evidenceRef = 'event:monthly-close:november:review-return';
-const evidenceRevision = createHash('sha256')
-  .update('review returned for missing basis')
-  .digest('hex');
+const evidenceRevision = sha256Hex('review returned for missing basis');
 
 const cases: ProcessReplayCase[] = [
   {
@@ -223,7 +222,7 @@ export async function simulateWorkLoopFeedback(tenantSlug = tenant) {
     runId: 'monthly-close:december',
     ruleRevision: evaluation.ruleChange.comparison.proposed.revision,
     evidenceRef: 'event:monthly-close:december:review-outcomes',
-    evidenceRevision: createHash('sha256').update('december review outcomes').digest('hex'),
+    evidenceRevision: sha256Hex('december review outcomes'),
   };
   const after = await remeasureWorkLoopFeedback({
     observation: nextObservation,
@@ -234,14 +233,10 @@ export async function simulateWorkLoopFeedback(tenantSlug = tenant) {
       proposalId: evaluation.ruleChange.id,
       ruleRevision: nextObservation.ruleRevision,
       approvalRef: 'fixture:review-approval',
-      approvalEvidenceRevision: createHash('sha256')
-        .update('fixture:approved:' + evaluation.ruleChange.id)
-        .digest('hex'),
+      approvalEvidenceRevision: sha256Hex('fixture:approved:' + evaluation.ruleChange.id),
       approvedBy: 'fixture:finance-reviewer',
       applicationRef: 'fixture:december-catalog-readback',
-      applicationEvidenceRevision: createHash('sha256')
-        .update('fixture:applied:' + nextObservation.ruleRevision)
-        .digest('hex'),
+      applicationEvidenceRevision: sha256Hex('fixture:applied:' + nextObservation.ruleRevision),
     },
     applied: candidate,
     cases: nextCases,

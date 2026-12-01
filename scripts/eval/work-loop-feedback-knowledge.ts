@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import {
   loadMemoryPromotionCandidate,
   loadKnowledgeUsageAggregate,
   recordKnowledgeDelivery,
   recordKnowledgeUsageFeedback,
 } from '@agent/core/knowledge';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { queryTenantKnowledge } from '@agent/core/tenant-knowledge-retrieval';
 import type { ScopeContext } from '@agent/core/scope-context';
 
@@ -75,7 +75,7 @@ export async function runWorkLoopFeedbackKnowledge(input: {
           version: 1,
           form: 'context_string',
           text: hit.excerpt,
-          sha256: createHash('sha256').update(hit.excerpt, 'utf8').digest('hex'),
+          sha256: sha256Hex(hit.excerpt),
           source_sha256: hit.source_sha256,
           learning_publication: hit.learning_publication,
         },

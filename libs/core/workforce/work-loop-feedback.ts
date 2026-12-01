@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import {
   evaluateContinuousOperations,
   type ContinuousOperationsConfig,
@@ -38,7 +38,7 @@ function scopeKey(scope: ContinuousOperationsScope): string {
 }
 
 function digest(fields: string[]): string {
-  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+  return sha256Hex(JSON.stringify(fields));
 }
 
 const MAX_REPLAY_CASES = 1_000;
