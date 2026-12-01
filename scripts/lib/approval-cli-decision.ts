@@ -36,7 +36,7 @@
  * user, tty and parent process lineage go to the audit trail. A2 stops a
  * mistaken or agent-driven decision, not a compromised account (plan §5.1).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import {
@@ -68,6 +68,7 @@ import {
   type CliTerminalEvidence,
   type CliTtyIo,
 } from './tty/cli-tty-io.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** How long a terminal attestation code stays valid (plan §5.1). */
 export const CLI_TERMINAL_ATTESTATION_TTL_MS = 60_000;
@@ -108,10 +109,7 @@ function challengeCode(
   expiresAt: string,
   nonce: string
 ): string {
-  return createHash('sha256')
-    .update(`${nonce}:${digest}:${requestId}:${expiresAt}`)
-    .digest('hex')
-    .slice(0, 6);
+  return sha256Hex(`${nonce}:${digest}:${requestId}:${expiresAt}`).slice(0, 6);
 }
 
 /** What the challenge prints before its code (exported for tests). */

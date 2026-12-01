@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync } from 'node:crypto';
 import { resolveAuditChainKey } from '@agent/core/chain-integrity';
 import * as path from 'node:path';
 import { parseSafeJsonInput, getRegisteredEnvText } from '@agent/core/foundation';
@@ -20,6 +20,7 @@ import {
   resolveCameraOutputBridge,
   listCameraOutputBridges,
 } from '@agent/core/camera-output-bridge';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const STT_READY_SAMPLE_RATE = 16000;
 const STT_READY_CHANNELS = 1;
@@ -126,7 +127,7 @@ function isSttReadyAudio(probe: AudioStreamProbe): boolean {
 export function ensureSttReadyAudio(audioPath: string): { path: string; converted: boolean } {
   const probe = probeAudioFile(audioPath);
   if (isSttReadyAudio(probe)) return { path: audioPath, converted: false };
-  const digest = createHash('sha256').update(audioPath).digest('hex').slice(0, 16);
+  const digest = sha256Hex(audioPath).slice(0, 16);
   const outputPath = resolveVoicePath(
     pathResolver.sharedTmp(`stt-normalized/${digest}.wav`),
     'recording-output'
@@ -258,7 +259,7 @@ export function renderTalkingAvatar(input: {
   } else {
     const text = String(input.text || '').trim();
     if (!text) throw new Error('[VOICE] render_talking_avatar needs text or audio_path');
-    const digest = createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const digest = sha256Hex(text).slice(0, 16);
     const aiffPath = resolveVoicePath(
       pathResolver.sharedTmp(`talking-avatar/${digest}.aiff`),
       'recording-output'
@@ -272,7 +273,7 @@ export function renderTalkingAvatar(input: {
     ? resolveVoicePath(requested, 'recording-output')
     : resolveVoicePath(
         pathResolver.sharedTmp(
-          `talking-avatar/${createHash('sha256').update(`${portraitPath}:${wavPath}`).digest('hex').slice(0, 16)}.mp4`
+          `talking-avatar/${sha256Hex(`${portraitPath}:${wavPath}`).slice(0, 16)}.mp4`
         ),
         'recording-output'
       );
@@ -419,10 +420,7 @@ export async function outputToVirtualCamera(input: {
     throw new Error('[VOICE] output_to_virtual_camera needs video_path (or stop: true)');
   }
   const videoPath = resolveVoicePath(requestedVideo, 'audio-input');
-  const digest = () =>
-    createHash('sha256')
-      .update(safeReadFile(videoPath) as Buffer)
-      .digest('hex');
+  const digest = () => sha256Hex(safeReadFile(videoPath) as Buffer);
   const sourceHash = digest();
   const request = Object.freeze({
     videoPath,

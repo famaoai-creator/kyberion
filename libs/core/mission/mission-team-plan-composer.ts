@@ -1,6 +1,5 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { nowIso } from '../foundation/time.js';
@@ -702,7 +701,7 @@ export function enrichMissionTeamPlanWithOrganizationProfile(
 }
 
 export function missionTeamPlanRevision(plan: MissionTeamPlan): string {
-  return createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+  return sha256Hex(JSON.stringify(plan));
 }
 
 const heldTeamPlanMutations = new Set<string>();
@@ -713,7 +712,7 @@ export function withMissionTeamPlanMutation<T>(missionDir: string, fn: () => T):
     allowMissingLeaf: true,
   });
   if (heldTeamPlanMutations.has(key)) return fn();
-  return withLockSync('mission-team-plan:' + createHash('sha256').update(key).digest('hex'), () => {
+  return withLockSync('mission-team-plan:' + sha256Hex(key), () => {
     heldTeamPlanMutations.add(key);
     try {
       return fn();
@@ -1287,6 +1286,7 @@ export type {
   MissionTeamAssignment,
   TeamRoleRecord,
 } from '../organization/team-role-assignment-selection.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export function buildMissionTeamView(plan: MissionTeamPlan): Record<string, string> {
   const view: Record<string, string> = {};

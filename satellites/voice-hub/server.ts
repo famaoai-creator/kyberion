@@ -15,7 +15,7 @@ import {
   type SupportedLocale,
 } from '@agent/core/foundation/locale-normalize';
 import { createServer } from 'node:http';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import * as path from 'node:path';
 
@@ -93,6 +93,7 @@ import {
   estimateHostSpeechMs,
   readWavDurationMs,
 } from './speech-synthesis-runtime.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 interface VoiceHubRecord {
   id: string;
@@ -216,7 +217,7 @@ function requestFingerprint(input: {
   sourceId: string;
   speaker: string;
 }): string {
-  return createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16);
+  return sha256Hex(JSON.stringify(input)).slice(0, 16);
 }
 
 function conversationSessionKey(sourceId: string, speaker: string): string {

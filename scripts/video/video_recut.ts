@@ -2,6 +2,13 @@ import * as path from 'node:path';
 import { createStandardYargs } from '@agent/core/cli-utils';
 import { parseSafeJsonObjectInput } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
+import { resolveOwnerScope } from '@agent/core/owner-scope';
+import {
+  currentScopeEnvelope,
+  mintScopeEnvelope,
+  runtimeScopeIdentity,
+  withScopeEnvelope,
+} from '@agent/core/scope-envelope';
 import { assertSafeRepositoryPath, safeReadFile, safeRealpath } from '@agent/core/secure-io';
 import {
   parseVideoRecutRequest,
@@ -41,16 +48,29 @@ export async function runVideoRecutCommand(
       'video recut input'
     )
   );
-  const prepared = await prepareVideoRecut(request);
-  const rendered = argv.render ? await renderVideoRecut(prepared) : undefined;
-  print({
-    status: rendered ? 'rendered' : 'prepared',
-    bundle_dir: prepared.bundle_dir,
-    index_html: prepared.index_html,
-    source_map_path: prepared.source_map_path,
-    duration_sec: prepared.duration_sec,
-    ...(rendered ? { output_path: rendered.output_path } : {}),
-  });
+  const execute = async () => {
+    const prepared = await prepareVideoRecut(request);
+    const rendered = argv.render ? await renderVideoRecut(prepared) : undefined;
+    print({
+      status: rendered ? 'rendered' : 'prepared',
+      bundle_dir: prepared.bundle_dir,
+      index_html: prepared.index_html,
+      source_map_path: prepared.source_map_path,
+      duration_sec: prepared.duration_sec,
+      ...(rendered ? { output_path: rendered.output_path } : {}),
+    });
+  };
+  if (currentScopeEnvelope() || request.bundle_dir) return execute();
+  const identity = runtimeScopeIdentity();
+  if (identity.tier !== 'public' || !identity.mission_id) return execute();
+  resolveOwnerScope({ kind: 'mission', id: identity.mission_id }, { tier: 'public' });
+  return withScopeEnvelope(
+    mintScopeEnvelope({
+      identity,
+      policy: { purpose: 'Public mission video recut', external_egress: 'deny' },
+    }),
+    execute
+  );
 }
 const script = defineScript({
   name: 'video:recut',

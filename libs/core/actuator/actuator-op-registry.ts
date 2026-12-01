@@ -8,6 +8,13 @@ import { coreSeamCatalog, createSeam, type SeamProviderMetadata } from '../seam.
 
 export type PipelineStepType = 'capture' | 'transform' | 'apply' | 'control';
 
+/** Canonical actuator pipeline step — actuator helpers used to redeclare this shape locally. */
+export interface PipelineStep {
+  type: PipelineStepType;
+  op: string;
+  params: any;
+}
+
 export interface ResolvedActuatorOperation {
   domain: string;
   action: string;

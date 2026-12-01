@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import {
@@ -15,6 +15,7 @@ import { isRecord } from '../foundation/text.js';
 import { getProtocolServiceRegistryEntry } from './protocol-service-registry.js';
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type ProtocolServiceLifecycleAction =
   'start' | 'stop' | 'reconnect' | 'restore' | 'restore_quarantine' | 'health_check';
@@ -247,7 +248,7 @@ export function recordProtocolServiceLifecycle(
   };
   const validated = validateReceipt(receipt, registryEntry.id, scope);
   // Attribution is receipt data, never the authority used by this shared store.
-  appendGovernedArtifactJsonl(
+  appendGovernedArtifactRow(
     'infrastructure_sentinel',
     lifecycleLogicalPath(registryEntry.id, scope),
     validated
@@ -275,7 +276,7 @@ export function portableProtocolServicePathRef(value: string): string {
   if (!normalized || (!path.isAbsolute(normalized) && !/^[A-Za-z]:\//u.test(normalized))) {
     return normalized;
   }
-  return `external-path:${createHash('sha256').update(normalized).digest('hex').slice(0, 20)}`;
+  return `external-path:${sha256Hex(normalized).slice(0, 20)}`;
 }
 
 export function readProtocolServiceLifecycleReceipts(

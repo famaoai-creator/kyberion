@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { withExecutionContext } from '../authority.js';
@@ -12,6 +12,7 @@ import {
   safeRmSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const cleanup: string[] = [];
 afterEach(() => {
@@ -120,21 +121,17 @@ describe('runtime recovery replay across abrupt process termination', () => {
     );
     const key =
       process.platform === 'darwin' || process.platform === 'win32' ? target.toLowerCase() : target;
-    const transaction = path.join(
-      path.dirname(target),
-      '.kyberion-publications',
-      createHash('sha256').update(key).digest('hex')
-    );
+    const transaction = path.join(path.dirname(target), '.kyberion-publications', sha256Hex(key));
     f.killed(
       'plugin-interrupted',
-      `import { createHash } from 'node:crypto';
-       import { safeMkdir, safeWriteFile, safeMoveSync } from ${f.source('secure-io')};
+      `       import { safeMkdir, safeWriteFile, safeMoveSync } from ${f.source('secure-io')};
+       import { sha256Hex } from ${f.source('foundation/hash')};
        const target = ${JSON.stringify(target)}, transaction = ${JSON.stringify(transaction)};
        safeMkdir(target, { recursive: true });
        safeWriteFile(target + '/code.txt', 'previous-code-and-approval');
        safeMkdir(transaction + '/candidate', { recursive: true });
        safeWriteFile(transaction + '/candidate/code.txt', 'new-unapproved-code');
-       const digest = text => createHash('sha256').update(text).digest('hex');
+       const digest = text => sha256Hex(text);
        // Inject the documented durable boundary: prepared journal, old tree moved,
        // candidate not yet published. No exception unwinding/rollback can run.
        safeWriteFile(transaction + '/journal.json', JSON.stringify({ version: 1, phase: 'prepared', old: digest('previous-code-and-approval'), next: digest('new-unapproved-code') }));
@@ -143,11 +140,11 @@ describe('runtime recovery replay across abrupt process termination', () => {
     f.success(
       'plugin-restarted',
       `import assert from 'node:assert/strict';
-       import { createHash } from 'node:crypto';
-       import { recoverPluginPublication, withPluginPublicationLock } from ${f.source('plugin/plugin-publication')};
+              import { recoverPluginPublication, withPluginPublicationLock } from ${f.source('plugin/plugin-publication')};
        import { safeReadFile, safeExistsSync } from ${f.source('secure-io')};
+       import { sha256Hex } from ${f.source('foundation/hash')};
        const target = ${JSON.stringify(target)};
-       const fingerprint = dir => createHash('sha256').update(String(safeReadFile(dir + '/code.txt'))).digest('hex');
+       const fingerprint = dir => sha256Hex(String(safeReadFile(dir + '/code.txt')));
        for (let i = 0; i < 2; i++) withPluginPublicationLock(target, () => recoverPluginPublication(target, fingerprint));
        assert.equal(String(safeReadFile(target + '/code.txt')), 'previous-code-and-approval');
        assert.equal(safeExistsSync(${JSON.stringify(transaction)}), false);`

@@ -1580,6 +1580,10 @@
       "types": "./dist/foundation/command-credential-policy.d.ts",
       "default": "./dist/foundation/command-credential-policy.js"
     },
+    "./foundation/canonical-json": {
+      "types": "./dist/foundation/canonical-json.d.ts",
+      "default": "./dist/foundation/canonical-json.js"
+    },
     "./foundation/config": {
       "types": "./dist/foundation/config.d.ts",
       "default": "./dist/foundation/config.js"
@@ -1592,6 +1596,14 @@
       "types": "./dist/foundation/credential-binding.d.ts",
       "default": "./dist/foundation/credential-binding.js"
     },
+    "./foundation/fs-tree": {
+      "types": "./dist/foundation/fs-tree.d.ts",
+      "default": "./dist/foundation/fs-tree.js"
+    },
+    "./foundation/id": {
+      "types": "./dist/foundation/id.d.ts",
+      "default": "./dist/foundation/id.js"
+    },
     "./foundation/env": {
       "types": "./dist/foundation/env.d.ts",
       "default": "./dist/foundation/env.js"
@@ -1603,6 +1615,10 @@
     "./foundation/governed-catalog": {
       "types": "./dist/foundation/governed-catalog.d.ts",
       "default": "./dist/foundation/governed-catalog.js"
+    },
+    "./foundation/hash": {
+      "types": "./dist/foundation/hash.d.ts",
+      "default": "./dist/foundation/hash.js"
     },
     "./foundation/html-sanitize": {
       "types": "./dist/foundation/html-sanitize.d.ts",
@@ -2008,6 +2024,10 @@
       "types": "./dist/governance/pr-shadow.d.ts",
       "default": "./dist/governance/pr-shadow.js"
     },
+    "./governance/sandbox-enforcement": {
+      "types": "./dist/governance/sandbox-enforcement.d.ts",
+      "default": "./dist/governance/sandbox-enforcement.js"
+    },
     "./governance/work-effect-release-request": {
       "types": "./dist/governance/work-effect-release-request.d.ts",
       "default": "./dist/governance/work-effect-release-request.js"
@@ -2155,6 +2175,10 @@
     "./information-assets/recipes": {
       "types": "./dist/information-assets/recipes.d.ts",
       "default": "./dist/information-assets/recipes.js"
+    },
+    "./information-assets/repository-asset-proof": {
+      "types": "./dist/information-assets/repository-asset-proof.d.ts",
+      "default": "./dist/information-assets/repository-asset-proof.js"
     },
     "./information-assets/types": {
       "types": "./dist/information-assets/types.d.ts",
@@ -3668,6 +3692,10 @@
       "types": "./dist/mission/mission-state.d.ts",
       "default": "./dist/mission/mission-state.js"
     },
+    "./mission/mission-development-revert": {
+      "types": "./dist/mission/mission-development-revert.d.ts",
+      "default": "./dist/mission/mission-development-revert.js"
+    },
     "./mission/mission-state-reader": {
       "types": "./dist/mission/mission-state-reader.d.ts",
       "default": "./dist/mission/mission-state-reader.js"
@@ -4752,6 +4780,10 @@
       "types": "./dist/project/project-trust.d.ts",
       "default": "./dist/project/project-trust.js"
     },
+    "./project/project-delivery-budget": {
+      "types": "./dist/project/project-delivery-budget.d.ts",
+      "default": "./dist/project/project-delivery-budget.js"
+    },
     "./project/project-management": {
       "types": "./dist/project/project-management.d.ts",
       "default": "./dist/project/project-management.js"
@@ -5187,6 +5219,14 @@
     "./provider/provider-managed-env": {
       "types": "./dist/provider/provider-managed-env.d.ts",
       "default": "./dist/provider/provider-managed-env.js"
+    },
+    "./provider/provider-managed-install": {
+      "types": "./dist/provider/provider-managed-install.d.ts",
+      "default": "./dist/provider/provider-managed-install.js"
+    },
+    "./provider/provider-managed-install-governance": {
+      "types": "./dist/provider/provider-managed-install-governance.d.ts",
+      "default": "./dist/provider/provider-managed-install-governance.js"
     },
     "./provider/provider-permission-profiles": {
       "types": "./dist/provider/provider-permission-profiles.d.ts",
@@ -6432,6 +6472,10 @@
       "types": "./dist/surface/channel-adapter-registry.d.ts",
       "default": "./dist/surface/channel-adapter-registry.js"
     },
+    "./surface/channel-capabilities": {
+      "types": "./dist/surface/channel-capabilities.d.ts",
+      "default": "./dist/surface/channel-capabilities.js"
+    },
     "./surface/channel-directory": {
       "types": "./dist/surface/channel-directory.d.ts",
       "default": "./dist/surface/channel-directory.js"
@@ -6891,6 +6935,10 @@
     "./task/task-session": {
       "types": "./dist/task/task-session.d.ts",
       "default": "./dist/task/task-session.js"
+    },
+    "./task/task-session-tracking": {
+      "types": "./dist/task/task-session-tracking.d.ts",
+      "default": "./dist/task/task-session-tracking.js"
     },
     "./team-decision-support-metrics": {
       "types": "./dist/organization/team-decision-support-metrics.d.ts",

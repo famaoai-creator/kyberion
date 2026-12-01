@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
+import * as secureIo from '../secure-io.js';
 import { readJsonLines } from '../foundation/json.js';
 import { registerLockIo, type LockIo } from '../foundation/lock-utils.js';
 import {
@@ -725,6 +726,22 @@ describe('asset-derivation (P3 contract)', () => {
       });
     return { root, source, other, intermediate, final, foreign, opts, issue };
   }
+
+  it('retries a transient ancestor change while verifying lineage snapshots', () => {
+    const g = freshGraph();
+    const read = vi.spyOn(secureIo, 'safeReadFileSnapshot').mockImplementationOnce(() => {
+      throw new Error('[SECURITY] Snapshot ancestor changed during read');
+    });
+    try {
+      g.issue(g.intermediate, [{ kind: 'path', path: g.source }]);
+      expect(listHonoredDerivedPathsForCustodian({ kind: 'tenant', ref: 'acme' }, g.opts)).toEqual([
+        g.intermediate,
+      ]);
+      expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+    } finally {
+      read.mockRestore();
+    }
+  });
 
   it('retains original tenant taint through system hops and proves their transitive offboarding closure', () => {
     const g = freshGraph();

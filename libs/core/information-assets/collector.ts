@@ -2,7 +2,6 @@ export {
   buildReviewThreadsCaptureParams,
   INFORMATION_ASSET_REVIEW_THREADS_QUERY,
 } from '../service/service-capture-admission.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { safeExistsSync } from '../secure-io.js';
 import { readJson, writeJson } from '../foundation/json.js';
@@ -26,6 +25,7 @@ import {
   jiraIssueCollector,
   jiraApprovalCollector,
 } from './provider-code-work.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const collectors: readonly InformationAssetCollector[] = [
   gmailHistoryCollector,
@@ -43,6 +43,8 @@ export function getInformationAssetCollector(id: string): InformationAssetCollec
   if (!collector) throw new Error('information_asset_collector_unknown:' + id);
   return collector;
 }
+// Byte-frozen: feeds persisted asset hashes — localeCompare ordering and the
+// undefined-throw are part of recorded bytes. Domain-named by convention.
 export function canonicalInformationJson(value: unknown): string {
   if (value === undefined) throw new Error('information_asset_undefined_json');
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -58,7 +60,7 @@ export function canonicalInformationJson(value: unknown): string {
   );
 }
 function hash(value: unknown): string {
-  return createHash('sha256').update(canonicalInformationJson(value)).digest('hex');
+  return sha256Hex(canonicalInformationJson(value));
 }
 interface PendingPage {
   observations: InformationAssetObservation[];

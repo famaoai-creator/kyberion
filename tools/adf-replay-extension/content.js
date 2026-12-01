@@ -41,6 +41,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     });
     return;
   }
+  if (message?.type === 'bridge:webauthn-status') {
+    sendResponse({ ok: true, active: webauthnActive === true });
+    return;
+  }
   if (message?.type === 'bridge:observe') {
     observePage().then(sendResponse);
     return true;
@@ -1274,7 +1278,7 @@ function isModalNode(el) {
 
 function isMfaNode(el) {
   if (!(el instanceof HTMLElement)) return false;
-  return /mfa|otp|二段階|authenticat|ワンタイム|passkey|パスキー|webauthn|生体認証/i.test(
+  return /mfa_in_progress|passkey|パスキー|webauthn|セキュリティキー|二段階認証|ワンタイムパスワード|\b(mfa|otp)\b|authenticator app|認証アプリ|生体認証/i.test(
     el.textContent || ''
   );
 }

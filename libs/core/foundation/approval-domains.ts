@@ -60,6 +60,8 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   autonomy: { decision: 'autonomous-operation admission decisions' },
   'external-operation': { decision: 'external effect admission (admitExternalOperation)' },
   'grant-standing': { decision: 'standing grant issuance' },
+  'ontology-alignment': { decision: 'approve metadata-only ontology alignment for one tenant' },
+  'ontology-ratification': { decision: 'ratify an exact scoped ontology candidate' },
   'mission-scope': { decision: 'mission intent-drift scope approval' },
   'mission-reconciliation': { decision: 'mission work reconciliation approval' },
   'mission-task-supersede': { decision: 'mission task supersede approval' },
@@ -78,6 +80,7 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   'onboarding-authority': { decision: 'organization onboarding authority' },
   'project-trust': { decision: 'managed project trust grant' },
   'plugin-install': { decision: 'third-party plugin install' },
+  'provider-install': { decision: 'third-party provider managed-install declaration' },
   chronos: { decision: 'chronos surface approvals (incl. plugin views)' },
   concierge: { decision: 'concierge-mediated decisions (secret introduction)' },
   'peer-recovery': { decision: 'mesh peer recovery' },
@@ -91,6 +94,9 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   'apple-shortcuts': { decision: 'Apple Shortcuts bridge action' },
   'browser-control': {
     decision: 'interactive browser control session lease + per-step high-risk approval',
+  },
+  'browser-operator-confirm': {
+    decision: 'browser-operator checkout content-hash confirm (irreversible step gate)',
   },
   operator: { decision: 'operator-directed approvals (dot executor, mission admission)' },
   slack: { decision: 'slack-surfaced approvals' },

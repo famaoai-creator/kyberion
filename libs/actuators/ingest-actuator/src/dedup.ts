@@ -18,7 +18,6 @@
  * both register it.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -30,6 +29,7 @@ import {
 import { appendJsonLine, isRecord, nowIso } from '@agent/core/foundation';
 import { fileEndsWithNewline, streamJsonLines } from '@agent/core/jsonl-read';
 import { withLockSync } from '@agent/core/foundation/lock-utils';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const DEFAULT_INGEST_REGISTRY_PATH =
   'active/shared/runtime/ingest/content-hash-registry.jsonl';
@@ -140,7 +140,7 @@ export function lookupIngestRegistry(
 
 /** Lock id shared with core scope offboarding (`ingestDedupRegistryLockId`); a parity test pins them together. */
 export function registryLockId(absPath: string): string {
-  return `ingest-content-hash-registry-${createHash('sha256').update(absPath).digest('hex').slice(0, 32)}`;
+  return `ingest-content-hash-registry-${sha256Hex(absPath).slice(0, 32)}`;
 }
 
 export function dedupContent(input: DedupInput): DedupResult {

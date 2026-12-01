@@ -1,10 +1,10 @@
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
+import { randomId } from '../foundation/id.js';
 import { nowIso } from '../foundation/time.js';
 import { isRecord } from '../foundation/text.js';
 import type { ValidateFunction } from 'ajv';
 import { compileSchema } from '../foundation/ajv.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
-import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { isValidTenantSlug } from '../entity-scope.js';
 
@@ -179,10 +179,6 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 let sessionValidateFn: ValidateFunction | null = null;
 let messageValidateFn: ValidateFunction | null = null;
-
-function randomId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-}
 
 function loadSchemaValidator(schemaPath: string): ValidateFunction {
   return compileSchema(schemaPath);
@@ -415,9 +411,7 @@ export function createPeerConversationSession(
   const now = nowIso();
   const session: PeerConversationSession = {
     tenant_id: tenantId,
-    session_id:
-      sessionId ||
-      `PCS-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    session_id: sessionId || randomId('PCS'),
     local_peer_id: localPeerId,
     remote_peer_id: remotePeerId,
     topic: input.topic,

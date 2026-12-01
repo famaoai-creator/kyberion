@@ -140,12 +140,20 @@
     "knowledgeSearchParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["query"],
+      "oneOf": [
+        { "required": ["query"], "not": { "required": ["about"] } },
+        {
+          "required": ["about"],
+          "not": { "required": ["query"] },
+          "properties": { "tier": { "enum": ["public", "confidential"] } }
+        }
+      ],
       "properties": {
         "query": {
           "type": "string",
           "minLength": 1
         },
+        "about": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 200 },
         "tier": {
           "$ref": "#/$defs/knowledgeTier"
         },
@@ -390,6 +398,7 @@
                 "knowledge_import",
                 "knowledge_inject",
                 "log",
+                "ontology_candidate_extract",
                 "peer_advice",
                 "pptx_diff",
                 "propose_tool_calls",

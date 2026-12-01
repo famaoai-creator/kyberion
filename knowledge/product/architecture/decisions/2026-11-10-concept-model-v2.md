@@ -98,8 +98,12 @@ implementations, not a model. A read-only survey of `libs/core` found:
 ### D1 — WorkItem is the Issue; steps are child WorkItems; leases are taken on children
 
 A top-level WorkItem is the trackable unit of work (an Issue): what should happen, for whom,
-in which scope, and in what state. Mission, Task Session, Pipeline and a dot run are **ways of
-executing** a WorkItem, not competing units. A mission task, a dot action or a discussion
+in which scope, and in what state. Tracked work can be executed through a Mission, Task
+Session, Pipeline or dot run. A Task Session can start without an Issue. When a workflow
+supports linking, reuse an existing Issue or associate the running session when follow-up,
+reassignment or board visibility calls for tracking. Linking leaves execution in the Task
+Session and mission promotion follows the work-scope policy. Standalone Pipelines can
+also run where their entry point and policy allow it. A mission task, a dot action or a discussion
 next step that needs ownership becomes a **child WorkItem** with an explicit `parent_item_id`.
 Claims and leases are taken on the child at the granularity that needs exclusion; the parent
 aggregates status. Boards show top-level WorkItems by default. `work_shape` (solution_project,

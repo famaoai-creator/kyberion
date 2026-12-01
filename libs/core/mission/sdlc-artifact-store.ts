@@ -14,6 +14,7 @@ import { missionEvidenceDir, pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { readJson } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
+import type { GateResult } from './mission-types.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeWriteFile } from '../secure-io.js';
 import type {
   DecomposedTaskPlan,
@@ -206,10 +207,7 @@ export function saveTaskPlan(params: SaveTaskPlanParams): TaskPlan {
 
 // ----- Gate evaluators ----------------------------------------------------
 
-export interface GateResult {
-  passed: boolean;
-  reasons: string[];
-}
+export type { GateResult };
 
 /**
  * ARCHITECTURE_READY (design artifact side) — design spec present, at

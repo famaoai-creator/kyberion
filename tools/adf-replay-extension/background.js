@@ -248,7 +248,7 @@ async function handleMessage(message, sender) {
     case 'bridge:execution-interrupted':
       return handleExecutionInterrupted(message.reason, message.detail);
     case 'bridge:webauthn-phase':
-      return handleWebauthnPhase(message.phase, message.ok);
+      return handleWebauthnPhase(message.phase, message.ok, sender?.tab?.id);
     case 'bridge:analyze-observation':
       return analyzeObservation(message.procedureId, message.question);
     case 'bridge:apply-repair':
@@ -264,7 +264,7 @@ async function inspectCurrentPage() {
   const state = await loadState();
   const tabId = state.connected?.tabId;
   if (tabId === undefined || tabId === null) {
-    throw new Error('先に Live タブから現在のページを接続してください。');
+    throw new Error('先に 接続タブから現在のページを接続してください。');
   }
   const result = await chrome.tabs.sendMessage(tabId, { type: 'bridge:inspect-page' });
   if (!result?.ok) throw new Error(result?.error || 'ページの解析に失敗しました。');
@@ -279,7 +279,7 @@ async function getAiPageSource() {
   const state = await loadState();
   const tabId = state.connected?.tabId;
   if (tabId === undefined || tabId === null) {
-    throw new Error('先に Live タブから現在のページを接続してください。');
+    throw new Error('先に 接続タブから現在のページを接続してください。');
   }
   const source = await chrome.tabs.sendMessage(tabId, { type: 'bridge:get-ai-page-source' });
   if (!source?.ok) throw new Error(source?.error || 'ページ内容を取得できませんでした。');
@@ -290,7 +290,7 @@ async function getAiTargetCandidates() {
   const state = await loadState();
   const tabId = state.connected?.tabId;
   if (tabId === undefined || tabId === null) {
-    throw new Error('先に Live タブから現在のページを接続してください。');
+    throw new Error('先に 接続タブから現在のページを接続してください。');
   }
   const candidates = await chrome.tabs.sendMessage(tabId, {
     type: 'bridge:get-ai-target-candidates',
@@ -342,7 +342,7 @@ async function ensureConnectedToOrigin(targetOrigin) {
   }
   if (!(await hasHostAccess([targetOrigin]))) {
     throw new Error(
-      'サイトへのアクセス許可がありません。もう一度ボタンを押して許可するか、Live タブの「このタブを接続」から許可してください。'
+      'サイトへのアクセス許可がありません。もう一度ボタンを押して許可するか、接続タブの「このタブを接続」から許可してください。'
     );
   }
   const tabs = await chrome.tabs.query({});
@@ -1047,7 +1047,7 @@ async function ensureContentScript(tabId) {
       });
     } catch (_) {
       throw new Error(
-        'このページにアクセスできません。Side Panel の「このタブを接続」でサイトへのアクセスを許可してください。許可後はページ遷移や再接続でも継続できます。'
+        'need_host_permission: このページにアクセスできません。Side Panel の「このタブを接続」でサイトへのアクセスを一度許可してください。許可後はページ遷移や再接続でも継続できます。'
       );
     }
   }
@@ -1237,7 +1237,7 @@ async function promoteProcedure(procedureId, intentPhrases) {
   const state = await loadState();
   const draft = state.lastDraft;
   if (draft?.review?.status !== 'approved') {
-    throw new Error('承認済みの下書きがありません。先に Review を確定してください。');
+    throw new Error('承認済みの下書きがありません。先に手順 → レビュー を確定してください。');
   }
   const response = await callNativeHost({
     type: 'promote_procedure',
@@ -1329,7 +1329,7 @@ async function applyRepair(procedureId) {
   if (!repair || repair.procedure_id !== procedureId)
     throw new Error('対象の修復対象が見つかりません。');
   if (draft?.review?.status !== 'approved')
-    throw new Error('承認済みの修正記録がありません。先に Review を確定してください。');
+    throw new Error('承認済みの修正記録がありません。先に手順 → レビュー を確定してください。');
 
   // 1. Persist the corrective recording into the allowlisted store.
   const saved = await callNativeHost({ type: 'save_recording', recording: draft });
@@ -1635,23 +1635,56 @@ async function runCompiledSteps(procedureId, steps, session, lease, values, segm
   return { state: done, status: finalStatus, receipt };
 }
 
-// Surface passkey (WebAuthn) progress while a run is active: the step executor
-// keeps waiting during authentication; this just tells the user what's
-// happening and why the run looks paused.
-async function handleWebauthnPhase(phase, ok) {
+/** Stale OS-dialog markers must not poison later control steps. */
+const CONTROL_MFA_TTL_MS = 90_000;
+
+function isFreshControlMfa(controlMfa, now = Date.now()) {
+  if (!controlMfa || controlMfa.status !== 'mfa_in_progress') return false;
+  const started = Date.parse(controlMfa.started_at || '');
+  if (!Number.isFinite(started)) return false;
+  return now - started <= CONTROL_MFA_TTL_MS;
+}
+
+// Surface passkey (WebAuthn) progress while a run is active.
+// Procedure Run keeps waiting and auto-continues after the OS dialog.
+// Control / delegate steps pause to mailbox status `paused` and need handoff resume.
+async function handleWebauthnPhase(phase, ok, tabId) {
   const state = await loadState();
+  // Procedure Run tab (recording replay) — keep waiting, never auto-fill.
   const active = state.execution && ['running', 'mfa_in_progress'].includes(state.execution.status);
-  if (!active) return { ignored: true };
   if (phase === 'start') {
-    state.execution.status = 'mfa_in_progress';
-    state.notice =
-      'パスキー認証が求められています。認証を完了すると実行を自動で続行します（自動入力はしません）。';
+    state.controlMfa = {
+      status: 'mfa_in_progress',
+      kind: 'webauthn',
+      started_at: new Date().toISOString(),
+      ...(Number.isFinite(tabId) ? { tabId: Number(tabId) } : {}),
+    };
+    if (active) {
+      state.execution.status = 'mfa_in_progress';
+      state.notice =
+        'パスキー認証が求められています。認証を完了すると【手順実行】は自動で続行します（自動入力はしません）。Control/delegate は handoff resume が必要です。';
+    } else {
+      state.notice =
+        'パスキー／WebAuthn ダイアログが開いています。OS の認証を完了し、delegate なら handoff resume してください（自動入力はしません）。';
+    }
   } else {
-    state.execution.status = 'running';
-    state.notice =
-      ok === false
-        ? 'パスキー認証がキャンセルまたは失敗しました。ページの状態を確認してください。'
-        : 'パスキー認証を確認しました。実行を続行します。';
+    state.controlMfa = {
+      status: ok === false ? 'failed' : 'cleared',
+      kind: 'webauthn',
+      ended_at: new Date().toISOString(),
+    };
+    if (active) {
+      state.execution.status = 'running';
+      state.notice =
+        ok === false
+          ? 'パスキー認証がキャンセルまたは失敗しました。ページの状態を確認してください。'
+          : 'パスキー認証を確認しました。【手順実行】を続行します。';
+    } else {
+      state.notice =
+        ok === false
+          ? 'パスキー認証がキャンセルまたは失敗しました。'
+          : 'パスキー認証が完了しました。delegate は handoff resume（例: --observation "done"）で続行してください。';
+    }
   }
   await saveState(state);
   await broadcastState();
@@ -1739,8 +1772,15 @@ async function analyzeObservation(procedureId, question) {
 }
 
 function classifyStepFailure(errorDetail, op) {
-  if (/mfa|otp|二段階|authenticat|ワンタイム|passkey|パスキー|webauthn|生体認証/i.test(errorDetail))
+  // Avoid bare "authenticat" — it false-positives on ordinary "authentication failed".
+  if (
+    /mfa_in_progress|passkey|パスキー|webauthn|セキュリティキー|security\s*key|二段階認証|ワンタイムパスワード|\bTOTP\b|authenticator app|認証アプリ|生体認証|\bwebauthn\b/i.test(
+      errorDetail
+    ) ||
+    /\b(mfa|otp)\b/i.test(errorDetail)
+  ) {
     return 'mfa';
+  }
   if (/modal|dialog|popup|ダイアログ|ポップアップ/i.test(errorDetail)) return 'new_popup';
   if (/origin|navigate|遷移|href/i.test(errorDetail)) return 'handoff';
   return 'ambiguity';
@@ -1825,6 +1865,7 @@ const INBOX_MESSAGE_TYPES = new Set([
   'bridge:get-inbox',
   'bridge:poll-inbox',
   'bridge:respond-request',
+  'bridge:register-credential',
   'bridge:decline-request',
   'bridge:dismiss-request',
   'bridge:set-local-infer-auto',
@@ -1977,9 +2018,15 @@ function raiseToast(item) {
   if (item.request_kind === 'observe_tab') {
     title = 'Kyberion: ページ観測の依頼';
     message = `${scrubLine(item.payload?.purpose, 200)} — サイドパネルの「受信」で許可または拒否してください。`;
+  } else if (item.request_kind === 'credential_capture') {
+    title = 'Kyberion: サイト認証情報の入力';
+    message = `${scrubLine(item.payload?.origin, 120)} — サイドパネルの「受信」でユーザー名とパスワードを入力してください（会話には出ません）。`;
   } else if (item.request_kind === 'notify' && item.payload?.level === 'approval_pending') {
     title = 'Kyberion: 承認待ち';
     message = `${scrubLine(item.payload?.title, 120)} — 承認はターミナルで行います（サイドパネルの「受信」にコマンドがあります）。`;
+  } else if (item.request_kind === 'notify' && item.payload?.level === 'handoff_pending') {
+    title = 'Kyberion: 人手対応待ち';
+    message = `${scrubLine(item.payload?.title, 120)} — OS ダイアログ等を完了後、受信タブの resume コマンドを実行してください。`;
   } else {
     return;
   }
@@ -2035,7 +2082,9 @@ async function pollMailbox() {
     .filter(
       (item) =>
         Inbox.isValidRequestId(item?.request_id) &&
-        ['observe_tab', 'local_infer', 'notify', 'control_step'].includes(item.request_kind) &&
+        ['observe_tab', 'local_infer', 'notify', 'control_step', 'credential_capture'].includes(
+          item.request_kind
+        ) &&
         !Inbox.isExpired(item, now) &&
         !dismissed.has(item.request_id)
     )
@@ -2154,6 +2203,8 @@ async function handleInboxMessage(message) {
       return pollMailbox();
     case 'bridge:respond-request':
       return respondRequest(message);
+    case 'bridge:register-credential':
+      return registerCredentialCapture(message);
     case 'bridge:decline-request':
       return declineRequest(message.requestId, message.reason);
     case 'bridge:dismiss-request':
@@ -2274,12 +2325,50 @@ async function declineRequest(requestId, reason) {
   });
 }
 
+/** Muse-style capture: password only on this native frame → sealed BCRD handle. */
+async function registerCredentialCapture(message) {
+  const item = await takeInboxItem(message.requestId);
+  if (item.request_kind !== 'credential_capture') {
+    throw new Error('この依頼は認証情報の入力対象ではありません。');
+  }
+  const username = String(message.username || '').trim();
+  const password = String(message.password || '');
+  if (!username || !password) {
+    throw new Error('ユーザー名とパスワードが必要です。');
+  }
+  const response = await callNativeHost(
+    {
+      type: 'register_site_credential',
+      request_id: item.request_id,
+      username,
+      password,
+    },
+    30_000
+  );
+  if (!response?.ok) {
+    if (REMOVE_ON_HOST_CODES.has(response?.code)) await removeInboxItem(item.request_id);
+    throw new Error(response?.error || '認証情報を密封ストアへ保存できませんでした。');
+  }
+  const inbox = await removeInboxItem(item.request_id);
+  return {
+    inbox: publicInbox(inbox),
+    credential: {
+      handle_id: response.handle_id,
+      origin: response.origin,
+      username: response.username,
+    },
+    responded: { request_id: item.request_id, status: response.status || 'completed' },
+  };
+}
+
 async function sendRequestResponse(item, wire) {
   const payload = {
     type: 'respond_request',
     request_id: item.request_id,
     status: wire.status,
-    ...(wire.status === 'completed' && wire.result !== undefined ? { result: wire.result } : {}),
+    ...((wire.status === 'completed' || wire.status === 'paused') && wire.result !== undefined
+      ? { result: wire.result }
+      : {}),
     ...(wire.error ? { error: scrubLine(wire.error, 1000) } : {}),
     ...(wire.origin ? { origin: wire.origin } : {}),
   };
@@ -2406,7 +2495,7 @@ async function buildObserveResponse(item) {
   const state = await loadState();
   if (state.connected?.tabId !== tab.id || state.connected?.origin !== origin) {
     throw new Error(
-      '観測できるのは Live タブで接続中の現在タブだけです。対象のタブを開いて接続してから許可してください。'
+      '観測できるのは 接続タブで接続中の現在タブだけです。対象のタブを開いて接続してから許可してください。'
     );
   }
   const allowed = Array.isArray(item.payload?.allowed_origins) ? item.payload.allowed_origins : [];
@@ -2526,6 +2615,28 @@ async function requireControlTab(sessionId, origin) {
   return tab;
 }
 
+/**
+ * One-shot origin readiness for interactive control.
+ * If optional host access was already granted (Side Panel once), inject + sync
+ * Live `connected` without another panel click. Never calls permissions.request
+ * from the service worker (Chrome requires a user gesture for first grant).
+ */
+async function ensureControlOriginReady(tab, origin) {
+  if (!(await hasHostAccess([origin]))) {
+    const err = new Error(
+      'need_host_permission: Side Panel の「このタブを接続」でこの origin へのアクセスを一度許可してください。許可後はページ遷移でも継続できます。'
+    );
+    err.code = 'need_host_permission';
+    throw err;
+  }
+  await ensureContentScript(tab.id);
+  try {
+    await connectTab(tab);
+  } catch (_) {
+    // Live-state sync is best-effort; content script readiness is what page ops need.
+  }
+}
+
 // Binary payloads (screenshots, downloads) do not fit the 64KB mailbox
 // response cap — they go to the host's artifact side-channel and the result
 // carries only a small {name, path, mime, bytes} reference.
@@ -2574,6 +2685,14 @@ async function executeControlStep(item) {
         await waitForOrigin(tab.id, origin, 20000);
         const settled = await chrome.tabs.get(tab.id);
         await bindControlTab(sessionId, origin, settled);
+        // Best-effort: if host access already exists, prime content script now.
+        try {
+          await ensureControlOriginReady(settled, origin);
+          result.origin_ready = true;
+        } catch (error) {
+          result.origin_ready = false;
+          result.origin_ready_error = errorText(error).slice(0, 200);
+        }
         result.tab = { id: settled.id, url: settled.url, title: settled.title };
         break;
       }
@@ -2586,6 +2705,13 @@ async function executeControlStep(item) {
         const settledOrigin = controlCanonicalOrigin(settled.url);
         if (settledOrigin !== origin) {
           throw new Error(`navigate は ${origin} 内に限定されます（遷移先: ${settledOrigin}）。`);
+        }
+        try {
+          await ensureControlOriginReady(settled, origin);
+          result.origin_ready = true;
+        } catch (error) {
+          result.origin_ready = false;
+          result.origin_ready_error = errorText(error).slice(0, 200);
         }
         result.tab = { id: settled.id, url: settled.url, title: settled.title };
         break;
@@ -2609,6 +2735,13 @@ async function executeControlStep(item) {
         await waitForTabComplete(tab.id);
         const settled = await chrome.tabs.get(tab.id);
         await bindControlTab(sessionId, origin, settled);
+        try {
+          await ensureControlOriginReady(settled, origin);
+          result.origin_ready = true;
+        } catch (error) {
+          result.origin_ready = false;
+          result.origin_ready_error = errorText(error).slice(0, 200);
+        }
         result.tab = { id: settled.id, url: settled.url, title: settled.title };
         break;
       }
@@ -2632,7 +2765,7 @@ async function executeControlStep(item) {
       }
       case 'snapshot': {
         const bound = await requireControlTab(sessionId, origin);
-        await ensureContentScript(bound.id);
+        await ensureControlOriginReady(bound, origin);
         const candidates = await chrome.tabs.sendMessage(bound.id, {
           type: 'bridge:get-ai-target-candidates',
         });
@@ -2654,7 +2787,7 @@ async function executeControlStep(item) {
           throw new Error(`control モードでは未対応の操作です: ${step.op}`);
         }
         const bound = await requireControlTab(sessionId, origin);
-        await ensureContentScript(bound.id);
+        await ensureControlOriginReady(bound, origin);
         const contentStep = {
           op: step.op,
           target: step.ref
@@ -2702,10 +2835,34 @@ async function executeControlStep(item) {
             result.text = scrubLine(text, 8000);
           }
         }
+        const mfa = await detectControlMfa(bound.id, outcome);
+        if (mfa) {
+          result.mfa = mfa;
+          result.pause_kind = 'mfa_in_progress';
+          // Human pause wire — not a hard failure. Passkeys are never auto-filled.
+          return {
+            status: 'paused',
+            error:
+              'mfa_in_progress: Passkey/WebAuthn (or MFA) is waiting for the human. Complete the OS dialog, then resume (no automatic passkey fill).',
+            origin,
+            result,
+          };
+        }
         if (outcome?.status !== 'done' && outcome?.status !== 'skipped') {
+          const detail = String(outcome?.detail || `step ${step.op} failed`);
+          if (classifyStepFailure(detail, step.op) === 'mfa') {
+            result.mfa = { status: 'mfa_in_progress', kind: 'challenge' };
+            result.pause_kind = 'mfa_in_progress';
+            return {
+              status: 'paused',
+              error: `mfa_in_progress: ${detail}`.slice(0, 500),
+              origin,
+              result,
+            };
+          }
           return {
             status: 'failed',
-            error: String(outcome?.detail || `step ${step.op} failed`),
+            error: detail,
             origin,
             result,
           };
@@ -2715,8 +2872,51 @@ async function executeControlStep(item) {
     }
     return { status: 'completed', origin, result };
   } catch (error) {
-    return { status: 'failed', error: errorText(error).slice(0, 500), origin, result };
+    const detail = errorText(error).slice(0, 500);
+    if (error?.code === 'need_host_permission' || /need_host_permission/i.test(detail)) {
+      result.pause_kind = 'need_host_permission';
+      return { status: 'paused', error: detail, origin, result };
+    }
+    if (/mfa_in_progress/i.test(detail) || classifyStepFailure(detail, '') === 'mfa') {
+      result.pause_kind = 'mfa_in_progress';
+      result.mfa = { status: 'mfa_in_progress', kind: 'challenge' };
+      return { status: 'paused', error: detail, origin, result };
+    }
+    return { status: 'failed', error: detail, origin, result };
   }
+}
+
+/** Real-Chrome control path: surface OS passkey/MFA as mfa_in_progress (human only). */
+async function detectControlMfa(tabId, outcome) {
+  try {
+    const status = await chrome.tabs.sendMessage(tabId, { type: 'bridge:webauthn-status' });
+    if (status?.active === true) {
+      return { status: 'mfa_in_progress', kind: 'webauthn' };
+    }
+  } catch (_) {
+    /* tab may have navigated */
+  }
+  const state = await loadState();
+  const mfa = state.controlMfa;
+  const sameTab =
+    !Number.isFinite(mfa?.tabId) || !Number.isFinite(tabId) || Number(mfa.tabId) === Number(tabId);
+  if (isFreshControlMfa(mfa) && sameTab) {
+    return { status: 'mfa_in_progress', kind: mfa.kind || 'webauthn' };
+  }
+  if (mfa?.status === 'mfa_in_progress' && (!isFreshControlMfa(mfa) || !sameTab)) {
+    // Stale or other-tab marker — clear so later steps are not poisoned.
+    state.controlMfa = {
+      status: 'expired',
+      kind: mfa.kind || 'webauthn',
+      ended_at: new Date().toISOString(),
+    };
+    await saveState(state);
+  }
+  const detail = String(outcome?.detail || '');
+  if (detail && classifyStepFailure(detail, '') === 'mfa') {
+    return { status: 'mfa_in_progress', kind: 'challenge' };
+  }
+  return null;
 }
 
 // control_step items auto-execute: the session approval already happened on
@@ -2964,7 +3164,7 @@ async function probeConnectedTabWebMcp() {
   const state = await loadState();
   const tabId = state.connected?.tabId;
   if (tabId === undefined || tabId === null) {
-    throw new Error('先に Live タブから現在のページを接続してください。');
+    throw new Error('先に 接続タブから現在のページを接続してください。');
   }
   return { webmcp: await probeTabWebMcp(tabId) };
 }
@@ -3035,7 +3235,7 @@ async function submitInspection(pairingCode) {
   const state = await loadState();
   const connectedOrigin = state.connected?.origin;
   if (!connectedOrigin) {
-    throw new Error('先に Live タブから現在のページを接続してください。');
+    throw new Error('先に 接続タブから現在のページを接続してください。');
   }
   const { inspection } = await inspectCurrentPage();
   const built = Inbox.buildSubmitInspectionPayload(inspection, scrubber(), pairingCode);

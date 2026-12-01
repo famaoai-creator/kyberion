@@ -22,6 +22,21 @@ export interface WorkItemContext {
     | 'improvement_experiment';
 }
 
+export interface WorkDependencyHandoff {
+  acceptance_ref: string;
+  evidence_refs: string[];
+  accepted_artifact_refs: string[];
+  merge_commit?: string;
+  convergence_ref?: string;
+}
+
+export interface WorkDependency {
+  predecessor_item_id: string;
+  deliverable_id?: string;
+  condition: 'accepted' | 'accepted_and_converged';
+  handoff?: WorkDependencyHandoff;
+}
+
 export interface WorkItem {
   /** Effect ownership outlives the scheduling lease; archive is not proof of stop. */
   effect_ownership?: WorkEffectOwnership;
@@ -45,6 +60,7 @@ export interface WorkItem {
    */
   labels: string[];
   dependencies: string[];
+  depends_on?: WorkDependency[];
   /** Calendar day the work starts (`YYYY-MM-DD`, no timezone); see `work-item-schedule.ts`. */
   start_date?: string;
   /** Calendar day the work is due (`YYYY-MM-DD`, no timezone); never before `start_date`. */
@@ -209,6 +225,25 @@ export interface CoordinationEvent {
   payload?: Record<string, unknown>;
 }
 
+export interface ImportExternalWorkItemInput {
+  source: WorkItemSource;
+  sourceRef: string;
+  title: string;
+  description: string;
+  status: WorkItemStatus;
+  priority?: WorkItemPriority;
+  projectId?: string;
+  assigneePeerId?: string;
+  assigneeUserId?: string;
+  labels?: string[];
+  dependencies?: string[];
+  dependsOn?: CreateWorkItemInput['dependsOn'];
+  context?: WorkItemContext;
+  /** D1: the Issue this imported step belongs to (kept when omitted on re-sync). */
+  parentItemId?: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface CreateWorkItemInput {
   itemId?: string;
   title: string;
@@ -222,6 +257,7 @@ export interface CreateWorkItemInput {
   assigneeUserId?: string;
   labels?: string[];
   dependencies?: string[];
+  dependsOn?: WorkDependency[];
   /** `YYYY-MM-DD`; see `work-item-schedule.ts`. */
   startDate?: string;
   /** `YYYY-MM-DD`; see `work-item-schedule.ts`. */
@@ -247,6 +283,7 @@ export interface UpdateWorkItemInput {
   assigneeUserId?: string;
   labels?: string[];
   dependencies?: string[];
+  dependsOn?: WorkDependency[];
   /** `YYYY-MM-DD` sets, `null` clears, omitted keeps the start date. */
   startDate?: string | null;
   /** `YYYY-MM-DD` sets, `null` clears, omitted keeps the due date. */

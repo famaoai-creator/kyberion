@@ -22,7 +22,6 @@
  * ledger costs O(appended) per pass instead of O(history) (G01).
  */
 
-import { createHash } from 'node:crypto';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import {
   assertSafeRepositoryPath,
@@ -32,6 +31,7 @@ import {
   safeStat,
 } from '../secure-io.js';
 import { createLogger } from '../logger.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('jsonl-tail');
 
@@ -89,10 +89,7 @@ export const EMPTY_JSONL_CURSOR: Readonly<JsonlTailCursor> = Object.freeze({
  */
 function fingerprintOf(content: Buffer, basis: number): string {
   if (basis <= 0 || content.length === 0) return '';
-  return createHash('sha256')
-    .update(content.subarray(0, Math.min(basis, content.length)))
-    .digest('hex')
-    .slice(0, 32);
+  return sha256Hex(content.subarray(0, Math.min(basis, content.length))).slice(0, 32);
 }
 
 /** Read `[start, end)` through governed range reads, chunked at the window cap. */
@@ -410,10 +407,7 @@ function deepFreeze<T>(value: T): T {
 function consumedTailHash(filePath: string, offset: number): string {
   if (offset <= 0) return '';
   const start = Math.max(0, offset - LEDGER_TAIL_CHECK_BYTES);
-  return createHash('sha256')
-    .update(readRange(filePath, start, offset))
-    .digest('hex')
-    .slice(0, 32);
+  return sha256Hex(readRange(filePath, start, offset)).slice(0, 32);
 }
 
 export interface ReadJsonLinesCachedOptions {

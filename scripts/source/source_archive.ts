@@ -1,6 +1,5 @@
 /** PI-12: deterministic source archive, checksum, and clean-install smoke. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -15,6 +14,7 @@ import {
 import { readTextFile } from '@agent/core/foundation';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { guardCliArgs, type CliGuardSpec } from '../lib/cli/cli-guard.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const DEFAULT_OUTPUT = pathResolver.rootResolve(
   'active/shared/exports/source-archives/kyberion-source.tar.gz'
@@ -60,7 +60,7 @@ function archiveBytes(ref: string): Buffer {
 }
 
 function archiveSha256(archive: Buffer): string {
-  return createHash('sha256').update(archive).digest('hex');
+  return sha256Hex(archive);
 }
 
 export function checksumLine(archivePath: string, sha256: string): string {

@@ -1,3 +1,5 @@
+import { clearWorkCoordinationNamespace, clearWorkCoordinationStore, getWorkItem, setWorkCoordinationNamespace } from '../workforce/work-coordination.js';
+import { randomUUID } from 'node:crypto';
 import { computeAuditEntryHash, GENESIS_HASH } from '../governance/chain-integrity.js';
 import { humanActor } from '../contracts/actor.js';
 import { readJsonIfPresent } from '../foundation/json.js';
@@ -59,6 +61,8 @@ beforeEach(() => {
   // Known fixture-only HMAC input. Never read or generate an operator credential.
   vi.stubEnv('KYBERION_AUDIT_CHAIN_KEY', 'surface-management-integration-public-fixture-key');
   clean();
+  setWorkCoordinationNamespace('surface-management-integration');
+  clearWorkCoordinationStore();
   writeTenantProfile({
     tenant_slug: tenant,
     display_name: 'Integration fixture',
@@ -80,6 +84,8 @@ afterEach(() => {
   vi.stubEnv('SYSTEM_ROLE', '');
   vi.stubEnv('KYBERION_BASE_ROLE', 'sovereign');
   clean();
+  clearWorkCoordinationStore();
+  clearWorkCoordinationNamespace();
   vi.unstubAllEnvs();
 });
 it('persists real scoped actor audit, releases real locks and replays the committed receipt without SUDO', async () => {
@@ -97,13 +103,34 @@ it('persists real scoped actor audit, releases real locks and replays the commit
   expect(org.auditPending).toBeUndefined();
   const project = await executeSurfaceManagementMutation(auth, {
     operation: 'project.create',
-    requestId: 'integration-project-001',
+    plan: {
+      start_date: '2026-11-01',
+      end_date: '2026-11-30',
+      milestones: [],
+      budget: { currency: 'JPY', amount_minor: 100 },
+      resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+    },
+    requestId: 'integration-project-' + randomUUID(),
     organizationId: org.organizationId,
     name: 'Integration project',
     summary: 'Verify exact links',
   });
   projectId = project.projectId;
   expect(project.auditPending).toBeUndefined();
+  expect(project.workRootPending).toBeUndefined();
+  expect(getWorkItem(`project-root:${projectId}`)).toMatchObject({
+    context: { tenant_slug: tenant, organization_id: org.organizationId, project_id: projectId },
+  });
+  expect(project.resource).toMatchObject({
+    kind: 'project',
+    record: {
+      plan: {
+        start_date: '2026-11-01',
+        end_date: '2026-11-30',
+        budget: { currency: 'JPY', amount_minor: 100 },
+      },
+    },
+  });
   const replay = await executeSurfaceManagementMutation(auth, command);
   expect(replay).toMatchObject({ replayed: true, version: org.version });
   expect(replay.auditPending).toBeUndefined();
@@ -142,7 +169,9 @@ it('persists real scoped actor audit, releases real locks and replays the commit
         entry.metadata?.bound_tenant === tenant
     )
   ).toBe(true);
-  const total = 4 + disclosures.length;
+  const workEvents = auditChain.loadAll().filter((entry) => entry.action === 'work_item.created');
+  expect(workEvents).toMatchObject([{ operation: `create:project-root:${projectId}`, tenantSlug: tenant }]);
+  const total = 4 + disclosures.length + workEvents.length;
   expect(auditChain.verify()).toMatchObject({ valid: total, corrupted: [], total });
   // Other test processes may acquire either shared lock after this operation releases it.
   for (const lockId of [ENTITY_LIFECYCLE_LOCK, AUDIT_CHAIN_LOCK_ID]) {

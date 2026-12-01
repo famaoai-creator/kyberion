@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { InformationAssetLocation, InformationObject } from './types.js';
+import { sha256Hex } from '../foundation/hash.js';
 export interface CollectorCursor {
   checkpoint?: string;
   page_token?: string;
@@ -69,7 +69,5 @@ export function providerRevision(value: unknown): string {
               .map(([k, v]) => [k, stable(v)])
           )
         : input;
-  return createHash('sha256')
-    .update(JSON.stringify(stable(value)))
-    .digest('hex');
+  return sha256Hex(JSON.stringify(stable(value)));
 }

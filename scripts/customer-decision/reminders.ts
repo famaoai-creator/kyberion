@@ -44,7 +44,6 @@
  * scheduled op starts (`reminder-op.ts`, no SYSTEM_ROLE, bound to the run's
  * tenant — the customer room's rule). No role is widened.
  */
-import { createHash } from 'node:crypto';
 import { logger } from '@agent/core/core';
 import { t } from '@agent/core/t';
 import { withExecutionContext, withStoreGrantAsync } from '@agent/core/authority';
@@ -100,6 +99,7 @@ import {
   tenantOf,
   usageError,
 } from './common.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** The approval store's shared writer (the role surfaces decide requests under). */
 const APPROVAL_STORE_ROLE = 'surface_runtime';
@@ -311,10 +311,9 @@ export function reminderCorrelationId(
   body: string,
   agendaHash: string
 ): string {
-  const digest = createHash('sha256')
-    .update([channel.surface, channel.channelId, body, agendaHash].join('\u0000'))
-    .digest('hex')
-    .slice(0, 16);
+  const digest = sha256Hex(
+    [channel.surface, channel.channelId, body, agendaHash].join('\u0000')
+  ).slice(0, 16);
   return `${reminderCorrelationPrefix(tenant, reminder)}${digest}`;
 }
 

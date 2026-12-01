@@ -72,7 +72,7 @@ pipeline / mission evidence / governed knowledge
 
 V1 は Native Messaging のみを採用する。ローカル loopback HTTP、任意 WebSocket、外部 SaaS への直接通信は採用しない。Native host 名は `com.kyberion.browser_bridge` とし、Chrome extension ID を allowlist する。
 
-ページ構造解析の CLI への受け渡し（`pnpm kyberion browser inspect --mode extension`）も Native Messaging で行う。CLI は選んだ区分（`--tier personal|confidential|public`、confidential は `--tenant` 必須）の staging 区画（`active/shared/staging/<tier>/<tenant|shared>/browser-inspection/`）に有効期限つきの待機チケットを置き、6 文字の **ペアリングコード** を表示する（チケットにはチケットごとのランダムな salt と、salt 付きのコードの digest だけを保存し、ポートは開かない）。コードは同時に待機している CLI どうしの取り違えを防ぐためのもので、認証用の秘密ではない（native host に届くのは allowlist 済みの拡張だけ）。任意で `--origin <origin>` を付けると、その origin 以外の解析結果を host が拒否する。利用者は Live タブでコードを入力して「Kyberion CLIへ送信」を押す。service worker は接続中タブ（未接続なら拒否）を解析し直して PII 除去し、`submit_inspection`（`pairing_code` 付き）を native host へ送る。host は検証・上限適用・再 redaction（入力値は受け取らない、URL のクエリと fragment は落とす、64 KiB 上限）をして、**コードが一致する待機チケット 1 件だけ** に書き込む。「最も新しいチケット」への自動配送はしないため、別テナントや下位区分へ解析結果が流れることはない。コードなしは `pairing_code_required`、不一致は `pairing_mismatch`、待機なしは `no_waiting_cli`、同じコードのチケットが複数ある場合は `ambiguous_waiting_cli`、origin 固定に反する場合は `origin_mismatch` で拒否し、いずれも監査に記録する。受け渡しの監査記録はチケットへ書き込む前に残し、confidential 区分では監査記録を書けない場合、チケットを作らず・書き込まず（`audit_unavailable`）に止める（それ以外の区分は警告を出して書き込む）。期限切れの待機チケットに加え、受け渡し済みでも期限から 2 分を過ぎたチケット（CLI が落ちた場合）は host が削除し、ページのデータを残さない。有効期限の判定はチケットごとのロック内で現在時刻を取り直し、CLI のタイムアウト時もロック内で読み直して、締め切り直前に届いた結果は捨てずに返す。CLI は自分のチケットを読んで削除する（実装: `scripts/lib/browser-inspection-handoff.ts`）。
+ページ構造解析の CLI への受け渡し（`pnpm kyberion browser inspect --mode extension`）も Native Messaging で行う。CLI は選んだ区分（`--tier personal|confidential|public`、confidential は `--tenant` 必須）の staging 区画（`active/shared/staging/<tier>/<tenant|shared>/browser-inspection/`）に有効期限つきの待機チケットを置き、6 文字の **ペアリングコード** を表示する（チケットにはチケットごとのランダムな salt と、salt 付きのコードの digest だけを保存し、ポートは開かない）。コードは同時に待機している CLI どうしの取り違えを防ぐためのもので、認証用の秘密ではない（native host に届くのは allowlist 済みの拡張だけ）。任意で `--origin <origin>` を付けると、その origin 以外の解析結果を host が拒否する。利用者は接続タブでコードを入力して「Kyberion CLIへ送信」を押す。service worker は接続中タブ（未接続なら拒否）を解析し直して PII 除去し、`submit_inspection`（`pairing_code` 付き）を native host へ送る。host は検証・上限適用・再 redaction（入力値は受け取らない、URL のクエリと fragment は落とす、64 KiB 上限）をして、**コードが一致する待機チケット 1 件だけ** に書き込む。「最も新しいチケット」への自動配送はしないため、別テナントや下位区分へ解析結果が流れることはない。コードなしは `pairing_code_required`、不一致は `pairing_mismatch`、待機なしは `no_waiting_cli`、同じコードのチケットが複数ある場合は `ambiguous_waiting_cli`、origin 固定に反する場合は `origin_mismatch` で拒否し、いずれも監査に記録する。受け渡しの監査記録はチケットへ書き込む前に残し、confidential 区分では監査記録を書けない場合、チケットを作らず・書き込まず（`audit_unavailable`）に止める（それ以外の区分は警告を出して書き込む）。期限切れの待機チケットに加え、受け渡し済みでも期限から 2 分を過ぎたチケット（CLI が落ちた場合）は host が削除し、ページのデータを残さない。有効期限の判定はチケットごとのロック内で現在時刻を取り直し、CLI のタイムアウト時もロック内で読み直して、締め切り直前に届いた結果は捨てずに返す。CLI は自分のチケットを読んで削除する（実装: `scripts/lib/browser-inspection-handoff.ts`）。
 
 **例外（別拡張）**: `tools/meet-copilot-extension` は本仕様の対象外で、`ws://127.0.0.1:8779` の loopback WebSocket を使う。会議ドライバ（`libs/core/browser/chrome-extension-meeting-driver.ts`）は長時間動く Kyberion プロセス側がサーバーとなり、字幕・画面フレームの連続イベントと join / mute / leave などのコマンドを双方向に流す必要がある。Native Messaging の host は Chrome が接続ごとに起動する短命の stdio プロセスで、既存の Kyberion プロセスから拡張へ能動的に送れないため、この用途には合わない。代わりに loopback 限定とし、ドライバは `--extension-ws-host` に loopback 以外（127.0.0.0/8・`::1`・`localhost` 以外）が渡されると起動を拒否する（`MEET_EXTENSION_WS_HOST_NOT_LOOPBACK`）。hello で 32 文字以上の共有トークン（`meetCopilotAuthToken`）を照合し、認証前のメッセージは受け付けない。この例外は会議ドライバに限り、Browser Bridge（本拡張）は loopback HTTP / WebSocket を使わない。
 
@@ -80,19 +80,19 @@ V1 は Native Messaging のみを採用する。ローカル loopback HTTP、任
 
 Kyberion から拡張への方向も Native Messaging だけで行う。拡張が native host に問い合わせ（`poll_requests`）、host が統制された runtime store（`libs/shared-vision/src/browser-bridge-mailbox.ts`）を読む **pull 型の受信箱** とする。拡張は待ち受けポートを開かない。
 
-| 項目           | 規則                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 問い合わせ間隔 | `chrome.alarms` で 1 分ごと（Chrome の最小間隔）。Side Panel が `sidepanel` ポートで接続している間だけ 5 秒ごと。                                                                                                                                                                                                                                                            |
-| 保持           | 受信した依頼は `chrome.storage.session` に置き、ブラウザ終了で破棄する。期限（`expires_at`）を過ぎた依頼は手元で消し、応答しない。                                                                                                                                                                                                                                           |
-| 通知           | 拡張アイコンのバッジに要対応件数（ページ観測・ローカル推論・承認待ち通知）。新しいページ観測の依頼と承認待ちだけ Chrome 通知を出す（同じ依頼で 2 回出さない）。                                                                                                                                                                                                              |
-| `observe_tab`  | 受信タブで「許可して応答」を押したときだけ応答する。対象は Live タブで接続中の現在タブ（http(s)）だけで、`allowed_origins` があればその origin に限る。観測は既存の PII 除去済み抽出（AI 要約用本文 / ページ構造解析）から作り、`browser-observation.v1`（`procedure_id: browser-bridge-observe`、`recording_id: <request_id>`、`lease_id: LEASE-<request_id>`）として返す。 |
-| `local_infer`  | Side Panel で Chrome 内蔵 AI（`KyberionBuiltInAI.runLocalTask`）を実行し、結果（`executable: false`）を返す。既定はクリックが必要。セッション単位の「ローカル推論依頼を自動応答」（既定オフ、`local_infer` だけ）で自動応答できる。内蔵 AI が使えない場合は `failed` で理由を返す。                                                                                          |
-| `notify`       | 情報・進捗は「確認」で既読応答する。承認待ちは表示だけで、承認コマンド（`pnpm kyberion approvals --approve <id>`）のコピーを出す。拡張に承認ボタンは置かない。                                                                                                                                                                                                               |
-| 応答サイズ     | 1 応答 64 KiB 以内。観測本文は上限内に収まるよう切り詰める。                                                                                                                                                                                                                                                                                                                 |
+| 項目           | 規則                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 問い合わせ間隔 | `chrome.alarms` で 1 分ごと（Chrome の最小間隔）。Side Panel が `sidepanel` ポートで接続している間だけ 5 秒ごと。                                                                                                                                                                                                                                                          |
+| 保持           | 受信した依頼は `chrome.storage.session` に置き、ブラウザ終了で破棄する。期限（`expires_at`）を過ぎた依頼は手元で消し、応答しない。                                                                                                                                                                                                                                         |
+| 通知           | 拡張アイコンのバッジに要対応件数（ページ観測・ローカル推論・承認待ち通知）。新しいページ観測の依頼と承認待ちだけ Chrome 通知を出す（同じ依頼で 2 回出さない）。                                                                                                                                                                                                            |
+| `observe_tab`  | 受信タブで「許可して応答」を押したときだけ応答する。対象は接続タブで接続中の現在タブ（http(s)）だけで、`allowed_origins` があればその origin に限る。観測は既存の PII 除去済み抽出（AI 要約用本文 / ページ構造解析）から作り、`browser-observation.v1`（`procedure_id: browser-bridge-observe`、`recording_id: <request_id>`、`lease_id: LEASE-<request_id>`）として返す。 |
+| `local_infer`  | Side Panel で Chrome 内蔵 AI（`KyberionBuiltInAI.runLocalTask`）を実行し、結果（`executable: false`）を返す。既定はクリックが必要。セッション単位の「ローカル推論依頼を自動応答」（既定オフ、`local_infer` だけ）で自動応答できる。内蔵 AI が使えない場合は `failed` で理由を返す。                                                                                        |
+| `notify`       | 情報・進捗は「確認」で既読応答する。承認待ちは表示だけで、承認コマンド（`pnpm kyberion approvals --approve <id>`）のコピーを出す。拡張に承認ボタンは置かない。                                                                                                                                                                                                             |
+| 応答サイズ     | 1 応答 64 KiB 以内。観測本文は上限内に収まるよう切り詰める。                                                                                                                                                                                                                                                                                                               |
 
 ページからの送信（B3）は Side Panel の送信タブまたは右クリックの「Kyberion に送る」から行う。右クリックは送信フォームに下書きを入れるだけで、自動では送らない。送信方法（intent / knowledge）、保存先の区分（personal が既定、confidential はテナント slug 必須、public は明示確認必須）を選び、PII 除去済みの本文を `send_page` で渡す。
 
-WebMCP（B5）は読み取りだけを行う。ページの MAIN world で `navigator.modelContextTesting?.listTools()` / `navigator.modelContext` を読み、ツール名・説明・入力スキーマの最上位キーだけ（50 件まで）を取り出し、拡張側で PII 除去してから Live タブに表示し、`observe_tab` の応答に `webmcp_tools` として添える。ツールは呼び出さない。
+WebMCP（B5）は読み取りだけを行う。ページの MAIN world で `navigator.modelContextTesting?.listTools()` / `navigator.modelContext` を読み、ツール名・説明・入力スキーマの最上位キーだけ（50 件まで）を取り出し、拡張側で PII 除去してから接続タブに表示し、`observe_tab` の応答に `webmcp_tools` として添える。ツールは呼び出さない。
 
 ### 4.4 Execution lease
 
@@ -177,19 +177,18 @@ pipeline 上の接続点は、`browser` actuator パイプラインの step `op:
 
 ## 8. UI 構成
 
-Side Panel は以下の 7 タブで構成する（WAI-ARIA の tabs パターン。矢印キー・Home/End で移動）。
+Side Panel は主 4 タブ構成とする（WAI-ARIA の tabs パターン。矢印キー・Home/End で移動）。第一級の仕事は接続・人手対応・送信であり、ADF 系の記録/再生は「手順」に集約する。
 
-1. **Intent**: やりたいことを入力し、登録済み手順と照合（Pattern B 実行 / Pattern A 記録）。
-2. **Live**: 接続状態、tab、Chrome 内蔵 AI の要約、ページ構造解析、このページが公開している AI ツール（WebMCP、読み取りのみ）。
-3. **受信**: Kyberion からの依頼（ページ観測・ローカル推論・お知らせ）と承認待ちの一覧。依頼元・種類・目的・対象 origin・残り時間を表示し、「許可して応答」「拒否」を選ぶ。新着は live region で読み上げる。
-4. **送信**: ページ本文または選択範囲を intent / knowledge として Kyberion に送る。送る前に PII 除去済みの本文を確認できる。
-5. **Record**: 記録開始/停止、除外された秘密入力、操作タイムライン、直前の操作を破棄。
-6. **Review**: 人間向け要約、変数化、対象確認、risk badge、生成候補。
-7. **Run**: 承認状態、実行 plan、step progress、失敗時の再選択、receipt。
+1. **接続**（内部 key: `live`）: タブ接続、origin 許可、人手ゲートの案内。接続カードは 3 状態サマリ（未接続 / 操作可能 / 要サイト許可・人手対応待ち）を表示する。ページ構造解析・Chrome 内蔵 AI・WebMCP は折りたたみ詳細。
+2. **受信**: Kyberion からの依頼（ページ観測・ローカル推論・お知らせ・credential_capture・handoff_pending）と承認待ちの一覧。未処理があれば起動時にここを開く（session 記憶より優先）。
+3. **送信**: ページ本文または選択範囲を intent / knowledge として Kyberion に送る。送る前に PII 除去済みの本文を確認できる。
+4. **手順**: 再利用手順の作成と実行。内部サブナビ（意図 / 記録 / レビュー / 実行）で旧 Intent・Record・Review・Run を提供する。導線は `openProcedures(subTab)` で主タブ＋サブタブを開き、サブタブへフォーカスする。
 
-初回導線は「このタブで観察する」だけにし、記録・実行は別の明示操作にする。実行ボタンは、対象 origin、操作件数、承認が必要な件数、期限を一行で確認できる場合だけ有効化する。
+初回導線は「このタブを接続する」だけにし、記録・実行は「手順」内の明示操作にする。実行ボタンは、対象 origin、操作件数、承認が必要な件数、期限を一行で確認できる場合だけ有効化する。
 
-アクセシビリティは keyboard 操作、フォーカス移動、状態変化の live region、色だけに依存しない risk 表現、200% zoom を受入条件とする。受信タブの依頼種別・お知らせの区分・承認待ちのリスクは文字で表示する。
+`need_host_permission` / MFA・handoff などのゲート通知は **タブを強制切替しない**。接続パネルの banner と CTA（接続を確認 / 受信を開く）と受信バッジで案内し、オペレータが明示的に移動する。主タブ選択は `chrome.storage.session` に記憶し、パネル再オープン時に復元する（未処理の受信がある場合は受信を優先）。
+
+非アクティブな主パネル／手順サブパネルは `hidden` と可能な場合 `inert` を付与する。アクセシビリティは keyboard 操作、フォーカス移動、状態変化の live region、色だけに依存しない risk 表現、200% zoom を受入条件とする。受信タブの依頼種別・お知らせの区分・承認待ちのリスクは文字で表示する。
 
 ### 8.1 Chrome 内蔵 AI
 

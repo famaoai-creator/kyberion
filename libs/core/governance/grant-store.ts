@@ -28,7 +28,7 @@ export type { ServiceCredentialAllocationScope } from './service-credential-gran
  * mission scope-approve). Other standing capabilities are granted directly by
  * the terminal's operator principal (`grantStandingDirect`).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { withStoreGrant } from '../authority.js';
 import { auditChain } from './audit-chain.js';
@@ -115,6 +115,7 @@ export type {
   GrantScope,
   NormalizedGrantDraft,
 } from './grant-record.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -333,6 +334,7 @@ function writeNewGrant(
     capability: draft.capability,
     scope: {
       tenant_slug: draft.tenant_slug,
+      ...(draft.project_delivery ? { project_delivery: draft.project_delivery } : {}),
       ...(draft.service_allocation ? { service_allocation: draft.service_allocation } : {}),
       ...(draft.credential_provider ? { credential_provider: draft.credential_provider } : {}),
       ...(draft.credential_ref ? { credential_ref: draft.credential_ref } : {}),
@@ -369,6 +371,7 @@ export function grantApprovalEffectBinding(draft: NormalizedGrantDraft): string 
 /** Canonical payload hashed into the approval: every field the human approved. */
 export function grantApprovalPayload(draft: NormalizedGrantDraft): Record<string, unknown> {
   return {
+    ...(draft.project_delivery ? { project_delivery: draft.project_delivery } : {}),
     ...(draft.service_allocation ? { service_allocation: draft.service_allocation } : {}),
     ...(draft.credential_provider ? { credential_provider: draft.credential_provider } : {}),
     ...(draft.credential_ref ? { credential_ref: draft.credential_ref } : {}),
@@ -390,6 +393,8 @@ export function buildGrantApprovalDetails(
   requestedBy: string
 ): string {
   const lines = [`Capability: ${draft.capability}`, `Tenant: ${draft.tenant_slug}`];
+  if (draft.project_delivery)
+    lines.push(`Project delivery scope: ${JSON.stringify(draft.project_delivery)}`);
   if (draft.service_allocation)
     lines.push(`Service allocation: ${JSON.stringify(draft.service_allocation)}`);
   if (draft.credential_provider) lines.push(`Credential provider: ${draft.credential_provider}`);
@@ -414,9 +419,11 @@ export function buildGrantApprovalDetails(
     `Purpose: ${draft.purpose}`,
     `Expires: ${draft.ttl_days} day(s) after the grant is applied`,
     `Requested by: ${requestedBy}`,
-    draft.credential_provider || draft.service_allocation
-      ? 'Effect if approved: matching tenant tasks may resolve the named provider credential until expiry or revocation. Tool authority, egress and budgets remain separate.'
-      : 'Effect if approved: a standing grant is created; matching meetings may be recorded without a per-mission consent until it expires or is revoked (`pnpm kyberion grants revoke <grant_id>`).'
+    draft.project_delivery
+      ? 'Effect if approved: the named principal may deliver work for this Project within the approved paths, Phase restrictions and budget until expiry or revocation.'
+      : draft.credential_provider || draft.service_allocation
+        ? 'Effect if approved: matching tenant tasks may resolve the named provider credential until expiry or revocation. Tool authority, egress and budgets remain separate.'
+        : 'Effect if approved: a standing grant is created; matching meetings may be recorded without a per-mission consent until it expires or is revoked (`pnpm kyberion grants revoke <grant_id>`).'
   );
   return lines.join('\n');
 }
@@ -724,7 +731,7 @@ function assertHumanGrantDecision(
 
 /** Local recovery intent, kept with the grant partition and quarantined on restore. */
 function pendingGrantEffectPath(tenant: string, approvalId: string): string {
-  const key = createHash('sha256').update(approvalId).digest('hex');
+  const key = sha256Hex(approvalId);
   return assertSafeRepositoryPath(path.join(grantPartitionDir(tenant), `.pending-${key}.json`), {
     allowMissingLeaf: true,
   });
@@ -819,6 +826,7 @@ export function verifyGrantBasis(record: GrantRecord): boolean {
     if (!Number.isInteger(ttlDays) || ttlDays < 1) return false;
     const draft: NormalizedGrantDraft = {
       capability: record.capability,
+      ...(record.scope.project_delivery ? { project_delivery: record.scope.project_delivery } : {}),
       ...(record.scope.service_allocation
         ? { service_allocation: record.scope.service_allocation }
         : {}),
@@ -995,6 +1003,7 @@ export function grantExtensionPayload(
       ? { credential_provider: record.scope.credential_provider }
       : {}),
     ...(record.scope.credential_ref ? { credential_ref: record.scope.credential_ref } : {}),
+    ...(record.scope.project_delivery ? { project_delivery: record.scope.project_delivery } : {}),
     ...(record.scope.service_allocation
       ? { service_allocation: record.scope.service_allocation }
       : {}),

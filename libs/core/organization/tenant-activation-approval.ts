@@ -1,6 +1,5 @@
 /** Exact-effect, human-only activation shared by trusted Web and CLI adapters. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
 import type { ResolvedPrincipal } from '../authn/authn-principal-resolver.js';
@@ -53,6 +52,7 @@ import {
   type TenantActivationInput,
   type TenantActivationRecord,
 } from './tenant-activation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const TENANT_ACTIVATION_APPROVAL_CHANNEL = 'tenant-activation';
 export const TENANT_ACTIVATION_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
@@ -219,7 +219,7 @@ function readProbe(command: ActivationCommand, rootDir: string) {
     Object.values(serviceResult.services).some((entry) => !isRecord(entry) || entry.passed !== true)
   )
     refuse('The probe service set or service readiness does not match.');
-  return { digest: createHash('sha256').update(bytes).digest('hex'), createdAt, evidence };
+  return { digest: sha256Hex(bytes), createdAt, evidence };
 }
 async function inspectServices(command: ActivationCommand) {
   const services = [];

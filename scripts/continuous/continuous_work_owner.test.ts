@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   EnsureContinuousMissionInput,
@@ -22,6 +21,7 @@ import {
   fingerprintMissionGateInputs,
   type MissionGateRecord,
 } from '@agent/core/mission/mission-process-planning';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const managed = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock('./continuous_owner_process.js', () => ({ runContinuousOwnerProcess: managed.run }));
@@ -37,7 +37,29 @@ const projectInput: EnsureContinuousProjectInput = {
   project_id: 'project-simple',
   name: 'Operations',
   summary: 'Improve reliability',
+  plan: {
+    start_date: '2026-11-01',
+    end_date: '2026-12-01',
+    milestones: [],
+    budget: { currency: 'USD', amount_minor: 100 },
+    resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+  },
   objective_ids: ['reliability'],
+  deliverables: [
+    {
+      deliverable_id: 'DEL-REPORT',
+      accepting_actor_id: 'human:owner',
+      outcome: {
+        outcome_id: 'OUT-REPORT',
+        requested_result: 'Publish verified report',
+        deliverable_kind: 'report',
+        success_criteria: ['Report complete'],
+        evidence_required: true,
+        expected_artifacts: [],
+        verification_method: 'human_acceptance',
+      },
+    },
+  ],
   scope,
   operation_key: 'project-creation',
 };
@@ -198,9 +220,7 @@ function harness(
   if (present) files.set(path.join(directory, 'evidence/mission-brief.json'), initialBrief);
   files.set(path.join(directory, 'evidence/continuous-owner.json'), {
     operation_key: missionInput.operation_key,
-    ...(present
-      ? { brief_hash: createHash('sha256').update(JSON.stringify(initialBrief)).digest('hex') }
-      : {}),
+    ...(present ? { brief_hash: sha256Hex(JSON.stringify(initialBrief)) } : {}),
   });
   return {
     deps,
@@ -225,10 +245,8 @@ function harness(
       files.set(file, {
         ...(files.get(file) as Record<string, unknown>),
         development: developmentSpec,
-        brief_hash: createHash('sha256').update(JSON.stringify(brief)).digest('hex'),
-        development_hash: createHash('sha256')
-          .update(JSON.stringify(developmentSpec))
-          .digest('hex'),
+        brief_hash: sha256Hex(JSON.stringify(brief)),
+        development_hash: sha256Hex(JSON.stringify(developmentSpec)),
       });
     },
     setProjectPresent(value: boolean) {
@@ -365,11 +383,13 @@ describe('continuous work production owner ports', () => {
     h.bindDevelopment();
     h.setTasks([{ task_id: 'execution-implement', phase: 'execution', status: 'requested' }]);
     managed.run.mockResolvedValue({ stdout: '', stderr: '', status: 0 });
+    const dispatchAbort = new AbortController();
     const module = await import('@agent/core/mission/mission-development-continuation');
     vi.spyOn(module, 'advanceMissionDevelopment').mockImplementation(async (_input, ports) => {
       await ports!.dispatch!(h.deps.mission!(advanceInput.mission_id)!, {
         itemIds: ['WI-IMPLEMENTATION'],
         limit: 1,
+        signal: dispatchAbort.signal,
       });
       return {
         status: 'running',
@@ -406,11 +426,15 @@ describe('continuous work production owner ports', () => {
       ],
       expect.objectContaining({
         cwd: root,
-        signal: abort.signal,
+        signal: expect.any(AbortSignal),
         timeoutMs: 120_000,
         maxOutputMB: 2,
       })
     );
+    const childSignal = managed.run.mock.calls[0]?.[2]?.signal;
+    expect(childSignal?.aborted).toBe(false);
+    dispatchAbort.abort();
+    expect(childSignal?.aborted).toBe(true);
   });
   it('refuses a development controller dispatch without exact WorkItem narrowing', async () => {
     const h = harness();
@@ -692,6 +716,12 @@ describe('continuous work production owner ports', () => {
       >;
     organization.mockReturnValue(result([projectInput.project_id]));
     expect(h.ports.verifyCreatedProject?.(projectInput)).toBe(true);
+    expect(
+      h.ports.verifyCreatedProject?.({
+        ...projectInput,
+        deliverables: [{ ...projectInput.deliverables![0]!, accepting_actor_id: 'human:other' }],
+      })
+    ).toBe(false);
     expect(h.ports.verifyCreatedProject?.({ ...projectInput, objective_ids: ['other'] })).toBe(
       false
     );
@@ -719,6 +749,10 @@ describe('continuous work production owner ports', () => {
         scope.organization_id,
         '--tier',
         'public',
+        '--plan',
+        JSON.stringify(projectInput.plan),
+        '--deliverables',
+        JSON.stringify(projectInput.deliverables),
         '--metadata',
         JSON.stringify({ continuous_operation_key: projectInput.operation_key }),
         '--objective-ids',
@@ -779,6 +813,61 @@ describe('continuous work production owner ports', () => {
     expect(h.exec).toHaveBeenCalledOnce();
     expect(h.openApproval).not.toHaveBeenCalled();
   });
+  it('persists compiled WorkItem dependencies and preserves a recorded handoff on replay', async () => {
+    const h = harness({ present: false });
+    const edge = {
+      predecessor_item_id: 'mission-ownership:MSN-PREREQUISITE',
+      condition: 'accepted' as const,
+      deliverable_id: 'DEL-PREREQUISITE',
+    };
+    const ownership = {
+      item_id: 'mission-ownership:' + missionInput.mission_id,
+      version: 2,
+      context: {
+        mission_id: missionInput.mission_id,
+        project_id: missionInput.project_id,
+        organization_id: scope.organization_id,
+      },
+    } as WorkItem;
+    h.deps.ensureOwnershipItem = () => ownership;
+    const input = { ...missionInput, work_dependencies: [edge] };
+    await h.ports.ensureMission(input);
+    expect(h.updateItem).toHaveBeenCalledWith({
+      itemId: ownership.item_id,
+      expectedVersion: ownership.version,
+      dependsOn: [edge],
+    });
+    ownership.depends_on = [
+      {
+        ...edge,
+        handoff: {
+          acceptance_ref: 'receipt:proof',
+          accepted_artifact_refs: ['artifact:proof'],
+          evidence_refs: ['proof:report'],
+        },
+      },
+    ];
+    await h.ports.ensureMission(input);
+    expect(h.updateItem).toHaveBeenCalledOnce();
+    await expect(
+      h.ports.ensureMission({
+        ...input,
+        work_dependencies: [{ ...edge, condition: 'accepted_and_converged' }],
+      })
+    ).rejects.toThrow(/specification drift/);
+  });
+
+  it('pins the approved Project Deliverable in the Mission brief and refuses drift', async () => {
+    const h = harness({ present: false });
+    const input = { ...missionInput, deliverable_id: 'DEL-REPORT' };
+    await h.ports.ensureMission(input);
+    const file = path.join(directory, 'evidence/mission-brief.json');
+    const brief = h.files.get(file) as Record<string, unknown>;
+    expect(brief.deliverableIds).toEqual(['DEL-REPORT']);
+    h.files.set(file, { ...brief, deliverableIds: ['DEL-WRONG'] });
+    await expect(h.ports.ensureMission(input)).rejects.toThrow(/brief/);
+  });
+
   it('creates a scoped mission, durable origin and hash-bound approval brief; changed replay is rejected', async () => {
     const h = harness({ present: false });
     await h.ports.ensureMission(missionInput);
@@ -802,9 +891,7 @@ describe('continuous work production owner ports', () => {
       operation_key: missionInput.operation_key,
       project_id: missionInput.project_id,
       scope,
-      request_hash: createHash('sha256')
-        .update(JSON.stringify({ ...missionInput, signal: undefined }))
-        .digest('hex'),
+      request_hash: sha256Hex(JSON.stringify({ ...missionInput, signal: undefined })),
     });
     const brief = h.files.get(path.join(directory, 'evidence/mission-brief.json'));
     expect(brief).toMatchObject({
@@ -1184,6 +1271,121 @@ describe('continuous work production owner ports', () => {
       expect(h.assessApproval).not.toHaveBeenCalled();
     }
   );
+  it('waits for the pinned Deliverable before advancing a dependent Mission', async () => {
+    const h = harness();
+    const file = path.join(directory, 'evidence/continuous-owner.json');
+    const dependency = {
+      predecessor_item_id: 'mission-ownership:MSN-PREREQUISITE',
+      condition: 'accepted' as const,
+      deliverable_id: 'DEL-REPORT',
+    };
+    const work_dependencies = [dependency];
+    h.files.set(file, {
+      ...(h.files.get(file) as object),
+      work_dependencies,
+      work_dependencies_hash: sha256Hex(JSON.stringify(work_dependencies)),
+    });
+    const to_item_id = 'mission-ownership:' + missionInput.mission_id;
+    const graph: ReturnType<NonNullable<ContinuousOwnerAdapterDeps['projectGraph']>>['graph'] = {
+      project_id: missionInput.project_id,
+      nodes: [],
+      edges: [
+        {
+          from_item_id: dependency.predecessor_item_id,
+          to_item_id,
+          dependency: dependency.predecessor_item_id,
+          control: dependency,
+          waiting_reason: 'acceptance_missing',
+        },
+      ],
+      diagnostics: [],
+      valid: true,
+      ready_item_ids: [],
+      blocked_item_ids: [to_item_id],
+    };
+    h.deps.projectGraph = () => ({ project_id: missionInput.project_id, items: [], graph });
+    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({
+      status: 'running',
+      reason: expect.stringContaining('DEL-REPORT'),
+    });
+    expect(h.exec).not.toHaveBeenCalled();
+    expect(h.assessApproval).not.toHaveBeenCalled();
+    graph.edges[0]!.waiting_reason = undefined;
+    h.assessApproval.mockReturnValueOnce({
+      missionId: missionInput.mission_id,
+      satisfied: false,
+      verdict: 'pending',
+      reasons: [],
+    });
+    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({
+      status: 'pending_approval',
+    });
+    expect(h.assessApproval).toHaveBeenCalledOnce();
+    h.assessApproval.mockImplementationOnce(() => {
+      graph.edges[0]!.waiting_reason = 'evidence_unverified';
+      return {
+        missionId: missionInput.mission_id,
+        satisfied: true,
+        verdict: 'approved',
+        reasons: [],
+      };
+    });
+    await expect(h.ports.advanceMission(advanceInput)).rejects.toThrow(
+      /Waiting for accepted Deliverable DEL-REPORT/
+    );
+    expect(h.exec).not.toHaveBeenCalled();
+    graph.edges[0]!.waiting_reason = undefined;
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      h.exec.mockImplementationOnce(async (_command, _args, options) => {
+        signal = options.signal;
+        return new Promise((resolve) =>
+          signal?.addEventListener('abort', () => resolve({ stdout: '', stderr: '', status: 1 }))
+        );
+      });
+      const operation = h.ports.advanceMission(advanceInput);
+      const rejected = expect(operation).rejects.toThrow(
+        /Waiting for accepted Deliverable DEL-REPORT/
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signal?.aborted).toBe(false);
+      graph.edges[0]!.waiting_reason = 'evidence_unverified';
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes verified Mission ownership only after its lease is released', async () => {
+    const h = harness({ status: 'completed' });
+    h.setTasks([{ status: 'completed' }]);
+    h.setState({ verification: { status: 'verified' } });
+    const ownership = {
+      item_id: 'mission-ownership:' + missionInput.mission_id,
+      status: 'in_progress',
+      version: 3,
+      context: {
+        mission_id: missionInput.mission_id,
+        project_id: missionInput.project_id,
+        organization_id: scope.organization_id,
+      },
+      lease_id: 'active-lease',
+    } as WorkItem;
+    h.workItems.mockReturnValue([ownership]);
+    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({ status: 'running' });
+    expect(h.updateItem).not.toHaveBeenCalled();
+    h.workItems.mockReturnValue([{ ...ownership, lease_id: undefined, status: 'ready' }]);
+    expect(await h.ports.advanceMission(advanceInput)).toMatchObject({ status: 'completed' });
+    expect(h.updateItem).toHaveBeenCalledWith({
+      itemId: ownership.item_id,
+      expectedVersion: ownership.version,
+      status: 'done',
+    });
+  });
+
   it('rejects creation ownership mismatch even with a matching advance round key', async () => {
     const h = harness();
     await expect(

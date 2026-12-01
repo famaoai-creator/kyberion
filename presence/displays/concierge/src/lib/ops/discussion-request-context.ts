@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import type { DiscussionRequestActor } from '@agent/core/discussion/discussion-create-request';
 import type { DiscussionScope } from '@agent/core/discussion/discussion-types';
 import { ViewerContextError, withViewerExecutionContext, type ViewerContext } from './ops-viewer';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** Authentication source and principal are server facts; a role is never identity. */
 export function discussionRequestActor(viewer: ViewerContext): DiscussionRequestActor {
@@ -33,17 +33,15 @@ export function withDiscussionRequestContext<T>(
 
 /** Bind absent fields too; routing is a selector, never proof of authorization. */
 export function discussionRequestScopeDigest(scope: DiscussionScope): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        scope.tenant_slug ?? null,
-        scope.organization_id ?? null,
-        scope.project_id ?? null,
-        scope.mission_id ?? null,
-        scope.tier ?? 'confidential',
-      ])
-    )
-    .digest('hex');
+  return sha256Hex(
+    JSON.stringify([
+      scope.tenant_slug ?? null,
+      scope.organization_id ?? null,
+      scope.project_id ?? null,
+      scope.mission_id ?? null,
+      scope.tier ?? 'confidential',
+    ])
+  );
 }
 export function assertDiscussionRequestScopeDigest(value: unknown, scope: DiscussionScope): void {
   if (

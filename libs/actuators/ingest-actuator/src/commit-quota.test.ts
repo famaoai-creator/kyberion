@@ -14,7 +14,7 @@
  */
 
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { INGEST_QUOTA_POLICY_REPO_PATH, ingestQuotaCounterPath } from './ingest-quota.js';
 import { readAssetLedger } from '@agent/core/ingest-asset-ledger';
@@ -28,6 +28,7 @@ import {
 } from '@agent/core/secure-io';
 import { commitIngest } from './commit.js';
 import { normalizeCard, type NormalizeCardResult } from './normalize-card.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const EMPTY_ENV = {} as NodeJS.ProcessEnv;
 const NOW = '2026-07-28T09:00:00.000Z';
@@ -36,10 +37,6 @@ const ENV_KEYS = ['KYBERION_BASE_ROLE', 'MISSION_ROLE', 'KYBERION_INGEST_QUOTA_T
 let fixtureRoot = '';
 let options: { rootDir: string; env: NodeJS.ProcessEnv };
 const savedEnv: Record<string, string | undefined> = {};
-
-function sha256Hex(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
-}
 
 function card(sourceId: string, markdown: string): NormalizeCardResult {
   return normalizeCard({

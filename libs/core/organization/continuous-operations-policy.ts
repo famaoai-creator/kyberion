@@ -4,6 +4,8 @@ import { isReservedScopeName, isValidTenantSlug } from '../entity-scope.js';
 import { classifyStorageFloorPath, storageFloorRelativePath } from '../storage-layout.js';
 import {
   parseContinuousWorkPlan,
+  continuousWorkPlanHoldReason,
+  READ_LEGACY_CONTINUOUS_WORK_PLAN,
   CONTINUOUS_MANAGED_WORK_PIPELINE,
   type ContinuousWorkPlan,
   isProjectWorkPlan,
@@ -141,7 +143,24 @@ function pipelinePath(value: unknown): string {
     fail('invalid pipeline reference');
   return result;
 }
-export function parseContinuousOperationsConfig(value: unknown): ContinuousOperationsConfig {
+export { READ_LEGACY_CONTINUOUS_WORK_PLAN };
+
+function ruleHoldReason(plan: ContinuousWorkPlan | undefined): string | undefined {
+  if (plan?.kind === 'mission_group') return 'Update the reviewed rule to use project_subgraph for new proposals.';
+  return continuousWorkPlanHoldReason(plan);
+}
+
+export function listContinuousHeldRules(config: ContinuousOperationsConfig) {
+  return config.rules.flatMap((rule) => {
+    const reason = ruleHoldReason(rule.work_plan);
+    return reason ? [{ rule_id: rule.rule_id, reason }] : [];
+  });
+}
+
+export function parseContinuousOperationsConfig(
+  value: unknown,
+  options?: Parameters<typeof parseContinuousWorkPlan>[1]
+): ContinuousOperationsConfig {
   const r = record(value, [
     'version',
     'loop_id',
@@ -280,7 +299,7 @@ export function parseContinuousOperationsConfig(value: unknown): ContinuousOpera
     if (rule.requested_decision !== undefined)
       result.requested_decision = choice(rule.requested_decision, ['auto', 'notify', 'approve']);
     if (rule.work_plan !== undefined) {
-      result.work_plan = parseContinuousWorkPlan(rule.work_plan);
+      result.work_plan = parseContinuousWorkPlan(rule.work_plan, options);
       if (!isProjectWorkPlan(result.work_plan) && !scope.project_id)
         fail('managed mission work requires project scope');
       if (pipeline !== CONTINUOUS_MANAGED_WORK_PIPELINE)
@@ -361,11 +380,19 @@ export function parseContinuousObservations(value: unknown): ContinuousObservati
  * so a card can always be rendered.
  */
 function managedObjective(objective: string, plan: ContinuousWorkPlan): string {
+  const projectPlan = plan.project?.plan;
+  const boundary = projectPlan
+    ? `Project schedule ${projectPlan.start_date} to ${projectPlan.end_date} UTC. Budget ${projectPlan.budget.amount_minor} minor units ${projectPlan.budget.currency}. Parallel work limit ${projectPlan.resources.max_parallel}.\n`
+    : '';
+  const deliverables = plan.project?.deliverables ?? [];
+  const deliverableSummary = deliverables.length
+    ? `Project Deliverables (${deliverables.length}): ${deliverables.map((entry) => entry.deliverable_id).join(', ').slice(0, 240)}.\n`
+    : '';
   const index = plan.missions
     .map((m) => `${m.key}: ${m.title}`)
     .join('; ')
     .slice(0, 600);
-  const text = `${objective}\nManaged work plan (${plan.kind}, ${plan.missions.length} mission(s)): ${index}${plan.missions.map((m) => `${m.key}: ${m.title}`).join('; ').length > 600 ? '…' : ''}`;
+  const text = `${boundary}${deliverableSummary}${objective}\nManaged work plan (${plan.kind}, ${plan.missions.length} mission(s)): ${index}${plan.missions.map((m) => `${m.key}: ${m.title}`).join('; ').length > 600 ? '…' : ''}`;
   return text.length > 950 ? `${text.slice(0, 947)}…` : text;
 }
 
@@ -381,7 +408,11 @@ export function validateContinuousSourceSnapshot(
     if (age < 0 || age > source.max_age_seconds * 1000) fail('stale or future observation');
   }
   for (const rule of config.rules) {
-    if (rule.source_id === source.source_id && !parsed.some((row) => row.metric === rule.metric))
+    if (
+      rule.source_id === source.source_id &&
+      !ruleHoldReason(rule.work_plan) &&
+      !parsed.some((row) => row.metric === rule.metric)
+    )
       fail(`missing metric ${source.source_id}/${rule.metric}`);
   }
   return parsed;
@@ -393,7 +424,7 @@ export function evaluateContinuousOperations(
   now: Date,
   withheldSources: ReadonlySet<string> = new Set()
 ): ContinuousOperationsCandidate[] {
-  config = parseContinuousOperationsConfig(config);
+  config = parseContinuousOperationsConfig(config, READ_LEGACY_CONTINUOUS_WORK_PLAN);
   if (!Number.isFinite(now.getTime())) fail('invalid clock');
   if (
     !Array.isArray(snapshots) ||
@@ -417,7 +448,7 @@ export function evaluateContinuousOperations(
   if (!config.enabled) return [];
   const candidates: ContinuousOperationsCandidate[] = [];
   for (const rule of config.rules) {
-    if (withheldSources.has(rule.source_id)) continue;
+    if (withheldSources.has(rule.source_id) || ruleHoldReason(rule.work_plan)) continue;
     const row = observations.get(rule.source_id)?.find((row) => row.metric === rule.metric);
     if (!row) fail(`missing metric ${rule.source_id}/${rule.metric}`);
     const match =

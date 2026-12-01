@@ -13,7 +13,7 @@
  * `ttl / 3`.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat, safeReadFile } from '../secure-io.js';
@@ -32,6 +32,7 @@ import {
   type ResourceLeaseRef,
 } from './resource-lease.js';
 import type { LeaseBackend } from './lease-backend.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Public projection kept identical to the pre-W3 device lease record. */
 export interface DeviceLeaseRecord {
@@ -189,7 +190,7 @@ export class DeviceLeaseManager {
   }
 
   private lockPath(uid: string): string {
-    const digest = createHash('sha256').update(uid).digest('hex').slice(0, 32);
+    const digest = sha256Hex(uid).slice(0, 32);
     return path.join(this.leaseDir, `${digest}.json`);
   }
 }

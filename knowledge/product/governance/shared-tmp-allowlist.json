@@ -6,6 +6,12 @@
   "plan": "docs/developer/improvement-plans-2026-07/ARTIFACT_AGENT_LIFECYCLE_NHI_PLAN_2026-07-26.ja.md",
   "entries": [
     {
+      "file": "scripts/eval/work-loop-feedback.ts",
+      "count": 1,
+      "classification": "legit-tmp",
+      "note": "Unique synthetic Dot outcome ledger for one local evaluation, removed in finally. Production WorkItems, approvals and evidence are outside the fixture."
+    },
+    {
       "file": "libs/core/scope-context.ts",
       "count": 1,
       "classification": "legit-tmp",
@@ -478,6 +484,18 @@
       "count": 1,
       "classification": "legit-tmp",
       "note": "dry-run receipt before an approved governed cleanup; apply receipts are mission evidence"
+    },
+    {
+      "file": "scripts/eval/domain-ontology/card-search.ts",
+      "count": 1,
+      "classification": "legit-tmp",
+      "note": "One isolated synthetic knowledge corpus for an evaluation invocation. Its card files are removed in finally."
+    },
+    {
+      "file": "scripts/eval/domain-ontology/decisions.ts",
+      "count": 1,
+      "classification": "legit-tmp",
+      "note": "An isolated synthetic Decision Ledger for one evaluation invocation. The scratch ledger is removed in finally; only measurement output is retained."
     },
     {
       "file": "scripts/eval/eval_harness.ts",

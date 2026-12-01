@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   project: vi.fn(),
   mission: vi.fn(),
+  assetCatalog: vi.fn(),
 }));
 vi.mock('../foundation/governed-catalog.js', () => ({
   defineCatalog: () => ({ load: mocks.load }),
@@ -35,6 +36,9 @@ vi.mock('../governance/service-credential-allocation.js', () => ({
 vi.mock('../governance/context-security-scope.js', () => ({
   validateContextSecurityScope: () => [],
   resolveTenantAlias: (scope: { tenant_slug?: string }) => scope.tenant_slug,
+}));
+vi.mock('../information-assets/catalog.js', () => ({
+  readInformationAssetCatalog: mocks.assetCatalog,
 }));
 import { authorizeTenantServiceAction } from './service-binding-registry.js';
 const scope: ContextSecurityScope = {
@@ -81,6 +85,43 @@ describe('tenant service admission of explicitly allocated personal connections'
     });
     mocks.allocation.mockReturnValue({ grant_id: 'synthetic-grant' });
   });
+  it('authorizes a binding from a linked Asset after legacy references are removed', () => {
+    mocks.project.mockReturnValue({
+      project_id: scope.project_id,
+      status: 'active',
+      tier: 'confidential',
+      tenant_slug: 'acme',
+      organization_id: 'org-a',
+      asset_ids: ['ASSET-SLACK'],
+    });
+    const mission = {
+      status: 'active',
+      tier: 'confidential',
+      organization_id: 'org-a',
+      tenant_slug: 'acme',
+      relationships: { project: { project_id: scope.project_id } },
+    };
+    mocks.mission.mockReturnValue(mission);
+    mocks.assetCatalog.mockReturnValue({
+      assets: [
+        {
+          asset_id: 'ASSET-SLACK',
+          kind: 'service',
+          resource_refs: [{ kind: 'service_binding', ref: personal.binding_id }],
+        },
+      ],
+    });
+    expect(authorizeTenantServiceAction(request).bindingId).toBe(personal.binding_id);
+    expect(mocks.assetCatalog).toHaveBeenCalledWith({
+      tenant_slug: 'acme',
+      organization_id: 'org-a',
+      project_id: scope.project_id,
+    });
+    mocks.mission.mockReturnValue({ ...mission, organization_id: 'org-b' });
+    expect(() => authorizeTenantServiceAction(request)).toThrow(/exact Project organization/);
+    expect(mocks.assetCatalog).toHaveBeenCalledTimes(1);
+  });
+
   it('passes selected record, exact tenant/work scope and action to owner-grant verification', () => {
     expect(authorizeTenantServiceAction(request)).toEqual({
       bindingId: personal.binding_id,

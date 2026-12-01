@@ -36,7 +36,7 @@ import { nowIso } from '../foundation/time.js';
 import { readJson } from '../foundation/json.js';
 import { isRecord } from '../foundation/text.js';
 import { safeExecResultAsync, safeExistsSync } from '../secure-io.js';
-import { appendGovernedArtifactJsonl, writeScopedArtifact } from '../workforce/artifact-store.js';
+import { appendGovernedArtifactRow, writeScopedArtifact } from '../workforce/artifact-store.js';
 import { createWorkItemIfAbsent, updateWorkItem } from '../workforce/work-coordination.js';
 import {
   compactPeerLedgerAfterAppend,
@@ -56,6 +56,7 @@ import {
   sendPeerConversationMessageToPeer,
   type PeerConversationTranscriptEntry,
 } from './peer-conversation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const log = createLogger('peer-task-exchange');
 
@@ -342,14 +343,14 @@ export function getPeerTask(
 function appendRecord(record: PeerTaskRecord): PeerTaskRecord {
   const row = { ...record, updated_at: nowIso() };
   const logicalPath = ledgerLogicalPath(row.tenant_id, row.local_peer_id);
-  appendGovernedArtifactJsonl(LEDGER_ROLE, logicalPath, row);
+  appendGovernedArtifactRow(LEDGER_ROLE, logicalPath, row);
   // Readers use only the latest row per direction:task_id — fold the rest.
   compactPeerLedgerAfterAppend(logicalPath, ledgerCompactionKey);
   return row;
 }
 
 function stableId(prefix: string, taskId: string): string {
-  return `${prefix}-${crypto.createHash('sha256').update(taskId).digest('hex').slice(0, 24)}`;
+  return `${prefix}-${sha256Hex(taskId).slice(0, 24)}`;
 }
 
 /** Stable result message id, so a resend is idempotent on both sides. */
@@ -1122,7 +1123,7 @@ function artifactRef(path: string, content: string, mediaType: string): PeerTask
   const buffer = Buffer.from(content, 'utf8');
   return {
     ref: path,
-    sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
+    sha256: sha256Hex(buffer),
     bytes: buffer.byteLength,
     media_type: mediaType,
     location: 'recipient_local',

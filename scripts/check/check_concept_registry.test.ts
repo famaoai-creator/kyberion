@@ -8,6 +8,7 @@ import {
   checkConceptRegistry,
   checkGlossary,
   checkPlanIndexes,
+  checkQualifiedGlossaryHeadings,
   checkRetiredDocument,
   checkRetirementReferences,
   collectContributorVocabulary,
@@ -347,6 +348,62 @@ describe('checkGlossary (C2/C3)', () => {
   it('rejects registry entries without a glossary heading', () => {
     const glossary = GLOSSARY_OK.replace('### Stance', '### Posture');
     expect(checkGlossary(registry(), glossary).join('\n')).toMatch(/no heading for stance/);
+  });
+});
+
+describe('checkQualifiedGlossaryHeadings (homonym signal)', () => {
+  const baseline = (qualified: string[] = []): ConceptRegistryBaseline => ({
+    version: 1,
+    architecture_docs_without_concepts: [],
+    qualified_headings_without_registration: qualified,
+  });
+
+  it('accepts declared senses, a term anchor with a qualifier, and acronym expansions', () => {
+    const glossary = [
+      GLOSSARY_OK,
+      '### Dot (Resident Dot)',
+      '### NHI (Non-Human Identity)',
+      '### ADF (Agentic Data Format)',
+    ].join('\n');
+    const terms = registry([
+      {
+        id: 'dot',
+        term: 'Dot',
+        category: 'execution',
+        definition: 'resident agent',
+        glossary_anchor: 'dot-resident-dot',
+        canonical_doc: 'docs/GLOSSARY.md',
+      } as ConceptRegistry['terms'][number],
+    ]);
+    expect(checkQualifiedGlossaryHeadings(terms, glossary, baseline())).toEqual([]);
+  });
+
+  it('rejects a qualified heading on an unregistered term', () => {
+    const glossary = `${GLOSSARY_OK}\n### Promotion (Memory)`;
+    expect(checkQualifiedGlossaryHeadings(registry(), glossary, baseline()).join('\n')).toMatch(
+      /"Promotion \(Memory\)" \(line \d+\) qualifies unregistered term "promotion"/
+    );
+  });
+
+  it('rejects an undeclared qualifier on a registered term', () => {
+    const glossary = `${GLOSSARY_OK}\n### WorkItem (egress)`;
+    expect(checkQualifiedGlossaryHeadings(registry(), glossary, baseline()).join('\n')).toMatch(
+      /"WorkItem \(egress\)" .* is an undeclared sense of "workitem"/
+    );
+  });
+
+  it('accepts a baseline-exempted qualifier and rejects a stale exemption', () => {
+    const glossary = `${GLOSSARY_OK}\n### Scope (Volatile)`;
+    expect(
+      checkQualifiedGlossaryHeadings(registry(), glossary, baseline(['scope-volatile']))
+    ).toEqual([]);
+    expect(
+      checkQualifiedGlossaryHeadings(
+        registry(),
+        glossary,
+        baseline(['scope-volatile', 'ghost-qualifier'])
+      ).join('\n')
+    ).toMatch(/ghost-qualifier no longer needs a qualified-heading exemption/);
   });
 });
 

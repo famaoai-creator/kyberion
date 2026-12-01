@@ -12,7 +12,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { createLogger } from '../logger.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir } from '../secure-io.js';
@@ -52,6 +51,7 @@ import {
 } from './dot-semantic-budget.js';
 import type { DotSemanticBudgetOwner, DotSemanticKnownUsage } from './dot-semantic-judgment.js';
 import { DOT_OUTCOMES_FILE, dotStatePath, type DotOutcomeRow } from './dot-state-paths.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-semantic-loop');
 
@@ -162,8 +162,7 @@ function ledgerAbs(c: DotCharter, file: string, rootDir?: string): string {
 
 function appendScopedRow(c: DotCharter, file: string, row: unknown, rootDir?: string): void {
   const target = ledgerAbs(c, file, rootDir);
-  const lockKey =
-    'dot-semantic-loop:' + createHash('sha256').update(path.resolve(target)).digest('hex');
+  const lockKey = 'dot-semantic-loop:' + sha256Hex(path.resolve(target));
   withLockSync(lockKey, () => {
     safeMkdir(path.dirname(target), { recursive: true });
     appendJsonLine(target, row);

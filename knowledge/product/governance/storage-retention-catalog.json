@@ -47,7 +47,7 @@
       "ttl_days": 7,
       "action": "delete",
       "audit": true,
-      "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases and drained secret captures, audited to storage-retention.jsonl."
+      "note": "Interactive browser-control state (libs/shared-vision/src/browser-control-sessions.ts + browser-operator-delegation.ts + browser-site-credentials.ts): BCS-*/LCS-* session leases, step journals, pending-step approvals under sessions/, browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/, and the extract_text_ref secret side-channel under secrets/. Sessions self-expire at 30 minutes; a 7d sweep bound removes abandoned leases, drained secret captures and terminal delegation jobs, audited to storage-retention.jsonl."
     },
     {
       "path": "active/shared/runtime/customer-decision-invites",
@@ -1014,6 +1014,12 @@
       "artifact_class": "state",
       "action": "review_required",
       "note": "System / person custody provider attestations (libs/core/provider/custody-provider-attestation-store.ts): system/attestations.json and personal/shared/<owner>.json, approval-mediated contract statements that expire by policy TTL — human judgment, never auto-deleted."
+    },
+    {
+      "path": "active/shared/runtime/provider-installs",
+      "artifact_class": "state",
+      "action": "review_required",
+      "note": "Managed third-party provider declarations (libs/core/provider/provider-managed-install.ts): approval-bound egress facts for providers not in the shipped policy — human judgment, never auto-deleted."
     },
     {
       "path": "active/shared/runtime/delegations",

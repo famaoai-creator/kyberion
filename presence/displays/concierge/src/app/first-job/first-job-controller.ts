@@ -54,6 +54,7 @@ export type {
   FirstJobTask,
   RecoveryRequest,
 } from './first-job-approval-panel';
+import { isValidTenantSlug } from '@agent/core/foundation/scope';
 
 interface Pending {
   body: {
@@ -393,7 +394,7 @@ export class FirstJobGuide {
       scope.tier === 'public' &&
       typeof tenant === 'string' &&
       tenant.trim() === tenant &&
-      /^[a-z][a-z0-9-]{1,30}$/.test(tenant) &&
+      isValidTenantSlug(tenant) &&
       !['public', 'confidential', 'personal', 'shared'].includes(tenant)
       ? tenant
       : null;

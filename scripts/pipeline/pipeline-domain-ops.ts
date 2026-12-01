@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { grantVoiceConsent } from '@agent/core/voice/voice-consent';
 import { pathResolver } from '@agent/core/path-resolver';
 import { resolveVars } from '@agent/core/pipeline/logic-utils';
@@ -81,6 +80,7 @@ import {
   parseOrganizationRecordRunParams,
   recordOrganizationOperationRunWithDefaults,
 } from '@agent/core/organization/organization-operation-run-recording';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function sourceValue(params: Record<string, unknown>, ctx: Record<string, unknown>): unknown {
   const source = typeof params.source === 'string' ? params.source : '';
@@ -822,7 +822,7 @@ function githubIssueMissionInput(
     throw new Error('GitHub issue mission input requires the issue URL or its repository');
   }
   const key = `${url.host.toLowerCase()}/${match[1]!.toLowerCase()}/${match[2]!.toLowerCase()}`;
-  const repositoryHash = createHash('sha256').update(key).digest('hex').slice(0, 16).toUpperCase();
+  const repositoryHash = sha256Hex(key).slice(0, 16).toUpperCase();
   return {
     missionId: `MSN-GH-${repositoryHash}-${number}`,
     title: `GitHub issue #${number}: ${title}`,

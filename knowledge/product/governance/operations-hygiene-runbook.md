@@ -146,6 +146,15 @@ diff; they do not prove that an arbitrary starting checkout was current. This
 checkout comparison is a required operational preflight, not a new claim made
 by those automated checks.
 
+CI evaluates the merge preview, not just the pushed head: a gate that passes
+on the branch but fails on the PR's merge commit usually means the branch
+predates a stricter gate on main (new scan coverage, or a baseline the merge
+regenerates). Merge or rebase `origin/main` first and reproduce the failure
+locally before attributing it to your change. Likewise, `git worktree add
+<path> <commit-ish>` lands on a detached HEAD — check out the intended branch
+before committing there, or the commit sits on `(no branch)` while the branch
+pointer stays behind.
+
 **Incoming format-patch intake.** When a `~/cursor-*`-style `git format-patch`
 file must land on a moved main, update main to `origin/main` first and apply
 with `git am -3` — the patch's recorded blob index lines enable a real 3-way
@@ -413,11 +422,25 @@ raw log, and act on it in one round:
 log), fix every listed failure in one push, and re-run the printed commands locally first. Pending
 CI is not green.
 
+**Cancelled, not failed.** A job with conclusion `cancelled` and _empty_ `runner_name` and `steps` in
+`gh api repos/{owner}/{repo}/actions/jobs/<job-id>` was never assigned a runner — a hosted-runner
+capacity flake (often ~15 min in queue, typically on `macos-latest`), not a code or workflow defect.
+First rule out a concurrency cancellation: a newer `pull_request` run in the same concurrency group
+supersedes the old one and is expected. Otherwise re-run just that job with
+`gh run rerun --job <job-id>`; its dependents (e.g. `cross-os-result`) re-run automatically. A job
+cancelled _after_ steps ran is different — read the last step's log before retrying. The triage
+classifier already maps the `needs.<job>.result` echo (`build-and-smoke=abandoned`, `…=cancelled`)
+in summarize-job logs to `infra` with these commands.
+
 **Red CI on `main`.** `.github/workflows/main-failure-triage.yml` runs after a failed `CI` or
 `Cross-OS Smoke` run on `main`. It opens one issue per failing signature (label `ci-main-red`,
 deduplicated by the hidden `ci-triage-signature` marker), or comments on the open issue that already
-has that signature. The agent that picks up the issue fixes it on a branch from `main` and opens a
-fix PR whose body says `Fixes #<issue>`, so the merge closes the issue.
+has that signature. When the same workflow completes green on `main`, the run closes every open
+`ci-main-red` issue that workflow opened — signatures are failure-derived, so green means resolved.
+A later red run with a closed signature _reopens_ that issue instead of filing a duplicate, keeping
+one thread per signature. An agent that picks up an issue still
+fixes on a branch from `main` and opens a fix PR whose body says `Fixes #<issue>` — the merge
+closes it immediately rather than waiting for the next green run.
 
 **Port main fixes to affected PRs.** A PR branched before the fix keeps failing with the same
 signature. After the fix PR merges, update each open PR whose triage shows that signature: rebase
@@ -961,6 +984,8 @@ janitor test verifies that a deletion still updates the report and emits its pat
 only at debug.
 
 ## §5 Tests: pollution and host dependencies
+
+When a test starts a child process that writes fixture files, await its exit after requesting termination and before resetting or removing the fixture directory. A signal alone does not establish that the child has stopped writing.
 
 The shared live-state test sandbox includes both the Vitest pool and run ID.
 Whole-ledger metrics fixtures also use the worker PID as their pool identifier.

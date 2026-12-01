@@ -11,7 +11,6 @@
  * under `active/shared/runtime/agent-worktrees/`.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -37,6 +36,8 @@ import {
   type WorkspaceLedgerOptions,
 } from './workspace-ledger.js';
 import { missionOwnerTerminal } from './workspace-sweep.js';
+import { sha256Hex } from '../foundation/hash.js';
+import { KEBAB_ID_PATTERN } from '../foundation/scope.js';
 
 /** Provider CLIs a worktree can be launched for, with the command that starts each. */
 export const AGENT_WORKTREE_LAUNCHERS = {
@@ -59,7 +60,7 @@ export const AGENT_WORKTREE_DIR_PREFIX = 'agent-';
 /** Written by the bootstrap (and the cloud session-start hook): the HEAD dist/ was built from. */
 export const DIST_BUILD_STAMP = path.join('dist', '.session-build-head');
 
-const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const NAME_PATTERN = KEBAB_ID_PATTERN;
 // git check-ref-format essentials (same rule set as the change-request link).
 const INVALID_BRANCH = /[\s~^:?*[\\\x00-\x1f\x7f]|\.\.|@\{|^[-/]|\/$|\.lock$|\.$|\/\//;
 
@@ -132,7 +133,7 @@ function mutateRegistry<T>(
   fn: (records: AgentWorktreeRecord[]) => { records: AgentWorktreeRecord[] | null; result: T }
 ): T {
   const filePath = registryPathOf(options);
-  const lockId = `agent-worktrees-${createHash('sha256').update(filePath, 'utf8').digest('hex')}`;
+  const lockId = `agent-worktrees-${sha256Hex(filePath)}`;
   return withLockSync(lockId, () => {
     const { records, result } = fn(readRegistry(options));
     if (records) {

@@ -4,6 +4,7 @@ import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import {
   createJudgmentPrecedentSnapshot,
   judgmentCanonicalHash,
+  judgmentDecisionVersionHash,
   type JudgmentPrecedentDeps,
   type JudgmentPrecedentResult,
 } from './judgment-precedents.js';
@@ -64,6 +65,25 @@ function snapshot(result: JudgmentPrecedentResult) {
 }
 
 describe('judgment precedent snapshots (pure injected fixture ports)', () => {
+  it('exposes the same decision version as the precedent snapshot across unordered references', () => {
+    const record = decision({
+      basis: [
+        { ref: 'z-spec', version: '2' },
+        { ref: 'a-spec', version: '1' },
+      ],
+      bound_to: ['z-target', 'a-target'],
+    });
+    const reordered = {
+      ...record,
+      basis: [...record.basis].reverse(),
+      bound_to: [...record.bound_to!].reverse(),
+    };
+    const expected = snapshot(createJudgmentPrecedentSnapshot(request, fixture([record])));
+    expect(judgmentDecisionVersionHash(reordered)).toBe(
+      expected.evidence_refs[0].decision_version_hash
+    );
+  });
+
   it('pins current human decisions, full scope and structured goals without a production reader', () => {
     const deps = fixture();
     const result = snapshot(createJudgmentPrecedentSnapshot(request, deps));

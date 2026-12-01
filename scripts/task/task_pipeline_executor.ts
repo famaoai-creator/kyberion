@@ -1,8 +1,8 @@
 /** Composition boundary: task tools reuse the typed CLI pipeline engine. */
 import { registerTaskPipelineExecutor } from '@agent/core/workforce/task-pipeline-tool';
-import { createHash } from 'node:crypto';
 import { safeReadFile } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 let installed = false;
 export function installTaskPipelineExecutor(): void {
@@ -14,7 +14,7 @@ export function installTaskPipelineExecutor(): void {
     const scope = request.binding.scope;
     const validateSource = (source: string): void => {
       request.assertCurrent();
-      if (createHash('sha256').update(source).digest('hex') !== request.sourceSha256)
+      if (sha256Hex(source) !== request.sourceSha256)
         throw new Error('[TASK_PIPELINE_DENIED] Approved pipeline source changed');
     };
     validateSource(
@@ -25,7 +25,8 @@ export function installTaskPipelineExecutor(): void {
         request.resumeRunId,
         { tier: scope.tier, tenantSlug: scope.tenant_slug },
         request.assertCurrent,
-        validateSource
+        validateSource,
+        request.signal
       );
     return engine.executePipelineFile(request.pipelineRef, {
       delegatedExecution: 'require',
@@ -48,6 +49,7 @@ export function installTaskPipelineExecutor(): void {
       },
       validateLoadedPipeline: (_pipeline, source) => validateSource(source),
       assertExecutionCurrent: request.assertCurrent,
+      executionSignal: request.signal,
       hasHuman: false,
       quiet: true,
     });

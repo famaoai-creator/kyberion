@@ -5,7 +5,6 @@
  * dot-runtime re-exports every public name. Imports dot-runtime for types only.
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { safeMkdir } from '../secure-io.js';
 import { readJsonIfPresent, writeJson } from '../foundation/json.js';
 import { sendOpsAlert, type OpsAlertInput } from '../daemon/ops-alert.js';
@@ -24,6 +23,7 @@ import {
   normalizeDotWakeReason,
 } from './dot-wake-reasons.js';
 import type { DotRuntimeDeps, DueDotTrigger } from './dot-runtime.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-runtime');
 
@@ -118,7 +118,7 @@ export function evaluateDotWakeCircuit(
     tripped,
     open: tripped && now < reopensAt,
     reason,
-    reason_hash: createHash('sha256').update(reason).digest('hex').slice(0, 12),
+    reason_hash: sha256Hex(reason).slice(0, 12),
     last_failed_at: last.fired_at,
     streak_started_at: streakStart.fired_at,
     ...(tripped ? { reopens_at: new Date(reopensAt).toISOString() } : {}),
@@ -154,16 +154,13 @@ export function dotCredentialInputsFingerprint(
     const grants = list(tenant)
       .map((grant) => JSON.stringify(grant))
       .sort();
-    return createHash('sha256')
-      .update(
-        JSON.stringify({
-          backend: charter.runtime.reasoning_backend ?? null,
-          scope: charter.scope,
-          grants,
-        })
-      )
-      .digest('hex')
-      .slice(0, 24);
+    return sha256Hex(
+      JSON.stringify({
+        backend: charter.runtime.reasoning_backend ?? null,
+        scope: charter.scope,
+        grants,
+      })
+    ).slice(0, 24);
   } catch (error) {
     logger.debug(
       `credential inputs unreadable for ${charter.dot_id} — ${error instanceof Error ? error.message : String(error)}; the circuit falls back to its recheck window`

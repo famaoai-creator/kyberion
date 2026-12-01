@@ -8,7 +8,7 @@
  * `stub` model — a configuration naming any other model fails closed unless
  * the caller injects a live executor.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -32,6 +32,7 @@ import {
 } from '@agent/core/scenario/scenario-side-effect-log';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 import { evaluateResolvedFacetFixtures } from './eval_facets.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface EvalHarnessConfiguration {
   name: string;
@@ -148,7 +149,7 @@ function evalHarnessTableCatalogAtPath(filePath: string) {
 }
 
 function hash(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 function normalizeConfiguration(configuration: EvalHarnessConfiguration): EvalHarnessConfiguration {

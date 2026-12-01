@@ -1,5 +1,5 @@
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as customerResolver from '../authn/stance-resolver.js';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -203,7 +203,7 @@ function marketingReviewPackageCatalogAtPath(filePath: string) {
 }
 
 export function sha256(value: string | Uint8Array): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 /** Load a persisted publication approval through its canonical schema boundary. */

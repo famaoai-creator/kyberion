@@ -1,3 +1,4 @@
+import { auditChain } from '../governance/audit-chain.js';
 /**
  * §4 canary (CLAUDE_CLI_TENANT_CREDENTIAL_DESIGN_2026-11-16): a bound claude
  * CLI launch never reads operator settings, hooks, MCP or login, passes only
@@ -140,6 +141,7 @@ describe('bound claude CLI launch (§4)', () => {
       model: 'opus',
       extraArgs: ['--settings', '/operator/settings.json'],
     });
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     spawnMock.mockImplementationOnce(textEnvelope);
     await asTenant(() =>
       withTaskCredentialBinding(
@@ -148,6 +150,13 @@ describe('bound claude CLI launch (§4)', () => {
       )
     );
     const { args, env, cwd } = spawned();
+    expect(auditChain.loadAll()).toContainEqual(
+      expect.objectContaining({
+        id: sandboxAudit.mock.results[0].value.id,
+        action: 'sandbox:substrate',
+        metadata: expect.objectContaining({ kind: 'provider-home', enforcement: 'cooperative' }),
+      })
+    );
     expect(containsSequence(args, CLAUDE_TENANT_ISOLATION_ARGS)).toBe(true);
     expect(args).toContain('--bare');
     // Operator CLI extras (here: an operator settings file) never reach a bound launch.

@@ -6,7 +6,7 @@
  * below is the only place that binds those declarations to existing Kyberion
  * services.  The browser receives draft patches, never paths or commands.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   safeExecResultAsync,
@@ -31,6 +31,7 @@ import { getPadAdapter } from './adapters.js';
 import { padsT, type PadTranslator } from './i18n.js';
 import type { PadId } from './registry.js';
 import { PadRecordStore, resolvePadStorage, type PadRecord } from './storage.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const activeActionCounts = new Map<string, number>();
 
@@ -305,7 +306,7 @@ function csv(value: string): string[] {
 }
 
 function ownerSegment(principal: string): string {
-  return createHash('sha256').update(principal).digest('hex').slice(0, 24);
+  return sha256Hex(principal).slice(0, 24);
 }
 
 function scopedWorkbenchOutDir(input: PadActionInput): string {

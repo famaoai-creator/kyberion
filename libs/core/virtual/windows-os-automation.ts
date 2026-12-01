@@ -1,6 +1,7 @@
 import { safeExec, safeExecResult } from '../secure-io.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
+import { parseLastJsonLineFromText } from '../foundation/json.js';
 import type { FocusedInputState } from './apple-event-bridge.js';
 import { escapeXml } from '../foundation/text-escaping.js';
 import { powerShellStdinArgs, windowsPowerShellEnv } from './windows-powershell.js';
@@ -424,15 +425,6 @@ export function windowsPointerOptions(actions: readonly WindowsPointerAction[]):
   return JSON.stringify({ actions: normalised });
 }
 
-function lastJsonLine(stdout: string): unknown {
-  const line = stdout
-    .split(/\r?\n/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.startsWith('{'))
-    .pop();
-  return line ? parseSafeJsonInput(line, 'Windows pointer report') : undefined;
-}
-
 /** Runs the actions in one DPI-aware powershell.exe; throws when it fails or a move is refused. */
 export function runWindowsPointerActions(
   actions: readonly WindowsPointerAction[]
@@ -446,7 +438,7 @@ export function runWindowsPointerActions(
   });
   let report: WindowsPointerReport | undefined;
   try {
-    report = lastJsonLine(result.stdout) as WindowsPointerReport | undefined;
+    report = parseLastJsonLineFromText(result.stdout) as WindowsPointerReport | undefined;
   } catch {
     report = undefined;
   }

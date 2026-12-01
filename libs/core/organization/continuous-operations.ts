@@ -1,7 +1,7 @@
+import { READ_LEGACY_CONTINUOUS_WORK_PLAN } from './continuous-work-plan.js';
 /** Bounded snapshot-to-work orchestration. Source acquisition belongs to tenant-ingest. */
 import '../dot/dot-extension-bootstrap.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { safeExistsSync, safeReadFileSnapshot, safeWriteFile, safeRealpath } from '../secure-io.js';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -23,6 +23,7 @@ import {
 } from './organization-cadence.js';
 import {
   parseContinuousOperationsConfig,
+  listContinuousHeldRules,
   parseContinuousObservations,
   evaluateContinuousOperations,
   type ContinuousOperationsConfig,
@@ -30,6 +31,7 @@ import {
   type ContinuousObservation,
   type ContinuousSourceSnapshot,
 } from './continuous-operations-policy.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 interface RuleState {
   semantic_hash: string;
@@ -76,6 +78,7 @@ export interface ContinuousOperationsReport {
   applied: boolean;
   state_path: string;
   inventory: ContinuousOperationsInventoryRow[];
+  held_rules?: { rule_id: string; reason: string }[];
 }
 /** Injectable persistence/authority seams keep tests hermetic; production callers omit these. */
 export interface ContinuousOperationsDeps {
@@ -92,8 +95,7 @@ export interface ContinuousOperationsDeps {
     operationKey: string
   ) => DotDispatchResult;
 }
-const hash = (value: unknown): string =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown): string => sha256Hex(JSON.stringify(value));
 export const CONTINUOUS_SOURCE_MAX_BYTES = 1_048_576;
 export const CONTINUOUS_STATE_MAX_BYTES = 32 * 1_048_576;
 const readBounded = (file: string, maxBytes: number): unknown =>
@@ -210,7 +212,7 @@ export function runContinuousOperations(
   } = {},
   deps: ContinuousOperationsDeps = {}
 ): ContinuousOperationsReport {
-  const config = parseContinuousOperationsConfig(input);
+  const config = parseContinuousOperationsConfig(input, READ_LEGACY_CONTINUOUS_WORK_PLAN);
   const now = options.now ?? new Date();
   const root = options.rootDir ?? pathResolver.rootDir();
   const currentCharter = () =>
@@ -365,8 +367,10 @@ export function runContinuousOperations(
       (a, b) =>
         ADMISSION_PRIORITY[a.priority ?? 'normal'] - ADMISSION_PRIORITY[b.priority ?? 'normal']
     );
+    const heldRules = listContinuousHeldRules(config);
+    const heldRuleIds = new Set(heldRules.map((rule) => rule.rule_id));
     for (const rule of rules) {
-      if (withheldSources.has(rule.source_id)) continue;
+      if (withheldSources.has(rule.source_id) || heldRuleIds.has(rule.rule_id)) continue;
       if (
         pipelineSources.has(rule.source_id) &&
         sourceWithheld(rule.source_id, currentCharter()?.authority.allowed_pipelines)
@@ -584,6 +588,7 @@ export function runContinuousOperations(
       scope: config.scope,
       applied: apply,
       state_path: statePath,
+      held_rules: heldRules,
       inventory: inventory.map((row) => {
         const episode = state.rules[row.rule_id];
         return row.action_ref &&

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import {
   renderIntentAuthorityLabel,
@@ -12,6 +11,7 @@ import type {
   SurfaceConversationAttachment,
   SurfaceConversationResult,
 } from './channel-surface-types.js';
+import type { ChannelCapabilityRow } from './channel-capabilities.js';
 import { appendDotInboxEntry, isDotWakeChannel } from '../dot/dot-inbox.js';
 import {
   CHANNEL_REPLY_RECEIPT_INTENT,
@@ -20,6 +20,7 @@ import {
 } from '../knowledge/execution-feedback.js';
 import { assertMemoryScope } from '../knowledge/memory-scope.js';
 import { createLogger } from '../logger.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('channel-adapter');
 
@@ -73,6 +74,12 @@ export function formatChannelThreadContext(
 export interface ChannelAdapter {
   readonly channel: SurfaceAsyncChannel;
   readonly actorId: string;
+  /**
+   * The channel's declared feature row (`channel-capabilities.ts` catalog).
+   * Optional so bridges built ad hoc still type-check; catalogued satellites
+   * always carry it, letting callers answer `unsupported` explicitly.
+   */
+  readonly capabilities?: ChannelCapabilityRow['capabilities'];
   threadContext?(input: ChannelTurnInput): string | undefined | Promise<string | undefined>;
   typing?(
     input: ChannelTurnInput
@@ -196,9 +203,9 @@ function channelReplyBinding(adapter: ChannelAdapter, input: ChannelTurnInput) {
     ...(eventScope.tier === 'personal' ? { owner_nhi: owner } : {}),
   });
   const scenario_id = 'channel-conversation';
-  const actorThread = createHash('sha256')
-    .update(JSON.stringify([adapter.channel, adapter.actorId, input.channel, input.threadTs]))
-    .digest('hex');
+  const actorThread = sha256Hex(
+    JSON.stringify([adapter.channel, adapter.actorId, input.channel, input.threadTs])
+  );
   return { feedback: { scenario_id, surface: adapter.channel, scope }, actorThread };
 }
 

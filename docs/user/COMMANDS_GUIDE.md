@@ -165,6 +165,24 @@ To see which objectives an organization's solution projects advance, ask
 organization status in the intended tenant, then use `pnpm project show
 <project-id> --json` to inspect one project and its tracks.
 
+## Submit and accept a Project deliverable
+
+Submit the registered artifact IDs and map each acceptance criterion to its
+evidence. Use the criterion text from the Project's Deliverable commitment.
+
+```sh
+pnpm project submit-deliverable PRJ-RELEASE --deliverable-id DEL-RELEASE \
+  --artifacts ART-REPORT,ART-CHECKS \
+  --evidence '{"Checks pass":["ART-CHECKS"]}' --json
+```
+
+Add `--phase-id` for a Phase commitment. Use `--mission-id` and, when applicable,
+`--task-id` for a submission produced in that execution scope. The designated
+accepting actor can open the submission in Concierge **Inbox**, compare the
+criteria with the submitted evidence, and accept it or request changes.
+Use `pnpm project show PRJ-RELEASE --json` to inspect any remaining dependency
+waits before starting the next WorkItem.
+
 ## Open and evaluate completed work
 
 Completed Mission and Track results offer feedback in the matching selected
@@ -477,7 +495,7 @@ for the state of a specific resource.
 - `email deliver --dry-run` shows the requested reply mode and inputs without resolving the account or recipients. Live sending still requires approval.
 - After an interrupted `pipeline accept`, add `--status` to inspect the binding and approval receipt. If it reports `receipt_pending`, retry with the same inputs and approval ID, omitting `--status`. The matching binding is reused and its approval receipt is recorded.
 - To continue a suspended run after its approval is settled, use `pnpm pipeline --resume RUN_ID` from the original authorized scope. Keep that scope even when the approved payload has a lower tier. Standalone library runs with a source-bound approval step can resume from their protected journal when they recorded a continuation snapshot. Older runs without a snapshot and runs with caller-supplied context require explicit recovery.
-- Use `dot status <id> --json` to copy `transition_expectations` into an activate, pause, or retire call. They require the reviewed status and scope to match at apply time.
+- Use `dot status <id> --json` to copy `transition_expectations` into an activate, pause, or retire call. They require the reviewed status and scope to match at apply time. The same view shows the wake circuit (open, consecutive failures, reopen time) when a charter's wakes are paused by repeated failures.
 - Use `grants revoke <id> --dry-run` to inspect the grant and its scope. Apply with `--reason <text>`.
 
 - `pnpm onboarding nhi-session revoke` reports the released admission identifiers. It leaves process status unchecked.
@@ -603,3 +621,7 @@ Also available: `heartbeat`, `leave`, `blackboard`, `handoff`, `promote-hint`. D
 
 - [QUICKSTART](../QUICKSTART.md), [TROUBLESHOOTING](./TROUBLESHOOTING.md), [OPERATOR_UX_GUIDE](../OPERATOR_UX_GUIDE.md)
 - Perception verbs `read`, `see`, `listen`, `watch`, `speak`, `draw`: [user README](./README.md#one-command-per-sense)
+
+## Contrastive Sandbox probe
+
+Run the [Sandbox pilot](../../knowledge/product/architecture/sandbox-model.md#evaluation-probe-pilot) to inspect enforcement, delivery, child exit code and audit correlation ID. The `report:` line points to detailed outcomes.

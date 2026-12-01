@@ -11,7 +11,8 @@
  */
 
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { isValidTenantSlug } from '@agent/core/foundation/scope';
 import {
   assertSafeRepositoryPath,
@@ -114,7 +115,7 @@ const MIGRATION_STATES = new Set<SourceItem['state']>(['planned', 'applied']);
 const JSON_DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function sha256(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 function isSafeJsonTree(value: unknown): boolean {

@@ -15,6 +15,15 @@ export const METRICS = [
   'rate_limiter_impl_budget',
   'exported_type_name_duplication_budget',
   'bespoke_cli_parser_budget',
+  'jsonl_helper_budget',
+  'sha256_digest_budget',
+  'slug_pattern_literal_budget',
+  'canonical_json_impl_budget',
+  'copy_tree_impl_budget',
+  'is_pid_alive_impl_budget',
+  'text_truncation_impl_budget',
+  'sleep_sync_impl_budget',
+  'random_id_impl_budget',
 ] as const;
 export type ConceptMetric = (typeof METRICS)[number];
 export type ConceptCounts = Record<ConceptMetric, number>;
@@ -41,7 +50,60 @@ const CANONICAL: Partial<Record<ConceptMetric, readonly string[]>> = {
     'libs/core/harnessing/command-harness.ts',
     'libs/core/harnessing/check-harness.ts',
   ],
+  // JSONL read/write mechanics live on these modules by design; anywhere else
+  // a `*Jsonl*` helper function is a domain re-implementation to ratchet down.
+  jsonl_helper_budget: [
+    'libs/core/foundation/json.ts',
+    'libs/core/storage/jsonl-read.ts',
+    'libs/core/storage/jsonl-tail.ts',
+    'libs/core/storage/jsonl-parked-read.ts',
+    'libs/kernel/src/entry-ledger.ts',
+  ],
+  sha256_digest_budget: ['libs/core/foundation/hash.ts'],
+  // The governed tenant slug grammar has one source; entity-scope.ts only
+  // re-exports it. Member-id and tenant-template patterns are separate
+  // grammars and stay outside this literal family.
+  slug_pattern_literal_budget: ['libs/core/foundation/scope.ts'],
+  canonical_json_impl_budget: [
+    'libs/core/foundation/canonical-json.ts',
+    'libs/core/decision-ledger/model.ts',
+  ],
+  copy_tree_impl_budget: ['libs/core/foundation/fs-tree.ts'],
+  is_pid_alive_impl_budget: ['libs/core/workforce/workspace-process-identity.ts'],
+  text_truncation_impl_budget: ['libs/core/foundation/text-truncation.ts'],
+  sleep_sync_impl_budget: ['libs/core/foundation/time.ts'],
+  random_id_impl_budget: ['libs/core/foundation/id.ts'],
 };
+/**
+ * File-local helper declarations whose name marks them as a re-implementation
+ * of a canonical foundation/workforce helper. Re-exports do not declare a
+ * function, so delegation wrappers stay uncounted.
+ */
+const NAME_IMPL_BUDGETS: ReadonlyArray<{ metric: ConceptMetric; names: ReadonlySet<string> }> = [
+  {
+    metric: 'canonical_json_impl_budget',
+    names: new Set([
+      'canonicalJson',
+      'canonicalize',
+      'canonicalizeJson',
+      'stableStringify',
+      'stableSerialize',
+      'stableJsonStringify',
+    ]),
+  },
+  { metric: 'copy_tree_impl_budget', names: new Set(['copyTree']) },
+  { metric: 'is_pid_alive_impl_budget', names: new Set(['isPidAlive']) },
+  { metric: 'text_truncation_impl_budget', names: new Set(['truncateText']) },
+  { metric: 'sleep_sync_impl_budget', names: new Set(['sleepSync']) },
+  { metric: 'random_id_impl_budget', names: new Set(['randomId']) },
+];
+const SLUG_PATTERN_LITERALS = new Set([
+  '^[a-z][a-z0-9-]{1,30}$',
+  '^[a-z0-9][a-z0-9-]{0,62}$',
+  '^[a-z0-9][a-z0-9-]{0,63}$',
+  '^[a-z0-9][a-z0-9_-]{0,62}$',
+  '^[a-z0-9][a-z0-9_-]{0,63}$',
+]);
 const CONTEXT_ENV = new Set([
   'KYBERION_TENANT',
   'KYBERION_BASE_ROLE',
@@ -94,6 +156,46 @@ export function countConcepts(source: string, filename = 'input.ts'): ConceptCou
       return true;
     return ts.forEachChild(node, (child) => containsStringify(child, seen)) === true;
   };
+  const isCreateHashSha256 = (node: ts.Node): boolean =>
+    ts.isCallExpression(node) &&
+    callName(node) === 'createHash' &&
+    !!node.arguments[0] &&
+    ts.isStringLiteralLike(node.arguments[0]) &&
+    /^sha-?256$/i.test(node.arguments[0].text);
+  /**
+   * Is this expression a one-shot `createHash('sha256').update(x)` chain —
+   * exactly one `.update` — that should read through `sha256Hex` instead?
+   * Multi-update streaming hashers (audit chains, incremental digests) are
+   * deliberately not counted: they are not the hex-helper variant.
+   */
+  const isSha256HexChain = (expr: ts.Node, seen = new Set<ts.Node>()): boolean => {
+    if (seen.has(expr)) return false;
+    seen.add(expr);
+    let cur: ts.Node = expr;
+    let updates = 0;
+    while (true) {
+      if (ts.isIdentifier(cur)) {
+        let scope: ts.Node | undefined = scopeFor(cur);
+        let resolved: ts.Expression | undefined;
+        while (scope) {
+          resolved = declarations.get(scope)?.get(cur.text);
+          if (resolved) break;
+          scope = scope === file ? undefined : scopeFor(scope);
+        }
+        if (!resolved) return false;
+        cur = resolved;
+        if (seen.has(cur)) return false;
+        seen.add(cur);
+        continue;
+      }
+      if (ts.isCallExpression(cur) && ts.isPropertyAccessExpression(cur.expression)) {
+        if (cur.expression.name.text === 'update') updates++;
+        cur = cur.expression.expression;
+        continue;
+      }
+      return isCreateHashSha256(cur) && updates === 1;
+    }
+  };
   const visit = (node: ts.Node) => {
     if (
       ts.isVariableDeclaration(node) &&
@@ -129,6 +231,15 @@ export function countConcepts(source: string, filename = 'input.ts'): ConceptCou
         CONTEXT_ENV.has(node.arguments[0].text)
       )
         result.env_direct_read_budget++;
+      if (
+        name === 'digest' &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.arguments[0] &&
+        ts.isStringLiteralLike(node.arguments[0]) &&
+        /^(hex|base64|base64url)$/i.test(node.arguments[0].text) &&
+        isSha256HexChain(node.expression.expression)
+      )
+        result.sha256_digest_budget++;
       // Serialization at a write site is an indicator, not proof that the target is state.
       if (
         /^(?:safeWriteFile|writeFile|writeFileSync)$/.test(name) &&
@@ -166,6 +277,48 @@ export function countConcepts(source: string, filename = 'input.ts'): ConceptCou
       node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
     )
       result.exported_type_name_duplication_budget++;
+    // A file-local *Jsonl* helper function is a re-implementation of the
+    // canonical readers/writers (name count, not line mechanics — the
+    // runtime-store-whole-read gate already ratchets whole-file reads).
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isMethodDeclaration(node) ||
+        (ts.isVariableDeclaration(node) &&
+          node.initializer &&
+          (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))) &&
+      node.name &&
+      /[Jj]son[Ll]|[Jj]SONL/.test(node.name.getText(file))
+    )
+      result.jsonl_helper_budget++;
+    // Regex literal `.text` keeps the /.../flags wrapper — strip it to
+    // compare against the governed slug-pattern family.
+    if (
+      ts.isRegularExpressionLiteral(node) &&
+      SLUG_PATTERN_LITERALS.has(node.text.replace(/^\/(.*)\/[a-z]*$/s, '$1'))
+    )
+      result.slug_pattern_literal_budget++;
+    if (
+      ts.isNewExpression(node) &&
+      node.expression.getText(file) === 'RegExp' &&
+      node.arguments?.[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      SLUG_PATTERN_LITERALS.has(node.arguments[0].text)
+    )
+      result.slug_pattern_literal_budget++;
+    if (
+      (ts.isFunctionDeclaration(node) ||
+        ts.isMethodDeclaration(node) ||
+        (ts.isVariableDeclaration(node) &&
+          node.initializer &&
+          (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)))) &&
+      node.name
+    ) {
+      // `.text` covers identifiers AND string-literal member names
+      // (`{ 'canonicalJson'() {} }`); getText would keep the quotes.
+      const declaredName = 'text' in node.name ? node.name.text : node.name.getText(file);
+      for (const { metric, names } of NAME_IMPL_BUDGETS)
+        if (names.has(declaredName)) result[metric]++;
+    }
     ts.forEachChild(node, visit);
   };
   visit(file);

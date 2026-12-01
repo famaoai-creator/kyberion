@@ -10,7 +10,6 @@
  */
 
 import { assertPhysicalScopeSegment, physicalScopedPath } from '../storage/physical-namespace.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -34,6 +33,7 @@ import {
 } from '../foundation/runtime-state-roots.js';
 import type { DotCharter } from './dot-charter.js';
 import type { DotDecisionLevel, DotProposal } from './dot-proposals.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const DOT_STATE_ROOT = PARTITIONED_RUNTIME_STATE_ROOTS.dot;
 
@@ -156,209 +156,204 @@ export function migrateLegacyDotState(
     );
   const source = path.join(root, legacyDotStateRoot(c));
   const destination = path.join(root, dotStatePath(c));
-  return withLockSync(
-    'dot-state-migrate:' + createHash('sha256').update(source).digest('hex'),
-    () => {
-      const entries = legacyEntries(c, root);
-      // Plan and validate every ownership boundary before writing any destination.
-      // The old public/personal root was shared: selecting one charter never
-      // authorizes moving its neighbours or an unowned aggregate.
-      const plans = entries.map((entry) => {
-        const src = path.join(source, entry);
-        if (PER_DOT_FILE_DIRS.has(entry))
-          return {
-            entry,
-            src: path.join(src, `${c.dot_id}.json`),
-            dest: path.join(destination, entry, `${c.dot_id}.json`),
-          };
-        if (entry.endsWith('.jsonl') && safeLstat(src).isFile()) {
-          const lines = String(safeReadFile(src))
-            .split('\n')
-            .filter((line) => line.trim());
-          const rows = lines.map((line) => {
-            try {
-              const row = JSON.parse(line);
-              if (typeof row.dot_id === 'string' && row.dot_id) return { line, row };
-            } catch {
-              /* fail closed below */
-            }
-            throw new Error(
-              '[DOT_STATE_MIGRATION_OWNERSHIP] unowned legacy record — next: classify and recover this source separately; no namespace-wide relocation is permitted'
-            );
-          });
-          for (const { row } of rows) {
-            if (
-              row.dot_id === c.dot_id &&
-              isScopeTag(row.scope) &&
-              ['tier', 'tenant_slug', 'owner_nhi', 'organization_id', 'project_id'].some(
-                (key) =>
-                  (row.scope[key] ?? '') !==
-                  (reviewedScope[key as keyof typeof reviewedScope] ?? '')
-              )
-            )
-              throw new Error(
-                '[DOT_STATE_MIGRATION_SCOPE] tagged legacy record conflicts with the reviewed destination; preserve and recover it separately'
-              );
-          }
-          return {
-            entry,
-            src,
-            dest: path.join(destination, entry),
-            selected: rows.filter(({ row }) => row.dot_id === c.dot_id).map(({ line }) => line),
-            remaining: rows.filter(({ row }) => row.dot_id !== c.dot_id).map(({ line }) => line),
-          };
-        }
-        if (entry === ORG_CADENCE_STATE_FILE && safeLstat(src).isFile()) {
-          // Scheduling state that names its owner. When the runtime has already
-          // resumed and written a live copy at the destination, that copy
-          // supersedes the legacy last-run timestamps (see write step).
-          let owner: unknown;
-          try {
-            owner = readJson<{ dot_id?: unknown }>(src)?.dot_id;
-          } catch {
-            owner = undefined;
-          }
-          if (owner !== c.dot_id)
-            throw new Error(
-              '[DOT_STATE_MIGRATION_OWNERSHIP] org cadence state is not owned by this dot; classify it separately'
-            );
-          return { entry, src, dest: path.join(destination, entry), supersededByLiveCopy: true };
-        }
-        throw new Error(
-          '[DOT_STATE_MIGRATION_OWNERSHIP] aggregate or unknown legacy state requires separate ownership classification; recover it without relocating the shared namespace'
-        );
-      });
-      const tenantEventSource = path.join(
-        root,
-        physicalScopedPath(DOT_STATE_ROOT, { tenant_slug: c.scope.tenant_slug }, 'events.jsonl')
-      );
-      const migrateTenantEvents = Boolean(
-        c.scope.organization_id && safeExistsSync(tenantEventSource)
-      );
-      if (migrateTenantEvents)
-        throw new Error(
-          '[DOT_STATE_MIGRATION_OWNERSHIP] tenant-wide events require separate source-scope classification; no single-dot relocation is permitted'
-        );
-      const writes = plans.map((plan) => {
-        if (!plan.selected) {
-          const stat = safeLstat(plan.src);
-          if (!stat.isFile() || stat.isSymbolicLink())
-            throw new Error('[DOT_STATE_MIGRATION_TYPE] selected state must be a regular file');
-          if ('supersededByLiveCopy' in plan && safeExistsSync(plan.dest)) return null;
-          const bytes = safeReadFile(plan.src);
-          if (
-            safeExistsSync(plan.dest) &&
-            !Buffer.from(safeReadFile(plan.dest)).equals(Buffer.from(bytes))
-          )
-            throw new Error(
-              '[DOT_STATE_MIGRATION_CONFLICT] destination differs; inspect both copies before recovery'
-            );
-          return { dest: plan.dest, bytes };
-        }
-        const existing = safeExistsSync(plan.dest)
-          ? String(safeReadFile(plan.dest))
-              .split('\n')
-              .filter((line) => line.trim())
-          : [];
-        const merged = [...existing];
-        const identities = new Map<string, Set<string>>();
-        const identity = (row: Record<string, unknown>) =>
-          JSON.stringify([
-            row.dot_id,
-            ...[
-              'id',
-              'action_ref',
-              'work_item_id',
-              'kr_id',
-              'objective_id',
-              'event_id',
-              'at',
-              'measured_at',
-              'started_at',
-              'completed_at',
-              'created_at',
-            ].map((key) => row[key] ?? null),
-          ]);
-        const validate = (line: string): Record<string, unknown> => {
-          let row;
-          try {
-            row = JSON.parse(line);
-          } catch {
-            throw new Error('[DOT_STATE_MIGRATION_CONFLICT] malformed destination evidence');
-          }
-          if (
-            !row ||
-            typeof row.dot_id !== 'string' ||
-            !row.scope ||
-            (isScopeTag(row.scope) &&
-              ['tier', 'tenant_slug', 'owner_nhi', 'organization_id', 'project_id'].some(
-                (key) =>
-                  (row.scope[key] ?? '') !==
-                  (reviewedScope[key as keyof typeof reviewedScope] ?? '')
-              ))
-          )
-            throw new Error(
-              '[DOT_STATE_MIGRATION_SCOPE] destination evidence lacks matching reviewed scope'
-            );
-          return row;
+  return withLockSync('dot-state-migrate:' + sha256Hex(source), () => {
+    const entries = legacyEntries(c, root);
+    // Plan and validate every ownership boundary before writing any destination.
+    // The old public/personal root was shared: selecting one charter never
+    // authorizes moving its neighbours or an unowned aggregate.
+    const plans = entries.map((entry) => {
+      const src = path.join(source, entry);
+      if (PER_DOT_FILE_DIRS.has(entry))
+        return {
+          entry,
+          src: path.join(src, `${c.dot_id}.json`),
+          dest: path.join(destination, entry, `${c.dot_id}.json`),
         };
-        // Legacy ledgers are append-only histories (digest status transitions,
-        // repeated wake errors), so one identity legitimately carries several
-        // rows. Conflicts are judged only against evidence already at the
-        // destination: an exact copy is skipped (replay after an interrupted
-        // migration), a differing row for a destination identity is refused,
-        // and selected rows are never compared with each other.
-        for (const line of existing) {
-          const row = validate(line);
-          const key = identity(row);
-          const known = identities.get(key) ?? new Set<string>();
-          known.add(JSON.stringify(row));
-          identities.set(key, known);
-        }
-        for (const line of plan.selected) {
-          const parsed = JSON.parse(line);
-          // A string `scope` is the row's own domain field (KR level 'dot' | 'org'),
-          // not a tier tag — keep it; the destination path carries the tier scope.
-          const row =
-            parsed.scope === undefined || isScopeTag(parsed.scope)
-              ? { ...parsed, scope: reviewedScope }
-              : parsed;
-          const canonical = JSON.stringify(row);
-          const known = identities.get(identity(row));
-          if (known?.has(canonical)) continue;
-          if (known)
+      if (entry.endsWith('.jsonl') && safeLstat(src).isFile()) {
+        const lines = String(safeReadFile(src))
+          .split('\n')
+          .filter((line) => line.trim());
+        const rows = lines.map((line) => {
+          try {
+            const row = JSON.parse(line);
+            if (typeof row.dot_id === 'string' && row.dot_id) return { line, row };
+          } catch {
+            /* fail closed below */
+          }
+          throw new Error(
+            '[DOT_STATE_MIGRATION_OWNERSHIP] unowned legacy record — next: classify and recover this source separately; no namespace-wide relocation is permitted'
+          );
+        });
+        for (const { row } of rows) {
+          if (
+            row.dot_id === c.dot_id &&
+            isScopeTag(row.scope) &&
+            ['tier', 'tenant_slug', 'owner_nhi', 'organization_id', 'project_id'].some(
+              (key) =>
+                (row.scope[key] ?? '') !== (reviewedScope[key as keyof typeof reviewedScope] ?? '')
+            )
+          )
             throw new Error(
-              '[DOT_STATE_MIGRATION_CONFLICT] selected row identity conflicts with destination evidence'
+              '[DOT_STATE_MIGRATION_SCOPE] tagged legacy record conflicts with the reviewed destination; preserve and recover it separately'
             );
-          merged.push(canonical);
         }
-        return { dest: plan.dest, bytes: merged.join('\n') + '\n' };
-      });
-      // All destination conflicts are checked before the first mutation.
-      for (const write of writes) {
-        if (!write) continue; // legacy copy superseded by the live destination copy
-        safeMkdir(path.dirname(write.dest), { recursive: true });
-        safeWriteFile(write.dest, write.bytes);
+        return {
+          entry,
+          src,
+          dest: path.join(destination, entry),
+          selected: rows.filter(({ row }) => row.dot_id === c.dot_id).map(({ line }) => line),
+          remaining: rows.filter(({ row }) => row.dot_id !== c.dot_id).map(({ line }) => line),
+        };
       }
-      // Sources survive every failed copy. Equal existing bytes make interrupted
-      // migrations replayable; only a complete verified copy removes originals.
-      writeJson(path.join(destination, 'migration.json'), {
-        version: 1,
-        scope: reviewedScope,
-        source,
-        moved: entries,
-        ...(migrateTenantEvents ? { tenant_events_source: tenantEventSource } : {}),
-        actor: actor.role ?? actor.baseRole,
-        migrated_at: new Date().toISOString(),
-      });
-      for (const plan of plans) {
-        if (plan.remaining?.length) safeWriteFile(plan.src, plan.remaining.join('\n') + '\n');
-        else safeRmSync(plan.src, { force: true });
+      if (entry === ORG_CADENCE_STATE_FILE && safeLstat(src).isFile()) {
+        // Scheduling state that names its owner. When the runtime has already
+        // resumed and written a live copy at the destination, that copy
+        // supersedes the legacy last-run timestamps (see write step).
+        let owner: unknown;
+        try {
+          owner = readJson<{ dot_id?: unknown }>(src)?.dot_id;
+        } catch {
+          owner = undefined;
+        }
+        if (owner !== c.dot_id)
+          throw new Error(
+            '[DOT_STATE_MIGRATION_OWNERSHIP] org cadence state is not owned by this dot; classify it separately'
+          );
+        return { entry, src, dest: path.join(destination, entry), supersededByLiveCopy: true };
       }
-      if (migrateTenantEvents) safeRmSync(tenantEventSource, { force: true });
-      return { moved: entries, destination };
+      throw new Error(
+        '[DOT_STATE_MIGRATION_OWNERSHIP] aggregate or unknown legacy state requires separate ownership classification; recover it without relocating the shared namespace'
+      );
+    });
+    const tenantEventSource = path.join(
+      root,
+      physicalScopedPath(DOT_STATE_ROOT, { tenant_slug: c.scope.tenant_slug }, 'events.jsonl')
+    );
+    const migrateTenantEvents = Boolean(
+      c.scope.organization_id && safeExistsSync(tenantEventSource)
+    );
+    if (migrateTenantEvents)
+      throw new Error(
+        '[DOT_STATE_MIGRATION_OWNERSHIP] tenant-wide events require separate source-scope classification; no single-dot relocation is permitted'
+      );
+    const writes = plans.map((plan) => {
+      if (!plan.selected) {
+        const stat = safeLstat(plan.src);
+        if (!stat.isFile() || stat.isSymbolicLink())
+          throw new Error('[DOT_STATE_MIGRATION_TYPE] selected state must be a regular file');
+        if ('supersededByLiveCopy' in plan && safeExistsSync(plan.dest)) return null;
+        const bytes = safeReadFile(plan.src);
+        if (
+          safeExistsSync(plan.dest) &&
+          !Buffer.from(safeReadFile(plan.dest)).equals(Buffer.from(bytes))
+        )
+          throw new Error(
+            '[DOT_STATE_MIGRATION_CONFLICT] destination differs; inspect both copies before recovery'
+          );
+        return { dest: plan.dest, bytes };
+      }
+      const existing = safeExistsSync(plan.dest)
+        ? String(safeReadFile(plan.dest))
+            .split('\n')
+            .filter((line) => line.trim())
+        : [];
+      const merged = [...existing];
+      const identities = new Map<string, Set<string>>();
+      const identity = (row: Record<string, unknown>) =>
+        JSON.stringify([
+          row.dot_id,
+          ...[
+            'id',
+            'action_ref',
+            'work_item_id',
+            'kr_id',
+            'objective_id',
+            'event_id',
+            'at',
+            'measured_at',
+            'started_at',
+            'completed_at',
+            'created_at',
+          ].map((key) => row[key] ?? null),
+        ]);
+      const validate = (line: string): Record<string, unknown> => {
+        let row;
+        try {
+          row = JSON.parse(line);
+        } catch {
+          throw new Error('[DOT_STATE_MIGRATION_CONFLICT] malformed destination evidence');
+        }
+        if (
+          !row ||
+          typeof row.dot_id !== 'string' ||
+          !row.scope ||
+          (isScopeTag(row.scope) &&
+            ['tier', 'tenant_slug', 'owner_nhi', 'organization_id', 'project_id'].some(
+              (key) =>
+                (row.scope[key] ?? '') !== (reviewedScope[key as keyof typeof reviewedScope] ?? '')
+            ))
+        )
+          throw new Error(
+            '[DOT_STATE_MIGRATION_SCOPE] destination evidence lacks matching reviewed scope'
+          );
+        return row;
+      };
+      // Legacy ledgers are append-only histories (digest status transitions,
+      // repeated wake errors), so one identity legitimately carries several
+      // rows. Conflicts are judged only against evidence already at the
+      // destination: an exact copy is skipped (replay after an interrupted
+      // migration), a differing row for a destination identity is refused,
+      // and selected rows are never compared with each other.
+      for (const line of existing) {
+        const row = validate(line);
+        const key = identity(row);
+        const known = identities.get(key) ?? new Set<string>();
+        known.add(JSON.stringify(row));
+        identities.set(key, known);
+      }
+      for (const line of plan.selected) {
+        const parsed = JSON.parse(line);
+        // A string `scope` is the row's own domain field (KR level 'dot' | 'org'),
+        // not a tier tag — keep it; the destination path carries the tier scope.
+        const row =
+          parsed.scope === undefined || isScopeTag(parsed.scope)
+            ? { ...parsed, scope: reviewedScope }
+            : parsed;
+        const canonical = JSON.stringify(row);
+        const known = identities.get(identity(row));
+        if (known?.has(canonical)) continue;
+        if (known)
+          throw new Error(
+            '[DOT_STATE_MIGRATION_CONFLICT] selected row identity conflicts with destination evidence'
+          );
+        merged.push(canonical);
+      }
+      return { dest: plan.dest, bytes: merged.join('\n') + '\n' };
+    });
+    // All destination conflicts are checked before the first mutation.
+    for (const write of writes) {
+      if (!write) continue; // legacy copy superseded by the live destination copy
+      safeMkdir(path.dirname(write.dest), { recursive: true });
+      safeWriteFile(write.dest, write.bytes);
     }
-  );
+    // Sources survive every failed copy. Equal existing bytes make interrupted
+    // migrations replayable; only a complete verified copy removes originals.
+    writeJson(path.join(destination, 'migration.json'), {
+      version: 1,
+      scope: reviewedScope,
+      source,
+      moved: entries,
+      ...(migrateTenantEvents ? { tenant_events_source: tenantEventSource } : {}),
+      actor: actor.role ?? actor.baseRole,
+      migrated_at: new Date().toISOString(),
+    });
+    for (const plan of plans) {
+      if (plan.remaining?.length) safeWriteFile(plan.src, plan.remaining.join('\n') + '\n');
+      else safeRmSync(plan.src, { force: true });
+    }
+    if (migrateTenantEvents) safeRmSync(tenantEventSource, { force: true });
+    return { moved: entries, destination };
+  });
 }
 
 /** Repo-relative path under the dot state domain for this charter's scope. */
@@ -371,9 +366,7 @@ export function dotStatePath(charter: Pick<DotCharter, 'scope'>, ...parts: strin
   return [
     DOT_STATE_ROOT,
     ...partition,
-    ...(tier === 'personal'
-      ? ['owners', createHash('sha256').update(charter.scope.owner_nhi!).digest('hex')]
-      : []),
+    ...(tier === 'personal' ? ['owners', sha256Hex(charter.scope.owner_nhi!)] : []),
     ...(organization_id
       ? ['organizations', assertPhysicalScopeSegment(organization_id, 'organization_id')]
       : []),

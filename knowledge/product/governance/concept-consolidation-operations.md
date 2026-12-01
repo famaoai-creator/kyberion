@@ -83,8 +83,22 @@ closure/accessor が token を保持しても、戻り値が呼出元へ渡る�
 DOT guard は private issuer と root を検証した後、発行済みの scope の操作判定を共有する。
 関数単体の許可を発行証拠や最終認可として使わない。ロール・tenant・内容の検査は引き続き必要。
 
+## JSONL・digest・slug の正規面
+
+JSONL の読み書き機構は canonical モジュールに寄せる。同期の全行読みは `foundation/json.ts` の `readJsonlFile`（missing→[]、非 regular→throw、`onMalformed` policy、`map` hook）、行単位の stream/backward/since は `storage/jsonl-read.ts`、subscribe・キャッシュは `jsonl-tail.ts`、compaction 跨ぎは `jsonl-parked-read.ts`、async の storage backend 注入は kernel `entry-ledger`。`appendJsonLine` も `foundation/json.ts`。`*Jsonl*` という名前の file-local 関数を新たに定義しない（`jsonl_helper_budget`）。ドメインの公開 API が transport 名を残す場合（`appendGovernedArtifactJsonl` 等）は内部を canonical に委譲する。
+
+sha256 digest は `foundation/hash.ts` の `sha256Hex`（ワンショット hex）と `sha256FileDigest`（chunked、size/mtime 再検証、注入 reader の short-read 検出）を使う。ワンショット `createHash('sha256').update(...).digest('hex')` chain を正規モジュール外で新たに書かない（`sha256_digest_budget`）。streaming hasher（`createHash` + 複数 `update`）と domain owner の合成 digest は対象外。
+
+tenant slug の形状は `foundation/scope.ts` の `TENANT_SLUG_PATTERN` / `isValidTenantSlug`（reserved name も拒否）に統一する。`^[a-z][a-z0-9-]{1,30}$` および drift した `^[a-z0-9][a-z0-9_-]{0,63}$` 系 literal を新たに書かない（`slug_pattern_literal_budget`）。tenant 以外の domain（job_id、action_id、tool 名等）が同じ形状を持つ場合は、local 定数名を残したまま canonical pattern を代入するか、baseline で固定する。
+
+## canonical JSON・FS/ID helper の正規面
+
+決定的 JSON 直列化は `foundation/canonical-json.ts` の `canonicalJson`（codepoint sort、plain object のみ再帰、Date 等は toJSON 経由）を使う。file-local の `canonicalJson` / `canonicalize` / `stableStringify` / `stableSerialize` を新たに定義しない（`canonical_json_impl_budget`）。署名・永続 fingerprint のバイト列が既に発行物と結合している実装（`manifestSigningJson`、`capabilityTokenSigningJson`、`probeFingerprintSerialize`、`feedIdentitySerialize` 等）は byte-frozen として domain 名を持たせ、canonical に差し替えない。
+
+recursive copy は `foundation/fs-tree.ts` の `copyTree` を使い、file-local の `copyTree` を新たに定義しない（`copy_tree_impl_budget`）。`assertSafeRepositoryPath` や symlink 拒否を伴う domain 変種は domain 名（`copyRepositoryTree`、`copyScopedTree`）を持たせる。PID 生存確認は `workforce/workspace-process-identity.ts` の `isPidAlive`（EPERM=alive）を使い、file-local 定義を増やさない（`is_pid_alive_impl_budget`）。busy-wait は `foundation/time.ts` の `sleepSync`（Atomics.wait 実装）だけに置く（`sleep_sync_impl_budget`）。prefix 付き ID は `foundation/id.ts` の `randomId(prefix)`（`PREFIX-<base36時刻>-<uuid8>`、両セグメントは内部で大文字化済み）を使い、file-local 定義を増やさない（`random_id_impl_budget`）— browser bundle 等 `@agent/core` を引けない環境は baseline で固定する。平文の切詰めは `foundation/text-truncation.ts` の `truncateText` を使い、別意味論（ellipsis 付き、空白正規化、`undefined` passthrough）は domain 名を持たせる（`text_truncation_impl_budget`）。
+
 ## 再増加の検出
 
-`check_concept_consolidation.ts` は context env、JSON serialization at write、runtime literal、limiter/tracker 宣言、重複 export 型名、CLI parser の6指標を測る。comments・テスト・生成コード・build 出力を除外し、ファイル単位の上限と重複型名ごとのサイトを検査する。payload と永続状態の全てを静的に証明するものではなく、指標とレビューを併用する。新しい duplicate 名は古い duplicate を削って相殺できない。
+`check_concept_consolidation.ts` は context env、JSON serialization at write、runtime literal、limiter/tracker 宣言、重複 export 型名、CLI parser、JSONL helper 名、ワンショット sha256 chain（hex/base64/base64url）、slug pattern literal（regex literal と `new RegExp` 文字列の両方）、および canonical-JSON/copyTree/isPidAlive/truncateText/sleepSync/randomId の file-local helper 名の15指標を測る。comments・テスト・生成コード・build 出力を除外し、ファイル単位の上限と重複型名ごとのサイトを検査する。payload と永続状態の全てを静的に証明するものではなく、指標とレビューを併用する。新しい duplicate 名は古い duplicate を削って相殺できない。
 
 今回の変更後の上限へ下げ、増加を通すための再 baseline はしない。全移行の到達状況は [実装計画](../../../docs/developer/improvement-plans-2026-10/CONCEPT_CONSOLIDATION_PLAN_2026-10-21.ja.md#10-実装レビューと今回の到達範囲2026-10-21) に記録する。

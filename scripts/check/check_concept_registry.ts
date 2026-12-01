@@ -70,6 +70,12 @@ export interface ConceptRegistryBaseline {
   version: 1;
   /** Architecture docs that predate the `concepts:` frontmatter rule. Shrink-only. */
   architecture_docs_without_concepts: string[];
+  /**
+   * Glossary heading slugs of the form `term-qualifier` whose qualifier marks a known
+   * ambiguity on a term that is not yet registered (e.g. `scope-volatile`). Shrink-only:
+   * rename the heading, or register the base term and declare the qualifier as a sense.
+   */
+  qualified_headings_without_registration?: string[];
 }
 
 /** Read-only view of the repository, relative to the checkout root. */
@@ -416,6 +422,65 @@ export function checkGlossary(registry: ConceptRegistry, glossary: string): stri
   return failures;
 }
 
+/**
+ * A qualified heading `Term (qualifier)` is a homonym signal: the qualifier exists because
+ * the bare term is ambiguous. Every such heading must resolve to a declared sense or a
+ * registered term's own glossary anchor — except acronym expansions (`NHI (Non-Human
+ * Identity)`), where the parenthetical spells the base rather than naming a domain sense.
+ * Qualifiers on still-unregistered bases may sit in the shrink-only baseline while the
+ * vocabulary decision is pending.
+ */
+export function checkQualifiedGlossaryHeadings(
+  registry: ConceptRegistry,
+  glossary: string,
+  baseline: ConceptRegistryBaseline
+): string[] {
+  const failures: string[] = [];
+  const declaredAnchors = new Set<string>();
+  const registeredBases = new Set<string>();
+  for (const entry of registry.terms) {
+    declaredAnchors.add(entry.glossary_anchor);
+    registeredBases.add(entry.term.toLowerCase());
+    for (const alias of entry.aliases ?? []) registeredBases.add(alias.toLowerCase());
+    for (const sense of entry.senses ?? []) declaredAnchors.add(sense.glossary_anchor);
+  }
+  const exempted = new Set(baseline.qualified_headings_without_registration ?? []);
+  const seen = new Set<string>();
+  for (const heading of collectHeadings(glossary)) {
+    if (heading.level !== 3) continue;
+    const { base, qualifier } = splitQualifiedHeading(heading.text);
+    if (!qualifier || declaredAnchors.has(heading.slug)) continue;
+    if (isAcronymExpansion(base, qualifier)) continue;
+    if (registeredBases.has(base)) {
+      failures.push(
+        `${GLOSSARY}: "${heading.text}" (line ${heading.line}) is an undeclared sense of "${base}" — declare the qualifier under that term's senses in ${CONCEPT_REGISTRY} or drop the qualifier`
+      );
+      continue;
+    }
+    if (exempted.has(heading.slug)) {
+      seen.add(heading.slug);
+      continue;
+    }
+    failures.push(
+      `${GLOSSARY}: "${heading.text}" (line ${heading.line}) qualifies unregistered term "${base}" — register "${base}" with senses in ${CONCEPT_REGISTRY}, rename the heading, or record the known ambiguity in the baseline`
+    );
+  }
+  for (const slug of exempted) {
+    if (!seen.has(slug)) {
+      failures.push(
+        `baseline: ${slug} no longer needs a qualified-heading exemption — remove it (run with --prune-baseline)`
+      );
+    }
+  }
+  return failures;
+}
+
+/** "adf" vs "agentic data format" → true; "dot" vs "resident dot" → false. */
+export function isAcronymExpansion(base: string, qualifier: string): boolean {
+  const tokens = qualifier.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return tokens.length >= 2 && tokens.map((token) => token[0]).join('') === base;
+}
+
 // ---------------------------------------------------------------------------
 // C4/C5 — retirement lifecycle
 // ---------------------------------------------------------------------------
@@ -640,9 +705,11 @@ export function checkConceptRegistry(view: RepoView, baseline: ConceptRegistryBa
         failures.push(...checkRetiredDocument(view, doc));
     }
   }
+  const glossary = view.read(GLOSSARY);
   return [
     ...failures,
-    ...checkGlossary(registry, view.read(GLOSSARY)),
+    ...checkGlossary(registry, glossary),
+    ...checkQualifiedGlossaryHeadings(registry, glossary, baseline),
     ...checkRetirementReferences(registry, sourceMap, view),
     ...checkArchitectureConcepts(registry, baseline, view),
     ...checkPlanIndexes(sourceMap, view),
@@ -665,19 +732,55 @@ function readBaseline(baselinePath: string): ConceptRegistryBaseline {
   return JSON.parse(readTextFile(baselinePath)) as ConceptRegistryBaseline;
 }
 
+/** Slugs of qualified level-3 glossary headings that still need a baseline exemption. */
+export function qualifiedHeadingsNeedingExemption(
+  registry: ConceptRegistry,
+  glossary: string
+): Set<string> {
+  const declaredAnchors = new Set<string>();
+  const registeredBases = new Set<string>();
+  for (const entry of registry.terms) {
+    declaredAnchors.add(entry.glossary_anchor);
+    registeredBases.add(entry.term.toLowerCase());
+    for (const alias of entry.aliases ?? []) registeredBases.add(alias.toLowerCase());
+    for (const sense of entry.senses ?? []) declaredAnchors.add(sense.glossary_anchor);
+  }
+  const needed = new Set<string>();
+  for (const heading of collectHeadings(glossary)) {
+    if (heading.level !== 3) continue;
+    const { base, qualifier } = splitQualifiedHeading(heading.text);
+    if (
+      qualifier &&
+      !declaredAnchors.has(heading.slug) &&
+      !isAcronymExpansion(base, qualifier) &&
+      !registeredBases.has(base)
+    ) {
+      needed.add(heading.slug);
+    }
+  }
+  return needed;
+}
+
 /** Drops exemptions that are no longer needed. Never adds an entry. */
 export function pruneBaseline(
   baseline: ConceptRegistryBaseline,
   view: RepoView
 ): ConceptRegistryBaseline {
   const missing = new Set(architectureDocsWithoutConcepts(view));
-  return {
+  const pruned: ConceptRegistryBaseline = {
     ...(baseline.$schema ? { $schema: baseline.$schema } : {}),
     version: 1,
     architecture_docs_without_concepts: baseline.architecture_docs_without_concepts.filter((doc) =>
       missing.has(doc)
     ),
   };
+  if (baseline.qualified_headings_without_registration !== undefined) {
+    const registry = JSON.parse(view.read(CONCEPT_REGISTRY)) as ConceptRegistry;
+    const needed = qualifiedHeadingsNeedingExemption(registry, view.read(GLOSSARY));
+    pruned.qualified_headings_without_registration =
+      baseline.qualified_headings_without_registration.filter((slug) => needed.has(slug));
+  }
+  return pruned;
 }
 
 export const runCheckConceptRegistry = defineScript({

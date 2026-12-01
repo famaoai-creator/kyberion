@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { ValidateFunction } from 'ajv';
 import { pathResolver } from '../path-resolver.js';
 import { compileSchema } from '../foundation/ajv.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { assertSafeRepositoryPath, safeLstat } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SCHEMA_PATH = pathResolver.knowledge('product/schemas/service-recording.schema.json');
 
@@ -76,7 +76,7 @@ export function isExternalEffectStep(step: ServiceRecordingStep): boolean {
 /** Bind an approval to the exact effect plan that was reviewed. */
 export function serviceRecordingContentHash(recording: ServiceRecording): string {
   const { review: _review, ...content } = recording;
-  return createHash('sha256').update(JSON.stringify(content)).digest('hex');
+  return sha256Hex(JSON.stringify(content));
 }
 
 const INPUT_PLACEHOLDER = /\{\{input\.([a-z][a-z0-9_]{0,63})\}\}/g;

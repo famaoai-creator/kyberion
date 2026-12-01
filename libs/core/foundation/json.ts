@@ -92,6 +92,36 @@ export interface ReadJsonLinesOptions<T> {
   readOptions?: FoundationReadOptions;
 }
 
+export interface ReadJsonlFileOptions<T> extends ReadJsonLinesOptions<T> {
+  /** Missing file: 'empty' (default) returns [], 'throw' raises. */
+  missing?: 'empty' | 'throw';
+  /**
+   * Non-regular file (directory, socket, device): 'throw' (default) raises,
+   * 'empty' returns []. Adapters without a file-kind probe skip this check —
+   * the underlying read still fails on a directory.
+   */
+  nonRegular?: 'throw' | 'empty';
+}
+
+/**
+ * Guarded JSONL read — the existsSync + lstat.isFile + readJsonLines trio
+ * that domains used to rebuild per store. Missing file reads as `missing`
+ * (default empty); an existing non-regular path reads as `nonRegular`
+ * (default throw); line parsing follows `ReadJsonLinesOptions` unchanged.
+ */
+export function readJsonlFile<T>(filePath: string, options: ReadJsonlFileOptions<T> = {}): T[] {
+  const io = getFoundationIo();
+  if (!io.exists(filePath)) {
+    if (options.missing === 'throw') throw new Error(`JSONL file not found: ${filePath}`);
+    return [];
+  }
+  if (io.stat(filePath).isFile?.() === false) {
+    if (options.nonRegular === 'empty') return [];
+    throw new Error(`JSONL file must be a regular file: ${filePath}`);
+  }
+  return readJsonLines<T>(filePath, options);
+}
+
 export function readJsonLines<T>(filePath: string, options: ReadJsonLinesOptions<T> = {}): T[] {
   if (!getFoundationIo().exists(filePath)) return [];
   const raw = readTextFile(filePath, options.readOptions);
@@ -111,4 +141,85 @@ export function readJsonLines<T>(filePath: string, options: ReadJsonLinesOptions
     }
   }
   return records;
+}
+
+export interface ParseJsonLinesFromTextOptions<T> {
+  /**
+   * Substring that must appear in a line before it is parsed; the parse starts
+   * at the marker's offset so JSON embedded after log prefixes still reads.
+   * Defaults to `'{'`; pass `''` to attempt every non-empty line.
+   */
+  marker?: string;
+  /** Replay policy for malformed JSON or mapper failures (default 'throw'). */
+  onMalformed?: 'throw' | 'skip' | ((error: unknown, lineNumber: number, rawLine: string) => void);
+  /**
+   * Optional domain parser. The second argument is the one-based line number.
+   * Returning null or undefined drops the record.
+   */
+  map?: (value: unknown, lineNumber: number, rawLine: string) => T | null | undefined;
+}
+
+/**
+ * Scavenges JSONL records out of mixed text (process stdout that interleaves
+ * logs with JSON payloads). Returns every parseable line in order.
+ */
+export function parseJsonLinesFromText<T = unknown>(
+  text: string,
+  options: ParseJsonLinesFromTextOptions<T> = {}
+): T[] {
+  const records: T[] = [];
+  for (const [index, rawLine] of text.split(/\r?\n/).entries()) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const start = line.indexOf(options.marker === undefined ? '{' : options.marker);
+    if (start === -1) continue;
+    const slice = line.slice(start);
+    try {
+      const value = parseSafeJsonInput(slice, `JSONL entry ${index + 1}`);
+      const mapped = options.map ? options.map(value, index + 1, slice) : (value as T);
+      if (mapped !== null && mapped !== undefined) records.push(mapped);
+    } catch (error) {
+      if (typeof options.onMalformed === 'function') {
+        options.onMalformed(error, index + 1, slice);
+        continue;
+      }
+      if (options.onMalformed === 'skip') continue;
+      throw error;
+    }
+  }
+  return records;
+}
+
+export interface ParseLastJsonLineFromTextOptions<T> {
+  /** Marker semantics identical to `ParseJsonLinesFromTextOptions.marker`. */
+  marker?: string;
+  /** Returning null or undefined keeps the backward scan going. */
+  map?: (value: unknown, lineNumber: number, rawLine: string) => T | null | undefined;
+}
+
+/**
+ * Backward scan over mixed text returning the last parseable JSONL record —
+ * stdout readers want the process's final payload, not an earlier log line.
+ * Malformed candidates are skipped in favor of older valid ones.
+ */
+export function parseLastJsonLineFromText<T = unknown>(
+  text: string,
+  options: ParseLastJsonLineFromTextOptions<T> = {}
+): T | null {
+  const lines = text.split(/\r?\n/);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index].trim();
+    if (!line) continue;
+    const start = line.indexOf(options.marker === undefined ? '{' : options.marker);
+    if (start === -1) continue;
+    const slice = line.slice(start);
+    try {
+      const value = parseSafeJsonInput(slice, `JSONL entry ${index + 1}`);
+      const mapped = options.map ? options.map(value, index + 1, slice) : (value as T);
+      if (mapped !== null && mapped !== undefined) return mapped;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }

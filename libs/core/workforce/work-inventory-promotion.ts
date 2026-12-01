@@ -20,7 +20,6 @@
  *   never executes it (promotion of an ADF stays an operator step).
  */
 import type { StorageDataTier } from '../storage-layout.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { nowIso } from '../foundation/time.js';
@@ -70,6 +69,7 @@ import {
   type WorkInventoryCalibration,
   type WorkInventoryCalibrationSample,
 } from './work-inventory-scoring.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Errors and shared grammar
@@ -244,9 +244,7 @@ export function workInventoryMissionId(
       `missionIdPrefix '${prefix}' must match ${MISSION_ID_PREFIX_PATTERN.source}`
     );
   }
-  const digest = createHash('sha256')
-    .update(`${workInventoryScopeKey(scope)}\n${entryId}`, 'utf8')
-    .digest('hex')
+  const digest = sha256Hex(`${workInventoryScopeKey(scope)}\n${entryId}`)
     .slice(0, 8)
     .toUpperCase();
   const room = MISSION_ID_MAX_LENGTH - prefix.length - digest.length - 2;

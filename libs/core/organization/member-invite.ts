@@ -17,7 +17,7 @@
  * per-tenant ledger. Records live under `knowledge/confidential/<tenant>/invites/`.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as path from 'node:path';
 import * as pathResolver from '../path-resolver.js';
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
@@ -39,6 +39,7 @@ import {
   type MemberRole,
   type MemberRegistryPathOptions,
 } from './member-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type InvitableRole = Exclude<MemberRole, 'owner'>;
 export type InviteStatus = 'pending' | 'accepted' | 'revoked';
@@ -147,7 +148,7 @@ function record(
 }
 
 function hashSecret(secret: string): string {
-  return createHash('sha256').update(secret, 'utf8').digest('hex');
+  return sha256Hex(secret);
 }
 
 function toPublic(invite: MemberInvite, now: Date): PublicInvite {
@@ -245,7 +246,7 @@ export function previewInvite(
 
 /** Member id for a not-yet-registered external identity (invites and SCIM agree on it). */
 export function externalMemberId(issuer: string, subject: string): string {
-  return `u-${createHash('sha256').update(`${issuer}\n${subject}`).digest('hex').slice(0, 10)}`;
+  return `u-${sha256Hex(`${issuer}\n${subject}`).slice(0, 10)}`;
 }
 
 /** Single use: mark the invite accepted before any grant is written. */

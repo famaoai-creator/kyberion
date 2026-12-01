@@ -7,7 +7,7 @@
  * executor return values never cross the process boundary.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { appendJsonLine, readJsonLines } from '../foundation/json.js';
 import { nowIso } from '../foundation/time.js';
@@ -34,6 +34,7 @@ import {
   type EventScope,
   type EventScopeInput,
 } from '../event/event-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const BRIDGE_ROOT = pathResolver.shared('coordination/agent-runtime/manual-drive');
 const DEFAULT_POLL_INTERVAL_MS = 100;
@@ -127,7 +128,7 @@ function normalizeAgentId(agentId: string): string {
 }
 
 function bridgeKey(agentId: string): string {
-  return createHash('sha256').update(normalizeAgentId(agentId)).digest('hex');
+  return sha256Hex(normalizeAgentId(agentId));
 }
 
 function bridgePaths(agentId: string): {

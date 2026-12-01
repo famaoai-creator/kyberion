@@ -49,7 +49,7 @@ export interface CliCommandDeps {
   printWebAppProfile: (profileId: string) => void;
   printWebAppProfilesSummary: () => void;
   printArtifactInfo: (targetPath: string) => void;
-  openArtifact: (targetPath: string) => void;
+  openArtifact: (targetPath: string, reveal?: boolean) => Promise<void> | void;
   printInteractionPacketFile: (targetPath: string) => void;
   requestProjectTrust: (
     inputPath: string,
@@ -168,10 +168,15 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
         await runBrowserProcedureMain(restArgs, printText);
         return;
       }
+      if (firstArg === 'delegate') {
+        const { runBrowserDelegateCommand } = await import('./cli-browser-delegate.js');
+        await runBrowserDelegateCommand(restArgs, printText);
+        return;
+      }
       if (firstArg !== 'control') {
         throw new ScriptExitError(
           1,
-          `unknown browser verb '${firstArg ?? ''}'. Usage: pnpm kyberion browser control <verb> | pnpm kyberion browser run --adf <file>`
+          `unknown browser verb '${firstArg ?? ''}'. Usage: pnpm kyberion browser control <verb> | pnpm kyberion browser delegate <verb> | pnpm kyberion browser run --adf <file>`
         );
       }
       const { runBrowserControlCommand } = await import('./cli-browser-control.js');
@@ -341,7 +346,35 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       return;
     },
     'open-artifact': async (ctx) => {
-      const { firstArg } = ctx;
+      const { firstArg, restArgs } = ctx;
+
+      if (firstArg === '--id') {
+        const [id, ...flags] = restArgs;
+        if (
+          !id ||
+          id.startsWith('-') ||
+          flags.some((flag) => flag !== '--reveal') ||
+          flags.length > 1
+        ) {
+          throw new Error('Usage: pnpm kyberion open-artifact --id ARTIFACT_ID [--reveal]');
+        }
+        const { resolveScopedArtifactLocator } = await import('../lib/scoped-artifact-locator.js');
+        const { assertSafeRepositoryPath, safeLstat, validateFileSize } =
+          await import('@agent/core/secure-io');
+        const { file } = resolveScopedArtifactLocator(id);
+        const target = assertSafeRepositoryPath(file, {
+          allowMissingLeaf: false,
+          allowSymlinkLeaf: false,
+        });
+        if (!safeLstat(target).isFile())
+          throw new Error('Artifact result requires a regular local file');
+        const reveal = hasCliFlag(flags, '--reveal');
+        // The default viewer reads the file. Check content-read authorization
+        // without loading a potentially large artifact into the CLI.
+        if (!reveal) validateFileSize(target, Infinity);
+        await openArtifact(target, reveal);
+        return;
+      }
 
       if (!firstArg) {
         throw new Error(
@@ -349,7 +382,7 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
         );
       }
 
-      openArtifact(firstArg);
+      await openArtifact(firstArg, hasCliFlag(restArgs, '--reveal'));
       return;
     },
     packet: async (ctx) => {
@@ -492,6 +525,12 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       const filePath = firstArg;
       if (!filePath) {
         throw new ScriptExitError(1, 'Usage: pnpm kyberion preview <pipeline.json>');
+      }
+      if (filePath.startsWith('-')) {
+        throw new ScriptExitError(
+          1,
+          `Usage: pnpm kyberion preview <pipeline.json> — the file path is positional; unknown flag '${filePath}'`
+        );
       }
       const { assertPipelinePreviewResourcePath, previewPipeline } =
         await import('@agent/core/pipeline/pipeline-preview');

@@ -7,7 +7,6 @@
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { createLogger } from '../logger.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir } from '../secure-io.js';
@@ -24,6 +23,7 @@ import {
 } from './dot-token-usage.js';
 import { judgmentCanonicalHash } from '../organization/judgment-precedents.js';
 import type { DotSemanticBudgetOwner, DotSemanticKnownUsage } from './dot-semantic-judgment.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('dot-semantic-budget');
 
@@ -93,7 +93,7 @@ function usagePath(rootDir: string | undefined): string {
 }
 
 function lockKeyFor(file: string): string {
-  return 'dot-semantic-budget:' + createHash('sha256').update(path.resolve(file)).digest('hex');
+  return 'dot-semantic-budget:' + sha256Hex(path.resolve(file));
 }
 
 function readStore(file: string, day: string, nowMs: number): BudgetStoreDoc {
@@ -219,10 +219,9 @@ export function createDotSemanticSharedBudgetPort(
         const remaining = cap - committed;
         if (remaining <= 0) return { status: 'unavailable' };
         const allowance = Math.min(requested, remaining);
-        const id = createHash('sha256')
-          .update(`${ownerHash}:${reservation_key}:${nowMs}:${doc.reservations.length}`)
-          .digest('hex')
-          .slice(0, 24);
+        const id = sha256Hex(
+          `${ownerHash}:${reservation_key}:${nowMs}:${doc.reservations.length}`
+        ).slice(0, 24);
         doc.reservations.push({
           id,
           reservation_key,

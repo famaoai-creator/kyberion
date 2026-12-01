@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext as initialContext } from '@agent/core/authority';
 import { rootDir } from '@agent/core/path-resolver';
 import * as initialIO from '@agent/core/secure-io';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /**
  * CD-12 on a fresh fixture root, through the real paths: the real case store
@@ -113,9 +113,7 @@ function snapshot(dirs: readonly string[]): Map<string, string> {
       else
         files.set(
           file,
-          createHash('sha256')
-            .update(io.safeReadFile(path.join(ROOT, file), { encoding: null }) as Buffer)
-            .digest('hex')
+          sha256Hex(io.safeReadFile(path.join(ROOT, file), { encoding: null }) as Buffer)
         );
     }
   };
@@ -714,4 +712,62 @@ describe('customer-decision overview and learning (CD-12, real paths)', () => {
     },
     120_000
   );
+
+  it('explains a decision from the native ledger and agenda without writing to either', async () => {
+    const { asLedgerWriter } = await import('../customer-decision/common.js');
+    const { agendaContentHash, readAgenda } = await import('@agent/core/customer-decision');
+    const { appendDecisions } = await import('@agent/core/decision-ledger');
+    const { resetCurrentScope } = await import('@agent/core/scope-context');
+    const location = { tenantSlug: TENANT, caseId: CASE };
+    const { id, version } = asLedgerWriter(TENANT, () => {
+      const agenda = readAgenda(location, agendaId)!;
+      const version = agendaContentHash(agenda);
+      const { appended } = appendDecisions(
+        location,
+        [
+          {
+            item: 'PILOT',
+            key: 'evidence.lookup',
+            level: 'product-fixed',
+            state: 'decided',
+            value: 'verified',
+            basis: [{ ref: 'agenda:' + agendaId, version }],
+            origin: 'facade',
+            decided_by: { kind: 'human', id: 'user:alice' },
+            decided_at: NOW,
+          },
+        ],
+        { caseId: CASE }
+      );
+      return { id: appended[0].id, version };
+    });
+    vi.stubEnv('KYBERION_TIER', 'confidential');
+    vi.stubEnv('KYBERION_TENANT', TENANT);
+    vi.stubEnv('MISSION_ID', 'MSN-DECISION-EVIDENCE');
+    resetCurrentScope();
+    try {
+      const tenantStore = ['knowledge/confidential/' + TENANT + '/decisions'];
+      const before = snapshot(tenantStore);
+      expect(before.size).toBeGreaterThan(0);
+      expect(
+        await run(['explain', '--case', CASE, '--item', 'PILOT', '--key', 'evidence.lookup'])
+      ).toMatchObject({
+        status: 'found',
+        answer: {
+          id,
+          state: 'current',
+          concept: { kind: 'product', id: 'decision-record' },
+          evidence: [{ sourceRef: 'agenda:' + agendaId, version }],
+        },
+      });
+      expect(await run(['explain', '--case', CASE, '--decision', id])).toMatchObject({
+        status: 'found',
+        answer: { id },
+      });
+      expect(snapshot(tenantStore)).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+      resetCurrentScope();
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 const mocks = vi.hoisted(() => ({
   entries: vi.fn(),
+  artifact: vi.fn(),
   owner: vi.fn(),
   clear: vi.fn(),
   state: vi.fn(),
@@ -19,6 +19,7 @@ vi.mock('@agent/core/authority', () => ({
   withExecutionContext: (_role: string, fn: () => unknown) => fn(),
 }));
 vi.mock('@agent/core/deliverable-inbox', () => ({ listInboxEntries: mocks.entries }));
+vi.mock('@agent/core/artifact-record', () => ({ loadArtifactRecord: mocks.artifact }));
 vi.mock('@agent/core/entity-scope', () => ({
   isValidTenantSlug: (value: string) => value === 'acme',
 }));
@@ -91,6 +92,7 @@ import {
 } from './outcome-files';
 import type { ConciergeViewerContext } from './viewer-context';
 import { parseOutcomeFilesResponse } from './outcome-files-response';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const root = '/repo/active/missions/public/acme/MSN-TEST';
 let contents: Map<string, Buffer>;
@@ -176,6 +178,80 @@ beforeEach(() => {
   seed();
 });
 describe('mission-owned outcome files', () => {
+  it('opens only mission-owned registered outputs and evidence from a deliverable', () => {
+    seed(['report.pdf', 'checks.txt']);
+    entry.deliverable_id = 'DEL-OUT';
+    entry.scope = {
+      tier: 'public',
+      tenant_slug: 'acme',
+      organization_id: 'ORG',
+      project_id: 'PRJ',
+      mission_id: 'MSN-TEST',
+    };
+    entry.artifact_paths = ['artifact:ART-REPORT'];
+    entry.criterion_evidence = [
+      {
+        criterion: 'Report verified',
+        evidence_refs: ['artifact:ART-CHECKS', 'artifact:ART-FOREIGN'],
+      },
+    ];
+    mocks.artifact.mockImplementation((id: string) => ({
+      artifact_id: id,
+      tenant_slug: id === 'ART-FOREIGN' ? 'elsewhere' : 'acme',
+      organization_id: 'ORG',
+      project_id: 'PRJ',
+      mission_id: 'MSN-TEST',
+      storage_class: 'repo',
+      path: root + '/artifacts/report/' + (id === 'ART-REPORT' ? 'report.pdf' : 'checks.txt'),
+    }));
+    const page = list();
+    expect(page.files.map((file) => file.status)).toEqual([
+      'available',
+      'available',
+      'unavailable',
+    ]);
+    expect(readOutcomeFile(reader, 'INBOX-TEST', available(page).id).bytes.toString()).toBe(
+      '%PDF-1.7 test'
+    );
+    expect(JSON.stringify(page)).not.toContain('/repo');
+
+    entry.scope = { ...(entry.scope as Record<string, unknown>), project_id: 'PRJ-OTHER' };
+    expect(() => list()).toThrow(expect.objectContaining({ status: 403 }));
+  });
+
+  it('opens project workspace artifacts for a direct project submission', () => {
+    const dir = '/repo/active/projects/public/acme/PRJ';
+    const output = dir + '/artifacts/report.pdf';
+    contents.set(output, Buffer.from('%PDF-1.7 project'));
+    owner = { ...owner, owner: { kind: 'project', id: 'PRJ' }, dir };
+    delete entry.mission_id;
+    entry.deliverable_id = 'DEL-OUT';
+    entry.scope = {
+      tier: 'public',
+      tenant_slug: 'acme',
+      organization_id: 'ORG',
+      project_id: 'PRJ',
+    };
+    entry.artifact_paths = ['artifact:ART-REPORT'];
+    const record = {
+      artifact_id: 'ART-REPORT',
+      tenant_slug: 'acme',
+      organization_id: 'ORG',
+      project_id: 'PRJ',
+      storage_class: 'artifact_store',
+      path: output,
+    };
+    mocks.artifact.mockReturnValue(record);
+    expect(readOutcomeFile(reader, 'INBOX-TEST', available().id).bytes.toString()).toBe(
+      '%PDF-1.7 project'
+    );
+    expect(mocks.owner).toHaveBeenCalledWith({ kind: 'project', id: 'PRJ' });
+    expect(mocks.state).not.toHaveBeenCalled();
+
+    mocks.artifact.mockReturnValue({ ...record, path: root + '/artifacts/report/report.pdf' });
+    expect(list().files[0].status).toBe('unavailable');
+  });
+
   it('lists and downloads exact PDF/DOCX bytes beyond the five-preview boundary', () => {
     seed(['1.txt', '2.txt', '3.txt', '4.txt', '5.txt', 'six.pdf', 'seven.docx']);
     const docx = Buffer.from([0x50, 0x4b, 3, 4, 0, 255, 0, 1]);
@@ -405,9 +481,7 @@ describe('mission-owned outcome files', () => {
   });
   it('binds file IDs to their inbox entry and sends inert attachment headers', () => {
     const file = available();
-    expect(file.id.slice(64)).toBe(
-      createHash('sha256').update(contents.values().next().value!).digest('hex')
-    );
+    expect(file.id.slice(64)).toBe(sha256Hex(contents.values().next().value!));
     entry.entry_id = 'INBOX-OTHER';
     expect(() => readOutcomeFile(reader, 'INBOX-OTHER', file.id)).toThrow();
     const headers = outcomeDownloadHeaders('résumé".pdf', 'application/pdf', 12);

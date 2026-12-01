@@ -10,8 +10,8 @@
  * reviewer holding the input can recompute.
  */
 
-import { createHash } from 'node:crypto';
 import { auditChain, type AuditEntry } from '../governance/audit-chain.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const GOAL_TOOL_CALL_AUDIT_ACTION = 'goal_tool_call';
 
@@ -54,7 +54,7 @@ function sortKeys(value: unknown): unknown {
 /** `sha256:<hex>` of the input's canonical (key-sorted) JSON. */
 export function digestToolInput(input: unknown): string {
   const canonical = JSON.stringify(sortKeys(input ?? {})) ?? 'null';
-  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+  return `sha256:${sha256Hex(canonical)}`;
 }
 
 const STATUS_TO_RESULT: Record<GoalToolCallStatus, AuditEntry['result']> = {

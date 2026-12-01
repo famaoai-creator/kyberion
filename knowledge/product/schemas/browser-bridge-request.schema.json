@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "kyberion://schemas/browser-bridge-request.v1",
   "title": "Kyberion Browser Bridge Request v1",
-  "description": "One Kyberion -> Chrome extension request in the pull mailbox (libs/shared-vision/src/browser-bridge-mailbox.ts). The extension pulls requests through the native host (poll_requests) and answers with respond_request. Requests never carry an executable instruction: observe_tab asks the user for consent to read the active tab, local_infer runs an on-device model whose result stays non-executable, notify is display-only and never carries page data. Stored one file per request under active/shared/runtime/browser-bridge-mailbox/<tier>/<tenant|shared>/.",
+  "description": "One Kyberion -> Chrome extension request in the pull mailbox (libs/shared-vision/src/browser-bridge-mailbox.ts). The extension pulls requests through the native host (poll_requests) and answers with respond_request (or register_site_credential for credential_capture). Requests never carry an executable instruction: observe_tab asks the user for consent to read the active tab, local_infer runs an on-device model whose result stays non-executable, notify is display-only and never carries page data, credential_capture asks the operator for a site login via Side Panel UI (password never enters the mailbox JSON — only the sealed BCRD handle is stored on completion). Stored one file per request under active/shared/runtime/browser-bridge-mailbox/<tier>/<tenant|shared>/.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -22,7 +22,9 @@
       "type": "string",
       "pattern": "^BBR-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     },
-    "request_kind": { "enum": ["observe_tab", "local_infer", "notify", "control_step"] },
+    "request_kind": {
+      "enum": ["observe_tab", "local_infer", "notify", "control_step", "credential_capture"]
+    },
     "created_at": { "type": "string", "format": "date-time" },
     "expires_at": { "type": "string", "format": "date-time" },
     "requested_by": {
@@ -47,7 +49,7 @@
     },
     "payload": { "type": "object" },
     "status": {
-      "enum": ["pending", "delivered", "completed", "declined", "failed", "expired"]
+      "enum": ["pending", "delivered", "completed", "declined", "failed", "paused", "expired"]
     },
     "delivered_at": { "type": "string", "format": "date-time" },
     "response": {
@@ -55,7 +57,7 @@
       "additionalProperties": false,
       "required": ["status", "responded_at"],
       "properties": {
-        "status": { "enum": ["completed", "declined", "failed", "expired"] },
+        "status": { "enum": ["completed", "declined", "failed", "paused", "expired"] },
         "result": { "type": "object" },
         "error": { "type": "string", "maxLength": 1000 },
         "responded_at": { "type": "string", "format": "date-time" },
@@ -103,9 +105,34 @@
       "description": "control_step carries one schema-bounded operation under a minted browser-control session (libs/shared-vision/src/browser-control-sessions.ts). The session binds the canonical origin; the host re-admits every step and the extension re-validates before executing. Steps never contain arbitrary JavaScript — op names are fixed vocabulary.",
       "if": { "properties": { "request_kind": { "const": "control_step" } } },
       "then": { "properties": { "payload": { "$ref": "#/definitions/control_step_payload" } } }
+    },
+    {
+      "description": "credential_capture asks the operator for a site username/password in the Side Panel. Completion must go through the native-host register_site_credential path so the password is sealed into a BCRD card and never written into the mailbox response JSON.",
+      "if": { "properties": { "request_kind": { "const": "credential_capture" } } },
+      "then": {
+        "properties": { "payload": { "$ref": "#/definitions/credential_capture_payload" } }
+      }
     }
   ],
   "definitions": {
+    "credential_capture_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "purpose"],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "pattern": "^https?://[^/\\s]+$",
+          "maxLength": 300
+        },
+        "purpose": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "username_hint": { "type": "string", "maxLength": 200 },
+        "job_id": {
+          "type": "string",
+          "pattern": "^BOD-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
     "observe_tab_payload": {
       "type": "object",
       "additionalProperties": false,
@@ -147,12 +174,18 @@
       "additionalProperties": false,
       "required": ["level", "title", "body"],
       "properties": {
-        "level": { "enum": ["info", "progress", "approval_pending"] },
+        "level": { "enum": ["info", "progress", "approval_pending", "handoff_pending"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "body": { "type": "string", "maxLength": 1000 },
         "approval_request_id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+        },
+        "resume_command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Copyable CLI for handoff_pending (human actuation resume)."
         },
         "mission_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$" },
         "progress": {
@@ -219,6 +252,10 @@
             "name": { "type": "string", "maxLength": 300 },
             "text": { "type": "string", "maxLength": 4000 },
             "value": { "type": "string", "maxLength": 4000 },
+            "value_secret": {
+              "type": "boolean",
+              "description": "When true, fill_ref value rides the control fill-secret side-channel and must not appear in mailbox JSON; the native host materializes it only on poll_requests."
+            },
             "key": { "type": "string", "maxLength": 80 },
             "url": { "type": "string", "maxLength": 2048 },
             "checked": { "type": "boolean" },

@@ -93,6 +93,7 @@ import {
   safeStat,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface PluginManifestDiagnostic {
   code: string;
@@ -448,7 +449,7 @@ export function computePluginContentDigest(managedPath: string): string {
         );
       }
       const content = safeReadFile(absolute, { encoding: null }) as Buffer;
-      entries.push(`${relative}\0${createHash('sha256').update(content).digest('hex')}\n`);
+      entries.push(`${relative}\0${sha256Hex(content)}\n`);
     }
   };
   walk(root, '');
@@ -483,18 +484,15 @@ interface PluginApprovalBinding {
 }
 
 function pluginApprovalCorrelationId(binding: PluginApprovalBinding): string {
-  return createHash('sha256')
-    .update(
-      [
-        binding.pluginId,
-        binding.resolvedSourcePath,
-        binding.contentDigest,
-        binding.manifestVersion ?? '',
-        binding.permissionsDigest,
-      ].join('::')
-    )
-    .digest('hex')
-    .slice(0, 32);
+  return sha256Hex(
+    [
+      binding.pluginId,
+      binding.resolvedSourcePath,
+      binding.contentDigest,
+      binding.manifestVersion ?? '',
+      binding.permissionsDigest,
+    ].join('::')
+  ).slice(0, 32);
 }
 
 function pluginApprovalPayloadHash(binding: PluginApprovalBinding): string {

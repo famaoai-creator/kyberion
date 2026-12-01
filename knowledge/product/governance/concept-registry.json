@@ -5,6 +5,76 @@
   "purpose": "One registered definition, canonical document, glossary entry and owner per high-confusion Kyberion term. A term or alias may belong to exactly one entry; a homonym is declared through `senses`. The concept-registry gate (scripts/check/check_concept_registry.ts) enforces this file against docs/GLOSSARY.md, docs/documentation-source-map.json and doc_status frontmatter. Workflow: knowledge/product/governance/concept-registry-workflow.md.",
   "terms": [
     {
+      "id": "decision-record",
+      "term": "Decision Record",
+      "category": "governance",
+      "definition": "A versioned choice about an item and key within a decision case, with its recorded basis.",
+      "glossary_anchor": "decision-record",
+      "canonical_doc": "knowledge/product/schemas/README-decision-ledger.md",
+      "owner_modules": ["libs/core/decision-ledger/model.ts"],
+      "not_to_confuse_with": ["routing-decision", "approval-request"]
+    },
+    {
+      "id": "approval-request",
+      "term": "Approval Request",
+      "category": "governance",
+      "definition": "A governed request for a decision on a specific action or effect, with a separate application history.",
+      "glossary_anchor": "approval-request",
+      "canonical_doc": "docs/GLOSSARY.md#approval-request",
+      "owner_modules": ["libs/core/governance/approval-store.ts"],
+      "not_to_confuse_with": ["decision-record", "routing-decision"]
+    },
+    {
+      "id": "execution-trace",
+      "term": "Execution Trace",
+      "category": "execution",
+      "definition": "A structured observation of execution composed of spans and events.",
+      "glossary_anchor": "execution-trace",
+      "canonical_doc": "docs/GLOSSARY.md#execution-trace",
+      "owner_modules": ["libs/core/analysis/trace.ts"],
+      "not_to_confuse_with": ["evidence", "result"]
+    },
+    {
+      "id": "domain-ontology",
+      "term": "Domain Ontology",
+      "category": "governance",
+      "definition": "A tenant's typed business vocabulary and relations, with references to canonical concepts and scoped record evidence.",
+      "glossary_anchor": "domain-ontology",
+      "canonical_doc": "knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md",
+      "owner_modules": ["libs/core/knowledge/domain-ontology.ts"],
+      "not_to_confuse_with": ["competency-question"]
+    },
+    {
+      "id": "competency-question",
+      "term": "Competency Question",
+      "category": "governance",
+      "definition": "A question with fixed inputs and expected answers and evidence that verifies an ontology's coverage.",
+      "glossary_anchor": "competency-question",
+      "canonical_doc": "knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md",
+      "owner_modules": ["libs/core/knowledge/domain-ontology.ts"],
+      "not_to_confuse_with": ["domain-ontology"]
+    },
+    {
+      "id": "sandbox",
+      "term": "Sandbox",
+      "category": "scope",
+      "definition": "A principal-bound execution unit with an authority envelope, an execution substrate, and a governed promotion boundary.",
+      "glossary_anchor": "sandbox",
+      "canonical_doc": "knowledge/product/architecture/sandbox-model.md",
+      "owner_modules": ["libs/core/scope-envelope.ts", "libs/core/shell/sandbox-policy.ts"],
+      "not_to_confuse_with": ["grant", "tenant", "tier", "lease"]
+    },
+    {
+      "id": "scope-envelope",
+      "term": "Scope Envelope",
+      "category": "scope",
+      "definition": "The two-layer record (identity snapshot + attenuable policy) minted at dispatch boundaries so a delegation can only narrow, never enlarge, its parent's scope.",
+      "glossary_anchor": "scope-envelope",
+      "canonical_doc": "knowledge/product/architecture/scope-governance-plane.md",
+      "owner_modules": ["libs/core/scope-envelope.ts"],
+      "not_to_confuse_with": ["sandbox", "grant", "entity-scope"]
+    },
+    {
       "id": "mission",
       "term": "Mission",
       "category": "unit_of_work",
@@ -39,7 +109,7 @@
       "id": "task-session",
       "term": "Task Session",
       "category": "unit_of_work",
-      "definition": "A lighter-weight durable work record for conversational work that does not need a mission.",
+      "definition": "A lightweight execution record for conversational work that can start without a WorkItem and can carry out tracked work where the workflow supports linking.",
       "glossary_anchor": "task-session",
       "canonical_doc": "docs/GLOSSARY.md#units-of-work",
       "owner_modules": ["libs/core/task/task-session.ts"],
@@ -50,7 +120,7 @@
       "term": "WorkItem",
       "aliases": ["work item"],
       "category": "unit_of_work",
-      "definition": "The trackable unit of work (an Issue); missions, task sessions, pipelines and dot runs execute it, and steps that need ownership are child WorkItems that carry the lease.",
+      "definition": "The trackable unit of work (an Issue). Tracked work can run through a Mission, Task Session, Pipeline or dot run. Steps that need ownership are child WorkItems that carry the lease.",
       "glossary_anchor": "workitem",
       "canonical_doc": "docs/GLOSSARY.md#units-of-work",
       "owner_modules": ["libs/core/workforce/work-coordination.ts"],
@@ -540,6 +610,48 @@
       "not_to_confuse_with": ["execution-shape"]
     },
     {
+      "id": "objective",
+      "term": "Objective",
+      "category": "unit_of_work",
+      "definition": "An organizational goal or benefit advanced by one or more projects.",
+      "glossary_anchor": "objective",
+      "canonical_doc": "docs/GLOSSARY.md#objective",
+      "not_to_confuse_with": ["project", "outcome"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
+      "id": "deliverable",
+      "term": "Deliverable",
+      "category": "unit_of_work",
+      "definition": "A committed, verifiable project result with acceptance criteria and an accepting party.",
+      "glossary_anchor": "deliverable",
+      "canonical_doc": "docs/GLOSSARY.md#deliverable",
+      "not_to_confuse_with": ["artifact", "outcome", "delivery"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
+      "id": "asset",
+      "term": "Asset",
+      "category": "scope",
+      "definition": "A durable, governed resource that can incorporate accepted project results.",
+      "glossary_anchor": "asset",
+      "canonical_doc": "docs/GLOSSARY.md#asset",
+      "not_to_confuse_with": ["artifact", "project"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-11-29-concept-model-v3-project-deliverable-asset.md",
+        "plan": "docs/developer/improvement-plans-2026-11/CONCEPT_MODEL_V3_MIGRATION_PLAN_2026-11-29.ja.md"
+      }
+    },
+    {
       "id": "outcome",
       "term": "Outcome",
       "category": "execution",
@@ -625,6 +737,32 @@
       "canonical_doc": "knowledge/product/architecture/decisions/2026-11-10-concept-model-v2.md",
       "owner_modules": ["libs/core/knowledge/memory-promotion-queue.ts"],
       "not_to_confuse_with": []
+    },
+    {
+      "id": "promotion",
+      "term": "Promotion",
+      "category": "governance",
+      "definition": "A homonym; always name the sense: memory promotion, scratch promotion, or pipeline promotion.",
+      "glossary_anchor": "promotion",
+      "canonical_doc": "docs/GLOSSARY.md#promotion",
+      "not_to_confuse_with": ["memory-candidate", "pipeline", "sandbox"],
+      "senses": [
+        {
+          "qualifier": "memory",
+          "glossary_anchor": "promotion-memory",
+          "definition": "Turning an approved Memory Candidate into knowledge (candidate → a record under knowledge/)."
+        },
+        {
+          "qualifier": "scratch",
+          "glossary_anchor": "promotion-scratch",
+          "definition": "Routing a file out of a scratch workspace into the governed artifact store via withPromotedScratchFile, under a minted same-tier envelope."
+        },
+        {
+          "qualifier": "pipeline",
+          "glossary_anchor": "promotion-pipeline",
+          "definition": "pipeline:promote — advancing a validated ADF draft into a registered pipeline after trust approval and a verified engine run."
+        }
+      ]
     },
     {
       "id": "viewer-context",

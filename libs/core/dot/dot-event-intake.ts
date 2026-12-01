@@ -34,7 +34,7 @@ export {
   reconcileEventRunnerTerminal,
   isDurableEventKey,
 } from './dot-event-continuation.js';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir, safeReadFileTail } from '../secure-io.js';
@@ -59,6 +59,7 @@ import {
   type DotRuntimeDeps,
   type DueDotTrigger,
 } from './dot-runtime.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Secret service id for intake HMAC secrets (`secret introduce event-intake <KEY>`). */
 export const EVENT_INTAKE_SECRET_SERVICE_ID = 'event-intake';
@@ -398,7 +399,7 @@ function buildEventSummary(source: string, type: string, payload: unknown): stri
 }
 
 export function dotEventId(source: string, deliveryId: string): string {
-  return `evt_${createHash('sha256').update(`${source}\n${deliveryId}`).digest('hex').slice(0, 24)}`;
+  return `evt_${sha256Hex(`${source}\n${deliveryId}`).slice(0, 24)}`;
 }
 
 /**
@@ -426,7 +427,7 @@ export function normalizeInboundEvent(input: {
   } catch {
     throw new EventIntakeError('invalid_payload', 'event body is not valid JSON');
   }
-  const digestHex = createHash('sha256').update(raw).digest('hex');
+  const digestHex = sha256Hex(raw);
   const type = cleanToken(headerValue(input.headers, sourcePolicy.event_type_header), 'event');
   const deliveryId = cleanToken(
     headerValue(input.headers, sourcePolicy.delivery_id_header),
@@ -574,7 +575,7 @@ function persistInboundEvent(
 ): IngestInboundEventResult & { event: DotInboundEvent } {
   const ledger = dotEventsLedgerPath(event.tenant_slug);
   const filePath = absolute(ledger, deps);
-  const lockId = `dot-event-intake-${createHash('sha256').update(filePath).digest('hex').slice(0, 24)}`;
+  const lockId = `dot-event-intake-${sha256Hex(filePath).slice(0, 24)}`;
   return withLockSync(lockId, () => {
     const duplicate = readDotInboundEvents(event.tenant_slug, deps).find(
       (row) =>
@@ -716,9 +717,7 @@ export function ingestLocalEvent(input: {
 
 /** Event type of an operator `ask` turned into a dot intake event. */
 export function dotAskRequesterBinding(tenantSlug: string, principalId: string): string {
-  return createHash('sha256')
-    .update(JSON.stringify([tenantSlug, principalId]))
-    .digest('hex');
+  return sha256Hex(JSON.stringify([tenantSlug, principalId]));
 }
 
 export const DOT_ASK_EVENT_TYPE = 'operator.ask';

@@ -15,12 +15,14 @@ describe('Browser Bridge side panel accessibility', () => {
     expect(html).toMatch(/<html[^>]*\blang="ja"/);
   });
 
-  it('labels the tab navigation and makes every tab a real button', () => {
+  it('labels the tab navigation and makes every primary tab a real button', () => {
     expect(html).toMatch(/<nav class="tabs"[^>]*aria-label=/);
-    expect(html).toMatch(/role="tablist"[^>]*aria-label=/);
+    expect(html).toMatch(/role="tablist"[^>]*aria-label="Browser Bridge sections"/);
     const tabButtons = html.match(/<button\s+class="tab[^"]*"[^>]*>/g) || [];
-    expect(tabButtons.length).toBe(7); // Intent, Live, 受信, 送信, Record, Review, Run
+    expect(tabButtons.length).toBe(4); // 接続, 受信, 送信, 手順
     expect(tabButtons.every((tag) => /type="button"/.test(tag))).toBe(true);
+    const procTabs = html.match(/<button\s+class="proc-tab[^"]*"[^>]*>/g) || [];
+    expect(procTabs.length).toBe(4); // 意図, 記録, レビュー, 実行
   });
 
   it('wires every tab to its tabpanel with ARIA and a single selected tab', () => {
@@ -37,8 +39,21 @@ describe('Browser Bridge side panel accessibility', () => {
       );
       expect(html).toMatch(panel);
     }
+    expect(html).toMatch(/data-tab="live"[\s\S]*?接続/);
     expect(html).toMatch(/data-tab="inbox"[\s\S]*?受信/);
     expect(html).toMatch(/data-tab="send"[\s\S]*?送信/);
+    expect(html).toMatch(/data-tab="procedures"[\s\S]*?手順/);
+    const procTabs = html.match(/<button\s+class="proc-tab[^"]*"[^>]*>/g) || [];
+    expect(procTabs.filter((tag) => /aria-selected="true"/.test(tag))).toHaveLength(1);
+    for (const tag of procTabs) {
+      const tabId = tag.match(/\bid="([^"]+)"/)?.[1];
+      const panelId = tag.match(/aria-controls="([^"]+)"/)?.[1];
+      expect(tabId && panelId).toBeTruthy();
+      const panel = new RegExp(
+        `<section[^>]*id="${panelId}"[^>]*role="tabpanel"[^>]*aria-labelledby="${tabId}"`
+      );
+      expect(html).toMatch(panel);
+    }
   });
 
   it('announces new inbox items through a polite status region', () => {
@@ -90,5 +105,16 @@ describe('Browser Bridge side panel accessibility', () => {
     expect(inbox).toBeGreaterThan(pii);
     expect(panel).toBeGreaterThan(inbox);
     expect(html).toMatch(/id="ai-scenario-use-intent-button"/);
+  });
+
+  it('keeps inactive primary panels hidden and surfaces connection/gate affordances', () => {
+    expect(html).toMatch(/class="panel is-active"[\s\S]*?id="panel-live"/);
+    expect(html).toMatch(/id="panel-inbox"[^>]*\bhidden\b/);
+    expect(html).toMatch(/id="panel-send"[^>]*\bhidden\b/);
+    expect(html).toMatch(/id="panel-procedures"[^>]*\bhidden\b/);
+    expect(html).toMatch(/id="connection-summary"/);
+    expect(html).toMatch(/id="live-gate-banner"[^>]*role="status"[^>]*aria-live="polite"/);
+    expect(html).toMatch(/id="live-gate-open-live"/);
+    expect(html).toMatch(/id="live-gate-open-inbox"/);
   });
 });

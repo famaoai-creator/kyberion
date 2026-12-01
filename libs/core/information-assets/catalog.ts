@@ -1,22 +1,30 @@
+import { organizationOperationalStatePath } from '../organization/organization-operating-model-persistence.js';
+import { cutoverProjectAssetReferences } from '../project/project-asset-cutover.js';
+import { withEntityLifecycleLockAsync } from '../organization/entity-lifecycle-lock.js';
+import { mutate, parentResources, visible } from './catalog-management.js';
+import {
+  informationAssetCatalogPath,
+  readStoredInformationAssetCatalog as read,
+  validateInformationAssetCatalog as validate,
+} from './catalog-persistence.js';
+export { informationAssetCatalogPath } from './catalog-persistence.js';
+import {
+  readProjectAssetDelivery,
+  scopedDeliveryReceiptPath,
+} from '../task/deliverable-dependency-receipt.js';
+import { isDeepStrictEqual } from 'node:util';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
-import { safeExistsSync, safeMkdir } from '../secure-io.js';
-import { readJson, writeJson } from '../foundation/json.js';
-import { serviceBindingRecordPath } from '../service/service-binding-registry.js';
+import { safeExistsSync, safeMkdir, safeReadFileSnapshot, safeWriteFile } from '../secure-io.js';
+import { serviceBindingRecordPath } from '../service/service-binding-reader.js';
 import { PARTITIONED_RUNTIME_STATE_ROOTS } from '../storage-layout.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import {
   fail,
   type SurfaceManagementAuthorization,
 } from '../surface/surface-management-contract.js';
-import {
-  verifyOrganizationPeople,
-  withOrganizationPeopleMutation,
-  recordPeopleManagementAudit,
-} from '../organization/organization-people-access.js';
 import { assetProvenanceRef, findAssetBySource } from './ingest-asset-ledger.js';
 import {
-  assertInformationAssetScope,
   assertInformationAssetCatalogAuthorization,
   assertCurrentInformationAssetScope,
   assertInformationAssetParents,
@@ -32,110 +40,56 @@ import type {
   InformationAssetScope,
   InformationAssetDefinition,
   InformationAssetCoverage,
+  ManagedInformationAsset,
 } from './types.js';
-import { organizationOperationalStatePath } from '../organization/organization-operating-model-persistence.js';
-import { projectRecordPath } from '../project/project-registry.js';
+import { loadProjectRecord, projectRecordPath } from '../project/project-registry.js';
 
-const schema = () =>
-  path.join(
-    pathResolver.rootDir(),
-    'knowledge/product/schemas/information-asset-catalog.schema.json'
-  );
-function parentResources(scope: InformationAssetScope, options: InformationAssetOptions): string[] {
-  return [
-    organizationOperationalStatePath(
-      scope.organization_id,
-      'confidential',
-      scope.tenant_slug,
-      options.rootDir
-    ),
-    ...(scope.project_id ? [projectRecordPath(scope.project_id, options.rootDir)] : []),
-  ];
-}
-export function informationAssetCatalogPath(
-  scope: InformationAssetScope,
-  options: InformationAssetOptions = {}
-): string {
-  assertInformationAssetScope(scope);
-  return path.join(
-    pathResolver.organizationStateDir(
-      scope.organization_id,
-      'confidential',
-      scope.tenant_slug,
-      options.rootDir
-    ),
-    'information-assets.json'
-  );
-}
-function validate(value: unknown): InformationAssetCatalog {
-  return defineCatalog<InformationAssetCatalog>({
-    id: 'information-assets',
-    path: 'unused',
-    schema: schema(),
-  }).validate(value);
-}
-function read(
-  scope: InformationAssetScope,
-  options: InformationAssetOptions
-): InformationAssetCatalog {
-  const file = informationAssetCatalogPath(scope, options);
-  assertInformationAssetRegularPath(file);
-  if (!safeExistsSync(file))
-    return {
-      version: 0,
-      scope: { tenant_slug: scope.tenant_slug, organization_id: scope.organization_id },
-      locations: [],
-    };
-  const catalog = validate(readJson<unknown>(file));
-  if (
-    catalog.scope.tenant_slug !== scope.tenant_slug ||
-    catalog.scope.organization_id !== scope.organization_id ||
-    catalog.scope.project_id
-  )
-    fail('invalid_catalog', 409, 'Information asset catalog scope mismatch.');
-  const ids = new Set<string>();
-  for (const loc of catalog.locations) {
-    if (
-      ids.has(loc.location_id) ||
-      loc.scope.tenant_slug !== scope.tenant_slug ||
-      loc.scope.organization_id !== scope.organization_id
-    )
-      fail(
-        'invalid_catalog',
-        409,
-        'Information asset catalog contains duplicate or foreign locations.'
-      );
-    ids.add(loc.location_id);
-  }
-  return catalog;
-}
-function visible(
-  catalog: InformationAssetCatalog,
-  scope: InformationAssetScope,
-  auth?: SurfaceManagementAuthorization
-): InformationAssetCatalog {
-  return {
-    ...catalog,
-    scope: { ...scope },
-    locations: catalog.locations.filter((loc) =>
-      scope.project_id
-        ? loc.scope.project_id === scope.project_id
-        : !auth ||
-          !loc.scope.project_id ||
-          auth.allowedProjectIds === 'all' ||
-          auth.allowedProjectIds.includes(loc.scope.project_id)
-    ),
-  };
-}
+import {
+  assetsFromProjectReferences,
+  resolveProjectAssetReferences,
+} from './project-asset-migration.js';
+import { sha256Hex } from '../foundation/hash.js';
+
 export function readInformationAssetCatalog(
   scope: InformationAssetScope,
   options: InformationAssetOptions = {}
 ): InformationAssetCatalog {
   assertInformationAssetCatalogAuthorization();
   assertCurrentInformationAssetScope(scope);
-  assertInformationAssetParents(scope, options);
-  return visible(read(scope, options), scope);
+  const project = assertInformationAssetParents(scope, options);
+  return visible(read(scope, options), scope, undefined, project?.asset_ids);
 }
+
+/** Project references for callers already bound to the exact execution scope. */
+export function readScopedProjectAssetReferences(scope: InformationAssetScope) {
+  if (!scope.project_id) fail('invalid_scope', 400, 'Project resource reads require a Project.');
+  assertInformationAssetCatalogAuthorization();
+  assertCurrentInformationAssetScope(scope);
+  const project = assertInformationAssetParents(scope);
+  if (!project) fail('invalid_scope', 404, 'Project is unavailable.');
+  return resolveProjectAssetReferences(project, read(scope, {}).assets ?? []);
+}
+export async function listManagedProjectAssetReferences(
+  auth: SurfaceManagementAuthorization,
+  scope: InformationAssetScope,
+  options: InformationAssetOptions = {}
+) {
+  if (!scope.project_id) fail('invalid_scope', 400, 'Project resource reads require a Project.');
+  const resolved = await authorizeInformationAssetManagement(auth, scope);
+  return withInformationAssetResources(
+    resolved,
+    scope,
+    [informationAssetCatalogPath(scope, options), ...parentResources(scope, options)],
+    false,
+    () => {
+      const project = assertInformationAssetParents(scope, options);
+      if (!project) fail('invalid_scope', 404, 'Project is unavailable.');
+      const assets = read(scope, options).assets ?? [];
+      return resolveProjectAssetReferences(project, assets);
+    }
+  );
+}
+
 export async function listManagedInformationAssetLocations(
   auth: SurfaceManagementAuthorization,
   scope: InformationAssetScope,
@@ -148,11 +102,336 @@ export async function listManagedInformationAssetLocations(
     [informationAssetCatalogPath(scope, options), ...parentResources(scope, options)],
     false,
     () => {
-      assertInformationAssetParents(scope, options);
-      return visible(read(scope, options), scope, resolved);
+      const project = assertInformationAssetParents(scope, options);
+      return visible(read(scope, options), scope, resolved, project?.asset_ids);
     }
   );
 }
+export async function saveManagedInformationAsset(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    asset: ManagedInformationAsset;
+    expectedVersion: number;
+    dryRun?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  if (input.scope.project_id) fail('invalid_scope', 400, 'Assets require organization scope.');
+  if (input.asset.current_delivery !== undefined)
+    fail('invalid_asset', 400, 'Current Asset delivery is a read-only projection.');
+  validate({ version: 0, scope: input.scope, locations: [], assets: [input.asset] });
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      if (resolved.allowedProjectIds !== 'all') {
+        fail('forbidden', 403, 'Asset management requires organization-wide access.');
+      }
+      const { deliveries, ...asset } = input.asset;
+      if (deliveries !== undefined)
+        fail('invalid_asset', 400, 'Asset delivery history is written through a verified receipt.');
+      const prior = catalog.assets?.find((entry) => entry.asset_id === asset.asset_id);
+      catalog.assets = (catalog.assets ?? [])
+        .filter((item) => item.asset_id !== asset.asset_id)
+        .concat({ ...asset, ...(prior?.deliveries ? { deliveries: prior.deliveries } : {}) });
+    },
+    [],
+    input.dryRun
+  );
+}
+
+const DATASET_VERSION_MAX_BYTES = 64 * 1024 * 1024;
+
+function datasetVersionPath(
+  scope: InformationAssetScope,
+  assetId: string,
+  receiptId: string,
+  options: InformationAssetOptions,
+  artifactRef?: string
+): string {
+  const key = sha256Hex(
+    JSON.stringify(artifactRef ? [assetId, receiptId, artifactRef] : [assetId, receiptId])
+  );
+  return path.join(
+    path.dirname(informationAssetCatalogPath(scope, options)),
+    'asset-versions',
+    key + '.bin'
+  );
+}
+
+/** Read an adopted Dataset version in its organization or linked Project scope. */
+export async function readManagedDatasetVersion(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    assetId: string;
+    receiptId?: string;
+    artifactRef?: string;
+  },
+  options: InformationAssetOptions = {}
+) {
+  const { scope } = input;
+  const catalog = await listManagedInformationAssetLocations(auth, scope, options);
+  const asset = catalog.assets?.find((entry) => entry.asset_id === input.assetId);
+  const delivery = input.receiptId
+    ? asset?.deliveries?.find((entry) => entry.delivery_receipt_id === input.receiptId)
+    : asset?.current_delivery;
+  const artifactRef = input.artifactRef ?? delivery?.dataset_artifact_ref;
+  const primary = artifactRef === delivery?.dataset_artifact_ref;
+  const adopted =
+    primary || delivery?.additional_dataset_artifact_refs?.includes(artifactRef ?? '');
+  const version = delivery?.artifact_versions?.find((entry) => entry.artifact_ref === artifactRef);
+  if (
+    asset?.kind !== 'dataset' ||
+    !delivery ||
+    !artifactRef ||
+    !adopted ||
+    !version?.content_sha256
+  )
+    fail('invalid_asset', 404, 'The adopted Dataset version is unavailable.');
+  const file = datasetVersionPath(
+    scope,
+    asset.asset_id,
+    delivery.delivery_receipt_id,
+    options,
+    primary ? undefined : artifactRef
+  );
+  const bytes = withInformationAssetResources(auth, scope, [file], false, () => {
+    assertInformationAssetRegularPath(file);
+    if (!safeExistsSync(file))
+      fail('invalid_asset', 404, 'The adopted Dataset content is missing.');
+    const content = safeReadFileSnapshot(file, DATASET_VERSION_MAX_BYTES);
+    if (sha256Hex(content) !== version.content_sha256)
+      fail(
+        'conflict',
+        409,
+        'The stored Dataset content does not match the accepted Artifact version.'
+      );
+    return content;
+  });
+  return {
+    asset_id: asset.asset_id,
+    delivery_receipt_id: delivery.delivery_receipt_id,
+    version,
+    bytes,
+  };
+}
+
+export async function recordManagedAssetDelivery(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    projectId: string;
+    assetId: string;
+    receiptId: string;
+    missionId?: string;
+    taskId?: string;
+    expectedVersion: number;
+    dryRun?: boolean;
+    datasetContent?: { artifactRef: string; bytes: Buffer };
+  },
+  options: InformationAssetOptions = {}
+) {
+  if (input.scope.project_id)
+    fail('invalid_scope', 400, 'Asset delivery requires organization scope.');
+  const receiptScope = {
+    tier: 'confidential' as const,
+    ...input.scope,
+    project_id: input.projectId,
+    mission_id: input.missionId,
+    task_id: input.taskId,
+  };
+  const dataset = input.datasetContent;
+  if (dataset && dataset.bytes.byteLength > DATASET_VERSION_MAX_BYTES)
+    fail('invalid_asset', 400, 'Dataset version exceeds the maximum Artifact size.');
+  const bytes = dataset ? Buffer.from(dataset.bytes) : undefined;
+  const primaryFile = dataset
+    ? datasetVersionPath(input.scope, input.assetId, input.receiptId, options)
+    : undefined;
+  const additionalFile = dataset
+    ? datasetVersionPath(input.scope, input.assetId, input.receiptId, options, dataset.artifactRef)
+    : undefined;
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      if (resolved.allowedProjectIds !== 'all')
+        fail('forbidden', 403, 'Asset delivery requires organization-wide access.');
+      const project = loadProjectRecord(input.projectId, options);
+      if (
+        project?.tier !== 'confidential' ||
+        project.project_id !== input.projectId ||
+        project.organization_id !== input.scope.organization_id ||
+        project.tenant_slug !== input.scope.tenant_slug ||
+        !project.asset_ids?.includes(input.assetId)
+      )
+        fail('invalid_scope', 403, 'The Project does not have access to this Asset.');
+      const asset = catalog.assets?.find((entry) => entry.asset_id === input.assetId);
+      if (!asset) fail('invalid_asset', 404, 'Asset is unavailable.');
+      const delivery = readProjectAssetDelivery(receiptScope, input.receiptId, input.assetId);
+      if (
+        !delivery ||
+        !project.deliverables?.some((entry) => entry.deliverable_id === delivery.deliverable_id)
+      )
+        fail(
+          'invalid_receipt',
+          409,
+          'The delivery receipt does not match a Project commitment and Asset.'
+        );
+      const prior = asset.deliveries?.find(
+        (entry) => entry.delivery_receipt_id === delivery.delivery_receipt_id
+      );
+      if (prior) {
+        const {
+          dataset_artifact_ref: _primary,
+          additional_dataset_artifact_refs: _additional,
+          repository_proofs: _proofs,
+          ...priorReceipt
+        } = prior;
+        if (!isDeepStrictEqual(priorReceipt, delivery))
+          fail('conflict', 409, 'Asset delivery receipt conflicts.');
+      }
+      const isAdditional = Boolean(
+        prior?.dataset_artifact_ref && prior.dataset_artifact_ref !== dataset?.artifactRef
+      );
+      const versionFile = isAdditional ? additionalFile : primaryFile;
+      if (dataset && bytes && versionFile) {
+        const contentDigest = sha256Hex(bytes);
+        if (
+          asset.kind !== 'dataset' ||
+          !delivery.artifact_refs.includes(dataset.artifactRef) ||
+          !delivery.artifact_versions?.some(
+            (version) =>
+              version.artifact_ref === dataset.artifactRef &&
+              version.content_sha256 === contentDigest
+          )
+        )
+          fail('invalid_receipt', 409, 'Dataset bytes do not match the accepted Artifact version.');
+        assertInformationAssetRegularPath(versionFile);
+        if (safeExistsSync(versionFile)) {
+          const current = safeReadFileSnapshot(versionFile, DATASET_VERSION_MAX_BYTES);
+          if (!current.equals(bytes))
+            fail(
+              'conflict',
+              409,
+              'An immutable Dataset version already exists with different bytes.'
+            );
+        } else if (!input.dryRun) {
+          safeMkdir(path.dirname(versionFile), { recursive: true });
+          safeWriteFile(versionFile, bytes);
+        }
+      }
+      if (
+        prior &&
+        (!dataset ||
+          prior.dataset_artifact_ref === dataset.artifactRef ||
+          prior.additional_dataset_artifact_refs?.includes(dataset.artifactRef))
+      )
+        return false;
+      const adopted = !dataset
+        ? delivery
+        : isAdditional && prior
+          ? {
+              ...prior,
+              additional_dataset_artifact_refs: [
+                ...(prior.additional_dataset_artifact_refs ?? []),
+                dataset.artifactRef,
+              ],
+            }
+          : { ...delivery, dataset_artifact_ref: dataset.artifactRef };
+      asset.deliveries = prior
+        ? asset.deliveries!.map((entry) => (entry === prior ? adopted : entry))
+        : [...(asset.deliveries ?? []), adopted];
+    },
+    [projectRecordPath(input.projectId, options.rootDir), scopedDeliveryReceiptPath(receiptScope)],
+    input.dryRun,
+    primaryFile && additionalFile ? [primaryFile, additionalFile] : []
+  );
+}
+
+export async function migrateManagedProjectAssetReferences(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    projectId: string;
+    expectedVersion: number;
+    dryRun?: boolean;
+    cutover?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  if (input.scope.project_id)
+    fail('invalid_scope', 400, 'Asset migration requires organization scope.');
+  if (input.cutover && input.dryRun)
+    fail('invalid_scope', 400, 'Asset cutover requires explicit apply.');
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(input.projectId)) {
+    fail('invalid_scope', 400, 'Asset migration requires a valid Project ID.');
+  }
+  const projectPath = projectRecordPath(input.projectId, options.rootDir);
+  const assetIds = new Set<string>();
+  const applyMigration = () =>
+    mutate(
+      auth,
+      input.scope,
+      input.expectedVersion,
+      options,
+      (current, resolved) => {
+        if (resolved.allowedProjectIds !== 'all') {
+          fail('forbidden', 403, 'Asset migration requires organization-wide access.');
+        }
+        const project = loadProjectRecord(input.projectId, options);
+        if (
+          !project ||
+          project.project_id !== input.projectId ||
+          project.tier !== 'confidential' ||
+          project.organization_id !== input.scope.organization_id ||
+          project.tenant_slug !== input.scope.tenant_slug
+        ) {
+          fail('invalid_scope', 403, 'Project is outside the asset catalog scope.');
+        }
+        const assets = new Map(current.assets?.map((asset) => [asset.asset_id, asset]));
+        if (input.cutover) {
+          for (const id of cutoverProjectAssetReferences(
+            input.projectId,
+            {
+              tenantSlug: input.scope.tenant_slug,
+              organizationId: input.scope.organization_id,
+            },
+            current.assets ?? [],
+            options
+          ))
+            assetIds.add(id);
+          return false;
+        }
+        const initialSize = assets.size;
+        for (const asset of assetsFromProjectReferences(project)) {
+          const existing = assets.get(asset.asset_id);
+          if (existing && !isDeepStrictEqual(existing.resource_refs, asset.resource_refs)) {
+            fail('conflict', 409, 'An existing Asset has different resource references.');
+          }
+          assetIds.add(asset.asset_id);
+          if (!existing) assets.set(asset.asset_id, asset);
+        }
+        if (assets.size === initialSize) return false;
+        current.assets = [...assets.values()];
+      },
+      [projectPath],
+      input.dryRun,
+      input.cutover ? [projectPath] : []
+    );
+  const catalog = input.cutover
+    ? await withEntityLifecycleLockAsync(applyMigration, () =>
+        fail('busy', 409, 'Project management is busy. Refresh and retry.')
+      )
+    : await applyMigration();
+  return { version: catalog.version, asset_ids: [...assetIds].sort() };
+}
+
 export async function saveManagedInformationAssetLocation(
   auth: SurfaceManagementAuthorization,
   input: {
@@ -221,48 +500,7 @@ export async function removeManagedInformationAssetLocation(
     catalog.locations = catalog.locations.filter((loc) => loc.location_id !== input.location_id);
   });
 }
-async function mutate(
-  auth: SurfaceManagementAuthorization,
-  scope: InformationAssetScope,
-  expectedVersion: number,
-  options: InformationAssetOptions,
-  change: (catalog: InformationAssetCatalog) => void,
-  additionalReads: string[] = []
-) {
-  const resolved = await authorizeInformationAssetManagement(auth, scope, true);
-  return withOrganizationPeopleMutation(async () => {
-    await verifyOrganizationPeople(resolved);
-    assertInformationAssetCatalogAuthorization(true);
-    withInformationAssetResources(resolved, scope, parentResources(scope, options), false, () =>
-      assertInformationAssetParents(scope, options)
-    );
-    const file = informationAssetCatalogPath(scope, options);
-    const result = withInformationAssetResources(
-      resolved,
-      scope,
-      [file],
-      true,
-      () => {
-        const catalog = read(scope, options);
-        if (catalog.version !== expectedVersion)
-          fail('version_conflict', 409, 'Information asset catalog changed. Refresh and retry.');
-        change(catalog);
-        catalog.version++;
-        validate(catalog);
-        assertInformationAssetRegularPath(file);
-        safeMkdir(path.dirname(file), { recursive: true });
-        writeJson(file, catalog);
-        return visible(catalog, scope, resolved);
-      },
-      additionalReads
-    );
-    await recordPeopleManagementAudit(resolved, 'information-assets', 'update', {
-      organization_id: scope.organization_id,
-      version: result.version,
-    });
-    return result;
-  });
-}
+
 export function loadInformationAssetDefinitions(): InformationAssetDefinition[] {
   return defineCatalog<InformationAssetDefinition[]>({
     id: 'information-asset-types',

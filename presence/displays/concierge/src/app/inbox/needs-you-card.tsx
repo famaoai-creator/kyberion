@@ -345,12 +345,55 @@ export function NeedsYouCard({
   } else if (item.outcome) {
     const outcome = item.outcome;
     const previewOpen = preview.id === outcome.entry_id;
-    body = <KindBriefBlock brief={kindBrief('outcome')} locale={locale} />;
+    body = outcome.project_deliverable ? (
+      <div className="decide-columns">
+        <div className="decide-column">
+          <p className="decide-column-label">{f('decide_submitted_artifacts')}</p>
+          {outcome.project_deliverable.phase_id ? (
+            <p>
+              {f('decide_deliverable_phase')} <code>{outcome.project_deliverable.phase_id}</code>
+            </p>
+          ) : null}
+          <ul>
+            {outcome.artifact_paths.map((artifact) => (
+              <li key={artifact}>{artifact}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="decide-column">
+          <p className="decide-column-label">{f('decide_acceptance_evidence')}</p>
+          {outcome.project_deliverable.criteria.length ? (
+            <dl>
+              {outcome.project_deliverable.criteria.map(({ criterion, evidence_refs }) => (
+                <React.Fragment key={criterion}>
+                  <dt>{criterion}</dt>
+                  <dd>
+                    {evidence_refs.length ? (
+                      <ul>
+                        {evidence_refs.map((ref) => (
+                          <li key={ref}>{ref}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      f('decide_evidence_missing')
+                    )}
+                  </dd>
+                </React.Fragment>
+              ))}
+            </dl>
+          ) : (
+            <p>{f('decide_commitment_unavailable')}</p>
+          )}
+        </div>
+      </div>
+    ) : (
+      <KindBriefBlock brief={kindBrief('outcome')} locale={locale} />
+    );
     actions = (
       <>
         {has('approve') ? (
           <Button
-            label={f('decide_receive')}
+            label={f(outcome.project_deliverable ? 'decide_accept_deliverable' : 'decide_receive')}
             variant="primary"
             disabled={busy}
             onClick={() => void onDecide({ kind: 'review', item, status: 'accepted' })}
@@ -563,7 +606,11 @@ export function NeedsYouCard({
           </a>
         ) : null}
         {outcome && outcome.artifact_paths.length > 0 ? (
-          <OutcomeFiles entryId={outcome.entry_id} revision={outcome.updated_at} />
+          <OutcomeFiles
+            entryId={outcome.entry_id}
+            revision={outcome.updated_at}
+            allowPreview={Boolean(outcome.project_deliverable)}
+          />
         ) : null}
         {outcome && preview.id === outcome.entry_id ? (
           <div

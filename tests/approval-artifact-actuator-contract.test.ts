@@ -3,7 +3,7 @@ import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import * as path from 'node:path';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   approvalEventLogicalPath,
   approvalRequestLogicalPath,
   approvalStoreRoots,
@@ -64,7 +64,7 @@ describe('Approval and artifact actuator contracts', () => {
       `active/shared/coordination/channels/${contractChannel}/inbox/test.json`,
       { ok: true }
     );
-    appendGovernedArtifactJsonl(
+    appendGovernedArtifactRow(
       'infrastructure_sentinel',
       `active/shared/observability/channels/${contractChannel}/events.jsonl`,
       { event: 'x' }

@@ -1,6 +1,5 @@
 /** Exact confidential result persistence. This records trusted executor status, not effect authority. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { currentExecutionScope, runInExecutionScope } from '../foundation/execution-scope.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
@@ -52,6 +51,7 @@ import {
   type DotReportMarker,
   type DotResultScope,
 } from './dot-result-records.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const key = z
   .string()
@@ -285,13 +285,7 @@ function state(row: DotWorkResultRow & { attempt_id: string }): ConfidentialDotR
 }
 function lock(binding: DotResultStoreBinding): string {
   // Same existing file lock identity as dot-executor-reports, without importing its runtime cycle.
-  return (
-    'dot-results-' +
-    createHash('sha256')
-      .update(path.resolve(binding.rootDir, binding.file))
-      .digest('hex')
-      .slice(0, 24)
-  );
+  return 'dot-results-' + sha256Hex(path.resolve(binding.rootDir, binding.file)).slice(0, 24);
 }
 function append(
   binding: DotResultStoreBinding,

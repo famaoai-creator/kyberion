@@ -3,14 +3,14 @@
 // adm-zip, xlsx via exceljs, pdf as embedded base64, html/slack inline) so
 // the suite is hermetic; goldens are exact-match and contain no runtime
 // timestamps.
-import { createHash } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from './parse-document.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 function sha256(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex');
+  return sha256Hex(buffer);
 }
 
 // --- docx fixture: minimal OOXML package built with adm-zip -----------------

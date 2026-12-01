@@ -13,6 +13,7 @@ import {
   resolvePromotedReportOutputFormat,
   resolvePromotedReportTemplateSections,
 } from './promoted-report-template-policy.js';
+import { buildPromotedMemoryMarkdown } from './promoted-memory-builder.js';
 import { safeReadFile } from '../secure-io.js';
 import { withExecutionContext } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
@@ -146,6 +147,55 @@ describe('promoted-memory', () => {
     expect(record.hint_scope).toBe('browser navigation');
     expect(record.hint_triggers).toContain('open site');
     expect(record.recommended_refs[0]).toContain('navigate-web.md');
+  });
+
+  it('carries curated hint content in a dedicated field and renders it without embedded frontmatter', () => {
+    const curated = [
+      '---',
+      'title: "Consolidating shared utilities"',
+      'tags: ["development", "shared-utilities"]',
+      '---',
+      '',
+      '# Consolidating shared utilities',
+      '',
+      '## Summary',
+      'Migrate call sites by byte compatibility.',
+      '',
+      '## Key Learnings',
+      '- Classify serialization call sites first.',
+    ].join('\n');
+    const candidate = createDistillCandidateRecord({
+      source_type: 'mission',
+      tier: 'public',
+      title: 'Consolidating shared utilities',
+      summary: 'Migrate call sites by byte compatibility.',
+      status: 'promoted',
+      target_kind: 'knowledge_hint',
+      metadata: {
+        hint_scope: 'mission',
+        hint_triggers: ['Consolidating shared utilities', 'development', 'shared-utilities'],
+        hint_content: curated,
+      },
+    });
+    const record = buildPromotedMemoryRecord(candidate);
+    if (record.kind !== 'knowledge_hint') throw new Error('expected knowledge_hint');
+    expect(record.content).toBe(curated);
+    expect(record.hint_triggers).toEqual([
+      'Consolidating shared utilities',
+      'development',
+      'shared-utilities',
+    ]);
+    const markdown = buildPromotedMemoryMarkdown(record);
+    expect(markdown).toContain('## Trigger Phrases\n\n- Consolidating shared utilities');
+    const content = markdown.slice(
+      markdown.indexOf('## Content'),
+      markdown.indexOf('## Recommended References')
+    );
+    expect(content).not.toContain('---');
+    expect(content).not.toContain('\n# ');
+    expect(content).toContain('### Summary');
+    expect(content).toContain('### Key Learnings');
+    expect(content).toContain('- Classify serialization call sites first.');
   });
 
   it('uses the promoted report template policy defaults when metadata is absent', () => {

@@ -78,7 +78,7 @@
       },
       "status": "active",
       "sources": ["runtime-state-roots"],
-      "note": "Interactive browser-control sessions (BCS-*/LCS-* leases, step journals, pending-step approvals) and the extract_text_ref secret side-channel under secrets/. Operator-local coordination state; not tenant-partitioned. Root is the handwritten BROWSER_CONTROL_ROOT_PATH alias."
+      "note": "Interactive browser-control sessions (BCS-*/LCS-* leases, step journals, pending-step approvals), browser-operator BOD-* delegation jobs under delegations/, sealed BCRD-* site-login cards under site-credentials/, and the extract_text_ref secret side-channel under secrets/. Operator-local coordination state; not tenant-partitioned. Root is the handwritten BROWSER_CONTROL_ROOT_PATH alias."
     },
     {
       "id": "customer-decision-invites",
@@ -792,6 +792,23 @@
         "order": 15,
         "partition_shape": "system_person",
         "retention_path": "active/shared/runtime/provider-attestations"
+      }
+    },
+    {
+      "id": "runtime.provider-installs",
+      "path": "active/shared/runtime/provider-installs",
+      "custody": {
+        "kind": "derived",
+        "note": "Managed third-party provider declarations live in system/providers.json — installation configuration with no tenant partition; does not establish one custodian or tier."
+      },
+      "status": "active",
+      "sources": ["runtime-state-roots"],
+      "registration": {
+        "family": "state",
+        "key": "provider_installs",
+        "order": 19,
+        "partition_shape": "system_person",
+        "retention_path": "active/shared/runtime/provider-installs"
       }
     },
     {

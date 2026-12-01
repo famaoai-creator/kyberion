@@ -1,6 +1,5 @@
 /** Read-only host proof. No caller action or URL can nominate a human or NHI. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withExecutionContext } from '../authority.js';
 import { resolveActiveProfileRoot } from '../authn/profile-root.js';
 import { readPersonalAgentIdentityStrictAtPath as loadPersonalAgentIdentityAtPath } from '../authn/personal-identity-state.js';
@@ -24,6 +23,7 @@ import {
 } from './nhi-session-admission.js';
 import { resolveMemberByPrincipal } from './member-registry.js';
 import { isPersonalCharterScope, type CharterScope } from '../governance/accountability-charter.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Exact reviewed names have distinct durable identities, including lossy slug forms. */
 export function normalizeOnboardingAgentSlug(agentId: string): string {
@@ -38,7 +38,7 @@ export function normalizeOnboardingAgentSlug(agentId: string): string {
   const prefix = /^[a-z]/.test(normalized) ? normalized : `agent-${normalized}`;
   const short = prefix.slice(0, 40);
   const readable = short.endsWith('-') ? short.slice(0, -1) : short;
-  return `${readable}-${createHash('sha256').update(agentId).digest('hex')}`;
+  return `${readable}-${sha256Hex(agentId)}`;
 }
 
 /** Preserve a prior explicit link only for the exact reviewed name and accountable human. */

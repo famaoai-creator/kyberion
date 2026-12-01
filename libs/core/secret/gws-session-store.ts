@@ -1,5 +1,4 @@
 /** Encrypted local registration only. No runtime material reader or session transport. */
-import { createHash } from 'node:crypto';
 import { resolveAssumedRole } from '../authority.js';
 import { credentialExecutionIdentity } from '../foundation/credential-binding.js';
 import { assertGwsSessionRegistrationAdmission } from '../foundation/gws-session-registration-admission.js';
@@ -24,6 +23,7 @@ import {
   type GwsSessionRegistrationTarget,
   type GwsSessionStageIdentity,
 } from './gws-session-registration-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 type Entry = { stage: GwsSessionStageIdentity; material: GwsAuthorizedUserMaterial };
 type State = { current: Entry | null; pending: Entry | null };
@@ -129,7 +129,7 @@ function account(target: GwsSessionRegistrationTarget): string {
   ]);
 }
 function location(target: GwsSessionRegistrationTarget) {
-  const id = createHash('sha256').update(account(target)).digest('hex');
+  const id = sha256Hex(account(target));
   const file = pathResolver.resolve(
     `knowledge/personal/connections/accounts/${id}/gws-session-registration.json`
   );

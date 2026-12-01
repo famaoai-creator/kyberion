@@ -16,7 +16,11 @@ import {
   projectOperationalTrackStatePath,
   saveProjectTrackState,
 } from './project-operational-state-links.js';
-import { listProjectTracksForProject } from './project-track-registry.js';
+import {
+  listProjectTracksForProject,
+  projectTrackMissionChanges,
+  saveProjectTrackRecord,
+} from './project-track-registry.js';
 import { readJson } from '../foundation/json.js';
 import {
   ACTIVE_PROJECT_MISSION_STATUSES,
@@ -539,15 +543,20 @@ export function syncProjectOperationalStateFromMission(
   const trackId = relationships.track?.track_id?.trim();
   // Registered active tracks stay active with no missions yet — the same rule
   // `pnpm project reconcile` applies, so sync and reconcile never disagree.
-  const registeredActiveTrackIds = listProjectTracksForProject(projectId)
-    .filter(
-      (track) =>
-        track.status === 'active' &&
-        track.tier === input.tier &&
-        // A tenantless track belongs to its project's tenant (isTrackInProjectScope).
-        (track.tenant_slug || existingProject?.tenant_slug || 'shared') === (tenantSlug || 'shared')
-    )
+  const scopedTracks = listProjectTracksForProject(projectId).filter(
+    (track) =>
+      track.tier === input.tier &&
+      (track.tier !== 'confidential' || Boolean(track.tenant_slug)) &&
+      (track.tenant_slug || existingProject?.tenant_slug || 'shared') === (tenantSlug || 'shared')
+  );
+  const registeredActiveTrackIds = scopedTracks
+    .filter((track) => track.status === 'active')
     .map((track) => track.track_id);
+  for (const { track, activeMissions } of projectTrackMissionChanges(
+    scopedTracks,
+    index.activeMissionIdsByTrack
+  ))
+    saveProjectTrackRecord({ ...track, active_missions: activeMissions });
   // Rebuild every track this sync can affect: the mission's current track and
   // tracks previously active in this scope (a mission that left a track must
   // leave its projection too).

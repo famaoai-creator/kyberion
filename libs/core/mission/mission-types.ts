@@ -29,6 +29,7 @@ export interface HumanDecidedBy {
 
 export interface MissionState {
   mission_id: string;
+  requires_factory_project_delivery?: true;
   correlation_id?: string;
   origin_intent_id?: string;
   origin_utterance_ref?: string;
@@ -322,9 +323,17 @@ export interface MissionState {
 
 export type MissionRelationships = NonNullable<MissionState['relationships']>;
 
+/** Shared gate-outcome shape — artifact stores used to redeclare it locally. */
+export interface GateResult {
+  passed: boolean;
+  reasons: string[];
+}
+
 export const BOOLEAN_FLAGS = new Set([
+  '--discover',
   '--generate',
   '--ephemeral',
+  '--factory-project-delivery',
   '--refresh',
   '--seal',
   '--force',
@@ -429,6 +438,8 @@ export const VALUE_FLAGS = new Set([
   '--reason',
   '--severity',
   '--manifest',
+  '--work-item-id',
+  '--revert-commit',
   '--output',
   // supersede-task / approval-mediated verbs: their values are never positional.
   '--by',

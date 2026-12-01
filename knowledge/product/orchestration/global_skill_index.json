@@ -239,8 +239,8 @@
       "path": "libs/actuators/system-actuator",
       "d": "OS-level control plane for diagnostics, input toggles, and short-lived OS actions",
       "s": "implemented",
-      "version": "1.14.0",
-      "capability_count": 39
+      "version": "1.15.0",
+      "capability_count": 40
     },
     {
       "n": "terminal-actuator",
@@ -287,8 +287,8 @@
       "path": "libs/actuators/wisdom-actuator",
       "d": "Knowledge-tier search, injection, import/export, and decision-support operations",
       "s": "implemented",
-      "version": "2.0.0",
-      "capability_count": 81
+      "version": "2.2.0",
+      "capability_count": 82
     },
     {
       "n": "working-memory-actuator",

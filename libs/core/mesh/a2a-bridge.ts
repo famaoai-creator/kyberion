@@ -36,7 +36,6 @@ import { isA2ATaskContractLike, validateA2ATaskContract } from './a2a-task-contr
 import { recordGovernanceAction } from '../governance/governance-action-recorder.js';
 import { registerA2ARoute } from './a2a-route-port.js';
 import { emitMissionOrchestrationObservation } from '../mission/mission-orchestration-events.js';
-import * as crypto from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { ensureAgentRuntimeRoot } from '../agent/agent-runtime-root.js';
 import {
@@ -75,6 +74,8 @@ import {
   validateReasoningEgress,
   type ContextSecurityScope,
 } from '../governance/context-security-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
+import * as crypto from 'node:crypto';
 
 /**
  * A2A-to-ACP Bridge v1.1 [SECURITY HARDENED]
@@ -1282,17 +1283,14 @@ class A2ABridgeImpl {
       // A reused process must not retain a previous task's tools, lease or
       // authority. Re-dispatch of the same contract remains reusable.
       const context = payload.context;
-      return `workitem:${crypto
-        .createHash('sha256')
-        .update(
-          JSON.stringify({
-            work_item_id: context.work_item_id,
-            capability_profile: context.capability_profile,
-            lease_id: context.lease_id,
-            security_scope: context.security_scope,
-          })
-        )
-        .digest('hex')}`;
+      return `workitem:${sha256Hex(
+        JSON.stringify({
+          work_item_id: context.work_item_id,
+          capability_profile: context.capability_profile,
+          lease_id: context.lease_id,
+          security_scope: context.security_scope,
+        })
+      )}`;
     }
     return executionMode === 'conversation' ? 'conversation' : 'default';
   }
@@ -1325,22 +1323,18 @@ class A2ABridgeImpl {
     securityScope?: ContextSecurityScope
   ): string {
     if (!securityScope) return conversationId;
-    const fingerprint = crypto
-      .createHash('sha256')
-      .update(
-        JSON.stringify({
-          tenant_id: securityScope.tenant_id,
-          organization_id: securityScope.organization_id || null,
-          project_id: securityScope.project_id || null,
-          mission_id: securityScope.mission_id,
-          participant_id: securityScope.participant_id || null,
-          read_tiers: [...securityScope.read_tiers].sort(),
-          write_tier: securityScope.write_tier,
-          purpose: securityScope.purpose,
-        })
-      )
-      .digest('hex')
-      .slice(0, 16);
+    const fingerprint = sha256Hex(
+      JSON.stringify({
+        tenant_id: securityScope.tenant_id,
+        organization_id: securityScope.organization_id || null,
+        project_id: securityScope.project_id || null,
+        mission_id: securityScope.mission_id,
+        participant_id: securityScope.participant_id || null,
+        read_tiers: [...securityScope.read_tiers].sort(),
+        write_tier: securityScope.write_tier,
+        purpose: securityScope.purpose,
+      })
+    ).slice(0, 16);
     return `${conversationId.slice(0, 110)}.${fingerprint}`;
   }
 

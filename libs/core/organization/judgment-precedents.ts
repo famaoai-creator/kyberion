@@ -1,5 +1,4 @@
 /** Offline snapshot boundary. Readers and exact case/scope bindings belong to the caller. */
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { activeDecided } from '../decision-ledger/conformance.js';
 import {
@@ -22,6 +21,7 @@ import {
   type JudgmentUnavailableReason,
   type LatencyGoalConstraints,
 } from './judgment-contract.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const text = z
   .string()
@@ -138,7 +138,20 @@ function assertJson(value: unknown, ancestors = new Set<object>(), depth = 0): v
 /** Uses the existing decision-ledger canonical JSON convention; contains no I/O. */
 export function judgmentCanonicalHash(value: unknown): string {
   assertJson(value);
-  return createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+  return sha256Hex(canonicalJson(value));
+}
+
+function canonicalDecisionRecord(record: DecisionRecord): DecisionRecord {
+  return {
+    ...record,
+    basis: [...record.basis].sort((a, b) => compare(canonicalJson(a), canonicalJson(b))),
+    ...(record.bound_to ? { bound_to: [...record.bound_to].sort(compare) } : {}),
+  };
+}
+
+/** Basis and bound_to are unordered sets in a versioned judgment record. */
+export function judgmentDecisionVersionHash(record: DecisionRecord): string {
+  return judgmentCanonicalHash(canonicalDecisionRecord(record));
 }
 
 export interface TrustedJudgmentCaseBinding {
@@ -307,23 +320,22 @@ export function createJudgmentPrecedentSnapshot(
         );
       }
       // Basis and bound_to are unordered sets; all optional source metadata stays hash-bound.
-      record.basis.sort((a, b) => compare(canonicalJson(a), canonicalJson(b)));
-      if (record.bound_to) record.bound_to.sort(compare);
-      const versionHash = judgmentCanonicalHash(record);
+      const canonical = canonicalDecisionRecord(record);
+      const versionHash = judgmentCanonicalHash(canonical);
       const sourceKey = 'src-' + judgmentCanonicalHash([caseId, record.id]);
       const ref = decisionEvidenceRefSchema.safeParse({
         source_key: sourceKey,
         case_id: caseId,
         decision_id: record.id,
         decision_version_hash: versionHash,
-        basis: record.basis.map(({ ref: basisRef, version }) => ({ ref: basisRef, version })),
+        basis: canonical.basis.map(({ ref: basisRef, version }) => ({ ref: basisRef, version })),
       });
       if (!ref.success)
         return unavailable(
           'missing_evidence',
           'Decision reference exceeds the bounded adapter contract'
         );
-      decisions.push({ source_key: sourceKey, record });
+      decisions.push({ source_key: sourceKey, record: canonical });
       evidenceRefs.push(ref.data);
       try {
         const resolved = deps.resolveGoals({

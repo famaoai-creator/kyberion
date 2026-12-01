@@ -1,6 +1,6 @@
-/** Read-only mission-owned outcome delivery. No path or identity comes from the client. */
-import { createHash } from 'node:crypto';
+/** Read-only mission and project outcome delivery. No path or identity comes from the client. */
 import * as path from 'node:path';
+import { loadArtifactRecord } from '@agent/core/artifact-record';
 import { withExecutionContext } from '@agent/core/authority';
 import { listInboxEntries, type DeliverableInboxEntry } from '@agent/core/deliverable-inbox';
 import { isValidTenantSlug } from '@agent/core/entity-scope';
@@ -25,6 +25,7 @@ import {
   type OutcomeFile,
   type OutcomeFilesPage,
 } from './outcome-files-response';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const MAX_OUTCOME_FILE_BYTES = 16 * 1024 * 1024;
 const ENTRY_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -42,8 +43,13 @@ export class OutcomeFileError extends Error {
   }
 }
 type ViewerReader = () => ConciergeViewerContext;
-type Snapshot = { entry: DeliverableInboxEntry; owner: OwnerScope; fingerprint: string };
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+type Snapshot = {
+  entry: DeliverableInboxEntry;
+  owner: OwnerScope;
+  fingerprint: string;
+  refs: readonly string[];
+};
+const digest = (value: string | Buffer) => sha256Hex(value);
 const metadata = <T>(fn: () => T) =>
   withExecutionContext('sovereign_concierge', () => io.withSensitivePathMediation(fn));
 function contains(allowed: readonly string[] | 'all', value?: string): boolean {
@@ -76,49 +82,27 @@ function authorize(viewer: ConciergeViewerContext, entryId: string): Snapshot {
     );
     if (matches.length !== 1) throw new OutcomeFileError(404);
     const entry = matches[0];
-    if (!entry.mission_id || !ENTRY_ID.test(entry.mission_id)) throw new OutcomeFileError(403);
-    if (entry.artifact_paths.length > OUTCOME_FILE_LIMIT) throw new OutcomeFileError(413);
+    const refs = entry.deliverable_id
+      ? [
+          ...new Set([
+            ...entry.artifact_paths,
+            ...(entry.criterion_evidence ?? []).flatMap((item) => item.evidence_refs),
+          ]),
+        ]
+      : entry.artifact_paths;
+    if (refs.length > OUTCOME_FILE_LIMIT) throw new OutcomeFileError(413);
     clearOwnerScopeCache();
-    let owner: OwnerScope;
-    let archived = false;
-    try {
-      owner = resolveOwnerScope({ kind: 'mission', id: entry.mission_id });
-    } catch (error) {
-      // A finished mission's dir moved under active/archive/missions/ — its
-      // entry still delivers files, resolved from the preserved state there.
-      if (!(error instanceof OwnerScopeError && error.code === 'OWNER_NOT_FOUND')) throw error;
-      const archivedOwner = archivedMissionOwner(entry.mission_id);
-      if (!archivedOwner) throw new OutcomeFileError(404);
-      owner = archivedOwner;
-      archived = true;
-    }
-    const statePath = io.assertSafeRepositoryPath(path.join(owner.dir, 'mission-state.json'));
-    const state = loadMissionStateAtPath(statePath);
+    const owner = entry.mission_id ? outcomeMissionOwner(entry) : outcomeProjectOwner(entry);
     if (
-      !state ||
-      state.mission_id !== entry.mission_id ||
-      state.tier !== owner.tier ||
-      owner.tier === 'personal' ||
-      !isValidTenantSlug(owner.tenant) ||
-      (state.tenant_slug || state.tenant_id) !== owner.tenant ||
-      (entry.tenant_slug !== undefined && entry.tenant_slug !== owner.tenant) ||
-      (state.organization_id &&
-        state.relationships?.organization?.organization_id &&
-        state.organization_id !== state.relationships.organization.organization_id)
+      entry.deliverable_id &&
+      (!entry.scope ||
+        entry.scope.tier !== owner.tier ||
+        entry.scope.tenant_slug !== owner.tenant ||
+        entry.scope.organization_id !== owner.organization_id ||
+        entry.scope.project_id !== owner.project_id ||
+        entry.scope.mission_id !== entry.mission_id)
     )
       throw new OutcomeFileError(403);
-    // The state cannot relabel a physical confidential mission as public, or change its tenant.
-    if (archived) {
-      if (!isArchivedOwnerDir(owner.dir, entry.mission_id ?? '')) throw new OutcomeFileError(403);
-    } else {
-      const tierRoot = path.dirname(pathResolver.missionDir(entry.mission_id, owner.tier));
-      const relative = path.relative(tierRoot, owner.dir).split(path.sep);
-      if (
-        !(relative.length === 1 && relative[0] === entry.mission_id) &&
-        !(relative.length === 2 && relative[0] === owner.tenant && relative[1] === entry.mission_id)
-      )
-        throw new OutcomeFileError(403);
-    }
     if (
       !contains(viewer.tenantSlugs, owner.tenant) ||
       !contains(viewer.organizationIds, owner.organization_id) ||
@@ -153,6 +137,7 @@ function authorize(viewer: ConciergeViewerContext, entryId: string): Snapshot {
     return {
       entry,
       owner,
+      refs,
       fingerprint: digest(
         JSON.stringify({
           entry,
@@ -164,6 +149,64 @@ function authorize(viewer: ConciergeViewerContext, entryId: string): Snapshot {
     };
   });
 }
+function outcomeProjectOwner(entry: DeliverableInboxEntry): OwnerScope {
+  const scope = entry.scope;
+  if (!entry.deliverable_id || !scope?.project_id || !ENTRY_ID.test(scope.project_id)) {
+    throw new OutcomeFileError(403);
+  }
+  const owner = resolveOwnerScope({ kind: 'project', id: scope.project_id });
+  if (owner.tier === 'personal' || !isValidTenantSlug(owner.tenant)) {
+    throw new OutcomeFileError(403);
+  }
+  return owner;
+}
+
+function outcomeMissionOwner(entry: DeliverableInboxEntry): OwnerScope {
+  const missionId = entry.mission_id;
+  if (!missionId || !ENTRY_ID.test(missionId)) throw new OutcomeFileError(403);
+  let owner: OwnerScope;
+  let archived = false;
+  try {
+    owner = resolveOwnerScope({ kind: 'mission', id: missionId });
+  } catch (error) {
+    // A finished mission's dir moved under active/archive/missions/ — its
+    // entry still delivers files, resolved from the preserved state there.
+    if (!(error instanceof OwnerScopeError && error.code === 'OWNER_NOT_FOUND')) throw error;
+    const archivedOwner = archivedMissionOwner(missionId);
+    if (!archivedOwner) throw new OutcomeFileError(404);
+    owner = archivedOwner;
+    archived = true;
+  }
+  const statePath = io.assertSafeRepositoryPath(path.join(owner.dir, 'mission-state.json'));
+  const state = loadMissionStateAtPath(statePath);
+  if (
+    !state ||
+    state.mission_id !== missionId ||
+    state.tier !== owner.tier ||
+    owner.tier === 'personal' ||
+    !isValidTenantSlug(owner.tenant) ||
+    (state.tenant_slug || state.tenant_id) !== owner.tenant ||
+    (entry.tenant_slug !== undefined && entry.tenant_slug !== owner.tenant) ||
+    (state.organization_id &&
+      state.relationships?.organization?.organization_id &&
+      state.organization_id !== state.relationships.organization.organization_id)
+  )
+    throw new OutcomeFileError(403);
+  // The state cannot relabel a physical confidential mission as public, or change its tenant.
+  if (archived) {
+    if (!isArchivedOwnerDir(owner.dir, missionId ?? '')) throw new OutcomeFileError(403);
+  } else {
+    const tierRoot = path.dirname(pathResolver.missionDir(missionId, owner.tier));
+    const relative = path.relative(tierRoot, owner.dir).split(path.sep);
+    if (
+      !(relative.length === 1 && relative[0] === missionId) &&
+      !(relative.length === 2 && relative[0] === owner.tenant && relative[1] === missionId)
+    )
+      throw new OutcomeFileError(403);
+  }
+  return owner;
+}
+
 function readAsViewer<T>(viewer: ConciergeViewerContext, owner: OwnerScope, fn: () => T): T {
   return withExecutionContext(
     conciergeExecutionRole(viewer.role),
@@ -210,6 +253,24 @@ function archivedMissionOwner(missionId: string): OwnerScope | undefined {
   };
 }
 function artifactPath(snapshot: Snapshot, raw: string): string {
+  if (snapshot.entry.deliverable_id) {
+    const id = /^artifact:([A-Za-z0-9_-]+)$/u.exec(raw)?.[1];
+    if (!id) throw new OutcomeFileError(404);
+    const record = metadata(() => loadArtifactRecord(id));
+    const { owner, entry } = snapshot;
+    if (
+      !record?.path ||
+      record.artifact_id !== id ||
+      !['repo', 'artifact_store'].includes(record.storage_class) ||
+      record.tenant_slug !== owner.tenant ||
+      record.organization_id !== owner.organization_id ||
+      record.project_id !== owner.project_id ||
+      (entry.mission_id && record.mission_id !== entry.mission_id)
+    )
+      throw new OutcomeFileError(404);
+    raw = record.path;
+  }
+
   if (
     !raw ||
     raw.length > 4096 ||
@@ -220,7 +281,9 @@ function artifactPath(snapshot: Snapshot, raw: string): string {
     throw new OutcomeFileError(404);
   let resolved = path.resolve(pathResolver.rootDir(), raw);
   let relative = path.relative(snapshot.owner.dir, resolved);
-  const archivedOwner = isArchivedOwnerDir(snapshot.owner.dir, snapshot.entry.mission_id ?? '');
+  const archivedOwner =
+    snapshot.entry.mission_id !== undefined &&
+    isArchivedOwnerDir(snapshot.owner.dir, snapshot.entry.mission_id);
   if (archivedOwner && (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..')) {
     // The mission dir moved to the archive after the entry was written: refs
     // still name the old location — resolve the in-mission tail under the
@@ -269,9 +332,7 @@ function readBytes(file: string): Buffer {
   return bytes;
 }
 function prefix(snapshot: Snapshot, index: number): string {
-  return digest(
-    JSON.stringify([snapshot.fingerprint, index, snapshot.entry.artifact_paths[index]])
-  );
+  return digest(JSON.stringify([snapshot.fingerprint, index, snapshot.refs[index]]));
 }
 function unchanged(snapshot: Snapshot, readViewer: ViewerReader): void {
   if (authorize(readViewer(), snapshot.entry.entry_id).fingerprint !== snapshot.fingerprint)
@@ -289,9 +350,9 @@ export function listOutcomeFiles(
     const match = /^(0|[1-9][0-9]{0,3})\.([a-f0-9]{64})$/.exec(cursor);
     if (!match || match[2] !== snapshot.fingerprint) throw new OutcomeFileError(409);
     offset = Number(match[1]);
-    if (offset >= snapshot.entry.artifact_paths.length) throw new OutcomeFileError(409);
+    if (offset >= snapshot.refs.length) throw new OutcomeFileError(409);
   }
-  const files = snapshot.entry.artifact_paths
+  const files = snapshot.refs
     .slice(offset, offset + OUTCOME_FILE_PAGE_SIZE)
     .map((raw, position): OutcomeFile => {
       const index = offset + position;
@@ -324,24 +385,22 @@ export function listOutcomeFiles(
   const next = offset + files.length;
   return {
     entry_id: entryId,
-    total: snapshot.entry.artifact_paths.length,
+    total: snapshot.refs.length,
     offset,
     files,
-    ...(next < snapshot.entry.artifact_paths.length
-      ? { next_cursor: next + '.' + snapshot.fingerprint }
-      : {}),
+    ...(next < snapshot.refs.length ? { next_cursor: next + '.' + snapshot.fingerprint } : {}),
   };
 }
 export function readOutcomeFile(readViewer: ViewerReader, entryId: string, fileId: string) {
   if (!FILE_ID.test(fileId)) throw new OutcomeFileError(404);
   const viewer = readViewer();
   const snapshot = authorize(viewer, entryId);
-  const index = snapshot.entry.artifact_paths.findIndex(
+  const index = snapshot.refs.findIndex(
     (_raw, index) => prefix(snapshot, index) === fileId.slice(0, 64)
   );
   if (index < 0) throw new OutcomeFileError(404);
   const result = readAsViewer(viewer, snapshot.owner, () => {
-    const file = artifactPath(snapshot, snapshot.entry.artifact_paths[index]);
+    const file = artifactPath(snapshot, snapshot.refs[index]);
     const bytes = readBytes(file);
     if (digest(bytes) !== fileId.slice(64)) throw new OutcomeFileError(409);
     return { bytes, name: displayName(file), contentType: contentType(file, bytes) };

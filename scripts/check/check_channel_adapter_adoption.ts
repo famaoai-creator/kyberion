@@ -1,6 +1,7 @@
 import { pathResolver } from '@agent/core/path-resolver';
 import { readTextFile } from '@agent/core/foundation';
 import { safeExistsSync, safeLstat } from '@agent/core/secure-io';
+import { channelCapabilityRow } from '@agent/core/surface/channel-capabilities';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 
 const BRIDGES = [
@@ -48,6 +49,19 @@ export function checkChannelAdapterAdoption(): string[] {
       /sendTelegramMessage|replyDiscordText|postSlackText|sendIMessageText/u.test(source);
     if (!deliveryEvidence) {
       failures.push(`${relative}: adapter send lacks provider delivery evidence`);
+    }
+    // The capability catalog is only truthful while every adapter carries
+    // its declared row — a bridge that skips the wiring goes dark in the
+    // generated matrix.
+    const channel = /satellites\/([a-z0-9-]+)-bridge\//u.exec(relative)?.[1];
+    if (!/channelCapabilityRow\s*\(/u.test(source) || !/\bcapabilities\s*:/u.test(source)) {
+      failures.push(
+        `${relative}: adapter must declare its capability row via channelCapabilityRow('<channel>')?.capabilities`
+      );
+    } else if (channel && channelCapabilityRow(channel) === undefined) {
+      failures.push(
+        `${relative}: no CHANNEL_CAPABILITIES row for '${channel}' (libs/core/surface/channel-capabilities.ts)`
+      );
     }
   }
   return failures;

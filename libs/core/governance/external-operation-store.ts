@@ -1,5 +1,4 @@
 /** Immutable, exclusive execution reservation. A reservation is never a retry grant. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { safeWriteFile } from '../secure-io.js';
 import { rootResolve } from '../path-resolver.js';
@@ -29,13 +28,14 @@ export {
   externalOperationProviderReference,
   type ExternalOperationReservation,
 } from './external-operation-occurrence.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface ExternalOperationOutcome {
   outcome: 'succeeded' | 'failed' | 'unknown';
   providerReceiptId?: string;
 }
 
-const digest = (value: string): string => createHash('sha256').update(value).digest('hex');
+const digest = (value: string): string => sha256Hex(value);
 
 export function externalOperationReservationRelativePath(
   input: ExternalOperationReservation,

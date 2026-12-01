@@ -4,19 +4,29 @@
   "type": "object",
   "required": ["title", "tags", "importance", "last_updated", "kind", "scope", "authority"],
   "properties": {
-    "title": { "type": "string" },
-    "category": { "type": "string" },
+    "title": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
     "tags": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
     "importance": {
       "type": "integer",
       "minimum": 1,
       "maximum": 10
     },
-    "author": { "type": "string" },
-    "last_updated": { "type": "string" },
+    "author": {
+      "type": "string"
+    },
+    "last_updated": {
+      "type": "string"
+    },
     "kind": {
       "type": "string",
       "enum": [
@@ -48,17 +58,131 @@
     },
     "role_affinity": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
     "applies_to": {
       "type": "array",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
-    "owner": { "type": "string" },
+    "owner": {
+      "type": "string"
+    },
     "status": {
       "type": "string",
       "enum": ["draft", "active", "deprecated", "archived"]
+    },
+    "about": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/conceptRef"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/relation"
+      }
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "definitions": {
+    "conceptRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": {
+              "const": "product"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": {
+              "const": "tenant"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[a-z0-9-]+:[a-z0-9]+(?:-[a-z0-9]+)*$"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "subject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "concept"],
+          "properties": {
+            "kind": {
+              "const": "concept"
+            },
+            "concept": {
+              "$ref": "#/definitions/conceptRef"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "concept", "recordRef"],
+          "properties": {
+            "kind": {
+              "const": "record"
+            },
+            "concept": {
+              "$ref": "#/definitions/conceptRef"
+            },
+            "recordRef": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "relation": {
+      "type": "object",
+      "required": ["subject", "predicate", "object", "source_revision"],
+      "properties": {
+        "subject": {
+          "$ref": "#/definitions/subject"
+        },
+        "predicate": {
+          "$ref": "#/definitions/conceptRef"
+        },
+        "object": {
+          "$ref": "#/definitions/subject"
+        },
+        "source_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

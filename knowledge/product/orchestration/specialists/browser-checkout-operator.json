@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "specialists": {
+    "browser-checkout-operator": {
+      "label": "Browser Checkout Operator",
+      "description": "Nested role under browser-operator. Owns content-hash confirm gates for irreversible actions. Spawned per job via `browser delegate role spawn --as checkout`. Has no credential path.",
+      "conversation_agent": "presence-surface-agent",
+      "team_roles": ["operator"],
+      "capabilities": ["browser_checkout", "content_hash_confirm"],
+      "actuator_boundary": {
+        "primary": "browser-control",
+        "parent_specialist": "browser-operator",
+        "delegation_cli": "pnpm kyberion browser delegate role spawn --as checkout",
+        "forbidden": ["credential_vault_read", "credential_jit_fill", "password_echo"]
+      },
+      "report_contract": ["awaiting_confirm", "question", "done", "blocked"]
+    }
+  }
+}

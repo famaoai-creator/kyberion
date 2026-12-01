@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   safeExecShellScriptResult: vi.fn(),
+  safeExecShellScriptResultAsync: vi.fn(),
   secureFetch: vi.fn(),
   warn: vi.fn(),
 }));
@@ -12,6 +13,7 @@ vi.mock('@agent/core/secure-io', async () => {
   return {
     ...actual,
     safeExecShellScriptResult: mocks.safeExecShellScriptResult,
+    safeExecShellScriptResultAsync: mocks.safeExecShellScriptResultAsync,
   };
 });
 
@@ -97,6 +99,29 @@ describe('step-hooks', () => {
 
     expect(decision).toBe('continue');
   });
+
+  it.each(['command', 'http'] as const)(
+    'does not treat cancellation of a %s hook as a warning',
+    async (type) => {
+      const { runStepHooks } = await import('./step-hooks.js');
+      const controller = new AbortController();
+      const reason = new Error('hook authority withdrawn');
+      const operation = type === 'command' ? mocks.safeExecShellScriptResultAsync : mocks.secureFetch;
+      operation.mockImplementationOnce(async (...args: unknown[]) => {
+        expect(args.at(-1)).toMatchObject({ signal: controller.signal });
+        controller.abort(reason);
+        throw new Error('transport cancelled');
+      });
+      const hook = type === 'command'
+        ? { type, cmd: 'true', on_reject: 'warn' as const }
+        : { type, url: 'https://example.com/hook', on_reject: 'warn' as const };
+      await expect(runStepHooks(
+        [hook], {}, 'before', async () => async () => ({ handled: true, ctx: {} }),
+        undefined, controller.signal
+      )).rejects.toBe(reason);
+      expect(operation).toHaveBeenCalledOnce();
+    }
+  );
 
   it('only treats a validated object response as an HTTP hook decision', async () => {
     const { runStepHooks } = await import('./step-hooks.js');

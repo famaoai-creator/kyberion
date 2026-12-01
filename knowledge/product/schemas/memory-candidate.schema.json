@@ -495,7 +495,8 @@
             "execution_feedback",
             "learning_intake",
             "service_procedure",
-            "mission_seed"
+            "mission_seed",
+            "ontology_revision"
           ]
         },
         "record_id": {

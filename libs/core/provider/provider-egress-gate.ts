@@ -62,6 +62,7 @@ import {
   readCustodyProviderAttestationEntry,
   type NonTenantCustodyOwner,
 } from './custody-provider-attestation-store.js';
+import { listManagedProviderDeclarations } from './provider-managed-install.js';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
 
 const logger = createLogger('provider-egress-gate');
@@ -132,13 +133,13 @@ export function _resetProviderEgressPolicyCacheForTests(): void {
 }
 
 /**
- * Load + schema-validate the policy file, caching the result per path (like
- * `loadEgressPolicy` in egress-policy.ts). Never throws: a missing or
- * malformed file is reported as `{status: 'missing' | 'invalid'}` so
- * `checkProviderEgress` can fail closed for confidential/personal without
+ * Load + schema-validate the shipped policy file, caching the result per
+ * path (like `loadEgressPolicy` in egress-policy.ts). Never throws: a
+ * missing or malformed file is reported as `{status: 'missing' | 'invalid'}`
+ * so `checkProviderEgress` can fail closed for confidential/personal without
  * crashing the caller.
  */
-export function loadProviderEgressPolicy(): PolicyLoadResult {
+export function loadShippedProviderEgressPolicy(): PolicyLoadResult {
   let filePath: string;
   try {
     filePath = policyPath();
@@ -167,6 +168,50 @@ export function loadProviderEgressPolicy(): PolicyLoadResult {
     };
     return cachedResult;
   }
+}
+
+export function loadProviderEgressPolicy(): PolicyLoadResult {
+  const shipped = loadShippedProviderEgressPolicy();
+  if (shipped.status !== 'ok') return shipped;
+  // Managed third-party installs (provider-managed-install.ts) overlay the
+  // shipped policy: approved, valid declarations add providers the shipped
+  // file does not know. The overlay is applied per call — never folded into
+  // the cached catalog — so a declaration applied after the first load is
+  // honored immediately. Managed ids can never shadow a shipped id — the
+  // store and the governance facade both refuse it, and the merge skips any
+  // that got in anyway. Contract claims (training_use) never come through
+  // this path: a managed declaration contributes egress class + endpoint
+  // domains only, and training_use reads as 'unknown' until a custody
+  // attestation says otherwise. A tenant-bound process sees no managed
+  // declarations — the store refuses the read — so tenant material cannot
+  // ride on them.
+  const managed = listManagedProviderDeclarations();
+  const declarations = Object.entries(managed.declarations);
+  // An unreadable/corrupt store degrades to shipped-only — fail closed for
+  // callers — but the cause should be discoverable in diagnostics. The
+  // tenant-scope refusal is the designed path, not an anomaly (an
+  // unresolvable identity is treated as bound here).
+  let tenantBound = true;
+  try {
+    tenantBound = Boolean(resolveIdentityContext().tenantSlug?.trim());
+  } catch {
+    tenantBound = true;
+  }
+  if (managed.error && !tenantBound) {
+    logger.debug(`managed provider installs ignored — ${managed.error}`);
+  }
+  if (declarations.length === 0) return shipped;
+  const providers = { ...shipped.policy.providers };
+  for (const [id, declaration] of declarations) {
+    if (Object.hasOwn(providers, id)) continue;
+    providers[id] = {
+      egress: declaration.egress,
+      ...(declaration.endpoint_domains?.length
+        ? { endpoint_domains: declaration.endpoint_domains }
+        : {}),
+    };
+  }
+  return { status: 'ok', policy: { ...shipped.policy, providers } };
 }
 
 export interface ProviderEgressCheckInput {
@@ -249,6 +294,8 @@ export type TenantProviderAttestationStatus = 'valid' | 'expired' | 'absent';
 export interface ResolvedTenantProviderAttestation {
   status: TenantProviderAttestationStatus;
   training_use: 'none' | 'used' | 'unknown';
+  /** The custody owner's declared egress class for this provider, when attested. */
+  egress?: 'local-only';
   expires_at?: string;
 }
 
@@ -274,6 +321,7 @@ export function resolveTenantProviderAttestation(input: {
       string,
       {
         training_use: 'none' | 'used' | 'unknown';
+        egress?: 'local-only';
         attested_at: string;
         expires_at?: string;
       }
@@ -315,6 +363,7 @@ export function resolveTenantProviderAttestation(input: {
   return {
     status: 'valid',
     training_use: attestation.training_use,
+    ...(attestation.egress === 'local-only' ? { egress: 'local-only' as const } : {}),
     expires_at: expiresAt.toISOString(),
   };
 }
@@ -423,7 +472,7 @@ function readNonTenantAttestationAsPolicyInput(
   const read = readCustodyProviderAttestationEntry(custody, provider);
   if (read.error) return { error: read.error };
   if (!read.entry) return {};
-  const { training_use, attested_at, expires_at } = read.entry;
+  const { training_use, attested_at, expires_at, egress } = read.entry;
   // A person record is the person's consent only when that person decided it
   // (decided 2026-11-05); one decided by anyone else is kept but not read.
   const consentGap =
@@ -438,7 +487,14 @@ function readNonTenantAttestationAsPolicyInput(
   return {
     profile: {
       provider_attestations: {
-        [provider]: { training_use, attested_at, ...(expires_at ? { expires_at } : {}) },
+        [provider]: {
+          training_use,
+          attested_at,
+          // A person's record is consent, never installation evidence — strip
+          // a hand-written egress claim here so no profile can carry it.
+          ...(custody.kind !== 'person' && egress === 'local-only' ? { egress } : {}),
+          ...(expires_at ? { expires_at } : {}),
+        },
       },
     },
   };
@@ -662,9 +718,6 @@ export function evaluateProviderEgress(input: ProviderEgressCheckInput): Evaluat
     dataTier === 'confidential'
       ? policy.tier_policy.confidential.approved_providers
       : policy.tier_policy.personal.approved_providers;
-  // Local inference never leaves the machine, so training use cannot apply.
-  if (declaration?.egress === 'local-only') return { allowed: true, basis: 'local-only' };
-
   // The custody owner's own attestation (tenant profile, or the system /
   // person store) wins over the repository default: it is the one that knows
   // which plan was actually purchased. The shipped policy deliberately
@@ -675,6 +728,28 @@ export function evaluateProviderEgress(input: ProviderEgressCheckInput): Evaluat
     provider,
     ttlDays: policy.attestation_ttl_days,
   });
+  // Local inference never leaves the machine, so training use cannot apply —
+  // either the policy declares it so, or the installation attested it under
+  // approval (`attest --egress local-only` under system custody; a person's
+  // record cannot carry the claim — consent is not installation evidence).
+  const attestedLocalOnly = (() => {
+    // The egress claim is honored on the system / tenant custody owner's own
+    // attestation. A person's record may never carry it — their consent is
+    // not installation evidence — so a hand-written `egress` field on a person
+    // entry is ignored here.
+    if (custody.kind !== 'person' && attestation.egress === 'local-only') return true;
+    if (custody.kind !== 'person') return false;
+    // Person custody reads the installation's claim the same way its consent
+    // reads the installation's training_use evidence (noTrainingEvidenceGap).
+    const system = resolveTenantProviderAttestation({
+      profile: readNonTenantAttestationAsPolicyInput({ kind: 'system' }, provider).profile,
+      provider,
+      ttlDays: policy.attestation_ttl_days,
+    });
+    return system.status === 'valid' && system.egress === 'local-only';
+  })();
+  if (declaration?.egress === 'local-only' || attestedLocalOnly)
+    return { allowed: true, basis: 'local-only' };
   // Person custody (decided 2026-11-05, option C): the person's attestation
   // is their consent, not evidence that the provider does not train. It opens
   // egress only together with that evidence — the installation's own
@@ -747,12 +822,17 @@ function noTrainingEvidenceGap(
   declaration: ProviderEgressPolicyFile['providers'][string] | undefined,
   ttlDays: number | undefined
 ): string {
-  if (declaration?.training_use === 'none') return '';
+  if (declaration?.training_use === 'none' || declaration?.egress === 'local-only') return '';
   const read = readNonTenantAttestationAsPolicyInput({ kind: 'system' }, provider);
   if (read.error)
     return `the installation (system custody) attestation could not be read: ${read.error}`;
   const system = resolveTenantProviderAttestation({ profile: read.profile, provider, ttlDays });
-  if (system.status === 'valid' && system.training_use === 'none') return '';
+  // local-only is the stronger claim: nothing sent, so nothing trained on.
+  if (
+    system.status === 'valid' &&
+    (system.training_use === 'none' || system.egress === 'local-only')
+  )
+    return '';
   return system.status === 'expired'
     ? `the installation (system custody) attestation for '${provider}' expired on ${system.expires_at}`
     : system.status === 'valid'

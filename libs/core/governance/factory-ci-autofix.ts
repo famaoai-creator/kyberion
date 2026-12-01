@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   evaluateAutonomousOpsAction,
   getAutonomousOpsPolicy,
@@ -7,6 +6,7 @@ import {
   type AutonomousOpsPolicy,
 } from './autonomous-ops-gate.js';
 import type { FactoryAutonomyPolicy } from './factory-policy.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type FactoryCiFailureClass =
   | 'generated-drift'
@@ -115,10 +115,7 @@ const WEAKENING_TOKENS: readonly string[] = [
 ];
 
 export function computeFactoryCiSignature(parts: ReadonlyArray<string | undefined>): string {
-  return createHash('sha256')
-    .update(parts.filter(Boolean).join('|').replace(/\d+/gu, '#'))
-    .digest('hex')
-    .slice(0, 12);
+  return sha256Hex(parts.filter(Boolean).join('|').replace(/\d+/gu, '#')).slice(0, 12);
 }
 
 export function classifyCiProofFailure(ci: {

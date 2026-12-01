@@ -11,7 +11,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { createHash } from 'node:crypto';
 
 /**
  * `var`, and created on first access: audit-chain (pulled in transitively by
@@ -244,6 +243,7 @@ import {
   fetchWithServicePresetCache,
   type ServicePresetCacheScope,
 } from './service-preset-cache.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const MISSION_ID = 'MIS-AL04-TEST';
 
@@ -1610,10 +1610,7 @@ describe('DA-08 tenant offboarding — ledger, cursors, dedup registry, service-
     seedIngestResidue();
     const registryAbs = abs(INGEST_DEDUP_REGISTRY_REPO_PATH);
     // Mirrors ingest-actuator dedup.ts registryLockId(absPath).
-    const appenderLock = `ingest-content-hash-registry-${createHash('sha256')
-      .update(registryAbs)
-      .digest('hex')
-      .slice(0, 32)}`;
+    const appenderLock = `ingest-content-hash-registry-${sha256Hex(registryAbs).slice(0, 32)}`;
     const hooks = globalThis as { __kyberion_offboard_write_hook__?: (target: string) => void };
     let lockedDuringRewrite: boolean | undefined;
     hooks.__kyberion_offboard_write_hook__ = (target) => {

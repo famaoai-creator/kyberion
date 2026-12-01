@@ -2,12 +2,9 @@ import { isRecord } from '@agent/core/foundation';
 import { logger } from '@agent/core/core';
 import { normalizeBrowserPipelineOp } from '@agent/core/pipeline/op-vocabulary';
 import { getOpInputContract, validateOpInput } from '@agent/core/pipeline/op-input-contracts';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: any;
-}
+export type { PipelineStep };
 
 export interface BrowserAction {
   action: 'pipeline';

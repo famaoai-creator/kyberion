@@ -20,7 +20,6 @@
  */
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { resolveRole } from '../authority.js';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -72,6 +71,7 @@ import {
   isSystemDerivationCustody,
   isTenantDerivationCustody,
 } from './asset-derivation-custody.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const ASSET_REF_PATTERN = /^asset:([a-z][a-z0-9-]{1,30}):([A-Za-z0-9._-]+)@v(\d+)$/;
 const PATH_REF_PATTERN = /^path:([A-Za-z0-9][A-Za-z0-9._\/-]*)$/;
@@ -682,19 +682,38 @@ function fileDigest(file: string): string {
   const stat = safeLstat(file);
   if (!stat.isFile() || stat.nlink !== 1)
     throw new Error('[DERIVATION_FILE_INVALID] lineage requires a single-link regular file');
-  const bytes = safeReadFileSnapshot(file, 64 * 1024 * 1024);
-  const after = safeLstat(file);
-  if (
-    !after.isFile() ||
-    after.nlink !== 1 ||
-    stat.dev !== after.dev ||
-    stat.ino !== after.ino ||
-    stat.size !== after.size ||
-    stat.mtimeMs !== after.mtimeMs ||
-    stat.ctimeMs !== after.ctimeMs
-  )
-    throw new Error('[DERIVATION_CHANGED] source or output changed during receipt verification');
-  return createHash('sha256').update(bytes).digest('hex');
+  const verifyLeaf = () => {
+    const current = safeLstat(file);
+    if (
+      !current.isFile() ||
+      current.nlink !== 1 ||
+      stat.dev !== current.dev ||
+      stat.ino !== current.ino ||
+      stat.size !== current.size ||
+      stat.mtimeMs !== current.mtimeMs ||
+      stat.ctimeMs !== current.ctimeMs
+    )
+      throw new Error('[DERIVATION_CHANGED] source or output changed during receipt verification');
+  };
+  // Shared runtime directories can change during an otherwise valid read.
+  // Retry only that diagnostic, keeping the original leaf pinned throughout.
+  for (let attempt = 0; ; attempt++) {
+    let bytes: Buffer;
+    try {
+      bytes = safeReadFileSnapshot(file, 64 * 1024 * 1024);
+    } catch (error) {
+      if (
+        attempt >= 2 ||
+        !(error instanceof Error) ||
+        error.message !== '[SECURITY] Snapshot ancestor changed during read'
+      )
+        throw error;
+      verifyLeaf();
+      continue;
+    }
+    verifyLeaf();
+    return sha256Hex(bytes);
+  }
 }
 
 function sourceSnapshotMatches(

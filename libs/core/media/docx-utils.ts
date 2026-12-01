@@ -5,7 +5,6 @@
  */
 import JSZip from 'jszip';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir, safeReadFile, safeWriteFile } from '../secure-io.js';
 import { nowIso } from '../foundation/time.js';
@@ -34,6 +33,7 @@ import type {
   DocxNum,
   DocxPassthroughPart,
 } from '../contracts/docx-protocol.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ─── XML Helpers ────────────────────────────────────────────
 
@@ -1053,9 +1053,7 @@ export async function distillDocxDesign(
     imageDir: () =>
       options.imageDir
         ? pathResolver.rootResolve(options.imageDir)
-        : pathResolver.sharedTmp(
-            `native-docx/images/${createHash('sha256').update(buffer).digest('hex').slice(0, 16)}`
-          ),
+        : pathResolver.sharedTmp(`native-docx/images/${sha256Hex(buffer).slice(0, 16)}`),
   });
 
   // 9. Passthrough parts: content-bearing parts the protocol does not model

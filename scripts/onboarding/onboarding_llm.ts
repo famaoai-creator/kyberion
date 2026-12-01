@@ -22,7 +22,6 @@
  *
  * The exported helpers are shared with the interactive onboarding wizard.
  */
-import { createHash } from 'node:crypto';
 import { captureCliAttestationInvoker } from '../lib/cli/cli-attestation-invoker.js';
 import { resolveIdentityContext, withExecutionContext } from '@agent/core/authority';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
@@ -74,6 +73,7 @@ import {
   persistReasoningBackend,
   readPersistedReasoningBackend,
 } from '../reasoning/reasoning_backend_selection.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type Print = (value: unknown) => void;
 
@@ -139,6 +139,7 @@ const SPECS: Record<Verb, CliGuardSpec> = {
       { flag: '--principal', value: '<principal-id>' },
       { flag: '--provider', value: '<provider-id>' },
       { flag: '--training-use', value: '<none|used|unknown>' },
+      { flag: '--egress', value: '<local-only>' },
       { flag: '--plan', value: '<text>' },
       { flag: '--basis', value: '<url|ref>' },
       { flag: '--attested-by', value: '<who>' },
@@ -186,6 +187,11 @@ export function onboardingLlmUsage(): string {
     '         (e.g. system role drafts; decided by the installation owner), person = your own',
     '         personal material (the current operator on a single-user install; --principal',
     '         names one person). Same --request-approval / --apply --accept flow.',
+    '         --custody system also takes --egress local-only (with --training-use none):',
+    '         the installation declares the provider never leaves this machine (e.g. a',
+    '         loopback-only runtime); needs --basis evidence, --attested-by, and the same',
+    '         human approval as none. Person custody cannot declare egress — consent is',
+    '         not installation evidence.',
   ].join('\n');
 }
 
@@ -578,6 +584,7 @@ function attestModeFlags(argv: readonly string[]): AttestModeFlags {
 interface ParsedAttestClaim {
   provider: string;
   trainingUse: 'none' | 'used' | 'unknown';
+  egress?: 'local-only';
   plan?: string;
   basis?: string;
   attestedBy?: string;
@@ -599,6 +606,15 @@ function parseAttestClaim(argv: readonly string[]): ParsedAttestClaim {
   const trainingUse = optionValue(argv, '--training-use');
   if (trainingUse !== 'none' && trainingUse !== 'used' && trainingUse !== 'unknown') {
     throw new Error('attest requires an explicit --training-use <none|used|unknown>');
+  }
+  const egress = optionValue(argv, '--egress');
+  if (egress !== undefined && egress !== 'local-only') {
+    throw new Error("attest --egress accepts only 'local-only'");
+  }
+  if (egress === 'local-only' && trainingUse !== 'none') {
+    throw new Error(
+      "attest --egress local-only implies nothing is sent, so --training-use must be 'none'"
+    );
   }
   const plan = optionValue(argv, '--plan');
   const basis = optionValue(argv, '--basis');
@@ -628,6 +644,7 @@ function parseAttestClaim(argv: readonly string[]): ParsedAttestClaim {
   return {
     provider,
     trainingUse,
+    ...(egress === 'local-only' ? { egress: 'local-only' as const } : {}),
     ...(plan ? { plan } : {}),
     ...(basis ? { basis } : {}),
     ...(attestedBy ? { attestedBy } : {}),
@@ -702,7 +719,16 @@ function attestCustody(
   custody: NonTenantCustodyOwner,
   claim: ParsedAttestClaim
 ): void {
-  const { provider, trainingUse, plan, basis, attestedBy, validForDays, approvalRequestId } = claim;
+  const {
+    provider,
+    trainingUse,
+    egress,
+    plan,
+    basis,
+    attestedBy,
+    validForDays,
+    approvalRequestId,
+  } = claim;
   // Material without a tenant: a tenant-bound process must use --tenant.
   const ambient = ambientTenant();
   if (ambient) {
@@ -714,6 +740,7 @@ function attestCustody(
     custody,
     provider,
     training_use: trainingUse,
+    ...(egress === 'local-only' ? { egress: 'local-only' as const } : {}),
     ...(plan ? { plan } : {}),
     ...(basis ? { basis } : {}),
     ...(attestedBy ? { attested_by: attestedBy } : {}),
@@ -743,6 +770,7 @@ function attestCustody(
         },
         request.request_id
       ),
+      ...(egress === 'local-only' ? ['--egress', 'local-only'] : []),
     ]
       .map(shellQuoteArg)
       .join(' ');
@@ -777,7 +805,7 @@ function attestCustody(
   }
   if (!apply) {
     const availability = availabilityFor(undefined, options);
-    const needsApproval = trainingUse === 'none' && !approvalRequestId;
+    const needsApproval = (trainingUse === 'none' || egress === 'local-only') && !approvalRequestId;
     const preview = {
       dry_run: true,
       attestation: { ...input, invoker: undefined },
@@ -835,6 +863,11 @@ function attest(argv: readonly string[], print: Print, options: OnboardingLlmOpt
   const trainingUse = claim.trainingUse;
   const attestedBy = claim.attestedBy;
   const validForDays = claim.validForDays;
+  if (claim.egress === 'local-only') {
+    throw new Error(
+      '--egress is a custody claim (the installation states the provider never leaves this machine); use --custody system'
+    );
+  }
   // Capture who asked (and their tenant binding) before any elevation.
   const input: ProviderAttestationInput = {
     tenant,
@@ -1163,9 +1196,7 @@ async function attestInstalled(
       const account = accounts.get(provider);
       return [provider, account?.status ?? null, account?.plan ?? null];
     });
-    const digest = createHash('sha256')
-      .update(JSON.stringify(['attest-installed-v2', tenant, observations]))
-      .digest('hex');
+    const digest = sha256Hex(JSON.stringify(['attest-installed-v2', tenant, observations]));
     return `${digest}.${ids.join(',')}`;
   };
   if (apply && makeReviewToken(selected) !== expectedToken) {

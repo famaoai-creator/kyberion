@@ -26,7 +26,6 @@ import {
  * detectable. All file I/O goes through secure-io.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as pathResolver from '../path-resolver.js';
 import { assertHumanActor, type ActorRef } from '../contracts/actor.js';
@@ -72,6 +71,7 @@ import { computeApprovalPayloadHash } from './approval-presentation.js';
 import { verifyRunManifestTrustApproval } from './run-manifest-approval.js';
 import type { RunManifest } from '../pipeline/run-manifest.js';
 import type { MemberRegistryPathOptions } from '../organization/member-registry.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface CharterPathOptions {
   rootDir?: string;
@@ -434,7 +434,7 @@ function acceptCharterLocked(input: AcceptCharterInput, options: CharterPathOpti
     accountable: {
       ...input.draft.accountable,
       accepted_at: now.toISOString(),
-      statement_sha256: createHash('sha256').update(input.statement, 'utf8').digest('hex'),
+      statement_sha256: sha256Hex(input.statement),
     },
   };
   // Draft input never chooses or clears accounting ancestry.
@@ -530,7 +530,7 @@ function runManifestCharterDigest(charter: Charter): string {
 }
 
 function runManifestCharterId(manifestHash: string, approvalRequestId: string): string {
-  const approval = createHash('sha256').update(approvalRequestId, 'utf8').digest('hex');
+  const approval = sha256Hex(approvalRequestId);
   return `rm-${manifestHash.slice(0, 16)}-${approval.slice(0, 16)}`;
 }
 

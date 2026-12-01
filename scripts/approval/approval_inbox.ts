@@ -9,7 +9,9 @@ import {
 } from '@agent/core/governance/approval-digest';
 import { runAccountabilityDigest } from '@agent/core/governance/accountability-digest';
 import { isFixtureApproval } from '@agent/core/governance/approval-store-hygiene';
-import { listApprovalRequests } from '@agent/core/governance/approval-store';
+import { openDecisionKnowledge } from '@agent/core/knowledge';
+import { currentScope } from '@agent/core/scope-context';
+import { listApprovalRequests, loadApprovalRequest } from '@agent/core/governance/approval-store';
 import {
   tickVetoWindows,
   type VetoWindowTickResult,
@@ -170,6 +172,44 @@ function runCharterReport(
   return reports.map((r) => r.report);
 }
 
+function explainApproval(argv: string[]) {
+  const channel = readFlag(argv, '--channel');
+  const id = readFlag(argv, '--id');
+  if (!channel || !id) {
+    throw new ScriptExitError(2, 'explain requires --channel and --id');
+  }
+  const scope = currentScope();
+  if (scope.tier !== 'confidential' || !scope.tenant_slug || !scope.mission_id) {
+    throw new ScriptExitError(
+      2,
+      'Approval history requires an active confidential mission scope. Check the current scope with pnpm scope show, then rerun from the mission that can read the approval.'
+    );
+  }
+  const record = loadApprovalRequest(channel, id, { scope });
+  const view = openDecisionKnowledge(
+    {
+      ...scope,
+      mission_id: scope.mission_id,
+      read_tiers: ['confidential'],
+      write_tier: 'confidential',
+      purpose: 'approval-history',
+    },
+    record
+      ? [
+          {
+            fragment_id: record.id,
+            source_ref: 'approval:' + record.storageChannel + '/' + record.id,
+            source_tier: 'confidential',
+            tenant_slug: scope.tenant_slug,
+            content: { kind: 'approval-record', record },
+          },
+        ]
+      : []
+  );
+  const answer = view.answer({ kind: 'approval-record', approvalId: id });
+  return answer ? { status: 'found' as const, answer } : { status: 'unavailable' as const };
+}
+
 export const runApprovalInbox = defineScript({
   name: 'approval-inbox',
   flags: ['json'],
@@ -184,11 +224,16 @@ export const runApprovalInbox = defineScript({
       context.print(context.json ? JSON.stringify(result, null, 2) : formatVetoTick(result));
       return result;
     }
+    if (command === 'explain') {
+      const result = explainApproval(context.argv);
+      context.print(JSON.stringify(result, null, 2));
+      return result;
+    }
     if (command === 'charter') return runCharterReport(context, now);
     if (command !== 'digest') {
       throw new ScriptExitError(
         2,
-        `Unknown approval-inbox command: ${command} (digest | charter | tick)`
+        `Unknown approval-inbox command: ${command} (digest | charter | tick | explain)`
       );
     }
     const locale = coerceLocale(

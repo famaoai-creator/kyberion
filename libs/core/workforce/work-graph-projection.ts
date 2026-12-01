@@ -1,3 +1,7 @@
+import { createDependencyReceiptReader } from '../task/deliverable-dependency-receipt.js';
+import { loadProjectRecord } from '../project/project-registry.js';
+import { resolveWorkDependencyHandoff, verifyWorkDependencyEvidence } from './work-dependency-evidence.js';
+import { isProjectStructureWorkItem } from './work-item-hierarchy.js';
 import * as nodePath from 'node:path';
 import { withExecutionContext } from '../authority.js';
 import { loadMissionNextTaskObjectsAtPath } from '../mission/mission-next-task-reader.js';
@@ -5,7 +9,7 @@ import { writeMissionNextTasks } from '../mission/mission-lifecycle-completion.j
 import { pathResolver } from '../path-resolver.js';
 import { resolveMissionDir, tryResolveOwnerScope } from '../governance/owner-scope.js';
 import { listWorkItems, type WorkItem, type WorkItemStatus } from './work-coordination.js';
-import { buildWorkGraph, type WorkGraph } from './work-graph.js';
+import { buildWorkGraph, dependenciesForItem, type WorkGraph } from './work-graph.js';
 import { assertSafeRepositoryPath, safeExistsSync, safeMkdir } from '../secure-io.js';
 
 export interface WorkGraphProjectionOptions {
@@ -85,25 +89,6 @@ function stringListMetadata(item: WorkItem, key: string): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const values = value.map((entry) => String(entry).trim()).filter(Boolean);
   return values.length > 0 ? values : undefined;
-}
-
-function dependenciesForItem(item: WorkItem): string[] {
-  const canonical = (item.dependencies || [])
-    .map(String)
-    .map((value) => value.trim())
-    .filter(Boolean);
-  if (canonical.length > 0) return [...new Set(canonical)];
-  const metadata = item.metadata?.dependencies;
-  return Array.isArray(metadata)
-    ? [
-        ...new Set(
-          metadata
-            .map(String)
-            .map((value) => value.trim())
-            .filter(Boolean)
-        ),
-      ]
-    : [];
 }
 
 function roleForItem(item: WorkItem): string | undefined {
@@ -298,13 +283,13 @@ function assertMissionPathWithinRoot(missionPath: string): string {
 }
 
 /** Read dispatch/reconciliation state from canonical WorkItems, never NEXT_TASKS. */
-export function readCanonicalWorkGraph(
+export function readCanonicalProjectWorkItems(
   projectId: string,
   options: { tenantSlug?: string | null; rootDir?: string } = {}
-): CanonicalWorkGraphRead {
+): WorkItem[] {
   const normalizedProjectId = projectId.trim();
   if (!normalizedProjectId) throw new Error('projectId is required');
-  const items = listWorkItems(
+  return listWorkItems(
     { projectId: normalizedProjectId },
     { rootDir: options.rootDir }
   ).filter(
@@ -312,7 +297,50 @@ export function readCanonicalWorkGraph(
       options.tenantSlug === undefined ||
       (item.context?.tenant_slug || null) === (options.tenantSlug?.trim() || null)
   );
-  const graph = buildWorkGraph(items, normalizedProjectId);
+}
+
+export function readCanonicalWorkGraph(
+  projectId: string,
+  options: { tenantSlug?: string | null; rootDir?: string; itemIds?: readonly string[] } = {}
+): CanonicalWorkGraphRead {
+  const normalizedProjectId = projectId.trim();
+  const inventory = readCanonicalProjectWorkItems(normalizedProjectId, options);
+  const requested = options.itemIds && new Set(options.itemIds);
+  const items = requested ? inventory.filter((item) => requested.has(item.item_id)) : inventory;
+  let project: ReturnType<typeof loadProjectRecord> | undefined;
+  const evidenceInRepository =
+    !options.rootDir || nodePath.resolve(options.rootDir) === pathResolver.rootDir();
+  const readProject = () => {
+    if (!evidenceInRepository) return null;
+    if (project === undefined) {
+      project = null;
+      project = loadProjectRecord(normalizedProjectId);
+    }
+    return project;
+  };
+  // Convergence may reference an implementation child outside the projected nodes.
+  const byId = new Map(inventory.map((item) => [item.item_id, item]));
+  const lookup = (id: string) => byId.get(id) ?? null;
+  const readReceipts = createDependencyReceiptReader();
+  const graph = buildWorkGraph(
+    items,
+    normalizedProjectId,
+    (item, edge, predecessor) => {
+      try {
+        return verifyWorkDependencyEvidence(readProject(), item, edge, predecessor, lookup, readReceipts);
+      } catch {
+        return false;
+      }
+    },
+    (item, edge, predecessor) => {
+      try {
+        return resolveWorkDependencyHandoff(readProject(), item, edge, predecessor, lookup, readReceipts);
+      } catch {
+        // Unavailable or denied evidence leaves this edge waiting.
+        return edge;
+      }
+    }
+  );
   return { project_id: normalizedProjectId, items, graph };
 }
 
@@ -323,35 +351,65 @@ export function readCanonicalWorkGraphTasks(projectId: string): Array<Record<str
     .sort((a, b) => String(a.task_id).localeCompare(String(b.task_id)));
 }
 
+function belongsToMissionBoard(item: WorkItem, missionId: string, scoped: boolean): boolean {
+  if (isProjectStructureWorkItem(item)) return false;
+  const owner = item.context?.mission_id ?? /^mission:([^:]+):/.exec(item.source_ref)?.[1];
+  return owner ? owner.toUpperCase() === missionId : !scoped;
+}
+
+/** Read the selected Mission's tasks from its Project, with a fallback for legacy work items. */
+export function readCanonicalMissionWorkGraphTasks(missionId: string): Array<Record<string, unknown>> {
+  const id = missionId.trim().toUpperCase();
+  const scope = tryResolveOwnerScope({ kind: 'mission', id });
+  const tenantSlug = scope ? (scope.tenant === 'shared' ? null : scope.tenant) : undefined;
+  const projectId = scope?.project_id ?? id;
+  const read = (project: string) =>
+    listWorkItems({ projectId: project }).filter(
+      (item) =>
+        belongsToMissionBoard(item, id, project !== id) &&
+        (tenantSlug === undefined || (item.context?.tenant_slug || null) === tenantSlug) &&
+        (!scope?.organization_id || item.context?.organization_id === scope.organization_id)
+    );
+  const canonical = read(projectId);
+  const items = canonical.length || projectId === id ? canonical : read(id);
+  return items.map(toProjectedTask).sort((a, b) => a.task_id.localeCompare(b.task_id));
+}
+
 /** Project canonical WorkItems into the legacy-compatible NEXT_TASKS view. */
 export function projectWorkGraphToNextTasks(
   input: WorkGraphProjectionOptions
 ): WorkGraphProjectionResult {
   const missionId = input.missionId.trim().toUpperCase();
   if (!missionId) throw new Error('missionId is required');
-  const projectId = (input.projectId || missionId).trim();
+
   // A mission's tier is canonical state, not a presentation default: an
   // existing mission is resolved where it actually lives (all tiers/tenants;
   // the caller tenant only narrows it). An apply for an unknown mission fails
   // closed (OwnerScopeError); a dry-run preview of a not-yet-created mission
   // keeps the secure confidential default path, which it never writes.
   const tenantHint = input.tenantSlug?.trim() ? { tenant: input.tenantSlug.trim() } : undefined;
+  const scope = tryResolveOwnerScope({ kind: 'mission', id: missionId }, tenantHint);
+  const projectId = (input.projectId || scope?.project_id || missionId).trim();
   const missionPath =
     input.missionPath ||
     (input.apply
       ? resolveMissionDir(missionId, tenantHint)
-      : tryResolveOwnerScope({ kind: 'mission', id: missionId }, tenantHint)?.dir ||
+      : scope?.dir ||
         pathResolver.missionDir(missionId, 'confidential', input.tenantSlug));
   const safeMissionPath = assertMissionPathWithinRoot(missionPath);
   const nextTasksPath = assertSafeRepositoryPath(
     nodePath.join(safeMissionPath, 'NEXT_TASKS.json'),
     { allowMissingLeaf: true }
   );
+  const scopedTenant = scope ? (scope.tenant === 'shared' ? null : scope.tenant) : undefined;
   const canonical = readCanonicalWorkGraph(projectId, {
-    ...(input.tenantSlug?.trim() ? { tenantSlug: input.tenantSlug.trim() } : {}),
+    tenantSlug: tenantHint?.tenant ?? scopedTenant,
   });
   const { items, graph } = canonical;
   const projectedTasks = items
+    .filter((item) =>
+      belongsToMissionBoard(item, missionId, Boolean(scope?.project_id && projectId !== missionId))
+    )
     .map(toProjectedTask)
     .sort((a, b) => a.task_id.localeCompare(b.task_id));
   const existingTasks = readExistingTasks(nextTasksPath);

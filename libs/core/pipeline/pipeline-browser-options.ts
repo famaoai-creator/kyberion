@@ -18,12 +18,12 @@
  * applies), the Run Manifest (what the approval card shows) and
  * `pipeline check` (what will be dropped).
  */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isRecord } from '../foundation/primitives.js';
 import { pathResolver } from '../path-resolver.js';
 import { storageFloorRelativePath, storagePartitionSegments } from '../storage-layout.js';
 import type { StorageDataTier } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** The run scope the profile and recording directories are confined to. */
 export interface BrowserOptionScope {
@@ -63,7 +63,7 @@ export function implicitBrowserProfileDir(scope: BrowserOptionScope, sessionId: 
   const segment =
     SESSION_SEGMENT.test(sessionId) && !/^\.+$/u.test(sessionId)
       ? sessionId
-      : `sha256-${createHash('sha256').update(sessionId).digest('hex').slice(0, 16)}`;
+      : `sha256-${sha256Hex(sessionId).slice(0, 16)}`;
   return `${browserProfilePartition(scope)}/session-${segment}`;
 }
 

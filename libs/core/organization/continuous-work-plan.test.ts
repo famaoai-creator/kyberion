@@ -1,3 +1,4 @@
+import { compileContinuousMissionDependencies } from './continuous-work-dependencies.js';
 import { describe, expect, it } from 'vitest';
 import { parseContinuousWorkPlan } from './continuous-work-plan.js';
 import { parseContinuousOperationsConfig } from './continuous-operations-policy.js';
@@ -20,6 +21,57 @@ const development = {
   max_repairs: 2,
 };
 describe('continuous managed work plan', () => {
+  it('binds the definitions needed by successors in a newly created Project', () => {
+    const project = {
+      name: 'Incident follow-up',
+      summary: 'Repair and verify',
+      plan: {
+        start_date: '2026-11-01',
+        end_date: '2026-12-01',
+        milestones: [],
+        budget: { currency: 'USD', amount_minor: 100 },
+        resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
+      },
+    };
+    const deliverable = {
+      deliverable_id: 'REPORT',
+      accepting_actor_id: 'human:owner',
+      outcome: {
+        outcome_id: 'OUT-REPORT',
+        requested_result: 'Deliver report',
+        deliverable_kind: 'report',
+        success_criteria: ['Report complete'],
+        evidence_required: true,
+        expected_artifacts: [],
+        verification_method: 'human_acceptance',
+      },
+    };
+    const input = {
+      kind: 'project',
+      missions: [
+        { ...mission, deliverable_id: 'REPORT' },
+        { ...mission, key: 'verify', depends_on: [mission.key] },
+      ],
+    };
+    expect(() => parseContinuousWorkPlan({ ...input, project })).toThrow('must declare Deliverable REPORT');
+    expect(parseContinuousWorkPlan({
+      ...input,
+      project: { ...project, deliverables: [deliverable] },
+    }).project?.deliverables).toEqual([deliverable]);
+    expect(() => parseContinuousWorkPlan({
+      ...input,
+      project: { ...project, deliverables: [deliverable, deliverable] },
+    })).toThrow('Duplicate project deliverable ID');
+  });
+
+  it('requires project_subgraph for new plans and preserves the admitted legacy shape', () => {
+    const ready = { kind: 'mission_group', missions: [mission] };
+    expect(() => parseContinuousWorkPlan(ready)).toThrow('Use project_subgraph');
+    const legacy = parseContinuousWorkPlan(ready, { readLegacyMissionGroup: true });
+    expect(legacy).toEqual(ready);
+    expect(parseContinuousWorkPlan({ ...ready, kind: 'project_subgraph' }).kind).toBe('project_subgraph');
+  });
+
   it('refuses development descriptors on unrelated process templates before admission', () => {
     expect(() =>
       parseContinuousWorkPlan({
@@ -34,20 +86,58 @@ describe('continuous managed work plan', () => {
       }).missions[0]?.mission_type
     ).toBe('development');
   });
+  it('binds Project Grant, Deliverables, merge mode and budget reservation into admission', () => {
+    const delivery = {
+      grant_id: 'GRT-DELIVERY',
+      deliverable_ids: ['release'],
+      merge_mode: 'veto_window',
+      budget_reservation_minor: 1000,
+    };
+    const parse = (project_delivery: unknown) =>
+      parseContinuousWorkPlan({
+        kind: 'mission',
+        missions: [{ ...mission, development: { ...development, project_delivery } }],
+      });
+    const plan = parse(delivery);
+    expect(plan.missions[0]?.development?.project_delivery).toEqual(delivery);
+    const proposal = normalizeDotProposal({
+      title: 'Fix',
+      objective: 'Restore',
+      execution_shape: 'pipeline',
+    });
+    expect(dotProposalHash('operator', { ...proposal, continuous_work: plan })).not.toBe(
+      dotProposalHash('operator', {
+        ...proposal,
+        continuous_work: parse({ ...delivery, budget_reservation_minor: 2000 }),
+      })
+    );
+    expect(() => parse({ ...delivery, deliverable_ids: [] })).toThrow(/requires Deliverables/);
+    expect(() => parse({ ...delivery, budget_reservation_minor: -1 })).toThrow(
+      /budget reservation/
+    );
+    expect(() => parse({ ...delivery, budget_reservation_minor: 0 })).toThrow(
+      /positive budget reservation/
+    );
+  });
+
   it('requires one isolated development run while retaining mixed and nondevelopment mission groups', () => {
     const first = { ...mission, development };
     const second = { ...mission, key: 'followup', depends_on: [mission.key] };
     expect(
-      parseContinuousWorkPlan({ kind: 'mission_group', missions: [first, second] }).missions
+      parseContinuousWorkPlan({ kind: 'project_subgraph', missions: [first, second] }, {
+        readLegacyDependencies: true,
+      }).missions
     ).toHaveLength(2);
     expect(() =>
       parseContinuousWorkPlan({
-        kind: 'mission_group',
+        kind: 'project_subgraph',
         missions: [first, { ...second, development }],
       })
     ).toThrow('one development mission');
     expect(
-      parseContinuousWorkPlan({ kind: 'mission_group', missions: [mission, second] }).missions
+      parseContinuousWorkPlan({ kind: 'project_subgraph', missions: [
+        { ...mission, deliverable_id: 'DEL-INVESTIGATION' }, second,
+      ] }).missions
     ).toHaveLength(2);
   });
   it.each(['public', 'confidential', 'personal'] as const)(
@@ -153,10 +243,43 @@ describe('continuous managed work plan', () => {
       })
     ).toThrow();
   });
+  it('compiles a join into stable acceptance and convergence dependencies', () => {
+    const graph = compileContinuousMissionDependencies(
+      parseContinuousWorkPlan({
+        kind: 'project_subgraph',
+        missions: [
+          { ...mission, deliverable_id: 'DEL-REPORT' },
+          {
+            ...mission,
+            key: 'code',
+            development: {
+              ...development,
+              project_delivery: {
+                grant_id: 'GRT-DELIVERY',
+                deliverable_ids: ['DEL-CODE'],
+                merge_mode: 'veto_window',
+                budget_reservation_minor: 1000,
+              },
+            },
+          },
+          { ...mission, key: 'join', depends_on: [mission.key, 'code'] },
+        ],
+      }),
+      { [mission.key]: 'MSN-REPORT', code: 'MSN-CODE', join: 'MSN-JOIN' }
+    );
+    expect(graph.get('join')?.map((edge) => edge.work_dependency)).toEqual([
+      { predecessor_item_id: 'mission-ownership:MSN-REPORT', condition: 'accepted', deliverable_id: 'DEL-REPORT' },
+      { predecessor_item_id: 'mission-ownership:MSN-CODE', condition: 'accepted_and_converged', deliverable_id: 'DEL-CODE' },
+    ]);
+  });
+
   it('accepts a bounded dependency graph and rejects cycles, dangling keys and duplicates', () => {
     const valid = {
-      kind: 'mission_group',
-      missions: [mission, { ...mission, key: 'fix', depends_on: ['investigate'] }],
+      kind: 'project_subgraph',
+      missions: [
+        { ...mission, deliverable_id: 'DEL-INVESTIGATION' },
+        { ...mission, key: 'fix', depends_on: ['investigate'] },
+      ],
     };
     expect(parseContinuousWorkPlan(valid).missions).toHaveLength(2);
     expect(() =>
@@ -172,10 +295,43 @@ describe('continuous managed work plan', () => {
       'Duplicate'
     );
   });
+  it('requires an explicit in-scope handoff for a predecessor with multiple development Deliverables', () => {
+    const compile = (deliverable_id?: string) => compileContinuousMissionDependencies(
+      parseContinuousWorkPlan({
+        kind: 'project_subgraph',
+        missions: [
+          {
+            ...mission,
+            ...(deliverable_id ? { deliverable_id } : {}),
+            development: {
+              ...development,
+              project_delivery: {
+                grant_id: 'GRT-DELIVERY',
+                deliverable_ids: ['DEL-CODE', 'DEL-REPORT'],
+                merge_mode: 'veto_window',
+                budget_reservation_minor: 1000,
+              },
+            },
+          },
+          { ...mission, key: 'followup', depends_on: [mission.key] },
+        ],
+      }),
+      { [mission.key]: 'MSN-CODE', followup: 'MSN-FOLLOWUP' }
+    );
+    expect(() => compile()).toThrow(/requires a single Project Deliverable/);
+    expect(() => compile('DEL-OTHER')).toThrow(/requires a single Project Deliverable/);
+    expect(compile('DEL-CODE').get('followup')?.[0]?.work_dependency).toMatchObject({
+      deliverable_id: 'DEL-CODE',
+      condition: 'accepted_and_converged',
+    });
+  });
   it('requires project data only for project plans and strictly rejects unknown authority fields', () => {
     expect(() => parseContinuousWorkPlan({ kind: 'project', missions: [mission] })).toThrow(
       'project'
     );
+    expect(() => parseContinuousWorkPlan({
+      kind: 'project', project: { name: 'Unbounded', summary: 'No schedule' }, missions: [mission],
+    })).toThrow(/bounded Project plan/);
     expect(() =>
       parseContinuousWorkPlan({ kind: 'mission', missions: [mission], actor: 'user:invented' })
     ).toThrow('unknown');

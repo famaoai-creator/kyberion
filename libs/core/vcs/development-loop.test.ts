@@ -172,14 +172,14 @@ describe('live promotion lineage', () => {
   });
 });
 
-import { createHash } from 'node:crypto';
 import { readReviewedDevelopmentManifest } from './development-loop.js';
+import { sha256Hex } from '../foundation/hash.js';
 describe('review manifest immutable snapshot', () => {
   it('does not reread a mutable path between hash and parse', async () => {
     const reviewed = Buffer.from('{"head_sha":"reviewed"}'),
       replacement = Buffer.from('{"head_sha":"unreviewed"}');
     const read = vi.fn().mockReturnValueOnce(reviewed).mockReturnValue(replacement);
-    const digest = createHash('sha256').update(reviewed).digest('hex');
+    const digest = sha256Hex(reviewed);
     expect(readReviewedDevelopmentManifest('manifest.json', digest, read).head_sha).toBe(
       'reviewed'
     );
@@ -190,11 +190,7 @@ describe('review manifest immutable snapshot', () => {
       replacement = Buffer.from('{"head_sha":"unreviewed"}');
     const read = vi.fn().mockReturnValueOnce(replacement).mockReturnValue(reviewed);
     expect(() =>
-      readReviewedDevelopmentManifest(
-        'manifest.json',
-        createHash('sha256').update(reviewed).digest('hex'),
-        read
-      )
+      readReviewedDevelopmentManifest('manifest.json', sha256Hex(reviewed), read)
     ).toThrow('Reviewed manifest changed');
     expect(read).toHaveBeenCalledTimes(1);
   });

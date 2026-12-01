@@ -33,7 +33,6 @@
  * succeeded. Failures surface as `status: 'error'` plus an audit record.
  */
 
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 export type { OffboardApproval, OffboardScopeInput } from './scope-offboarding-derived.js';
 import { readJsonLines } from '../foundation/json.js';
@@ -42,7 +41,7 @@ import { parseSafeJsonInput, parseSafeJsonObjectValue } from '../foundation/safe
 import { readTextFile } from '../foundation/text.js';
 import { streamTextLines } from './jsonl-read.js';
 import {
-  copyTree,
+  copyScopedTree,
   listDirEntries,
   readJsonRecord,
   safeOptionalRepositoryPath,
@@ -106,6 +105,7 @@ import {
   scopeOffboardPreviewId,
   type OffboardScopeInput,
 } from './scope-offboarding-derived.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 // ---------------------------------------------------------------------------
 // Mission runtime residue
@@ -407,7 +407,7 @@ const INGEST_QUOTA_REPO_SUBPATH = 'active/shared/runtime/ingest/quota';
  * lands between plan and rewrite is never lost.
  */
 export function ingestDedupRegistryLockId(registryAbsPath: string): string {
-  return `ingest-content-hash-registry-${createHash('sha256').update(registryAbsPath).digest('hex').slice(0, 32)}`;
+  return `ingest-content-hash-registry-${sha256Hex(registryAbsPath).slice(0, 32)}`;
 }
 /** metrics.ts RESOURCE_USAGE_LEDGER_ROOT (`<root>/<tier>/<tenant>/resource-usage.jsonl`). */
 export const USAGE_LEDGER_REPO_SUBPATH = PARTITIONED_RUNTIME_LEDGER_ROOTS.resource_usage;
@@ -502,6 +502,9 @@ export const TENANT_RUNTIME_PARTITION_TARGET_KINDS = {
   // System / person custody provider attestations: never tenant-partitioned
   // (tenant attestations live in the tenant profile), so nothing to offboard.
   provider_attestations: 'not_offboarded',
+  // Managed third-party provider declarations are installation configuration
+  // (system partition): never tenant-partitioned, so nothing to offboard.
+  provider_installs: 'not_offboarded',
   // R5 idempotency reservations hold replayable tenant delegation output: purge with the tenant.
   delegation_idempotency: 'tenant_runtime_state',
   // Delivery intents prevent replay: explicit offboarding exports and soft-deletes them; never TTL.
@@ -1121,7 +1124,7 @@ interface LedgerAssetLine {
 }
 
 /** Parse a JSONL file leniently (corrupt lines skipped — same contract as the ingest readers). */
-function readJsonlLines(absPath: string): Array<Record<string, unknown>> {
+function readDedupRows(absPath: string): Array<Record<string, unknown>> {
   const safePath = safeOptionalRepositoryPath(absPath);
   if (!safePath || !safeExistsSync(safePath) || !safeLstat(safePath).isFile()) return [];
   return readJsonLines<unknown>(safePath, { onMalformed: 'skip' }).filter(
@@ -1153,7 +1156,7 @@ function computeDedupRegistryPrune(tenantSlug: string): DedupRegistryPrune {
   }
 
   const knowledgeRoot = tenantKnowledgeRootDefault(tenantSlug);
-  const ledgerLines = readJsonlLines(
+  const ledgerLines = readDedupRows(
     pathResolver.rootResolve(`${knowledgeRoot}/_ledger/assets.jsonl`)
   ) as LedgerAssetLine[];
   const hashes = new Set<string>();
@@ -1246,7 +1249,7 @@ export function verifyScopeOffboarded(
 
   if (scopeType === 'tenant' && id) {
     const knowledgeRoot = tenantKnowledgeRootDefault(id);
-    const registryLeft = readJsonlLines(
+    const registryLeft = readDedupRows(
       pathResolver.rootResolve(INGEST_DEDUP_REGISTRY_REPO_PATH)
     ).filter((record) => {
       const targetPath = record.target_path;
@@ -1476,7 +1479,7 @@ function performOffboarding(input: OffboardScopeInput): OffboardScopeResult {
       if (!safeExistsSync(absolute)) {
         continue;
       }
-      copyTree(
+      copyScopedTree(
         assertSafeRepositoryPath(absolute),
         path.join(exportDirAbs, ...target.path.split('/'))
       );

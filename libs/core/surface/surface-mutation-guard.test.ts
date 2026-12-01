@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import {
   authorizeSurfaceMutation,
   defaultSurfaceViewerTierAccess,
@@ -11,6 +10,7 @@ import {
   resolveSurfaceViewerScope,
   resolveSurfaceViewerTierAccess,
 } from './surface-mutation-guard.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function makeRequest(url: string, headers: Record<string, string> = {}) {
   const normalized = Object.fromEntries(
@@ -34,7 +34,7 @@ describe('surface-mutation-guard', () => {
     const registered = resolveSurfaceViewerToken('registered-token', {
       registrations: [
         {
-          token_hash: createHash('sha256').update('registered-token').digest('hex'),
+          token_hash: sha256Hex('registered-token'),
           role: 'readonly',
           tenant_slugs: ['tenant-a'],
           label: 'registered viewer',
@@ -142,7 +142,7 @@ describe('surface-mutation-guard', () => {
     const configured = {
       registrations: [
         {
-          token_hash: createHash('sha256').update(scimToken).digest('hex'),
+          token_hash: sha256Hex(scimToken),
           role: 'localadmin' as const,
           tenant_slugs: ['acme'],
           label: 'misconfigured',
@@ -173,7 +173,7 @@ describe('surface viewer scope', () => {
       token: 'registered-token',
       registrations: [
         {
-          token_hash: createHash('sha256').update('registered-token').digest('hex'),
+          token_hash: sha256Hex('registered-token'),
           role: 'localadmin',
           tenant_slugs: ['tenant-a'],
           organization_ids: ['org-a'],
@@ -238,7 +238,7 @@ describe('surface viewer scope', () => {
         allowPersonalTier: false,
         registrations: [
           {
-            token_hash: createHash('sha256').update('admin-token').digest('hex'),
+            token_hash: sha256Hex('admin-token'),
             role: 'localadmin',
             tenant_slugs: ['tenant-a'],
             tier_access: ['personal'],

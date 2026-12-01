@@ -20,7 +20,6 @@ import { validateReadPermission } from '../tier-guard.js';
 import { resolveIdentityContext, withStoreGrant } from '../authority.js';
 import * as pathResolver from '../path-resolver.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import {
   computeLedgerEntryHash,
   createChainAlgTracker,
@@ -48,6 +47,7 @@ import {
   storagePartitionSegments,
   type StorageDataTier,
 } from '../storage-layout.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const logger = createLogger('ledger');
 
@@ -443,7 +443,7 @@ function missionLedgerScope(missionPath: string): {
  */
 function _writeToLedger(ledgerPath: string, entryData: any, options: { rotate: boolean }): string {
   ledgerPath = safeLedgerPath(ledgerPath);
-  const lockId = `ledger-${createHash('sha256').update(ledgerPath).digest('hex')}`;
+  const lockId = `ledger-${sha256Hex(ledgerPath)}`;
   return withLockSync(lockId, () => {
     const tail = resolveChainTail(ledgerPath);
     const chainKey = resolveAuditChainKey({ createIfMissing: true });

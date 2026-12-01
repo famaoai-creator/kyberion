@@ -4,7 +4,8 @@ import {
 } from '../foundation/resource-access-scope.js';
 import { baseRoleEnvText } from '../foundation/base-role-env.js';
 import { resolvePolicyIdentityContext } from '../identity-context-bridge.js';
-import { getActiveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
+import { getActiveSandboxPolicy } from '../shell/sandbox-policy.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
@@ -20,7 +21,6 @@ import { sanitizeGapSamples } from '../analysis/gap-phase.js';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
-  safeAppendFileSync,
   safeExistsSync,
   safeLstat,
   safeMkdir,
@@ -47,6 +47,7 @@ import {
   normalizeDelegationTenant as normalizeTenant,
   safeDelegationLeafId as safeLeafId,
 } from './delegation-store-partition.js';
+import { getFoundationIo } from '../foundation/io.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { spawnManagedProcess, type ManagedProcessHandle } from '../tool/managed-process.js';
 import {
@@ -248,21 +249,29 @@ export function systemDelegationTracePaths(): string[] {
  * the same sandbox/tenant narrowing as the delegation trace. Not for general use.
  */
 export function writeDelegationHostLeaf(filePath: string, serialized: string): void {
-  writeObservabilityLeaf(filePath, serialized, false);
+  writeObservabilityLeaf(filePath, serialized);
 }
 
-/** Host-owned bookkeeping only: callers must serialize before entering this leaf. */
-function writeObservabilityLeaf(filePath: string, serialized: string, append: boolean): void {
+/**
+ * Run one synchronous host-side IO operation against a single leaf under the
+ * same narrowing as delegation bookkeeping: under a `read-only` sandbox the
+ * write window is narrowed to exactly the leaf's directory (plus its missing
+ * ancestors) and the resource scope to `writeExact`/`mkdirExact` of that leaf,
+ * for untenanted (system) delegations as well as tenant ones. Provider
+ * adapters may use this for scaffold files the delegation needs (e.g. a
+ * structured-output schema file) — callers must serialize before entering
+ * this leaf; it is not for model output or general writes.
+ */
+export function withDelegationHostLeafIo<T>(filePath: string, io: () => T): T {
   const directory = path.dirname(filePath);
   const mkdirPaths: string[] = [];
   for (let current = directory; !safeExistsSync(current); current = path.dirname(current)) {
     mkdirPaths.push(current);
   }
-  const write = () =>
+  const run = () =>
     asDelegationStore(filePath, () => {
       if (mkdirPaths.length) safeMkdir(directory, { recursive: true });
-      if (append) safeAppendFileSync(filePath, serialized);
-      else safeWriteFile(filePath, serialized, { mkdir: false });
+      return io();
     });
   const policy = getActiveSandboxPolicy();
   const scope = currentResourceAccessScope();
@@ -270,19 +279,21 @@ function writeObservabilityLeaf(filePath: string, serialized: string, append: bo
     tenantStoreLedgerPartitionOf(filePath)?.tenant ||
     scope?.tenantSlug ||
     resolvePolicyIdentityContext().tenantSlug;
-  if (policy?.mode !== 'read-only') return write();
-  // A read-only delegation still owns its host bookkeeping: narrow the sandbox
-  // to exactly this leaf instead of writing under the read-only policy, for
-  // untenanted (system) delegations as well as tenant ones.
-  const writeNarrowed = () =>
-    withSandboxPolicy(
-      { ...policy, mode: 'workspace-write', writableRoots: [directory, ...mkdirPaths] },
-      write
+  if (policy?.mode !== 'read-only') return run();
+  // Host bookkeeping can write the exact leaf and its missing parents.
+  // The delegated execution policy stays read-only.
+  const narrowed = () =>
+    executionAuthorityContext.run(
+      {
+        ...executionAuthorityContext.getStore(),
+        hostWritePaths: [filePath, ...mkdirPaths].map((file) => path.resolve(file)),
+      },
+      run
     );
-  if (!tenantSlug) return writeNarrowed();
+  if (!tenantSlug) return narrowed();
   const relative = (target: string) =>
     path.relative(pathResolver.rootDir(), target).split(path.sep).join('/');
-  runInResourceAccessScope(
+  return runInResourceAccessScope(
     {
       tenantSlug,
       ...(scope?.organizationId ? { organizationId: scope.organizationId } : {}),
@@ -292,13 +303,19 @@ function writeObservabilityLeaf(filePath: string, serialized: string, append: bo
       mkdirExact: mkdirPaths.map(relative),
       allowProductKnowledgeRead: true,
     },
-    writeNarrowed
+    narrowed
   );
+}
+
+/** Host-owned bookkeeping only: callers must serialize before entering this leaf. */
+function writeObservabilityLeaf(filePath: string, serialized: string): void {
+  withDelegationHostLeafIo(filePath, () => safeWriteFile(filePath, serialized, { mkdir: false }));
 }
 
 function appendTrace(record: DelegatedTaskTrace): void {
   const serialized = `${JSON.stringify(record)}\n`;
-  writeObservabilityLeaf(tracePathFor(normalizeTenant(record.tenant_slug)), serialized, true);
+  const leaf = tracePathFor(normalizeTenant(record.tenant_slug));
+  withDelegationHostLeafIo(leaf, () => getFoundationIo().appendFile(leaf, serialized));
 }
 
 const DELEGATED_TASK_RECORD_SCHEMA_PATH = pathResolver.knowledge(
@@ -691,7 +708,7 @@ function persistRecordStrict(trace: DelegatedTaskTrace): void {
   const filePath = recordPathIn(normalizeTenant(record.tenant_slug), trace_id);
   const canonical = delegatedTaskRecordCatalog(filePath).validate(record, filePath);
   const serialized = `${JSON.stringify(canonical, null, 2)}\n`;
-  writeObservabilityLeaf(filePath, serialized, false);
+  writeObservabilityLeaf(filePath, serialized);
   removeLegacyRecordCopy(trace_id);
 }
 

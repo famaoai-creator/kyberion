@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { withExecutionContextAsync } from '@agent/core/authority';
 import { isValidTenantSlug } from '@agent/core/entity-scope';
@@ -13,6 +12,7 @@ import { requireConciergeMutationAccess } from '../../../../lib/api-guard';
 import { readRequestObject } from '../../../../lib/request-input';
 import { serverChildEnv } from '../../../../lib/server-child-env';
 import { resolveConciergeViewer } from '../../../../lib/viewer-context';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -110,9 +110,7 @@ function buildReviewToken(tenant: string, readings: readonly AccountReading[]): 
   const sorted = [...readings].sort((a, b) => a.provider.localeCompare(b.provider));
   const ids = sorted.map((item) => item.provider);
   const observations = sorted.map((item) => [item.provider, item.status, item.plan ?? null]);
-  const digest = createHash('sha256')
-    .update(JSON.stringify(['attest-installed-v2', tenant, observations]))
-    .digest('hex');
+  const digest = sha256Hex(JSON.stringify(['attest-installed-v2', tenant, observations]));
   return `${digest}.${ids.join(',')}`;
 }
 

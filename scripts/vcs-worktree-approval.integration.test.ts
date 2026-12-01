@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -13,6 +13,7 @@ import {
   safeWriteFile,
 } from '@agent/core/secure-io';
 import { seedFirstJobTestRoot } from './fixtures/first-job-approval-fixture.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Every child imports these same real built modules. Fixture wrappers replace
 // only the final GH transport; the broker, scope ALS, stores and policy are real.
@@ -326,7 +327,7 @@ it.each([false, true])(
     expect(migration.remaining).toBe(0);
     for (const change of migration.changes) {
       const installed = String(safeReadFile(path.join(root, change.path), { encoding: 'utf8' }));
-      expect(createHash('sha256').update(installed).digest('hex')).toBe(change.afterSha256);
+      expect(sha256Hex(installed)).toBe(change.afterSha256);
       if (catalogNames.some((name) => change.path === governance + name))
         expect(withoutMigratedRoles(change.path, installed)).toEqual(
           withoutMigratedRoles(change.path, originalCatalogs.get(change.path)!)

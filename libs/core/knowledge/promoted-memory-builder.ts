@@ -59,6 +59,8 @@ export interface PromotedKnowledgeHintRecord extends PromotedMemoryRecordBase {
   hint_scope: string;
   hint_triggers: string[];
   recommended_refs: string[];
+  /** Curated durable payload; rendered under `## Content` (embedded frontmatter and the duplicated H1 are stripped). */
+  content?: string;
 }
 
 export interface PromotedReportTemplateRecord extends PromotedMemoryRecordBase {
@@ -97,6 +99,28 @@ function fallbackSteps(summary: string, defaults: string[]): string[] {
 
 function yamlOptionalString(value: string | undefined): string {
   return value?.trim() ? value : '""';
+}
+
+/**
+ * Renders a curated hint payload as markdown body lines: an embedded
+ * frontmatter block is dropped, the H1 that duplicates the record title is
+ * skipped, and remaining headings are demoted one level so they nest under
+ * the `## Content` section.
+ */
+function formatHintContentLines(content: string): string[] {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  let start = 0;
+  if (lines[0]?.trim() === '---') {
+    const close = lines.indexOf('---', 1);
+    if (close > 0) start = close + 1;
+  }
+  let first = start;
+  while (first < lines.length && !lines[first].trim()) first += 1;
+  if (first < lines.length && /^#\s/.test(lines[first])) {
+    first += 1;
+    while (first < lines.length && !lines[first].trim()) first += 1;
+  }
+  return lines.slice(first).map((line) => line.replace(/^(#{1,5})(\s)/, '#$1$2'));
 }
 
 export function buildPromotedMemoryMarkdown(record: PromotedMemoryRecord): string {
@@ -187,6 +211,7 @@ export function buildPromotedMemoryMarkdown(record: PromotedMemoryRecord): strin
       ``,
       ...record.hint_triggers.map((item) => `- ${item}`),
       ``,
+      ...(record.content ? [`## Content`, ``, ...formatHintContentLines(record.content), ``] : []),
       `## Recommended References`,
       ``,
       ...record.recommended_refs.map((item) => `- ${item}`),
@@ -339,6 +364,9 @@ export function buildPromotedMemoryRecord(candidate: DistillCandidateRecord): Pr
         normalizePromotedMemoryLines(metadata.recommended_refs).length > 0
           ? normalizePromotedMemoryLines(metadata.recommended_refs)
           : candidate.evidence_refs || [],
+      ...(typeof metadata.hint_content === 'string' && metadata.hint_content.trim()
+        ? { content: metadata.hint_content }
+        : {}),
     };
   }
   return {

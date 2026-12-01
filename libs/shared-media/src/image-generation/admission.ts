@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { safeReadFile } from '@agent/core/secure-io';
 import {
   ImageGenerationRequest,
@@ -14,6 +13,7 @@ import { isHostImageHandoffOutput } from '../host-image-handoff.js';
 import { runExternalOperation } from '@agent/core/governance/external-operation';
 import { wrapAdapterEffects } from '@agent/core/governance/adapter-effect-proxy';
 import { isDelegableExternalOperation } from '@agent/core/governance/external-operation-target';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const admittedImageMethods = new WeakSet<object>();
 
@@ -47,7 +47,7 @@ export function governImageProvider<T extends ImageGenerationProvider>(provider:
     );
     const referenceContent = [...references].map(([referencePath, bytes]) => ({
       path: referencePath,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256: sha256Hex(bytes),
       bytes: bytes.length,
     }));
     imageReferenceSnapshots.set(snapshot, references);
@@ -73,7 +73,7 @@ export function governImageProvider<T extends ImageGenerationProvider>(provider:
       () => {
         for (const reference of referenceContent) {
           const current = safeReadFile(reference.path, { encoding: null }) as Buffer;
-          if (createHash('sha256').update(current).digest('hex') !== reference.sha256) {
+          if (sha256Hex(current) !== reference.sha256) {
             throw new Error(
               '[IMAGE_REFERENCE_CHANGED] Revalidate reference content before sending'
             );

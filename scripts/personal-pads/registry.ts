@@ -8,6 +8,7 @@
 import type { SupportedLocale } from '@agent/core/foundation/locale-normalize';
 import type { VocabularyKey } from '@agent/core/t';
 import { padsT } from './i18n.js';
+import type { PadTier } from '../lib/local-artifact-pad.js';
 
 export const PAD_IDS = [
   'memory-capture',
@@ -23,7 +24,7 @@ export const PAD_IDS = [
 export type PadId = (typeof PAD_IDS)[number];
 
 export type PadInputKind = 'text' | 'document' | 'image' | 'drawing' | 'mixed';
-export type PadTier = 'public' | 'confidential' | 'personal';
+export type { PadTier };
 
 export interface PadRegistryEntry {
   id: PadId;

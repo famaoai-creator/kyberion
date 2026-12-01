@@ -28,8 +28,10 @@ import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import { z, type ZodType } from 'zod';
 import { logger } from '../core.js';
+import { recordSandboxSubstrate } from '../governance/sandbox-enforcement.js';
 import { metrics } from '../analysis/metrics.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
+import { parseJsonLinesFromText } from '../foundation/json.js';
 import { assertGovernedExec, safeWriteFile } from '../secure-io.js';
 import {
   createScratchWorkspace,
@@ -297,6 +299,12 @@ export async function runCodexIsolatedQuery<T>(
       '--json',
       '-',
     ];
+    recordSandboxSubstrate({
+      kind: 'provider-sandbox',
+      enforcement: 'cooperative',
+      mechanism: 'codex-isolated-cli-sandbox-request',
+      tenantSlug: owner.tenantSlug,
+    });
     const run = await runIsolatedChild(bin, args, {
       cwd: workspace.path,
       env,
@@ -305,7 +313,10 @@ export async function runCodexIsolatedQuery<T>(
       ...(signal ? { signal } : {}),
     });
 
-    const events = parseJsonLines(run.stdout);
+    const events = parseJsonLinesFromText(run.stdout, {
+      marker: '',
+      onMalformed: () => logger.debug('[codex-isolated-query] ignored non-JSON stdout line'),
+    });
     const evidence = detectCodexToolAttempt({ stderr: run.stderr, events });
     if (evidence) {
       throw new CodexIsolatedQueryError(
@@ -453,20 +464,6 @@ async function runIsolatedChild(
     }
     throw error;
   }
-}
-
-function parseJsonLines(stdout: string): unknown[] {
-  const events: unknown[] = [];
-  for (const line of stdout.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      events.push(JSON.parse(trimmed));
-    } catch {
-      logger.debug('[codex-isolated-query] ignored non-JSON stdout line');
-    }
-  }
-  return events;
 }
 
 function parseLastAgentMessage<T>(events: unknown[], schema: ZodType<T>): T {

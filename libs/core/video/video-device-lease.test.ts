@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { VideoDeviceLeaseManager } from './video-device-lease.js';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '../secure-io.js';
 import * as pathResolver from '../path-resolver.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const leaseDir = pathResolver.sharedTmp('video-device-lease-tests');
 
@@ -42,10 +42,7 @@ describe('VideoDeviceLeaseManager', () => {
 
   it('treats invalid lease records as stale and replaces them', () => {
     const deviceUid = 'uid-invalid-record';
-    const lockPath = `${leaseDir}/${createHash('sha256')
-      .update(deviceUid)
-      .digest('hex')
-      .slice(0, 32)}.json`;
+    const lockPath = `${leaseDir}/${sha256Hex(deviceUid).slice(0, 32)}.json`;
     safeMkdir(leaseDir, { recursive: true });
     safeWriteFile(
       lockPath,
@@ -71,10 +68,7 @@ describe('VideoDeviceLeaseManager', () => {
 
   it('does not remove a replacement lease owned by another session', () => {
     const deviceUid = 'uid-replaced-record';
-    const lockPath = `${leaseDir}/${createHash('sha256')
-      .update(deviceUid)
-      .digest('hex')
-      .slice(0, 32)}.json`;
+    const lockPath = `${leaseDir}/${sha256Hex(deviceUid).slice(0, 32)}.json`;
     const lease = new VideoDeviceLeaseManager({ lease_dir: leaseDir }).acquire(
       deviceUid,
       'session-1'

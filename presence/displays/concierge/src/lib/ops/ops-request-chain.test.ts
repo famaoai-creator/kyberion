@@ -3,7 +3,6 @@
  * mutation guard: only the token registry read (the counted seam) and the
  * tenant budget store are replaced.
  */
-import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +22,7 @@ vi.mock('@agent/core/organization/tenant-rate-limiter', () => ({
 import { requireConciergeMutationAccess } from '../api-guard';
 import { guardOpsRequest, requireOpsAccess } from './ops-request-guard';
 import { resolveOpsViewerForRequest } from './ops-viewer';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 const TOKEN = 'ops-chain-localadmin-token';
 
@@ -43,7 +43,7 @@ describe('operations request chain (real gates and viewer resolution)', () => {
     registry.reads = 0;
     registry.entries = [
       {
-        token_hash: createHash('sha256').update(TOKEN).digest('hex'),
+        token_hash: sha256Hex(TOKEN),
         role: 'localadmin',
         tenant_slugs: ['tenant-a'],
         label: 'ops-chain',

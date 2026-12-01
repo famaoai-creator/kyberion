@@ -1,10 +1,10 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { readJson, writeJson } from '../foundation/json.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { logger } from '../core.js';
 import { safeExistsSync, safeMkdir, safeMoveSync, safeRmSync, safeRealpath } from '../secure-io.js';
 import { normalizePathForPlatformCompare } from '../platform-facts.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const PLUGIN_PUBLICATION_DIRECTORY = '.kyberion-publications';
 interface PublicationJournal {
@@ -24,7 +24,7 @@ function publicationPaths(target: string) {
   const root = path.join(
     path.dirname(canonicalTarget),
     PLUGIN_PUBLICATION_DIRECTORY,
-    createHash('sha256').update(publicationKey(target)).digest('hex')
+    sha256Hex(publicationKey(target))
   );
   return {
     root,

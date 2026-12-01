@@ -3,6 +3,7 @@ import {
   type ScreenDisplayInventory,
   type ScreenDisplayRecord,
 } from '@agent/core/virtual/screen-display-inventory-bridge';
+import { isMacOS, type WindowCaptureTarget } from '@agent/core/platform';
 
 export interface ResolvedScreenDisplaySelection {
   inventory: ScreenDisplayInventory;
@@ -19,6 +20,23 @@ export function normalizeDisplayName(value: unknown): string | undefined {
 
 export function normalizeApplicationName(value: unknown): string | undefined {
   return normalizeDisplayName(value);
+}
+
+function namedMacOSWindowTarget(
+  applicationValue: unknown,
+  titleValue: unknown,
+  matchPolicy: string
+): WindowCaptureTarget | undefined {
+  if (!isMacOS() || (applicationValue === undefined && titleValue === undefined)) return undefined;
+  const application = typeof applicationValue === 'string' ? applicationValue.trim() : '';
+  const title = typeof titleValue === 'string' ? titleValue.trim() : '';
+  if ((applicationValue !== undefined && !application) || (titleValue !== undefined && !title)) {
+    throw new Error('window_target_selector_empty');
+  }
+  if (matchPolicy !== 'strict' && matchPolicy !== 'prefix' && matchPolicy !== 'contains') {
+    throw new Error('invalid window_match_policy');
+  }
+  return { application: application || 'Google Chrome', title: title || undefined, matchPolicy };
 }
 
 export function normalizeDisplayIndex(value: unknown): number | undefined {
@@ -106,6 +124,7 @@ export async function resolveScreenDisplaySelection(
 }
 
 export const systemDisplayHelpers = {
+  namedMacOSWindowTarget,
   normalizeDisplayName,
   normalizeApplicationName,
   normalizeDisplayIndex,

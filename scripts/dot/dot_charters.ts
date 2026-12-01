@@ -79,7 +79,11 @@ import { validateReadPermission } from '@agent/core/tier-guard';
 import { pathResolver } from '@agent/core/path-resolver';
 import { migrateLegacyDotState } from '@agent/core/dot/dot-state-paths';
 import { migrateLegacyDotActions, observeDotActions } from '@agent/core/dot/dot-action-ledger';
-import { dotTokensUsedToday, readScopedDotWakeLedger } from '@agent/core/dot/dot-runtime';
+import {
+  dotTokensUsedToday,
+  readScopedDotWakeLedger,
+  evaluateDotWakeCircuit,
+} from '@agent/core/dot/dot-runtime';
 import { appendDotInboxEntry, dotPreparationIntentPayload } from '@agent/core/dot/dot-inbox';
 import { submitExecutionFeedback } from '@agent/core/execution-feedback';
 import { shellQuoteArg } from '@agent/core/organization/tenant-governance';
@@ -474,6 +478,7 @@ function reportStatus(argv: string[]) {
         recent_feedback: dotFeedbackPromptLines(entry.charter.dot_id, {
           scope: entry.charter.scope,
         }),
+        wake_circuit: asCharter(entry.charter, () => evaluateDotWakeCircuit(entry.charter)),
         sections: collectStatusSections(entry.charter),
       };
     });
@@ -939,11 +944,21 @@ async function main(argv: string[]): Promise<Record<string, unknown>> {
 }
 
 function compact(value: unknown, max = 240): string {
-  const text = Object.entries(value as Record<string, unknown>)
-    .map(
-      ([key, v]) => `${key}=${typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}`
-    )
-    .join(' ');
+  // Nested values render as key=value instead of JSON.stringify so a truncated
+  // line (e.g. key_results) still reads field-by-field rather than dying
+  // mid-JSON token. Objects nested deeper than three levels collapse to '…'.
+  const render = (v: unknown, depth: number): string => {
+    if (v === null || typeof v !== 'object') return String(v);
+    if (Array.isArray(v)) {
+      if (v.length === 0) return '[]';
+      return `[${v.map((item) => render(item, depth + 1)).join('; ')}]`;
+    }
+    if (depth >= 3) return '…';
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => `${k}=${render(val, depth + 1)}`)
+      .join(' ');
+  };
+  const text = render(value, 0);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
@@ -1017,6 +1032,15 @@ function printReport(report: Record<string, unknown>, print: (line: string) => v
       }
       if (dot.delegation_capacity)
         print('    delegation capacity: ' + compact(dot.delegation_capacity));
+      const circuit = dot.wake_circuit as Record<string, unknown> | undefined;
+      if (circuit && (circuit.open || circuit.tripped || Number(circuit.consecutive) > 0)) {
+        const state = circuit.open ? 'OPEN' : circuit.tripped ? 'tripped (probe due)' : 'closed';
+        print(
+          `    wake circuit: ${state} consecutive_failures=${circuit.consecutive}` +
+            (circuit.reopens_at ? ` reopens_at=${circuit.reopens_at}` : '') +
+            (circuit.reason ? ` reason=${String(circuit.reason).slice(0, 120)}` : '')
+        );
+      }
       for (const waiting of (dot.waiting_for_capacity ?? []) as Array<Record<string, unknown>>) {
         print(
           `    waiting for capacity: ${waiting.title} (${waiting.action_ref}); ${waiting.reason}`
@@ -1076,6 +1100,20 @@ function printReport(report: Record<string, unknown>, print: (line: string) => v
           print('      ' + String(current.limitations));
         } else {
           print(`    ${id}: ${compact(section)}`);
+          if (id === 'outcomes' && !section.error) {
+            const stats = (section.stats_30d ?? {}) as Record<string, unknown>;
+            const recent = (section.recent ?? []) as unknown[];
+            const totalRated =
+              Number(stats.improved ?? 0) +
+              Number(stats.no_change ?? 0) +
+              Number(stats.regressed ?? 0) +
+              Number(stats.unmeasurable ?? 0);
+            if (totalRated === 0 && recent.length === 0) {
+              print(
+                '      (no rated outcomes yet — the loop scores executed actions; declined/parked proposals produce none)'
+              );
+            }
+          }
         }
       }
     }

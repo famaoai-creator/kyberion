@@ -10,10 +10,10 @@
  * approved twice (hash-bound approval).
  */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 
 import { createLogger } from '../logger.js';
 import { readJsonIfPresent } from '../foundation/json.js';
+import { sha256FileDigest as canonicalSha256FileDigest } from '../foundation/hash.js';
 import {
   assertSafeRepositoryPath,
   safeExistsSync,
@@ -143,18 +143,11 @@ const DIGEST_CHUNK_SIZE = 1024 * 1024;
  * videoArtifactDigest.
  */
 export function sha256FileDigest(filePath: string): string {
-  const before = safeStat(filePath);
-  const hash = createHash('sha256');
-  for (let offset = 0; offset < before.size; offset += DIGEST_CHUNK_SIZE) {
-    hash.update(
-      safeReadFileRange(filePath, offset, Math.min(DIGEST_CHUNK_SIZE, before.size - offset))
-    );
-  }
-  const after = safeStat(filePath);
-  if (before.size !== after.size || before.mtimeMs !== after.mtimeMs) {
-    throw new Error(`file changed during digest: ${filePath}`);
-  }
-  return hash.digest('hex');
+  return canonicalSha256FileDigest(filePath, {
+    chunkBytes: DIGEST_CHUNK_SIZE,
+    readRange: safeReadFileRange,
+    stat: safeStat,
+  });
 }
 
 function resolveAssessmentEvidencePath(entryPath: string, missionDir: string): string | undefined {

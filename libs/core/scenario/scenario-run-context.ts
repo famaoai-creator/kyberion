@@ -17,6 +17,7 @@ import { pathResolver } from '../path-resolver.js';
 import { createVirtualClock, type VirtualClock } from '../foundation/clock.js';
 import { parseIso } from '../foundation/time.js';
 import type { ScenarioDefinition } from './scenario-definition.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Deterministic default start time for scenarios that don't declare seed.clock.start_iso. */
 const FIXED_EPOCH_MS = Date.UTC(2020, 0, 1);
@@ -58,11 +59,7 @@ export interface ScenarioRunContext {
 }
 
 function computeRunId(scenarioId: string, seedNonce: string | undefined): string {
-  return crypto
-    .createHash('sha256')
-    .update(`${scenarioId}:${seedNonce ?? 'default'}`)
-    .digest('hex')
-    .slice(0, 16);
+  return sha256Hex(`${scenarioId}:${seedNonce ?? 'default'}`).slice(0, 16);
 }
 
 /** RFC4122-shaped (version 5, variant 10) formatting of a sha1 digest — not namespace-UUID-derived, just UUID-shaped and deterministic. */

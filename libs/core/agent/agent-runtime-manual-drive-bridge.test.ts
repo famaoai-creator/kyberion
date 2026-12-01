@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -14,9 +13,10 @@ import { readJsonLines } from '../foundation/json.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
 import { withExecutionContext, withExecutionContextAsync } from '../authority.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 function bridgeFiles(agentId: string): string[] {
-  const key = createHash('sha256').update(agentId).digest('hex');
+  const key = sha256Hex(agentId);
   const root = pathResolver.shared('coordination/agent-runtime/manual-drive');
   return [
     path.join(root, `${key}.descriptor.json`),

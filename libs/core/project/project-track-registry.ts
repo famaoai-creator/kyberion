@@ -10,14 +10,16 @@ import {
   safeWriteFile,
 } from '../secure-io.js';
 
+export type ProjectTrackType =
+  'delivery' | 'change' | 'release' | 'incident' | 'compliance' | 'operations' | 'research';
+
 export interface ProjectTrackRecord {
   track_id: string;
   project_id: string;
   name: string;
   summary: string;
   status: 'planned' | 'active' | 'paused' | 'completed' | 'archived';
-  track_type:
-    'delivery' | 'change' | 'release' | 'incident' | 'compliance' | 'operations' | 'research';
+  track_type: ProjectTrackType;
   lifecycle_model:
     | 'sdlc'
     | 'continuous_delivery'
@@ -32,6 +34,7 @@ export interface ProjectTrackRecord {
   gate_profile_id?: string;
   active_missions?: string[];
   required_artifacts?: string[];
+  required_deliverable_ids?: string[];
   metadata?: Record<string, unknown>;
 }
 
@@ -171,4 +174,31 @@ export function resolveProjectTrackRecordForText(input: {
         (record.release_id ? utterance.includes(record.release_id.toLowerCase()) : false)
     ) || null
   );
+}
+
+export function projectTrackMissionChanges(
+  tracks: readonly ProjectTrackRecord[],
+  activeMissionIdsByTrack: ReadonlyMap<string, string[]>
+) {
+  return tracks.flatMap((track) => {
+    const activeMissions = activeMissionIdsByTrack.get(track.track_id) ?? [];
+    const actual = [...new Set(track.active_missions ?? [])].sort();
+    if (
+      actual.length === activeMissions.length &&
+      actual.every((id, i) => id === activeMissions[i])
+    )
+      return [];
+    return [
+      {
+        track,
+        activeMissions,
+        issue: {
+          kind: 'track_active_missions' as const,
+          scope: track.track_id,
+          actual,
+          expected: activeMissions,
+        },
+      },
+    ];
+  });
 }

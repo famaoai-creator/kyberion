@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256FileDigest, sha256Hex } from '@agent/core/foundation/hash';
 import { defineCatalog } from '@agent/core/foundation/governed-catalog';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { isRecord } from '@agent/core/foundation/text';
@@ -50,9 +50,7 @@ export const defaultVideoCommandRunner: VideoCommandRunner = (command, args, opt
     maxOutputMB: options.maxOutputMB ?? 20,
   });
 
-export function sha256Hex(data: string | Buffer): string {
-  return createHash('sha256').update(data).digest('hex');
-}
+export { sha256Hex };
 
 /** Lower-case host, drop fragment and utm_* tracking params, sort the query. */
 export function normalizeVideoUrl(url: string): string {
@@ -113,18 +111,14 @@ export function sha256FileChunked(
   readRange: VideoFileRangeReader,
   chunkBytes: number = VIDEO_HASH_CHUNK_BYTES
 ): string {
-  const hash = createHash('sha256');
-  let position = 0;
-  while (position < size) {
-    const chunk = readRange(filePath, position, Math.min(chunkBytes, size - position));
-    if (chunk.length === 0) break;
-    hash.update(chunk);
-    position += chunk.length;
+  try {
+    return sha256FileDigest(filePath, { size, readRange, chunkBytes });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('changed during digest')) {
+      throw new VideoIngestError('TOOL_FAILED', `${filePath} changed while hashing`);
+    }
+    throw error;
   }
-  if (position !== size) {
-    throw new VideoIngestError('TOOL_FAILED', `${filePath} changed while hashing`);
-  }
-  return hash.digest('hex');
 }
 
 export function fileContentKey(

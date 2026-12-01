@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { dotStatePath } from '@agent/core/dot/dot-state-paths';
 import type { DotCharter } from '@agent/core/dot/dot-charter';
 import { nowIso } from '@agent/core/foundation/time';
@@ -10,6 +10,7 @@ import {
   isContinuousProcessStopped,
   type ContinuousProcessContainment,
 } from './continuous_owner_platform.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 type Attempt = {
   attempt_id: string;
@@ -40,7 +41,7 @@ export class CollectorNotStarted extends CollectorUnavailable {
 export const COLLECTOR_NOT_STARTED_EXIT = 20;
 
 function identity(root: string, charter: Pick<DotCharter, 'scope'>, ref: string) {
-  const digest = createHash('sha256').update(ref).digest('hex');
+  const digest = sha256Hex(ref);
   const file = path.join(root, dotStatePath(charter, `continuous-collector-${digest}.json`));
   return { file, lock: 'continuous-collector:' + file };
 }

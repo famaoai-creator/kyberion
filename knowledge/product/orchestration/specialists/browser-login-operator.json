@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "specialists": {
+    "browser-login-operator": {
+      "label": "Browser Login Operator",
+      "description": "Nested role under browser-operator. Sole holder of the site-credential JIT fill path for a bound BCS session. Spawned per job via `browser delegate role spawn --as login`. Never echoes password values into planner status.",
+      "conversation_agent": "presence-surface-agent",
+      "team_roles": ["operator"],
+      "capabilities": ["browser_login", "credential_jit_fill"],
+      "actuator_boundary": {
+        "primary": "browser-control",
+        "parent_specialist": "browser-operator",
+        "delegation_cli": "pnpm kyberion browser delegate role spawn --as login",
+        "forbidden": ["confirm_propose", "password_echo"]
+      },
+      "report_contract": ["question", "awaiting_human_actuation"]
+    }
+  }
+}

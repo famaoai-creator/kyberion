@@ -39161,6 +39161,30 @@
           ]
         },
         {
+          "op": "macos_observe_document",
+          "kind": "capture",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "export_as": {
+                "type": "string"
+              }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "path": "docs/OPERATOR_UX_GUIDE.md"
+            }
+          ]
+        },
+        {
           "op": "window_list",
           "kind": "capture",
           "input_schema": {
@@ -50834,6 +50858,46 @@
               "target": "docs/GLOSSARY.md",
               "preset": "comprehension",
               "export_as": "document_review"
+            }
+          ],
+          "idempotency": "non_idempotent",
+          "execution_kind": "reasoning_single"
+        },
+        {
+          "op": "ontology_candidate_extract",
+          "kind": "apply",
+          "owner": "wisdom",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                ]
+              },
+              "export_as": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["asset_id", "version"],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "asset_id": "{{commit.asset.asset_id}}",
+              "version": "{{commit.asset.version}}"
             }
           ],
           "idempotency": "non_idempotent",

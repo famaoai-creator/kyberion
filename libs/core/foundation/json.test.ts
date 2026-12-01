@@ -12,6 +12,9 @@ import {
   parsePersistedPipelineStrategy,
   readJsonObjectRequest,
   readJsonLines,
+  readJsonlFile,
+  parseJsonLinesFromText,
+  parseLastJsonLineFromText,
   writeJson,
   writeJsonLines,
 } from './json.js';
@@ -293,5 +296,133 @@ describe('foundation JSONL reader', () => {
       })
     ).toEqual([{ id: 1 }, { id: 2 }]);
     expect(rawLines).toEqual(['{"id":1}', '  {"id":2}  ']);
+  });
+});
+
+describe('readJsonlFile guarded whole-file read', () => {
+  let original: FoundationIo;
+  const files = new Map<string, string>();
+  const stats = new Map<string, { isFile: () => boolean; mtimeMs: number; size: number }>();
+
+  beforeEach(() => {
+    original = getFoundationIo();
+    registerFoundationIo({
+      loadJson: () => {
+        throw new Error('not used');
+      },
+      loadJsonIfPresent: () => null,
+      appendFile: () => undefined,
+      exists: (filePath) => files.has(filePath),
+      readFile: (filePath) => files.get(filePath) || '',
+      stat: (filePath) => stats.get(filePath) ?? { isFile: () => true, mtimeMs: 0, size: 0 },
+      writeFile: () => undefined,
+    });
+  });
+
+  afterEach(() => {
+    files.clear();
+    stats.clear();
+    registerFoundationIo(original);
+  });
+
+  it('reads an existing regular JSONL file', () => {
+    files.set('events.jsonl', '{"id":1}\n{"id":2}\n');
+
+    expect(readJsonlFile<{ id: number }>('events.jsonl')).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+
+  it('reads a missing file as empty and honors missing: throw', () => {
+    expect(readJsonlFile('absent.jsonl')).toEqual([]);
+    expect(() => readJsonlFile('absent.jsonl', { missing: 'throw' })).toThrow(
+      'JSONL file not found'
+    );
+  });
+
+  it('throws on non-regular paths unless nonRegular: empty', () => {
+    files.set('events.jsonl', '{"id":1}\n');
+    stats.set('events.jsonl', { isFile: () => false, mtimeMs: 0, size: 0 });
+
+    expect(() => readJsonlFile('events.jsonl')).toThrow('must be a regular file');
+    expect(readJsonlFile('events.jsonl', { nonRegular: 'empty' })).toEqual([]);
+  });
+
+  it('forwards onMalformed and map to the line parser', () => {
+    files.set('events.jsonl', '{"id":1}\nnot-json\n{"id":3}\n');
+
+    expect(
+      readJsonlFile<{ id: number }>('events.jsonl', {
+        onMalformed: 'skip',
+        map: (value) => ({ id: Number((value as { id: number }).id) }),
+      })
+    ).toEqual([{ id: 1 }, { id: 3 }]);
+  });
+});
+
+describe('stdout JSONL scavengers', () => {
+  it('parses object lines out of interleaved log noise', () => {
+    const stdout = 'loader warning\n{"id":1}\nmiddle of log\n{"id":2}\n';
+
+    expect(parseJsonLinesFromText<{ id: number }>(stdout, { onMalformed: 'skip' })).toEqual([
+      { id: 1 },
+      { id: 2 },
+    ]);
+  });
+
+  it('attempts every line when the marker is empty', () => {
+    const stdout = '{"a":1}\n[1,2]\nnot-json\n';
+
+    expect(parseJsonLinesFromText(stdout, { marker: '', onMalformed: 'skip' })).toEqual([
+      { a: 1 },
+      [1, 2],
+    ]);
+  });
+
+  it('slices embedded JSON after a log prefix, running to end of line', () => {
+    const stdout = 'log-prefix {"id":1}\n';
+
+    expect(parseJsonLinesFromText<{ id: number }>(stdout, { onMalformed: 'skip' })).toEqual([
+      { id: 1 },
+    ]);
+  });
+
+  it('throws on malformed candidate lines by default', () => {
+    expect(() => parseJsonLinesFromText('{bad json\n')).toThrow('JSONL entry 1');
+  });
+
+  it('drops records whose mapper returns undefined', () => {
+    const stdout = '{"id":1}\n{"id":2}\n';
+
+    expect(
+      parseJsonLinesFromText<{ id: number }>(stdout, {
+        map: (value) => {
+          const id = (value as { id: number }).id;
+          return id === 1 ? undefined : { id };
+        },
+      })
+    ).toEqual([{ id: 2 }]);
+  });
+
+  it('returns the last parseable line, skipping malformed candidates', () => {
+    const stdout = '{"id":1}\nlog\n{"id":2}\n{truncated\nnoise\n';
+
+    expect(parseLastJsonLineFromText<{ id: number }>(stdout)).toEqual({ id: 2 });
+  });
+
+  it('keeps the backward scan going when the mapper rejects a line', () => {
+    const stdout = '{"id":1}\n{"id":2}\n';
+
+    expect(
+      parseLastJsonLineFromText<{ id: number }>(stdout, {
+        map: (value) =>
+          (value as { id: number }).id === 2 ? undefined : (value as { id: number }),
+      })
+    ).toEqual({ id: 1 });
+  });
+
+  it('honors a custom marker and returns null when nothing parses', () => {
+    expect(parseLastJsonLineFromText('error\n{"text":"hello"}\n', { marker: '{"text"' })).toEqual({
+      text: 'hello',
+    });
+    expect(parseLastJsonLineFromText('only logs\n')).toBeNull();
   });
 });

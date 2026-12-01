@@ -7,7 +7,7 @@
  * here, never paths inferred from a directory layout.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
@@ -25,6 +25,7 @@ import {
 import { tryResolveOwnerScope, type OwnerScope } from '../governance/owner-scope.js';
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { withLockSync } from '../foundation/lock-utils.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type WorkspaceKind = 'git-worktree' | 'scratch-dir' | 'git-index';
 
@@ -172,7 +173,7 @@ function nowIsoOf(options: WorkspaceLedgerOptions): string {
 }
 
 function lockIdOf(ledgerPath: string): string {
-  return `workspace-ledger-${createHash('sha256').update(ledgerPath, 'utf8').digest('hex')}`;
+  return `workspace-ledger-${sha256Hex(ledgerPath)}`;
 }
 
 function isStrictlyInside(root: string, candidate: string): boolean {
@@ -315,14 +316,52 @@ export function createScratchWorkspace(
   return record;
 }
 
+/** Execute a workspace operation while release and reclamation are excluded. */
+export function withLiveScratchWorkspace<T>(
+  id: string,
+  owner: WorkspaceOwner,
+  operate: (record: Readonly<WorkspaceRecord>) => T,
+  options: WorkspaceLedgerOptions = {}
+): T {
+  return mutateLedger(options, (records) => {
+    const record = requireLiveScratchWorkspace(records, id, owner, options);
+    return { records: null, result: operate(record) };
+  });
+}
+
+function requireLiveScratchWorkspace(
+  records: WorkspaceRecord[],
+  id: string,
+  owner: WorkspaceOwner,
+  options: WorkspaceLedgerOptions
+): WorkspaceRecord {
+  const record = records.find((candidate) => candidate.id === id);
+  if (
+    !record?.live ||
+    record.kind !== 'scratch-dir' ||
+    (!owner.mission_id && !owner.session_id) ||
+    record.owner.mission_id !== owner.mission_id ||
+    record.owner.task_id !== owner.task_id ||
+    record.owner.session_id !== owner.session_id
+  ) {
+    throw new Error('[SCRATCH_WORKSPACE_DENIED] Live scratch workspace ownership is required');
+  }
+  if (resolveWorkspacePath(record.path, options) !== record.path) {
+    throw new Error('[SCRATCH_WORKSPACE_DENIED] Workspace path changed');
+  }
+  return record;
+}
+
 /** Mark a workspace as no longer in use; it becomes eligible for reclaim. */
 export function releaseWorkspace(
   id: string,
   options: WorkspaceLedgerOptions = {},
-  update: { bytes?: number } = {}
+  update: { bytes?: number; scratchOwner?: WorkspaceOwner } = {}
 ): WorkspaceRecord | null {
   return mutateLedger(options, (records) => {
-    const existing = records.find((record) => record.id === id);
+    const existing = update.scratchOwner
+      ? requireLiveScratchWorkspace(records, id, update.scratchOwner, options)
+      : records.find((record) => record.id === id);
     if (!existing) return { records: null, result: null };
     if (!existing.live) return { records: null, result: existing };
     const released: WorkspaceRecord = {

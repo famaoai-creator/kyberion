@@ -489,7 +489,7 @@ export function writeApprovalJsonAt(
 }
 
 /** Append one JSON line in a location. */
-export function appendApprovalJsonlAt(
+export function appendApprovalRecordAt(
   role: ApprovalStoreRole,
   partition: ApprovalPartition,
   logicalPath: string,
@@ -560,7 +560,7 @@ export function removeApprovalFileAt(
  * malformed lines are skipped, an absent log is empty. Read like
  * {@link approvalFileExistsAt} (tenant binding, then the store role).
  */
-export function readApprovalJsonlAt<T = Record<string, unknown>>(
+export function readApprovalRecordAt<T = Record<string, unknown>>(
   role: ApprovalStoreRole | undefined,
   partition: ApprovalPartition,
   logicalPath: string
@@ -779,7 +779,7 @@ export function appendLocatedApprovalEvent(
   located: Pick<LocatedApprovalRequest, 'partition' | 'storageChannel'>,
   event: Record<string, unknown>
 ): string {
-  return appendApprovalJsonlAt(
+  return appendApprovalRecordAt(
     role,
     located.partition,
     approvalEventLogicalPathAt(located.partition, located.storageChannel),

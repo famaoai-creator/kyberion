@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import {
   normalizeEventScope,
   type EventScope,
   type EventScopeInput,
 } from '../event/event-scope.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type ConfigChangeTargetKind =
   | 'system'
@@ -83,7 +83,7 @@ export function computeConfigChangeFingerprint(input: {
     inputs: redactSecrets('inputs', input.inputs),
     write_targets: [...input.write_targets].sort(),
   });
-  return createHash('sha256').update(canonical).digest('hex');
+  return sha256Hex(canonical);
 }
 
 /** Configuration effects that can change reachability or a data boundary need approval. */

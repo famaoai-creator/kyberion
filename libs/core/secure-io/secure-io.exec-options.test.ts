@@ -1,3 +1,4 @@
+import { platformFacts } from '../platform-facts.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { describe, it, expect, vi } from 'vitest';
@@ -35,6 +36,7 @@ import {
   safeExecResultAsync,
   safeExecShellScript,
   safeExecShellScriptResult,
+  safeExecShellScriptResultAsync,
   safeSpawn,
 } from '../secure-io.js';
 
@@ -217,6 +219,26 @@ describe('generic exec helpers reject shell-script invocations', () => {
   });
 });
 
+it.skipIf(platformFacts.family !== 'posix')(
+  'passes async shell script and its arguments separately with shell disabled',
+  async () => {
+    const shell = '/bin/sh';
+    const script = 'printf "%s" "$1"';
+    const literal = 'two words';
+    const result = await safeExecShellScriptResultAsync(shell, script, {
+      scriptArgs: ['kyberion-test', literal],
+      signal: new AbortController().signal,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(literal);
+    expect(childProcessSpies.spawn).toHaveBeenLastCalledWith(
+      shell,
+      ['-c', script, 'kyberion-test', literal],
+      expect.objectContaining({ shell: false })
+    );
+  }
+);
+
 describe('safeExecResultAsync — stdin input', () => {
   it('writes input to the child stdin and closes it', async () => {
     const result = await safeExecResultAsync('cat', [], { input: 'line one\nline two\n' });
@@ -263,6 +285,109 @@ describe('safeExecResultAsync forceKillOnAbort', () => {
       }
     }
   );
+});
+
+it.runIf(platformFacts.family === 'posix')(
+  'cancels the isolated POSIX process group and waits for child closure',
+  async () => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 12_345,
+      kill: vi.fn(),
+      stdin: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+    childProcessSpies.spawn.mockClear();
+    childProcessSpies.spawn.mockReturnValueOnce(child);
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const controller = new AbortController();
+    const reason = new Error('execution revoked');
+    try {
+      const pending = safeExecResultAsync('echo', [], { signal: controller.signal });
+      expect(childProcessSpies.spawn.mock.calls[0][2]).toMatchObject({ detached: true });
+      const settled = vi.fn();
+      void pending.then(settled);
+      controller.abort(reason);
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
+      expect(child.stdout.destroyed && child.stderr.destroyed).toBe(true);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      child.emit('close', null);
+      expect(await pending).toMatchObject({ status: 1, error: reason });
+    } finally {
+      kill.mockRestore();
+    }
+  }
+);
+
+it.runIf(platformFacts.family === 'posix')(
+  'kills a running isolated process group when the parent exits',
+  async () => {
+    vi.resetModules();
+    const on = vi.spyOn(process, 'on');
+    const { safeExecResultAsync: run } = await import('../secure-io.js');
+    const child = Object.assign(new EventEmitter(), {
+      pid: 23_456,
+      kill: vi.fn(),
+      stdin: null,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+    childProcessSpies.spawn.mockReturnValueOnce(child);
+    const controller = new AbortController();
+    const pending = run('echo', [], { signal: controller.signal });
+    const exitHook = on.mock.calls.find(([event]) => event === 'exit')?.[1] as
+      (() => void) | undefined;
+    on.mockRestore();
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    try {
+      expect(exitHook).toBeTypeOf('function');
+      exitHook!();
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
+    } finally {
+      kill.mockRestore();
+      if (exitHook) process.removeListener('exit', exitHook);
+      child.emit('close', 0);
+      await pending;
+    }
+  }
+);
+
+it.runIf(platformFacts.family === 'posix')('stops a real descendant on cancellation', async () => {
+  childProcessSpies.spawn.mockClear();
+  const controller = new AbortController();
+  const script = [
+    "const { spawn } = require('node:child_process')",
+    "const worker = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })",
+    "worker.once('spawn', () => console.log(worker.pid))",
+  ].join('\n');
+  const pending = safeExecResultAsync(process.execPath, ['-e', script], {
+    signal: controller.signal,
+    timeoutMs: 4_000,
+  });
+  const child = childProcessSpies.spawn.mock.results[0].value;
+  try {
+    let descendantPid: number | undefined;
+    child.stdout.once('data', (chunk: Buffer) => {
+      descendantPid = Number(chunk.toString().trim());
+      controller.abort(new Error('test authority revoked'));
+    });
+    expect(await pending).toMatchObject({ error: { message: 'test authority revoked' } });
+    expect(descendantPid).toBeGreaterThan(0);
+    await vi.waitFor(() => {
+      try {
+        process.kill(descendantPid!, 0);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+        throw error;
+      }
+      const probe = safeExecResult('ps', ['-o', 'stat=', '-p', String(descendantPid)]);
+      expect(probe.stdout.trim(), probe.error?.message ?? probe.stderr).toMatch(/^Z/);
+    });
+  } finally {
+    controller.abort();
+    await pending;
+  }
 });
 
 describe('safeSpawn process groups', () => {

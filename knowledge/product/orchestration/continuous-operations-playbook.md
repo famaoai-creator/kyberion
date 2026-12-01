@@ -107,6 +107,8 @@ managed work は強制的に人間承認へ送られる。承認後も各 missio
 
 出力は定常運用の `organization_cadence` と、観測ルールの `continuous_operations` を分ける。チェックポイントの `last_observation_at` は、観測と起票判定まで到達した周期を示す。その周期に起票エラーがある場合は件数を `last_admission_error_count` に記録し、`last_success_at` の更新を保留する。
 
+`continuous_operations.held_rules` にルールが表示されたら、レビュー済みの設定で理由を確認する。Project の日程・予算・リソースが欠ける場合は `work_plan.project.plan` を追加する。依存する Mission の先行成果物が欠ける場合は、先行 Mission に Project Deliverable の ID を設定する。新規 Project では参照先の定義も `work_plan.project.deliverables` に含める。定義を補った後に起票された提案を、作業開始前に改めて承認する。他のルールは同じ周期で評価を続ける。
+
 Supervisor は観測と起票済み作業の進行を、それぞれ複数の有界な実行枠で処理する。定期実行と手動の `--apply` は、同一スコープ・同一 Pipeline のロックを共有し、起動前に試行 ID を記録する。子プロセスは期限、運用停止、組織停止、charter の失効、許可の取り消し、Personal charter の所有者変更で停止する。ネストされた Pipeline にも親 collector のデータ tier、テナント、推論送信制約を引き継ぐ。正常終了が確認できない場合は、その collector と依存ルールだけを保留し、独立した観測・起票・起票済み作業の進行を続ける。取得後に Pipeline の許可が取り消された場合も、該当する観測元の起票だけを保留する。保留中の観測元は周期結果の `withheld_sources` に表示される。正常終了した collector の出力は同じロック内で取得し、欠落・破損・期限切れの観測元は周期から除外する。
 
 起動ファイルの欠落や Pipeline の事前検証エラーなど、副作用の開始前と確認できる失敗は `not_started` と記録し、原因解消後に次の周期で再試行する。`continuous status` の `reason_code` と `next` で原因と確認先を参照できる。正常終了した試行は完了結果を先に記録する。直後に停止や権限変更があった周期では、その観測を起票に使わない。

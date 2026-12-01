@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -29,6 +28,7 @@ import {
   sanitizeDiscussionId,
 } from './discussion-store.js';
 import type { DiscussionRoomState, DiscussionWorkProposal } from './discussion-types.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Same project a WorkItem falls back to, so an unscoped room still has an owner. */
 const FALLBACK_PROJECT_ID = 'default';
@@ -276,10 +276,7 @@ export function readSavedDiscussionArtifact(
       'Saved artifact could not be read safely.'
     );
   }
-  if (
-    bytes.length !== expectedBytes ||
-    createHash('sha256').update(bytes).digest('hex') !== sha256
-  ) {
+  if (bytes.length !== expectedBytes || sha256Hex(bytes) !== sha256) {
     throw new SavedDiscussionArtifactError(
       'integrity_mismatch',
       'Saved artifact differs from its integrity evidence. Regenerate the discussion deliverables.'
@@ -314,7 +311,7 @@ function saveDiscussionArtifact(room: DiscussionRoomState, slot: SavedArtifactSl
     discussion_id: room.id,
     title: room.title,
     consensus: room.consensus,
-    content_sha256: createHash('sha256').update(bytes).digest('hex'),
+    content_sha256: sha256Hex(bytes),
     content_bytes: bytes.length,
     discussion_execution: execution
       ? {

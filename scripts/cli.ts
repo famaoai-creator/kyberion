@@ -7,7 +7,6 @@ import {
   assertSafeRepositoryPath,
   safeExistsSync,
   safeExec,
-  safeExecShellScript,
   safeWriteFile,
   safeReaddir,
   safeStat,
@@ -26,7 +25,7 @@ import {
 import { loadStateAtPath } from '@agent/core/mission/mission-state';
 import type { MobileAppProfileIndex } from '@agent/core/types';
 import * as path from 'node:path';
-import { isMacOS, isWindows } from '@agent/core/platform';
+import { platformFacts } from '@agent/core/platform-facts';
 import chalk from 'chalk';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { nowIso } from '@agent/core/foundation/time';
@@ -551,22 +550,13 @@ function printArtifactInfo(targetPath: string) {
   printText('\nBinary artifact. Review this path with an appropriate local viewer if needed.');
 }
 
-type OpenArtifactCommand =
-  { kind: 'exec'; command: string; args: string[] } | { kind: 'cmd-start'; args: string[] };
-
-function resolveOpenArtifactCommand(targetPath: string): OpenArtifactCommand {
-  if (isMacOS()) {
-    return { kind: 'exec', command: 'open', args: [targetPath] };
+async function openArtifact(targetPath: string, reveal = false) {
+  if (reveal) {
+    const { revealLocalArtifact } = await import('./cli/cli-artifact-reveal.js');
+    revealLocalArtifact(rootDir, targetPath);
+    printText(`Reveal requested in Finder: ${targetPath}`);
+    return;
   }
-  if (isWindows()) {
-    // `cmd /c start "" <path>` is a shell invocation, so it runs through the
-    // dedicated secure-io shell-script helper rather than safeExec.
-    return { kind: 'cmd-start', args: ['', targetPath] };
-  }
-  return { kind: 'exec', command: 'xdg-open', args: [targetPath] };
-}
-
-function openArtifact(targetPath: string) {
   const resolvedPath = path.resolve(rootDir, targetPath);
   if (!safeExistsSync(resolvedPath)) {
     throw new DiagnosticError({
@@ -576,21 +566,12 @@ function openArtifact(targetPath: string) {
       next: 'check the path relative to the repository root',
     });
   }
-  const opener = resolveOpenArtifactCommand(resolvedPath);
+  const opener = platformFacts.commands.open;
   printHeader();
   printText(chalk.bold(path.basename(resolvedPath)));
   printText(`Opening: ${targetPath}`);
-  if (opener.kind === 'cmd-start') {
-    printText(`Command: ${['cmd', '/c', 'start', ...opener.args].join(' ')}\n`);
-    safeExecShellScript('cmd', 'start', {
-      scriptArgs: opener.args,
-      cwd: rootDir,
-      timeoutMs: 120000,
-    });
-    return;
-  }
-  printText(`Command: ${[opener.command, ...opener.args].join(' ')}\n`);
-  safeExec(opener.command, opener.args, { cwd: rootDir, timeoutMs: 120000 });
+  printText(`Command: ${opener} ${resolvedPath}\n`);
+  safeExec(opener, [resolvedPath], { cwd: rootDir, timeoutMs: 120000 });
 }
 
 export function formatOperatorPacketLines(packet: OperatorInteractionPacket): string[] {

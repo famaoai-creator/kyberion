@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import type { ValidateFunction } from 'ajv';
 import {
   assertTenantOperational,
@@ -44,7 +43,7 @@ import {
   updateWorkItem,
   type WorkItem,
 } from '../workforce/work-coordination.js';
-import { loadProjectRecord } from '../project/project-registry.js';
+import { loadProjectRecord, type ProjectRecord } from '../project/project-registry.js';
 import { pathResolver } from '../path-resolver.js';
 import { compileSchema } from '../foundation/ajv.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -59,6 +58,7 @@ import {
   safeUnlinkSync,
   safeWriteFile,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/onboarding-context-binding.schema.json'
@@ -158,6 +158,7 @@ export interface ApplyOnboardingFirstWorkInput extends ResolveOnboardingFirstWor
     trackId?: string;
     trackName?: string;
     serviceBindings?: string[];
+    plan?: ProjectRecord['plan'];
   };
 }
 
@@ -230,9 +231,9 @@ function firstWorkPath(customerSlug: string, rootDir = pathResolver.rootDir()): 
 }
 
 function firstWorkId(binding: OnboardingContextBinding, intent: string): string {
-  const digest = createHash('sha256')
-    .update(`${binding.customer_slug}:${binding.tenant_slug}:${binding.organization_id}:${intent}`)
-    .digest('hex')
+  const digest = sha256Hex(
+    `${binding.customer_slug}:${binding.tenant_slug}:${binding.organization_id}:${intent}`
+  )
     .slice(0, 16)
     .toUpperCase();
   return `ONB-WORK-${digest}`;
@@ -383,9 +384,7 @@ function unitIdFor(
   resolution: OrganizationWorkResolution,
   intent: string
 ): string {
-  const digest = createHash('sha256')
-    .update(`${binding.customer_slug}:${binding.organization_id}:${intent}`)
-    .digest('hex')
+  const digest = sha256Hex(`${binding.customer_slug}:${binding.organization_id}:${intent}`)
     .slice(0, 16)
     .toUpperCase();
   const prefix = {
@@ -963,6 +962,7 @@ export function applyOnboardingFirstWork(
         project_id: bootstrap.projectId,
         name: bootstrap.name,
         summary: bootstrap.summary,
+        plan: bootstrap.plan,
         tier: resolved.binding.tier,
         organization_id: resolved.binding.organization_id,
         tenant_slug: resolved.binding.tenant_slug,

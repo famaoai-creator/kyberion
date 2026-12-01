@@ -15,7 +15,7 @@
  * - `infra`                 install / checkout / network / runner trouble before tests ran
  * - `unknown`               nothing above matched — the first error block is attached
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export type CiFailureClass =
   | 'generated-drift'
@@ -85,6 +85,7 @@ export const RESOLVE_GENERATED_GATE_IDS: readonly string[] = [
   'contract-types',
   'cli-reference',
   'capability-seams',
+  'channel-capability-matrix',
   'package-dependency-graph',
   'subagent-definitions',
   'provider-hooks',
@@ -128,7 +129,7 @@ const FLAKE_TEXT =
 const FLAKE_TEST_NAME =
   /expir|\bttl\b|timeout|timer|debounce|throttle|retry|poll|interval|deadline|race/iu;
 
-const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string }> = [
+const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string; next?: string[] }> = [
   { pattern: /ERR_PNPM_[A-Z_]+/u, why: 'pnpm install failed' },
   { pattern: /npm ERR! (?:network|code E)/u, why: 'package registry error' },
   {
@@ -149,6 +150,18 @@ const INFRA_PATTERNS: ReadonlyArray<{ pattern: RegExp; why: string }> = [
   {
     pattern: /runner has received a shutdown signal|lost communication with the server/iu,
     why: 'runner lost',
+  },
+  {
+    // `needs.<job>.result` echo in summarize jobs (cross-os-result): GitHub
+    // reports `abandoned` when a job was never assigned a runner (hosted-runner
+    // capacity flake — job API shows empty runner_name and no steps).
+    pattern: /^\s*[\w-]+=(?:abandoned|cancelled)\s*$/u,
+    why: 'a needed job was abandoned or cancelled — runner-capacity flake',
+    next: [
+      "gh api repos/{owner}/{repo}/actions/jobs/<job-id> --jq '{conclusion,runner_name}'   # empty runner_name = never assigned",
+      'gh run rerun --job <job-id>   # re-runs the job and its dependents (e.g. cross-os-result)',
+      'if steps ran before the cancel, read the last step log first — it may not be infra',
+    ],
   },
   { pattern: /has exceeded the maximum execution time/iu, why: 'job hit its timeout-minutes' },
   {
@@ -207,10 +220,7 @@ export function splitCiLog(text: string, defaultJob?: string): CiLogSegment[] {
 }
 
 export function failureSignature(parts: ReadonlyArray<string | undefined>): string {
-  return createHash('sha256')
-    .update(parts.filter(Boolean).join('|').replace(/\d+/gu, '#'))
-    .digest('hex')
-    .slice(0, 12);
+  return sha256Hex(parts.filter(Boolean).join('|').replace(/\d+/gu, '#')).slice(0, 12);
 }
 
 export function isCrossOsJob(job: string | undefined): boolean {
@@ -430,7 +440,7 @@ function extractTypeErrors(lines: readonly string[], job: string | undefined): C
 
 function extractInfra(lines: readonly string[], job: string | undefined): CiFailure[] {
   for (const line of lines) {
-    for (const { pattern, why } of INFRA_PATTERNS) {
+    for (const { pattern, why, next } of INFRA_PATTERNS) {
       if (!pattern.test(line)) continue;
       return [
         {
@@ -439,7 +449,7 @@ function extractInfra(lines: readonly string[], job: string | undefined): CiFail
           title: `infrastructure: ${why}`,
           job,
           evidence: [line.trim()],
-          next: [
+          next: next ?? [
             'gh run rerun <run-id> --failed   # re-run only the failed jobs',
             'if it repeats: check https://www.githubstatus.com and the step that failed before tests ran',
           ],
@@ -456,10 +466,32 @@ const ERROR_LINE = /##\[error\]|\berror\b|\bERR!|\bfailed\b|\bFAIL\b|Exception|T
 const ERROR_NOISE =
   /^\s*- PASSED |^\s*[✓√]\s|\[(?:WARN|INFO|DEBUG)\]|\b0 failed\b|failed=0\b|--exit-on-missing|error-handling|\bno errors?\b/iu;
 
+const GH_ERROR_ANNOTATION = /##\[error\]/u;
+
 function extractUnknown(lines: readonly string[], job: string | undefined): CiFailure[] {
-  const start = lines.findIndex((line) => ERROR_LINE.test(line) && !ERROR_NOISE.test(line));
-  if (start === -1) return [];
-  const block = evidenceLines(lines.slice(start, start + 12), 12);
+  // The `##[error]` annotation ends a failed step — the real error text sits
+  // just before it. Echoed script lines (`echo "::warning::... failed"`) are
+  // the generic scan's main noise source, so the annotation wins when present.
+  let anchor = lines.findIndex((line) => GH_ERROR_ANNOTATION.test(line));
+  const annotated = anchor !== -1;
+  if (!annotated) {
+    anchor = lines.findIndex((line) => ERROR_LINE.test(line) && !ERROR_NOISE.test(line));
+  }
+  if (anchor === -1) return [];
+  // Only the annotation marks a trustworthy "error precedes" position — the
+  // generic fallback's first match is where evidence starts. `echo`/`printf`
+  // lines are echoed script text, not step output — they carry the words
+  // that tripped the old generic scan without being the failure.
+  const before = annotated
+    ? evidenceLines(
+        lines
+          .slice(Math.max(0, anchor - 12), anchor)
+          .filter((l) => !/^\s*(?:echo|printf)\b/u.test(l)),
+        10
+      )
+    : [];
+  const after = evidenceLines(lines.slice(anchor, anchor + 6), 6);
+  const block = [...before, ...after].slice(0, 14);
   return [
     {
       class: 'unknown',

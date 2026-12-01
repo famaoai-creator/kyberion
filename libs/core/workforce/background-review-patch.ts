@@ -12,7 +12,8 @@
  * proposals live in their owner's partition and need `scope` to be found.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import * as path from 'node:path';
 import { withExecutionContext } from '../authority.js';
 import { assertBackgroundReviewOperationAllowed } from './background-review-policy.js';
@@ -274,7 +275,7 @@ function parseMemoryPatch(value: unknown): BackgroundMemoryConsolidationPatch {
 }
 
 function sha256(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
+  return sha256Hex(content);
 }
 
 function backupRef(candidateId: string): string {

@@ -3,6 +3,7 @@ import { safeReadFile } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import { BOOLEAN_FLAGS, VALUE_FLAGS } from '@agent/core/mission/mission-types';
 
+import { validateMissionStartCreateInput } from '../scripts/refactor/mission-controller-args.js';
 import { extractMissionControllerPositionalArgs } from '../scripts/refactor/mission-cli-args.js';
 import {
   resolveMissionTicketDispatchOptionsFromArgv,
@@ -26,6 +27,20 @@ describe('extractMissionControllerPositionalArgs', () => {
         '--dry-run',
       ])
     ).toEqual(['create', 'MSN-FIRST-WIN-SMOKE']);
+  });
+
+  it('reports a Factory Project scope refusal during create preflight', () => {
+    const args = ['create', 'MSN-FACTORY-PREFLIGHT', '--tier', 'public', '--factory-project-delivery'];
+    expect(validateMissionStartCreateInput('create', 'MSN-FACTORY-PREFLIGHT', [...args, '--dry-run']))
+      .toMatchObject({
+        requiresFactoryProjectDelivery: true,
+        preflight: {
+          ready: false,
+          issues: ['Factory Project delivery requires an exact confidential Project scope.'],
+        },
+      });
+    expect(() => validateMissionStartCreateInput('create', 'MSN-FACTORY-PREFLIGHT', args))
+      .toThrow('Factory Project delivery requires an exact confidential Project scope.');
   });
 
   it('skips persona and other value flags from positional args', () => {

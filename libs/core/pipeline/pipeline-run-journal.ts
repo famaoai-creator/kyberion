@@ -5,7 +5,7 @@
  * information needed to resume a graph without replaying completed side
  * effects. Output snapshots are limited to declared channels.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ScopeContext } from '../foundation/scope-context-validation.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { currentScopeEnvelope, type ScopePolicy } from '../scope-envelope.js';
@@ -44,6 +44,7 @@ import {
 } from '../workforce/worker-state-journal.js';
 import { z } from 'zod';
 import { KNOWLEDGE_TIERS } from '../foundation/knowledge-tier.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const PIPELINE_RUN_JOURNAL_VERSION = 3;
 
@@ -317,6 +318,14 @@ const pipelineStartedFieldsSchema = z.object({
           purpose: z.string(),
           external_egress: z.enum(['allow', 'deny']).optional(),
           allowed_reasoning_backends: z.array(z.string()).optional(),
+          execution: z
+            .object({
+              mode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
+              networkAccess: z.boolean(),
+              writableRoots: z.array(z.string()).optional(),
+              networkAllowlist: z.array(z.string()).optional(),
+            })
+            .optional(),
         })
         .optional(),
       policy_env: z.record(z.string(), z.string()),
@@ -603,6 +612,8 @@ function candidateJournalPaths(runId: string): string[] {
   return [...new Set(candidates)];
 }
 
+// Byte-frozen: hashPipelineOutput writes the persisted `sha256` of run outputs —
+// the literal-"undefined" nested-value quirk is part of recorded bytes.
 function stableValue(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableValue).join(',')}]`;
@@ -614,7 +625,7 @@ function stableValue(value: unknown): string {
 }
 
 export function hashPipelineOutput(value: unknown): string {
-  return createHash('sha256').update(stableValue(value)).digest('hex');
+  return sha256Hex(stableValue(value));
 }
 
 /** What a node_completed event records for a step's declared output channel. */

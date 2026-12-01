@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 
 import { assertApprovalUsable } from '../governance/approval-separation-of-duties.js';
 import { createApprovalRequest } from '../governance/approval-request-create.js';
@@ -7,7 +6,7 @@ import { loadApprovalRequest } from '../governance/approval-store-reader.js';
 import type { ApprovalRequestRecord } from '../governance/approval-store.js';
 import { NON_HUMAN_PROOF_AUTH_METHODS } from '../governance/approval-assurance.js';
 import {
-  appendGovernedArtifactJsonl,
+  appendGovernedArtifactRow,
   type GovernedArtifactRole,
 } from '../workforce/artifact-store.js';
 import { isValidTenantSlug } from '../entity-scope.js';
@@ -24,6 +23,7 @@ import {
   safeMoveSync,
   safeReaddir,
 } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const RECOVERY_ROLE: GovernedArtifactRole = 'mission_controller';
 const RECOVERY_APPROVAL_CHANNEL = 'peer-recovery';
@@ -146,10 +146,7 @@ function iso(value?: string | Date): string {
 }
 
 function effectBinding(tenantId: string, quarantinePath: string): string {
-  return `peer-runtime-recovery:${tenantId}:${createHash('sha256')
-    .update(quarantinePath)
-    .digest('hex')
-    .slice(0, 24)}`;
+  return `peer-runtime-recovery:${tenantId}:${sha256Hex(quarantinePath).slice(0, 24)}`;
 }
 
 function normalizeQuarantinePath(quarantinePath: string, tenantId: string): string {
@@ -374,7 +371,7 @@ export function resumePeerRuntimeFromQuarantine(
     path.join(quarantinePath, 'recovery-events.jsonl'),
     { allowMissingLeaf: true }
   );
-  appendGovernedArtifactJsonl(RECOVERY_ROLE, pathResolver.toRepoRelative(recoveryEventsPath), {
+  appendGovernedArtifactRow(RECOVERY_ROLE, pathResolver.toRepoRelative(recoveryEventsPath), {
     ts: now,
     type: 'peer_runtime_recovery_resumed',
     tenant_id: tenantId,

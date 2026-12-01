@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as path from 'node:path';
+import { validateUrl } from '../secure-io.js';
 import {
   clampPolicyToRuntimeTier,
   contextSecurityScopeFromEnvelope,
@@ -18,6 +20,12 @@ import {
   type ScopeEnvelope,
 } from '../scope-envelope.js';
 import type { ContextSecurityScope } from '../governance/context-security-scope.js';
+import {
+  getActiveSandboxPolicy,
+  assertSandboxWriteAllowed,
+  resolveSandboxPolicy,
+  withSandboxPolicy,
+} from '../shell/sandbox-policy.js';
 
 const missingScopeEnv = 'active/shared/tmp/scope-envelope-test-missing.env';
 
@@ -138,6 +146,46 @@ describe('mintScopeEnvelope', () => {
 });
 
 describe('narrowScopeEnvelope', () => {
+  it('enforces minted execution restrictions in governed I/O and rejects widening', () => {
+    const root = path.resolve('active/shared/tmp/scope-test');
+    const parent = mintScopeEnvelope({
+      env: env(),
+      policy: {
+        purpose: 'restricted execution',
+        execution: {
+          mode: 'workspace-write',
+          writableRoots: [root],
+          networkAccess: true,
+          networkAllowlist: ['*.example.com'],
+        },
+      },
+    });
+    expect(() =>
+      narrowScopeEnvelope(parent, {
+        policy: { execution: { mode: 'workspace-write', networkAccess: true } },
+      })
+    ).toThrow(/execution may not widen/);
+    const child = narrowScopeEnvelope(parent, {
+      policy: {
+        execution: {
+          mode: 'workspace-write',
+          writableRoots: [path.join(root, 'child')],
+          networkAccess: true,
+          networkAllowlist: ['api.example.com'],
+        },
+      },
+    });
+    withScopeEnvelope(child, () =>
+      withScopeEnvelope(parent, () => {
+        expect(() => assertSandboxWriteAllowed(path.join(root, 'result'))).toThrow(
+          /SANDBOX_WRITE_DENIED/
+        );
+        expect(() => assertSandboxWriteAllowed(path.join(root, 'child', 'result'))).not.toThrow();
+        expect(() => validateUrl('https://other.example.com')).toThrow(/SANDBOX_NETWORK_DENIED/);
+        expect(validateUrl('https://api.example.com')).toBe('https://api.example.com');
+      })
+    );
+  });
   it('allows policy narrowing and identity deepening', () => {
     const parent = mint();
     const child = narrowScopeEnvelope(parent, {
@@ -306,6 +354,25 @@ describe('envelope projections and activation', () => {
     const seen = withScopeEnvelope(envelope, () => currentScopeEnvelope());
     expect(seen).toBe(envelope);
     expect(isScopeEnvelopeShape(envelope)).toBe(true);
+  });
+
+  it('retains nested scope and sandbox restrictions in either wrapper order', async () => {
+    const envelope = mint();
+    const parent = resolveSandboxPolicy({ mode: 'read-only', networkAccess: false });
+    const child = resolveSandboxPolicy({ mode: 'workspace-write', networkAccess: true });
+    const check = () =>
+      withSandboxPolicy(child, async () => {
+        await Promise.resolve();
+        expect(currentScopeEnvelope()).toBe(envelope);
+        expect(getActiveSandboxPolicy()).toMatchObject({
+          mode: 'read-only',
+          networkAccess: false,
+        });
+      });
+    await withSandboxPolicy(parent, () => withScopeEnvelope(envelope, check));
+    await withScopeEnvelope(envelope, () => withSandboxPolicy(parent, check));
+    expect(getActiveSandboxPolicy()).toBeUndefined();
+    expect(currentScopeEnvelope()).toBeUndefined();
   });
 });
 

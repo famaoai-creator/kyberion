@@ -41,7 +41,7 @@ export interface MissionControllerRoutingContext {
     relationships?: any,
     tenantSlug?: string,
     organizationId?: string,
-    options?: { ephemeral?: boolean; intentGoal?: string }
+    options?: { ephemeral?: boolean; intentGoal?: string; requiresFactoryProjectDelivery?: boolean }
   ) => Awaitable<void>;
   startMission: (
     id: string,

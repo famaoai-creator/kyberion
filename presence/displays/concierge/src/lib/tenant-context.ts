@@ -3,6 +3,7 @@ import {
   workspaceQuery,
   workspaceSelectionFromQuery,
 } from '@agent/core/surface/workspace-query';
+import { TENANT_SLUG_PATTERN } from '@agent/core/foundation/scope';
 
 /**
  * The rail's company switcher. The selection travels as the page URL's
@@ -54,7 +55,7 @@ export const PERSONAL_SELECTION = 'personal';
  */
 export const SYSTEM_SELECTION = 'shared';
 
-const SELECTION_VALUE = /^[a-z][a-z0-9-]{1,30}$/;
+const SELECTION_VALUE = TENANT_SLUG_PATTERN;
 const SELECTION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export function announceTenantChange(tenantSlug: string): void {

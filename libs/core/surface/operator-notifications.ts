@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { parseSafeJsonObjectValue, readJsonIfPresent } from '../foundation/json.js';
@@ -27,6 +26,7 @@ import {
 import type { SurfaceAsyncChannel } from './channel-surface-types.js';
 import { getChannelAdapter, listOperatorNotificationChannels } from './channel-adapter-registry.js';
 import { addInboxEntry, listInboxEntries } from '../task/deliverable-inbox.js';
+import { DELIVERABLE_INBOX_WRITER_ROLE } from '../foundation/deliverable-inbox-writer-capability.js';
 import { sendIMessage } from '../integrations/imessage-bridge.js';
 import { currentTriggerDeliveryId } from '../event/trigger-correlation.js';
 import {
@@ -42,6 +42,7 @@ import { assertMemoryScope, type MemoryScopeEnvelope } from '../knowledge/memory
 import { normalizeEventScope, type EventScopeInput } from '../event/event-scope.js';
 import { physicalScopedPath, partitionedScopedPath } from '../storage/physical-namespace.js';
 import { PARTITIONED_RUNTIME_STATE_ROOTS } from '../foundation/runtime-state-roots.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * E2E-04 Task 2: the return path (Kyberion → operator).
@@ -512,28 +513,38 @@ function deliver(
       // onto a single inbox entry — the next stale-daemon alert would
       // silently no-op behind the first. Hashing keeps one entry per alert
       // instance while staying deterministic for retries of the same alert.
-      const entryId = `INBOX-N-${createHash('sha256')
-        .update(
-          deduplicationKey || (scope ? JSON.stringify([scope, correlationId]) : correlationId)
-        )
-        .digest('hex')
+      const entryId = `INBOX-N-${sha256Hex(
+        deduplicationKey || (scope ? JSON.stringify([scope, correlationId]) : correlationId)
+      )
         .slice(-20)
         .toUpperCase()}`;
       withNotificationStorageContext(scope, () => {
-        const alreadyQueued = listInboxEntries({ entryId: entryId, limit: 1, scope }).some(
-          (entry) => entry.entry_id === entryId
+        // Deliver through the inbox's own narrow writer: the ambient persona
+        // (e.g. infrastructure_sentinel reporting a dot digest) has no inbox
+        // grant, so relying on its authority made every notification a
+        // POLICY_VIOLATION. The grant covers the entries file(s), the inbox
+        // dir and the inbox lock — nothing else. The binding carries the
+        // scope's tenant so tenant lanes stay tenant-bound.
+        withStoreGrant(
+          DELIVERABLE_INBOX_WRITER_ROLE,
+          () => {
+            const alreadyQueued = listInboxEntries({ entryId: entryId, limit: 1, scope }).some(
+              (entry) => entry.entry_id === entryId
+            );
+            if (!alreadyQueued) {
+              addInboxEntry({
+                entryId,
+                title: title || 'Operator notification',
+                summary: text,
+                kind: 'operator_notification',
+                status: 'unread',
+                ifAbsent: true,
+                scope,
+              });
+            }
+          },
+          { tenantSlug: scope?.tenant_slug ?? '' }
         );
-        if (!alreadyQueued) {
-          addInboxEntry({
-            entryId,
-            title: title || 'Operator notification',
-            summary: text,
-            kind: 'operator_notification',
-            status: 'unread',
-            ifAbsent: true,
-            scope,
-          });
-        }
       });
       return;
     }
@@ -600,7 +611,7 @@ interface NotificationClaim {
   entryId: string;
 }
 
-const digestIdentity = (value: string): string => createHash('sha256').update(value).digest('hex');
+const digestIdentity = (value: string): string => sha256Hex(value);
 
 function withNotificationStorageContext<T>(
   scope: MemoryScopeEnvelope | undefined,

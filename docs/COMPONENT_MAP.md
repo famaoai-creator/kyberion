@@ -18,6 +18,8 @@ For a layer-oriented view of the concepts themselves, read:
 - `knowledge/product/architecture/project-mission-artifact-service-model.md`
 - `knowledge/product/architecture/project-operational-state-store.md`
 
+The [tenant domain ontology](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) is a read-only knowledge projection that resolves product concept IDs and tenant records under the existing context visibility rules. The candidate evaluator checks JSON bundles, competency questions and relationship constraints against owner-provided fragments. Draft versions use the existing scoped artifact store. Ingest and knowledge search share typed card subject and relation metadata.
+
 ## System at a glance
 
 The OS driver in `libs/core/platform.ts` handles native desktop operations.
@@ -25,7 +27,7 @@ On Windows, `libs/core/virtual/windows-desktop-media.ts` provides still
 capture, speech synthesis and WAV playback. The virtual audio output playback
 bridge uses the same native WAV runner.
 
-The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
+The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution — `libs/core/governance/egress-policy.ts` decides whether a host may be reached (deny/warn/allow); a `tenant_slug`-scoped call additionally enforces declared destinations under `scoped_modes.tenant: "enforce"`. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
 
 `libs/core/governance/autonomous-loop-readiness.ts` reports operational blockers and learning warnings with a prioritized diagnostic. Within one process, callers can opt into a reasoning data-use restriction in `libs/core/reasoning/reasoning-egress-scope.ts`. The endpoint gate applies it across nested calls, and `libs/core/mission/mission-llm.ts` refuses direct profiles while that restriction is active.
 
@@ -123,6 +125,8 @@ The concept map explains how those ideas fit together logically.
 | `.agents/`, `.cursor/`, `.devin/`, `.kiro/`, `.antigravitycli/` | Generated provider agent definitions / state for other agent CLIs (`.claude/` and `.codex/` track only their agent definitions, hooks and settings; the rest is gitignored and regenerated)                                                                                                        | Do not hand-edit; regenerate via `pnpm agents:generate`                                             |
 
 ### Runtime and generated (gitignored — created locally)
+
+The [Sandbox model](../knowledge/product/architecture/sandbox-model.md) connects the core scope and execution policy to governed I/O, the workspace ledger, the artifact store, and mission settlement. External operation admission uses the same execution policy for the resolved HTTP destination.
 
 | Path            | Role                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -264,6 +268,7 @@ Current delivery model:
 - mission/control-plane workers write deterministic updates to `active/shared/coordination/channels/<surface>/outbox/`
 - channel bridges or control surfaces deliver/render those updates
 - delivery observability lives under `active/shared/observability/channels/`
+- per-channel feature coverage is declared in `libs/core/surface/channel-capabilities.ts` and rendered as `docs/developer/CHANNEL_CAPABILITY_MATRIX.md` (`pnpm kyberion generate channel-capability-matrix`); per-seam purposes/tiers/policies render as `docs/developer/SEAM_INDEX.md` (`pnpm kyberion generate capability-seams`)
 
 Operations console access modes (Concierge `/ops` + `/api/ops`; the role type is still named `ChronosAccessRole`):
 
@@ -313,6 +318,8 @@ The operations console does not directly own mission state. It delegates to:
 - `libs/core/secret/credential-custody.ts` (credential custody / kind / lending terms, `credential_ref`, eligibility matrix, isolated claude HOME path) with `credential-eligibility-deps.ts` (tenant `personal_owner`, installation person, attestation lookups); `credential-lending-broker.ts` (registered records, value fingerprints, brokered `credential.lent_read`, custody store writes) and `credential-custody-approval.ts` (owner approvals of `personal_owner` and credential replacement); `organization/tenant-personal-owner.ts` (`pnpm tenant personal-owner`)
 - `libs/core/secret/credential-usage-ledger.ts` and `credential-usage-report.ts` (per-run `credential_ref` stamp on execution-metrics rows, monthly usage, 80% / 100% budget; Chronos `credential-usage-monthly`)
 - `libs/core/provider/claude-cli-tenant-isolation.ts` (bound claude CLI launch: closed settings/MCP/hooks argv, tenant scratch cwd, kind-selected credential via the binding's `credentialKind`; fail closed before spawn) and `libs/core/provider/claude-tenant-isolation-canary.ts` (doctor check `claude-tenant-isolation`: credential-free isolated `claude auth status` must report not logged in)
+- `libs/core/provider/custody-provider-attestation-store.ts` + `custody-provider-attestation-governance.ts` (tenantless provider attestations for system/person custody — approval-bound `training_use: none` and `--egress local-only` claims; person records are consent, not installation evidence) feeding `provider-egress-gate.ts` `evaluateProviderEgress` (`basis: local-only` when the provider never leaves the machine)
+- `libs/core/provider/provider-managed-install.ts` + `provider-managed-install-governance.ts` (approval-bound third-party provider declarations — egress facts only — in `active/shared/runtime/provider-installs/system/providers.json`; `pnpm provider:install` requests/applies the installation-owner approval; `loadProviderEgressPolicy` overlays valid declarations on the shipped `provider-egress-policy.json`, which can never be shadowed; `training_use` stays with the custody attestation path)
 - `libs/core/foundation/credential-material-capability.ts` (internal exact-file read ceilings for allocated connection documents and account generations)
 - `libs/core/foundation/account-provision-admission.ts` (internal, bounded apply/write admission; issuer imports are checked by a boundary test)
 - `scripts/personal_credential_consent.ts` (signed-agent personal consent request/apply, separate local-owner withdrawal; no token issuance or human approval decision)
@@ -376,6 +383,7 @@ The kernel of the ecosystem. Important responsibilities:
 - resource locks, leases, and concurrency guards: one lease primitive in `lease/` — `lease-backend.ts` (exclusion, fenced records, `resource_kind`), `lease-terms.ts` (holder, expiry, fence), `resource-lease.ts` / `device-lease.ts` (held leases on the backend), `lease-audit.ts` (one audit shape); WorkItem claims (`workforce/work-item-lease.ts`), Co-Session path leases, Mission Lease and device leases are adapters
 - CLI utilities and common runtime helpers
 - runtime supervision for agent, PTY, and service ownership
+- live-state write provenance for the Vitest leak guard: `provider/session-hook-provenance.ts` (agent-session hook rows) and `provider/live-runtime-attribution.ts` (hosted-daemon rows and re-saved runtime stores, pid-liveness and delivery-correlation checked)
 - control-plane helpers for channel routing, feedback, and session-scoped artifacts
 - mission orchestration worker and event contracts
 - agent collaboration observability: worker-event + mission-control JSONL projected into a nodes/edges/attention graph (`agent/agent-collaboration-projection.ts`, `agent/agent-collaboration-events.ts`) and folded into a `mission -> task -> agent -> child agent` wait-tree (`agent/agent-collaboration-tree.ts`, `composeCollaborationTree`)
@@ -385,7 +393,9 @@ The kernel of the ecosystem. Important responsibilities:
 - proactive resident notices use `dot/dot-feedback.ts` for scoped observations and `dot/dot-signal-alert.ts` for expiry, source recheck, and scoped inbox publication
 - resident tenant credentials: `dot/dot-standing-binding.ts` runs each tenant dot wake / executor item as one claimed step of the dot's standing Issue so the claimed-task dispatch mints its credential binding (`dot/dot-wake-orchestration.ts` composes it for wakes and executor items); `governance/grant-store.ts` extends a standing grant only as the same grant under an owner approval
 - coordination acts: `foundation/coordination-act.ts` (the eight canonical acts) and `mesh/coordination-act-map.ts` (each communication layer's kinds → act, gated by `tests/coordination-act-boundary.test.ts`; see [agent-communication-layer-model §11](../knowledge/product/architecture/agent-communication-layer-model.md#11-coordination-acts))
+- project delivery: `project/project-registry.ts` stores scope commitments, `project/project-deliverable.ts` checks acceptance criteria, and `project/project-deliverable-submission.ts` resolves scoped artifact references before submitting them to `task/deliverable-inbox.ts` for human acceptance.
 - organization and tenancy: `organization/organization-operating-model.ts`, `project/project-management.ts`, `workforce/work-coordination.ts` + `workforce/work-visibility.ts` (work-item context chain and visibility projections) + `workforce/work-item-hierarchy.ts` / `workforce/work-item-parent-status.ts` (Issue and step links, parent status from steps) + `workforce/work-item-schedule.ts` (WorkItem `start_date` / `due_date` calendar-day rules) + `surface/workspace-calendar.ts` (`workspace.calendar`: dated work items, organization operation runs/deadlines and meeting action items, visibility inherited from the viewer-filtered graph) + `surface/workspace-agent-sessions.ts` (provider × time session blocks from co-session events and delegation records, scoped by the viewer's tenant list), `organization/tenant-registry.ts`, `organization/tenant-knowledge-retrieval.ts`, `mesh/peer-messaging.ts` (tenant peer mesh)
+- process review rehearsal: `workforce/monthly-close-review-prototype.ts` derives a review handoff from the Mission catalog, and `workforce/process-improvement-replay.ts` compares revisions against recorded cases. `workforce/work-loop-feedback.ts` binds the original observation to a Dot response, rule proposal and later measurement. `knowledge/work-loop-feedback-ontology.ts` projects the scoped records. See [Organization Work Loop](../knowledge/product/architecture/organization-work-loop.md#21-one-model-several-projections).
 - identity and authorization: `agent/agent-identity.ts` (NHI), `authority.ts`, `tier-guard.ts`, `mission/delegation-chain.ts`
 - governance gates: `governance/approval-policy.ts` (intent-rule resolution + assurance floors), `governance/approval-gate.ts` (blocking and veto-window approval requests), `governance/autonomous-ops-gate.ts` (auto/notify/approve scoring), `governance/autonomy-tier-profile.ts` (pre-configurable auto/notify/approve tier overlay selected per deployment — `knowledge/product/governance/autonomy-tier-policy.json`)
 - history search: `history-search-index.ts` (SQLite FTS5, tier-isolated)
@@ -483,6 +493,7 @@ The charter assumes strict isolation between these tiers. Within the confidentia
 - `README.md`: product overview and quick start
 - `knowledge/product/architecture/agent-mission-control-model.md`: mission ownership, leases, coordination store, and explainable observability
 - `knowledge/product/architecture/multi-tenant-operations.md`: tenant isolation layers, brokered cross-tenant access, and tenant scope enforcement
+- `knowledge/product/architecture/provider-managed-install.md`: approval-bound third-party provider declarations (egress facts), the store/gate overlay trust shape, and the `pnpm provider:install` flow
 - `docs/developer/CHRONOS_VIEWER_SCOPE_OPERATIONS.ja.md`: viewer principal, scoped tokens, and `KYBERION_VIEWER_SCOPE` staging
 - `docs/developer/improvement-plans-2026-08/README.ja.md`: the current implementation-status index; 2026-07 STATUS is historical
 - `knowledge/product/architecture/slack-chronos-control-model.md`: Slack ingress, Chronos control surfaces, channel outboxes, and observability boundaries; also defines gateway, service binding, delivery actuator, and system actuator boundaries

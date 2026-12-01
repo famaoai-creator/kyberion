@@ -1,5 +1,5 @@
 /** Durable, scope-aware storage for the unified local-pads surface. */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   safeExistsSync,
@@ -16,8 +16,10 @@ import { nowIso, readJson } from '@agent/core/foundation';
 import type { EventScope } from '@agent/core/event-scope';
 import type { PadId } from './registry.js';
 import { toLegacyHandoffProjection } from './legacy.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
+import type { PadTier } from '../lib/local-artifact-pad.js';
 
-export type PadTier = 'public' | 'confidential' | 'personal';
+export type { PadTier };
 
 export interface PadStoragePolicy {
   id: string;
@@ -95,7 +97,7 @@ export function defaultPadStorageRoot(): string {
 }
 
 function hashPrincipal(principal: string): string {
-  return createHash('sha256').update(principal).digest('hex').slice(0, 24);
+  return sha256Hex(principal).slice(0, 24);
 }
 
 function tenantSegment(scope: EventScope): string {
@@ -247,10 +249,7 @@ export class PadRecordStore {
     // The index is a read/modify/write aggregate.  Keep the idempotency check,
     // payload/artifact writes, and index replacement under one per-scope
     // process fence so two requests cannot silently overwrite one another.
-    const lockId = `personal-pad-store-${createHash('sha256')
-      .update(this.storage.records)
-      .digest('hex')
-      .slice(0, 32)}`;
+    const lockId = `personal-pad-store-${sha256Hex(this.storage.records).slice(0, 32)}`;
     return withLockSync(lockId, () => this.saveUnlocked(input));
   }
 
@@ -305,7 +304,7 @@ export class PadRecordStore {
             .replace(/[^A-Za-z0-9._-]+/gu, '_')
             .replace(/^\.+/u, '')
             .slice(0, 120) || `artifact-${index + 1}`;
-        const digest = createHash('sha256').update(bytes).digest('hex');
+        const digest = sha256Hex(bytes);
         const artifactId = `${String(index + 1).padStart(2, '0')}-${digest.slice(0, 16)}`;
         const artifactPath = path.join(
           this.storage.artifacts,
@@ -354,7 +353,7 @@ export class PadRecordStore {
       ),
       artifact_manifest: (input.artifact_manifest ?? []).map(String).slice(0, 100),
       artifact_refs: artifactRefs,
-      content_sha256: createHash('sha256').update(storedBody).digest('hex'),
+      content_sha256: sha256Hex(storedBody),
       ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
       ...(handoffRef ? { handoff_ref: handoffRef } : {}),
     };
@@ -420,16 +419,13 @@ export class PadRecordStore {
     if (!file) return undefined;
     const bytes = safeReadFile(path.join(artifactDir, file), { encoding: null });
     if (!Buffer.isBuffer(bytes)) return undefined;
-    const digest = createHash('sha256').update(bytes).digest('hex');
+    const digest = sha256Hex(bytes);
     if (digest !== ref.sha256) return undefined;
     return { ref, data_base64: bytes.toString('base64') };
   }
 
   rebuildIndex(): number {
-    const lockId = `personal-pad-store-${createHash('sha256')
-      .update(this.storage.records)
-      .digest('hex')
-      .slice(0, 32)}`;
+    const lockId = `personal-pad-store-${sha256Hex(this.storage.records).slice(0, 32)}`;
     return withLockSync(lockId, () => this.rebuildIndexUnlocked());
   }
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { computeApprovalPayloadHash } from '../governance/approval-presentation.js';
-import { createHash } from 'node:crypto';
 import {
   compileNavigationTarget,
   compileRunManifest,
@@ -9,6 +8,7 @@ import {
   pipelineTemplateMatches,
   type RunManifest,
 } from './run-manifest.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const OPTIONS = {
   inputPath: 'knowledge/confidential/acme/browser-workflows/scenarios/approve.json',
@@ -432,7 +432,7 @@ describe('pipelineTemplateMatches', () => {
   });
 });
 
-const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const sha = (text: string) => sha256Hex(text);
 
 describe('describeRunManifest', () => {
   it('binds and shows a pipeline that lifts the private-network navigation fence', () => {

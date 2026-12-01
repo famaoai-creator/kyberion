@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import type { AudioChunk } from '@agent/core/meeting/meeting-session-types';
 import { engineRuntimePreferencesReadiness } from '@agent/core/voice/engine-runtime-preferences';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -23,6 +22,7 @@ import { clamp } from '@agent/core/foundation/text';
 import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { runExternalOperation } from '@agent/core/governance/external-operation';
 import { isDelegableExternalOperation } from '@agent/core/governance/external-operation-target';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface RecordVoiceSampleRequest {
   action: 'record_voice_sample';
@@ -384,9 +384,7 @@ export async function recordVoiceSample(
   });
   const digestOutput = () =>
     safeExistsSync(outputPath) && safeLstat(outputPath).isFile()
-      ? createHash('sha256')
-          .update(safeReadFile(outputPath) as Buffer)
-          .digest('hex')
+      ? sha256Hex(safeReadFile(outputPath) as Buffer)
       : undefined;
   const previousOutput = digestOutput();
   await runExternalOperation(

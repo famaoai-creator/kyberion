@@ -1,5 +1,7 @@
 export const SPECIALIST_IDS = {
   browserOperator: 'browser-operator',
+  browserLoginOperator: 'browser-login-operator',
+  browserCheckoutOperator: 'browser-checkout-operator',
   documentSpecialist: 'document-specialist',
   harnessEngineer: 'harness-engineer',
   knowledgeSpecialist: 'knowledge-specialist',

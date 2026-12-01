@@ -1,6 +1,6 @@
+import { parseSafeJsonObjectInput } from '../foundation/safe-json.js';
 /** Bounded, transport-independent setup for an already authenticated tenant owner. */
 import { STANCES_DIR } from '../authn/stance-resolver.js';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withExecutionContextAsync } from '../authority.js';
 import type { ResolvedPrincipal } from '../authn/authn-principal-resolver.js';
@@ -25,7 +25,11 @@ import {
   resolveOnboardingFirstWork,
   applyOnboardingFirstWork,
 } from './onboarding-context.js';
-import { loadProjectRecord } from '../project/project-registry.js';
+import {
+  loadProjectRecord,
+  validateProjectRecord,
+  type ProjectRecord,
+} from '../project/project-registry.js';
 import { loadTenantActivation } from './tenant-activation.js';
 import { runTenantActivationProbes } from './tenant-activation-probe.js';
 import {
@@ -34,6 +38,7 @@ import {
 } from './tenant-activation-approval.js';
 import { loadApprovalRequest } from '../governance/approval-store-reader.js';
 import { computeApprovalPresentedDigest } from '../governance/approval-presentation.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type CompanySetupAction =
   | 'status'
@@ -48,6 +53,7 @@ export interface CompanySetupCommand {
   action: CompanySetupAction;
   vertical?: string;
   firstWork?: string;
+  projectPlan?: string;
   reviewDigest?: string;
   requestId?: string;
 }
@@ -76,7 +82,7 @@ const companyWorkerNhiId = (tenantSlug: string) =>
 function fail(code: string, message: string, status = 409): never {
   throw new SurfaceManagementError(code, status, message);
 }
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 function scope(auth: SurfaceManagementAuthorization) {
   return {
     customerSlug: auth.tenantSlug,
@@ -195,6 +201,14 @@ function snapshot(auth: SurfaceManagementAuthorization) {
             ? 'registered'
             : 'unregistered',
     firstWork: readiness?.first_work?.goal ?? '',
+    ...(activation?.status === 'active' && !first && readiness?.first_work?.goal
+      ? {
+          firstWorkRequiresProject: resolveOnboardingFirstWork({
+            customerSlug: auth.tenantSlug,
+            intent: readiness.first_work.goal,
+          }).project_required,
+        }
+      : {}),
     blockers,
     ...(approval ? { activationApproval: approval } : {}),
     registrationState: receipt.registration?.state,
@@ -264,7 +278,7 @@ function companyReview(auth: SurfaceManagementAuthorization, command: CompanySet
     ],
   };
 }
-function firstWorkReview(auth: SurfaceManagementAuthorization) {
+function firstWorkReview(auth: SurfaceManagementAuthorization, rawPlan?: string) {
   if (auth.allowedProjectIds !== 'all')
     fail('forbidden', 'Preparing a new project requires tenant-wide project access.', 403);
   const { readiness } = assertBinding(auth);
@@ -290,13 +304,41 @@ function firstWorkReview(auth: SurfaceManagementAuthorization) {
       'project_conflict',
       'The proposed project already exists or has changed. Resolve it before preparing first work.'
     );
+  let plan: ProjectRecord['plan'];
+  if (resolved.project_required && !existing) {
+    try {
+      if (!rawPlan || rawPlan.length > 16_384) throw new Error('invalid plan');
+      plan = parseSafeJsonObjectInput(rawPlan, 'Project plan') as unknown as ProjectRecord['plan'];
+      if (
+        !plan ||
+        !validateProjectRecord({
+          project_id: projectId,
+          name: 'First Project',
+          summary: intent,
+          status: 'active',
+          tier: 'public',
+          plan,
+        })
+      )
+        throw new Error('invalid plan');
+    } catch {
+      fail('invalid_input', 'Provide a valid Project schedule, budget and resources.', 400);
+    }
+  }
   const input = {
     customerSlug: auth.tenantSlug,
     intent,
     accept: true,
     requireNewProject: !prior,
     ...(resolved.project_required
-      ? { bootstrapProject: { projectId, name: intent.slice(0, 80), summary: intent } }
+      ? {
+          bootstrapProject: {
+            projectId,
+            name: intent.slice(0, 80),
+            summary: intent,
+            ...(plan ? { plan } : {}),
+          },
+        }
       : {}),
   };
   const digest = reviewHash(auth, [input, resolved, existing, loadTenantActivation(scope(auth))]);
@@ -307,6 +349,18 @@ function firstWorkReview(auth: SurfaceManagementAuthorization) {
     summary: [
       intent,
       'Work shape: ' + resolved.resolution.work_shape,
+      ...(plan
+        ? [
+            `Project dates: ${plan.start_date} – ${plan.end_date}`,
+            `Budget: ${plan.budget.currency} ${plan.budget.amount_minor} minor units`,
+            `Maximum parallel work: ${plan.resources.max_parallel}`,
+            ...plan.resources.member_ids.map((id) => `Member: ${id}`),
+            ...plan.resources.nhi_ids.map((id) => `Agent: ${id}`),
+            ...plan.milestones.map(
+              (milestone) => `Milestone: ${milestone.title} (${milestone.due_date})`
+            ),
+          ]
+        : []),
       'Create the reviewed project/work item only. No mission or model is started.',
     ],
   };
@@ -432,10 +486,10 @@ export async function executeCompanySetup(
             principal
           );
         } else if (command.action === 'preview_first_work') {
-          const { input: _, ...review } = firstWorkReview(auth);
+          const { input: _, ...review } = firstWorkReview(auth, command.projectPlan);
           return { ok: true as const, review };
         } else if (command.action === 'apply_first_work') {
-          const review = firstWorkReview(auth);
+          const review = firstWorkReview(auth, command.projectPlan);
           if (command.reviewDigest !== review.digest)
             fail('review_changed', 'Review the current first-work plan before preparing it.');
           applyOnboardingFirstWork(review.input);

@@ -1,3 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  normalizeProjectDeliveryGrantScope,
+  PROJECT_DELIVERY_GRANT_CAPABILITY,
+  type ProjectDeliveryGrantScope,
+} from './project-delivery-grant-scope.js';
 /**
  * The standing-grant record model: record/draft types, the error vocabulary,
  * schema + semantic validation and draft normalization. Everything a grant
@@ -40,6 +46,7 @@ export interface GrantScope {
   /** Custody/kind lending terms (secret/credential-custody.ts); absent = legacy person API key. */
   credential_lending?: CredentialLendingScope;
   service_allocation?: ServiceCredentialAllocationScope;
+  project_delivery?: ProjectDeliveryGrantScope;
   /** Calendar series ids of the meetings this grant covers. */
   meeting_series_ids?: string[];
   /** Normalized meeting URLs (see {@link normalizeMeetingUrl}). */
@@ -103,6 +110,7 @@ export interface GrantDraft {
   credential_ref?: string;
   credential_lending?: CredentialLendingScope;
   service_allocation?: ServiceCredentialAllocationScope;
+  project_delivery?: ProjectDeliveryGrantScope;
   meeting_series_ids?: string[];
   meeting_urls?: string[];
   purpose: string;
@@ -118,6 +126,7 @@ export interface NormalizedGrantDraft {
   credential_ref?: string;
   credential_lending?: CredentialLendingScope;
   service_allocation?: ServiceCredentialAllocationScope;
+  project_delivery?: ProjectDeliveryGrantScope;
   meeting_series_ids: string[];
   meeting_urls: string[];
   purpose: string;
@@ -200,6 +209,14 @@ export function uniqueSorted(values: string[]): string[] {
   return [...new Set(values)].sort(codepointCompare);
 }
 
+function assertProjectDeliveryCapabilityScope(
+  capability: string,
+  scope?: ProjectDeliveryGrantScope
+): void {
+  if ((capability === PROJECT_DELIVERY_GRANT_CAPABILITY) !== (scope !== undefined))
+    throw new Error('Project delivery scope is required exclusively for factory.project_delivery.');
+}
+
 /** Validate and canonicalize a draft against its capability policy. */
 export function normalizeGrantDraft(draft: GrantDraft): NormalizedGrantDraft {
   if (
@@ -223,6 +240,14 @@ export function normalizeGrantDraft(draft: GrantDraft): NormalizedGrantDraft {
     throw new GrantError('invalid_input', 'invalid credential reference');
   const capability = String(draft?.capability ?? '').trim();
   const policy = requireStandingGrantPolicy(capability);
+  let projectDelivery: ProjectDeliveryGrantScope | undefined;
+  try {
+    assertProjectDeliveryCapabilityScope(capability, draft.project_delivery);
+    if (draft.project_delivery)
+      projectDelivery = normalizeProjectDeliveryGrantScope(draft.project_delivery);
+  } catch (error) {
+    throw new GrantError('invalid_input', String(error));
+  }
   let serviceAllocation: ServiceCredentialAllocationScope | undefined;
   if (draft.service_allocation !== undefined) {
     if (capability !== 'credential.use' || provider !== undefined || reference !== undefined)
@@ -293,6 +318,7 @@ export function normalizeGrantDraft(draft: GrantDraft): NormalizedGrantDraft {
   }
   return {
     capability,
+    ...(projectDelivery ? { project_delivery: projectDelivery } : {}),
     ...(serviceAllocation ? { service_allocation: serviceAllocation } : {}),
     ...(provider ? { credential_provider: provider } : {}),
     ...(reference ? { credential_ref: reference } : {}),
@@ -350,6 +376,17 @@ export function validateGrantRecord(input: unknown): { valid: boolean; errors: s
   }
   for (const url of record.scope.meeting_urls ?? []) {
     if (normalizeMeetingUrl(url) !== url) errors.push(`meeting URL is not normalized: ${url}`);
+  }
+  try {
+    const projectDelivery = record.scope.project_delivery;
+    assertProjectDeliveryCapabilityScope(record.capability, projectDelivery);
+    if (
+      projectDelivery &&
+      !isDeepStrictEqual(projectDelivery, normalizeProjectDeliveryGrantScope(projectDelivery))
+    )
+      errors.push('scope.project_delivery must be normalized');
+  } catch (error) {
+    errors.push(String(error));
   }
   if (policy) {
     const allocation = record.scope.service_allocation;

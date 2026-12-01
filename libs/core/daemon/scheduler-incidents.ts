@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { currentScope, type ScopeContext } from '../scope-context.js';
 import { appendOpsAlertLogRecord } from './ops-alert-log.js';
 import { defaultOpsAlertLogPath, readOpsAlertLogRecordsIncludingSegments } from './ops-alert.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 type IncidentScope = Pick<ScopeContext, 'tier' | 'tenant_slug' | 'organization_id' | 'project_id'>;
 export interface SchedulerIncident {
@@ -77,7 +78,7 @@ export function schedulerFailureIdentity(error?: string): { cause: string; signa
   const cause = causeFor(text);
   return {
     cause,
-    signature: createHash('sha256').update(`${cause}\n${text}`).digest('hex').slice(0, 24),
+    signature: sha256Hex(`${cause}\n${text}`).slice(0, 24),
   };
 }
 function events(options: SchedulerIncidentOptions): IncidentEvent[] {
@@ -248,9 +249,6 @@ export function acknowledgeSchedulerIncident(
 export function schedulerIncidentSweepKey(causes: string[]): string {
   return (
     'scheduler:failed-schedule-sweep:' +
-    createHash('sha256')
-      .update(scopeKey(incidentScope()) + '\n' + JSON.stringify([...causes].sort()))
-      .digest('hex')
-      .slice(0, 24)
+    sha256Hex(scopeKey(incidentScope()) + '\n' + JSON.stringify([...causes].sort())).slice(0, 24)
   );
 }

@@ -61,6 +61,58 @@ describe('work graph projection', () => {
     expect(safeExistsSync(nodePath.join(missionPath, 'NEXT_TASKS.json'))).toBe(false);
   });
 
+  it('keeps a successor waiting when its declared acceptance has no canonical receipt', () => {
+    const projectId = 'PRJ-PROJECTION-RECEIPT';
+    const predecessor = createWorkItem({
+      title: 'Produce result',
+      description: 'Produce result',
+      projectId,
+      status: 'done',
+    });
+    const successor = createWorkItem({
+      title: 'Use result',
+      description: 'Use result',
+      projectId,
+      status: 'ready',
+      dependsOn: [
+        {
+          predecessor_item_id: predecessor.item_id,
+          condition: 'accepted',
+          handoff: {
+            acceptance_ref: 'receipt:missing',
+            evidence_refs: ['artifact:proof'],
+            accepted_artifact_refs: ['artifact:result'],
+          },
+        },
+      ],
+    });
+    const { graph } = readCanonicalWorkGraph(projectId);
+    expect(graph.ready_item_ids).not.toContain(successor.item_id);
+    expect(graph.blocked_item_ids).toContain(successor.item_id);
+    expect(graph.valid).toBe(true);
+  });
+
+  it('projects only the requested nodes for a targeted dependency check', () => {
+    const projectId = 'PRJ-SELECTED';
+    const source = createWorkItem({ title: 'Prepare', description: 'Prepare', projectId });
+    const dependent = createWorkItem({
+      title: 'Use output',
+      description: 'Use output',
+      projectId,
+      dependsOn: [{ predecessor_item_id: source.item_id, condition: 'accepted' }],
+    });
+    createWorkItem({ title: 'Unrelated work', description: 'Unrelated work', projectId });
+    const view = readCanonicalWorkGraph(projectId, { itemIds: [source.item_id, dependent.item_id] });
+    expect(view.items.map((item) => item.item_id).sort()).toEqual(
+      [source.item_id, dependent.item_id].sort()
+    );
+    expect(view.graph.edges[0]).toMatchObject({
+      from_item_id: source.item_id,
+      to_item_id: dependent.item_id,
+      waiting_reason: 'predecessor_incomplete',
+    });
+  });
+
   it('projects an item archived by supersede-task as superseded, a plain archived one as completed', () => {
     createWorkItem({
       itemId: 'superseded-item',
@@ -400,6 +452,26 @@ describe('work graph projection', () => {
       description: 'Template-owned description',
       ticket_dispatch: { attempt_count: 2 },
     });
+  });
+
+  it('projects only the selected Mission task when two Missions share a Project and task ID', () => {
+    for (const missionId of ['MSN-PROJECTION', 'MSN-OTHER']) {
+      createWorkItem({
+        title: missionId,
+        description: missionId,
+        projectId: 'PRJ-PROJECTION',
+        context: { mission_id: missionId, project_id: 'PRJ-PROJECTION', task_id: 'shared-step' },
+      });
+    }
+    const result = projectWorkGraphToNextTasks({
+      missionId: 'MSN-PROJECTION',
+      projectId: 'PRJ-PROJECTION',
+      missionPath,
+    });
+    expect(result.graph_valid).toBe(true);
+    expect(result.projected_tasks).toEqual([
+      expect.objectContaining({ task_id: 'shared-step', description: 'MSN-PROJECTION' }),
+    ]);
   });
 
   it('refuses to apply when an existing projection is malformed', () => {

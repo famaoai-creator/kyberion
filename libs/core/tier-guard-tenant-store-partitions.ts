@@ -23,6 +23,7 @@ import { baseAuthorityRolePermissionRecord } from './foundation/base-authority-r
 import type { TierLevel } from './types.js';
 import { isRecord } from './foundation/primitives.js';
 import { isValidTenantSlug } from './entity-scope.js';
+import { TENANT_SLUG_PATTERN } from './foundation/scope.js';
 
 function trimTrailingSlashes(value: string): string {
   // A linear scan avoids quadratic regexp backtracking on long slash runs.
@@ -90,7 +91,7 @@ export function tenantScopeConfig(policy: TenantScopePolicy, requireTenantBindin
   const cfg = policy?.tenant_scope || {};
   const slugPatternRaw =
     typeof cfg.slug_pattern === 'string' ? cfg.slug_pattern : '^[a-z][a-z0-9-]{1,30}$';
-  let slugPattern = /^[a-z][a-z0-9-]{1,30}$/;
+  let slugPattern = TENANT_SLUG_PATTERN;
   try {
     slugPattern = new RegExp(slugPatternRaw);
   } catch (_) {

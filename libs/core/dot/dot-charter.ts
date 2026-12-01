@@ -18,7 +18,6 @@ import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
  */
 
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { pathResolver } from '../path-resolver.js';
@@ -39,6 +38,7 @@ import { getRegisteredEnvText } from '../foundation/env.js';
 import { parseInflightLimit } from '../foundation/inflight-limit.js';
 import type { ValidateFunction } from 'ajv';
 import type { DotExecutionShape } from './dot-proposals.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /** Per-dot admission slots, independent of provider/LLM process concurrency. */
 export const DEFAULT_DOT_MAX_CONCURRENT_DELEGATIONS = 100;
@@ -496,11 +496,7 @@ export interface DotCharterSource {
 
 export function personalDotCharterDir(ownerNhi: string, rootDir = pathResolver.rootDir()): string {
   if (!ownerNhi.trim()) throw new Error('[DOT_PERSONAL_OWNER] owner_nhi is required');
-  return path.join(
-    rootDir,
-    'knowledge/personal/dots',
-    createHash('sha256').update(ownerNhi).digest('hex')
-  );
+  return path.join(rootDir, 'knowledge/personal/dots', sha256Hex(ownerNhi));
 }
 
 function listPersonalDotCharterSources(rootDir: string): DotCharterSource[] {

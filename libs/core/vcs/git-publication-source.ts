@@ -1,12 +1,12 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { detectTier } from '../tier-guard.js';
 import { prPublicationSourceForRelativePath } from './github.js';
 import type { VcsCommandRunner } from './git.js';
 import { runHardenedGitProbe } from '../shell/git-probe-hardening.js';
 import { governVcsCommand } from './external-vcs.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface GitPublicationSource {
   publication_source_tier: StorageDataTier | 'protected_or_unknown';
@@ -76,18 +76,25 @@ export function readGitPublicationSource(
   return {
     publication_source_tier: tier,
     ...(tenant ? { publication_source_tenant: tenant } : {}),
-    publication_history_sha256: createHash('sha256').update(result.stdout).digest('hex'),
+    publication_history_sha256: sha256Hex(result.stdout),
   };
 }
 
 /** Remote tracking refs are caller-editable; only an actual URL-bound remote
  * advertisement may prove that earlier history is already at the destination. */
-export function readGitRemotePublicationHead(cwd: string, url: string, run: VcsCommandRunner) {
+export function readGitRemotePublicationHead(
+  cwd: string,
+  url: string,
+  run: VcsCommandRunner,
+  ref = 'HEAD'
+) {
+  if (ref !== 'HEAD' && (!ref.startsWith('refs/heads/') || /[\s*?\[\]~^:\\]/u.test(ref)))
+    throw new Error('Expected one exact remote branch ref.');
   const result = governVcsCommand(
     'vcs:read_remote',
-    { url, ref: 'HEAD' },
+    { url, ref },
     () =>
-      run('git', ['ls-remote', '--exit-code', '--', url, 'HEAD'], {
+      run('git', ['ls-remote', '--exit-code', '--', url, ref], {
         cwd,
         timeoutMs: 15_000,
         maxOutputMB: 1,
@@ -96,6 +103,11 @@ export function readGitRemotePublicationHead(cwd: string, url: string, run: VcsC
   );
   if (result.error) return { verified: false };
   if (result.status === 2 && !result.stdout.trim()) return { verified: true };
-  const match = result.stdout.trim().match(/^([a-f0-9]{40,64})\tHEAD$/iu);
-  return result.status === 0 && match ? { verified: true, head: match[1] } : { verified: false };
+  const [head, advertised, extra] = result.stdout.replace(/\r?\n$/u, '').split('\t');
+  return result.status === 0 &&
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/iu.test(head ?? '') &&
+    advertised === ref &&
+    extra === undefined
+    ? { verified: true, head: head!.toLowerCase() }
+    : { verified: false };
 }

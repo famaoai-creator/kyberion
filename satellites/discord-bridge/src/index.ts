@@ -26,6 +26,7 @@ import {
   runChannelTurn,
   type ChannelAdapter,
 } from '@agent/core/surface/channel-adapter';
+import { channelCapabilityRow } from '@agent/core/surface/channel-capabilities';
 import {
   buildBridgeEmptyReplyText,
   chunkSurfaceMessage,
@@ -337,6 +338,7 @@ async function handleDiscordMessageInner(message: Message) {
   const channelAdapter: ChannelAdapter = {
     channel: 'discord',
     actorId: message.author.id,
+    capabilities: channelCapabilityRow('discord')?.capabilities,
     threadContext: () => collectDiscordThreadContext(message, priorHistoryEntries),
     typing: () =>
       // C7: shared typing guard (8s cadence preserved).

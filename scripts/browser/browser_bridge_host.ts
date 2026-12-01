@@ -15,7 +15,7 @@
  */
 
 import { Buffer } from 'node:buffer';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { defineScript, isDirectScript, setProcessExitCode } from '../lib/harness.js';
 import {
@@ -68,15 +68,17 @@ import {
 } from '@agent/core/knowledge/memory-promotion-queue';
 import { resolveCliOperatorIdentity } from '@agent/core/governance/cli-operator-principal';
 import { withExecutionContext, withExecutionContextAsync } from '@agent/core/authority';
+import { touchBrowserBridgeHostHeartbeat } from '@agent/shared-vision/browser-bridge-readiness';
 import {
   BrowserBridgeMailboxError,
   browserBridgeMailboxSignature,
   listDeliverableBrowserBridgeRequests,
+  toBrowserBridgeRequestViewWithFillSecrets,
   listPendingApprovalsForBridge,
   loadBrowserBridgeRequest,
   normalizeBrowserBridgeScope,
+  registerBrowserBridgeCredentialCapture,
   respondBrowserBridgeRequest,
-  toBrowserBridgeRequestView,
   type BrowserBridgeApprovalSummary,
   type BrowserBridgeScope,
 } from '@agent/shared-vision/browser-bridge-mailbox';
@@ -100,6 +102,7 @@ import {
   InspectionHandoffError,
   submitInspectionToWaitingTicket,
 } from '../lib/browser-inspection-handoff.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 /** Load + allowlist-guard + validate a browser procedure's backing recording. */
 function loadBrowserProcedure(procedureId: string): {
@@ -1029,6 +1032,17 @@ function recordBridgeAudit(entry: {
  */
 function handlePollRequests(): HostResponse {
   const now = new Date();
+  try {
+    // Best-effort: lets `browser control doctor` see that THIS checkout's host
+    // is being polled (root mismatch otherwise looks like a hung step).
+    withExecutionContext(
+      'sovereign_concierge',
+      () => touchBrowserBridgeHostHeartbeat({ source: 'poll_requests', now }),
+      'sovereign'
+    );
+  } catch {
+    /* heartbeat must never block delivery */
+  }
   const requests = withExecutionContext(
     'sovereign_concierge',
     () => listDeliverableBrowserBridgeRequests({ now }),
@@ -1060,10 +1074,88 @@ function handlePollRequests(): HostResponse {
   }
   return {
     ok: true,
-    requests: requests.map(toBrowserBridgeRequestView),
+    // Materialize fill_ref secrets for this poll only — mailbox JSON stays scrubbed.
+    requests: requests.map(toBrowserBridgeRequestViewWithFillSecrets),
     approvals,
     ...(approvalsUnavailable ? { approvals_unavailable: true } : {}),
   };
+}
+
+/**
+ * register_site_credential: Side Panel dialog submit. Password rides only on
+ * this native-messaging frame, is sealed into a BCRD card, and never enters
+ * the mailbox JSON (respond_request refuses completed credential_capture).
+ */
+function handleRegisterSiteCredential(message: any): HostResponse {
+  const requestId = typeof message.request_id === 'string' ? message.request_id.trim() : '';
+  const username = typeof message.username === 'string' ? message.username : '';
+  const password = typeof message.password === 'string' ? message.password : '';
+  if (!requestId) {
+    return {
+      ok: false,
+      code: 'invalid_input',
+      error: 'register_site_credential requires request_id',
+    };
+  }
+  if (!username.trim()) {
+    return {
+      ok: false,
+      code: 'invalid_input',
+      error: 'register_site_credential requires username',
+    };
+  }
+  if (!password) {
+    return {
+      ok: false,
+      code: 'invalid_input',
+      error: 'register_site_credential requires password',
+    };
+  }
+  try {
+    const { request, credential } = withExecutionContext(
+      'sovereign_concierge',
+      () =>
+        registerBrowserBridgeCredentialCapture({
+          request_id: requestId,
+          username,
+          password,
+          created_by: 'extension:sidepanel',
+        }),
+      'sovereign'
+    );
+    recordBridgeAudit({
+      action: 'browser_bridge_credential_capture',
+      operation: 'browser:bridge:register_site_credential',
+      result: 'completed',
+      reason: 'Operator sealed a site credential via Side Panel capture dialog',
+      metadata: {
+        request_id: request.request_id,
+        handle_id: credential.handle_id,
+        origin: credential.origin,
+        username: credential.username,
+      },
+    });
+    return {
+      ok: true,
+      request_id: request.request_id,
+      status: request.status,
+      handle_id: credential.handle_id,
+      origin: credential.origin,
+      username: credential.username,
+    };
+  } catch (err) {
+    recordBridgeAudit({
+      action: 'browser_bridge_credential_capture',
+      operation: 'browser:bridge:register_site_credential',
+      result: 'denied',
+      reason: 'Site credential capture rejected',
+      metadata: {
+        request_id: requestId.slice(0, 80),
+        code: err instanceof BrowserBridgeMailboxError ? err.code : 'internal',
+      },
+    });
+    return mailboxFailure(err, 'register_site_credential failed');
+  }
 }
 
 /** respond_request: the extension's answer, validated and re-redacted by the mailbox. */
@@ -1349,10 +1441,7 @@ function parseSendPage(message: any): SendPageInput | { error: string } {
 }
 
 function pageFileStem(input: SendPageInput): string {
-  const digest = createHash('sha256')
-    .update(`${input.urlOrigin}\n${input.title}`)
-    .digest('hex')
-    .slice(0, 12);
+  const digest = sha256Hex(`${input.urlOrigin}\n${input.title}`).slice(0, 12);
   return `${new URL(input.urlOrigin).hostname.replace(/[^A-Za-z0-9.-]/g, '_')}-${digest}`;
 }
 
@@ -1584,6 +1673,7 @@ export function handle(message: any): HostResponse | Promise<HostResponse> {
     submit_golden_evidence: () => handleSubmitGoldenEvidence(message),
     poll_requests: () => handlePollRequests(),
     respond_request: () => handleRespondRequest(message),
+    register_site_credential: () => handleRegisterSiteCredential(message),
     store_artifact: () => handleStoreArtifact(message),
     watch_mailbox: () => handleWatchMailbox(),
     send_page: () => handleSendPage(message),

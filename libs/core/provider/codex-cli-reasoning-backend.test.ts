@@ -1,3 +1,4 @@
+import { auditChain } from '../governance/audit-chain.js';
 import { runInExecutionScope } from '../foundation/execution-scope.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -234,6 +235,7 @@ describe('CodexCliReasoningBackend — structured ops via shared specs (no codex
     const adopter = backend.getNativeSubagentAdopter?.();
     expect(adopter?.id).toBe('codex-app-server');
 
+    using sandboxAudit = vi.spyOn(auditChain, 'recordDurable');
     const first = await adopter!.dispatch('task-a', 'ctx-a', {
       profile: 'implementer',
       context_mode: 'fresh',
@@ -250,6 +252,20 @@ describe('CodexCliReasoningBackend — structured ops via shared specs (no codex
     expect(first).toContain('task-a');
     expect(continued).toContain('task-b');
     expect(fresh).toContain('task-c');
+    const entries = sandboxAudit.mock.results.map((result) => result.value);
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(auditChain.loadAll()).toContainEqual(
+        expect.objectContaining({
+          id: entry.id,
+          action: 'sandbox:substrate',
+          metadata: expect.objectContaining({
+            mechanism: 'codex-app-server-sandbox-request',
+            enforcement: 'cooperative',
+          }),
+        })
+      );
+    }
     expect(session.boot).toHaveBeenCalledOnce();
     expect(refreshContext).toHaveBeenCalledOnce();
     expect(session.askNativeSubagent).toHaveBeenCalledTimes(3);

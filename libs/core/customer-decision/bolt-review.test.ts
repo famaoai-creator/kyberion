@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
@@ -23,6 +23,7 @@ import {
   writeAgenda,
   writeAgendaAttachment,
 } from './store.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const NOW = '2026-10-24T00:00:00.000Z';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -58,7 +59,7 @@ function boltAgenda(overrides: Partial<DecisionAgenda> = {}): DecisionAgenda {
         override_until: { kind: 'milestone', milestone: boltMilestone('MSN-BOLT-1') },
         attachments: [
           {
-            id: createHash('sha256').update(PNG).digest('hex'),
+            id: sha256Hex(PNG),
             name: 'form.png',
             media_type: 'image/png',
             bytes: PNG.length,
@@ -270,7 +271,7 @@ describe('bolt review store', () => {
   it('stores an image content-addressed and reads it back verified', () => {
     const stored = writeAgendaAttachment({ dir }, 'shots/form.png', PNG);
     expect(stored).toEqual({
-      id: createHash('sha256').update(PNG).digest('hex'),
+      id: sha256Hex(PNG),
       name: 'form.png',
       media_type: 'image/png',
       bytes: PNG.length,

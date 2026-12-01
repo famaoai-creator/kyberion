@@ -73,6 +73,7 @@ import {
   extractRequirements,
   extractTestPlan,
 } from './sdlc-ops.js';
+import type { PipelineStep } from '@agent/core/actuator/actuator-op-registry';
 
 const DEFAULT_MODEL_RETRY = getRetryDefaults('modeling-actuator:defaults');
 
@@ -101,11 +102,7 @@ const browserExecutionPresetCatalog = defineCatalog<BrowserExecutionPresetCatalo
   schema: BROWSER_EXECUTION_PRESETS_SCHEMA_PATH,
 });
 
-export interface PipelineStep {
-  type: 'capture' | 'transform' | 'apply' | 'control';
-  op: string;
-  params: Record<string, unknown>;
-}
+export type { PipelineStep };
 
 export interface ModelingAction {
   action: 'pipeline' | 'reconcile';

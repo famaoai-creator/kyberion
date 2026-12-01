@@ -4,6 +4,7 @@ import { logger } from '../core.js';
 import { registerSecretResolver, resetSecretResolver } from '../secret/secret-resolver.js';
 import { resolveTaskCredential } from '../foundation/credential-binding.js';
 import { currentActor, type ActorContext } from '../authn/actor-context.js';
+import * as dependencyEvidence from '../workforce/work-dependency-evidence.js';
 import {
   clearWorkCoordinationStore,
   claimWorkItem,
@@ -39,6 +40,103 @@ function bindLifecycleMissionProcess(missionId: string): void {
 }
 
 describe('CoordinatedAgentExecutionPort', () => {
+  it('blocks a late successful runtime reply before it enters review', async () => {
+    bindLifecycleMissionProcess('MSN-RUNTIME-DEPENDENCY');
+    clearWorkCoordinationStore();
+    const item = createWorkItem({
+      title: 'Runtime task',
+      description: 'Keep required evidence current',
+      status: 'ready',
+    });
+    const delegate = async () => {
+      updateWorkItem({
+        itemId: item.item_id,
+        dependsOn: [{ predecessor_item_id: 'required-delivery', condition: 'accepted' }],
+      });
+      return {
+        execution_kind: 'agent_delegation' as const,
+        task_id: 'dependent',
+        agent_id: 'runtime-agent',
+        status: 'succeeded' as const,
+        output: 'Late runtime output',
+      };
+    };
+    await expect(
+      delegateCoordinatedAgentTask(
+        {
+          work_item_id: item.item_id,
+          task_id: 'dependent',
+          mission_id: 'MSN-RUNTIME-DEPENDENCY',
+          success_status: 'review',
+          security_scope: {
+            tenant_id: 'default',
+            mission_id: 'MSN-RUNTIME-DEPENDENCY',
+            read_tiers: ['public'],
+            write_tier: 'public',
+            purpose: 'Runtime dependency test',
+          },
+          instruction: 'Run the dependent task',
+          idempotency_key: 'runtime-dependency',
+        },
+        { delegate },
+        'test-runtime-dependency'
+      )
+    ).rejects.toThrow(/awaiting accepted/);
+    const blocked = getWorkItem(item.item_id);
+    expect(blocked?.status).toBe('blocked');
+    expect(blocked?.lease_id).toBeUndefined();
+    expect(JSON.stringify(blocked)).not.toContain('Late runtime output');
+  });
+
+  it('aborts a CLI delegation and blocks the WorkItem when dependency evidence is withdrawn', async () => {
+    bindLifecycleMissionProcess('MSN-CLI-DEPENDENCY');
+    clearWorkCoordinationStore();
+    const item = createWorkItem({
+      title: 'Dependent CLI task',
+      description: 'Keep the required receipt current',
+      status: 'ready',
+      dependsOn: [{ predecessor_item_id: 'predecessor', condition: 'accepted' }],
+    });
+    const verify = vi.spyOn(dependencyEvidence, 'assertVerifiedWorkDependenciesReady');
+    verify.mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await expect(
+        delegateCoordinatedCliSubagentTask(
+          {
+            work_item_id: item.item_id,
+            task_id: 'dependent',
+            mission_id: 'MSN-CLI-DEPENDENCY',
+            security_scope: {
+              tenant_id: 'default',
+              mission_id: 'MSN-CLI-DEPENDENCY',
+              read_tiers: ['public'],
+              write_tier: 'public',
+              purpose: 'CLI dependency test',
+            },
+            instruction: 'Run the dependent task',
+            idempotency_key: 'cli-dependency',
+          },
+          async (signal) => {
+            expect(signal?.aborted).toBe(false);
+            verify.mockImplementation(() => {
+              throw new Error('Dependency evidence withdrawn');
+            });
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(signal?.aborted).toBe(true);
+            throw signal?.reason;
+          },
+          'test-cli-dependency'
+        )
+      ).rejects.toThrow('Dependency evidence withdrawn');
+      expect(getWorkItem(item.item_id)?.status).toBe('blocked');
+      expect(getWorkItem(item.item_id)?.lease_id).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      verify.mockRestore();
+    }
+  });
+
   it.each(['throw', 'receipt'] as const)(
     'retains uncertain transport ownership across lease expiry: %s',
     async (mode) => {

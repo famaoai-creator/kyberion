@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { compileSchema } from './ajv.js';
 import { readJson } from './json.js';
 import { getFoundationIo } from './io.js';
@@ -7,6 +5,7 @@ import { readTextFile } from './text.js';
 import type { ValidateFunction } from 'ajv';
 import { withLockSync } from './lock-utils.js';
 import { assertSafeRepositoryPath, safeLstat } from '../secure-io.js';
+import { sha256Hex } from './hash.js';
 
 export interface GovernedCatalogOptions<T> {
   id: string;
@@ -31,7 +30,7 @@ export interface GovernedCatalog<T> {
 }
 
 function contentGeneration(raw: string): string {
-  return createHash('sha256').update(raw, 'utf8').digest('hex');
+  return sha256Hex(raw);
 }
 
 function cloneFallback<T>(fallback: T | (() => T)): T {
@@ -119,9 +118,7 @@ export function defineCatalog<T>(options: GovernedCatalogOptions<T>): GovernedCa
     },
     publish(value: unknown, expectedGeneration: string | null): string {
       const catalogPath = assertSafeRepositoryPath(resolvePath(), { allowMissingLeaf: true });
-      const lockId = `governed-catalog-publish-${createHash('sha256')
-        .update(catalogPath, 'utf8')
-        .digest('hex')}`;
+      const lockId = `governed-catalog-publish-${sha256Hex(catalogPath)}`;
       return withLockSync(lockId, () => {
         const currentGeneration = (() => {
           const io = getFoundationIo();

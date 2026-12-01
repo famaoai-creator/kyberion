@@ -111,6 +111,9 @@ vi.mock('./service-binding-registry.js', () => ({
   listServiceBindingRecords: () => [],
   loadServiceBindingRecord: () => fixture.selected,
 }));
+vi.mock('./service-binding-reader.js', () => ({
+  loadServiceBindingRecord: () => fixture.selected,
+}));
 vi.mock('./service-engine-helpers.js', async (original) => ({
   ...(await original<typeof import('./service-engine-helpers.js')>()),
   loadConnectionWithFallback: fixture.ambientConnection,

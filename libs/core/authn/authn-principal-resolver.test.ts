@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, createHmac, generateKeyPairSync, sign } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { pathResolver } from '../path-resolver.js';
 import { safeExistsSync, safeMkdir, safeRmSync, safeWriteFile } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 /**
  * Hermetic tests for the authn-principal-resolver seam. Mirrors
@@ -118,7 +119,7 @@ function seedActiveAgent(slug: string): string {
 }
 
 function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+  return sha256Hex(token);
 }
 
 function expectAuthnRejection(fn: () => unknown, status: 401 | 403, code?: string): void {

@@ -1,5 +1,5 @@
 import * as os from 'node:os';
-import { safeExec, safeExecShellScript, safeWriteFile } from './secure-io.js';
+import { safeExec, safeExecResult, safeExecShellScript, safeWriteFile } from './secure-io.js';
 import {
   runWindowsDesktopScript,
   WINDOWS_CAPTURE_SCRIPT,
@@ -53,9 +53,16 @@ function resolveMediaToolBin(tool: 'ffmpeg' | 'ffprobe'): string {
   return tool === 'ffmpeg' ? resolveFfmpegBin() : resolveFfprobeBin();
 }
 
+export interface WindowCaptureTarget {
+  application: string;
+  title?: string;
+  matchPolicy: 'strict' | 'prefix' | 'contains';
+}
+
 export interface OSDriver {
   captureScreen(outputPath: string): Promise<void>;
   captureFocusedWindow(outputPath: string): Promise<void>;
+  captureNamedWindow?(outputPath: string, target: WindowCaptureTarget): Promise<void>;
   listRunningApps(): Promise<string[]>;
   speak(text: string, options?: { voice?: string; rate?: number }): Promise<void>;
   playSound(path: string): Promise<void>;
@@ -88,6 +95,24 @@ class MacOSDriver implements OSDriver {
   async captureScreen(outputPath: string): Promise<void> {
     if (!(await commandExists('screencapture'))) throw new Error('screencapture not found');
     await safeExec('screencapture', ['-x', '-t', 'jpg', outputPath]);
+  }
+
+  async captureNamedWindow(outputPath: string, target: WindowCaptureTarget): Promise<void> {
+    const { resolveMacOSCaptureWindowId } = await import('./virtual/macos-native-automation.js');
+    const windowId = resolveMacOSCaptureWindowId(
+      target.application,
+      target.title,
+      target.matchPolicy
+    );
+    const capture = safeExecResult('screencapture', [
+      '-l',
+      String(windowId),
+      '-x',
+      '-t',
+      'png',
+      outputPath,
+    ]);
+    if (capture.error || capture.status !== 0) throw new Error('window_image_unavailable');
   }
 
   async captureFocusedWindow(outputPath: string): Promise<void> {
@@ -382,4 +407,4 @@ export const platform = getPlatformDriver();
 export const currentPlatform: Platform = normalizePlatform(process.platform);
 /** Raw Node platform token for consumers whose fields are typed `NodeJS.Platform`. */
 export const nodePlatform: NodeJS.Platform = process.platform;
-export const __test__ = { buildMacSpeakArgs, LinuxDriver, WindowsDriver };
+export const __test__ = { buildMacSpeakArgs, LinuxDriver, MacOSDriver, WindowsDriver };

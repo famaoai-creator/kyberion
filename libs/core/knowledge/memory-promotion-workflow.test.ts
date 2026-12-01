@@ -340,6 +340,71 @@ describe('memory-promotion-workflow', () => {
     ).rejects.toThrow('[POLICY_VIOLATION]');
   });
 
+  it('promotes a curated heuristic with short trigger phrases and the curated content', async () => {
+    mockQueryKnowledgeHybrid.mockResolvedValue([] as any);
+    const distilled = [
+      '---',
+      'title: "Retry flaky staging deploys once"',
+      'tags: ["deployment", "staging", "retry"]',
+      '---',
+      '',
+      '# Retry flaky staging deploys once',
+      '',
+      '## Summary',
+      'Staging deploys fail transiently; retry once before escalating.',
+      '',
+      '## Key Learnings',
+      '- A single retry resolves most staging deploy flakes.',
+    ].join('\n');
+    const queued = createMemoryPromotionCandidate({
+      sourceType: 'mission',
+      sourceRef: 'mission:MSN-TEST-HINT-CURATION',
+      proposedMemoryKind: 'heuristic',
+      summary: 'Staging deploys fail transiently; retry once before escalating.',
+      evidenceRefs: ['active/missions/public/MSN-TEST-HINT-CURATION/evidence/distillation.md'],
+      sensitivityTier: 'public',
+      ratificationRequired: false,
+    });
+    createdDistillCandidateIds.add(queued.candidate_id);
+    enqueueMemoryPromotionCandidate(queued);
+    updateMemoryPromotionCandidateStatus({
+      candidateId: queued.candidate_id,
+      status: 'approved',
+      knowledgeDomain: 'product',
+      curation: {
+        title: 'Retry flaky staging deploys once',
+        summary: 'Staging deploys fail transiently; retry once before escalating.',
+        content: distilled,
+        evidence_refs: queued.evidence_refs,
+      },
+    });
+
+    const result = await promoteMemoryCandidateToKnowledge({
+      candidateId: queued.candidate_id,
+      executionRole: 'mission_controller',
+    });
+
+    const distill = loadDistillCandidateRecord(queued.candidate_id);
+    expect(distill?.metadata?.hint_triggers).toEqual([
+      'Retry flaky staging deploys once',
+      'deployment',
+      'staging',
+      'retry',
+    ]);
+    expect(distill?.metadata?.hint_content).toBe(distilled);
+
+    const markdown = safeReadFile(pathResolver.resolve(result.promotedRef), {
+      encoding: 'utf8',
+    }) as string;
+    const triggerSection = markdown.slice(
+      markdown.indexOf('## Trigger Phrases'),
+      markdown.indexOf('## Content')
+    );
+    expect(triggerSection).not.toContain('---');
+    expect(markdown).toContain('## Content');
+    expect(markdown).toContain('### Key Learnings');
+  });
+
   it('rejects promotion when ratification is required but not approved', async () => {
     const queued = createMemoryPromotionCandidate({
       sourceType: 'task_session',

@@ -448,7 +448,7 @@ function processImprovementProposalCatalog(filePath: string) {
   });
 }
 
-function readJsonl(filePath: string): JsonRecord[] {
+function readQueueRows(filePath: string): JsonRecord[] {
   const safePath = regularProcessImprovementQueuePath(filePath);
   if (!safeExistsSync(safePath)) return [];
   try {
@@ -458,12 +458,12 @@ function readJsonl(filePath: string): JsonRecord[] {
   }
 }
 
-function readMissionJsonl(
+function readMissionRows(
   missionPath: string,
   relativePath: string
 ): Array<Record<string, unknown>> {
   try {
-    return readJsonl(safeMissionArtifactPath(missionPath, relativePath));
+    return readQueueRows(safeMissionArtifactPath(missionPath, relativePath));
   } catch {
     return [];
   }
@@ -595,7 +595,7 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
     }
   }
 
-  const taskEvents = readMissionJsonl(missionPath, 'coordination/events/task-events.jsonl');
+  const taskEvents = readMissionRows(missionPath, 'coordination/events/task-events.jsonl');
   for (const event of taskEvents) {
     const decision = String(event.decision || '');
     if (decision === 'best_of_judged') stats.best_of_judgements += 1;
@@ -603,7 +603,7 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
     if (payload.rework_requested === true) stats.rework_events += 1;
   }
 
-  const dispatchEvents = readMissionJsonl(
+  const dispatchEvents = readMissionRows(
     missionPath,
     'coordination/events/workitem-dispatch.jsonl'
   );
@@ -668,7 +668,7 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
     });
   }
 
-  stats.clarifications = readMissionJsonl(
+  stats.clarifications = readMissionRows(
     missionPath,
     'coordination/events/task-events.jsonl'
   ).filter((event) => {
@@ -679,7 +679,7 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
   // Evidence freshness: ledger entries stamped with deliverable_mtime (added
   // alongside this stats block) let the retrospective flag bookkeeping that
   // was compressed into mission close or artifacts edited after the fact.
-  const evidenceEvents = readMissionJsonl(missionPath, 'execution-ledger.jsonl').filter(
+  const evidenceEvents = readMissionRows(missionPath, 'execution-ledger.jsonl').filter(
     (entry) => String(entry.event_type || '') === 'evidence_recorded'
   );
   const recordTimes = evidenceEvents
@@ -861,7 +861,7 @@ function enqueueProposal(proposal: ProcessImprovementProposal): boolean {
 /** Legacy shared JSONL queue — read-only (history and not-yet-migrated items). */
 function listLegacyProcessImprovementProposals(): ProcessImprovementProposal[] {
   const queuePath = processImprovementQueuePath();
-  return readJsonl(queuePath).flatMap((entry) => {
+  return readQueueRows(queuePath).flatMap((entry) => {
     try {
       const canonical = processImprovementProposalCatalog(queuePath).validate(entry, queuePath);
       const proposal = normalizeProcessImprovementProposal(canonical);

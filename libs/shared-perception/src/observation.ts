@@ -9,6 +9,7 @@ import { tenantOfPath } from '@agent/core/path-tenant-attribution';
 import { KNOWLEDGE_TIER_RANK } from '@agent/core/foundation/knowledge-tier';
 import type { OcrResult } from '@agent/core/contracts/ocr-types';
 import type { TranscriptSegment } from '@agent/core/voice/speech-to-text-bridge';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export interface PerceptionScope {
   tier: 'public' | 'confidential' | 'personal';
@@ -103,10 +104,7 @@ export function observation(
     )
       throw new Error('[PERCEPTION_INVALID] invalid normalized region');
   }
-  const id = createHash('sha256')
-    .update(JSON.stringify({ source, fields }))
-    .digest('hex')
-    .slice(0, 24);
+  const id = sha256Hex(JSON.stringify({ source, fields })).slice(0, 24);
   return { id, source, ...fields };
 }
 

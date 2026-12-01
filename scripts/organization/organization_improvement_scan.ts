@@ -9,7 +9,6 @@
  * CLI:  node scripts/organization/organization_improvement_scan.ts --org <id> [--tenant <slug>]
  *        [--tier confidential] [--window-days 30] [--json]
  */
-import { createHash } from 'node:crypto';
 import { pathResolver } from '@agent/core/path-resolver';
 import { listDotCharters, type DotCharter } from '@agent/core/dot/dot-charter';
 import { getWorkItem, listActiveWorkLeases } from '@agent/core/workforce/work-coordination';
@@ -26,6 +25,7 @@ import {
 import type { OrganizationTier } from '@agent/core/organization/organization-operating-model';
 import { createStandardYargs } from '@agent/core/cli-utils';
 import { defineScript, isDirectScript } from '../lib/harness.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 export const ORGANIZATION_IMPROVEMENT_SCAN_PIPELINE =
   'pipelines/organization-improvement-scan.json';
@@ -148,17 +148,14 @@ export async function runOrganizationImprovementScanOp(
     throw new Error('Improvement scan pipeline is not permitted by the charter');
   assertClaim(input, charter, context, rootDir, deps);
 
-  const stamp = createHash('sha256')
-    .update(
-      JSON.stringify([
-        input.organizationId,
-        context.work_item_id,
-        context.attempt_id,
-        report.report_id,
-      ])
-    )
-    .digest('hex')
-    .slice(0, 32);
+  const stamp = sha256Hex(
+    JSON.stringify([
+      input.organizationId,
+      context.work_item_id,
+      context.attempt_id,
+      report.report_id,
+    ])
+  ).slice(0, 32);
   const scope: ScopedArtifactScope = {
     organization: input.organizationId,
     ...(input.tenantSlug ? { tenant: input.tenantSlug } : {}),

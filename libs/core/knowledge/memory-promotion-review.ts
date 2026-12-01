@@ -1,7 +1,6 @@
 import { scopedLearningMarkdownPath, isScopedLearningCandidate } from './scoped-learning-domain.js';
 import { laneApprovesWithoutSteward } from './promotion-lanes.js';
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { auditChain } from '../governance/audit-chain.js';
 import { assertMemoryScope, type MemoryScopeEnvelope } from './memory-scope.js';
 import {
@@ -13,6 +12,7 @@ import {
 import { pathResolver } from '../path-resolver.js';
 import { assertSafeRepositoryPath, safeExistsSync } from '../secure-io.js';
 import { assertReusableLearningBinding } from './reusable-learning-binding.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type MemoryPromotionReviewStatus =
   'ready_to_approve' | 'ready_to_promote' | 'hold' | 'promoted' | 'rejected';
@@ -121,7 +121,7 @@ function targetDirectory(
   if (domain === 'personal') {
     const ownerNhi = candidate.scope?.owner_nhi?.trim();
     if (!ownerNhi) return `knowledge/personal/owner-required/${kindDir}`;
-    const ownerKey = createHash('sha256').update(ownerNhi).digest('hex').slice(0, 20);
+    const ownerKey = sha256Hex(ownerNhi).slice(0, 20);
     return `knowledge/personal/owners/${ownerKey}/${kindDir}/generated`;
   }
   if (tenant) return `knowledge/confidential/${tenant}/evolution/${kindDir}`;

@@ -98,7 +98,7 @@ import {
   createExecuteBrowserPipeline,
   loadBrowserActuator,
 } from './browser/browser_playwright_executor.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { t as translate } from '@agent/core/t';
 import { resolveLocale, type SupportedLocale } from '@agent/core/locale';
 import type { VocabularyKey } from '@agent/core/t';
@@ -106,6 +106,7 @@ import {
   renderIntentAuthorityLabel,
   renderIntentOutcomeLabel,
 } from '@agent/core/intent/intent-resolution-contract';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 let activePrint: HomePrint = () => undefined;
 
@@ -595,7 +596,7 @@ async function handleDesktopRecord(argv: {
           return {
             status: 'succeeded' as const,
             recording_ref: pathResolver.toRepoRelative(screenRecording.output_path),
-            sha256: createHash('sha256').update(payload).digest('hex'),
+            sha256: sha256Hex(payload),
             frame_count: screenRecording.frame_count,
             fps: screenRecording.fps,
           };

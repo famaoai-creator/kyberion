@@ -93,6 +93,8 @@
       "active/shared/runtime/seam-selection-defaults/confidential/",
       "active/shared/runtime/provider-attestations/personal/",
       "active/shared/runtime/provider-attestations/confidential/",
+      "active/shared/runtime/provider-installs/personal/",
+      "active/shared/runtime/provider-installs/confidential/",
       "active/shared/runtime/hints/personal/",
       "active/shared/runtime/hints/confidential/",
       "active/shared/runtime/model-performance/personal/",
@@ -781,7 +783,7 @@
       "allow_write": []
     },
     "deliverable_inbox_writer": {
-      "description": "Deliverable inbox writer (libs/core/foundation/deliverable-inbox-writer-capability.ts): libs/core assumes it only to add an operator task to the deliverable inbox (active/shared/inbox/entries.jsonl, libs/core/task/deliverable-inbox.ts addInboxEntry) on behalf of a caller with no inbox grant: the CD-10 bolt-review rejection (libs/core/mission/mission-bolt-review.ts) and the CD-11 operator hand-off / manual reminder tasks (libs/core/customer-decision/operator-handoff.ts). Its grant is the inbox and the shared lock directory; the tier guard narrows every write and mkdir to the inbox entries file, its directory and the inbox's own deliverable-inbox-<sha256>.lock files. No other active/shared/runtime/ path, no knowledge, mission, approval or surface state.",
+      "description": "Deliverable inbox writer (libs/core/foundation/deliverable-inbox-writer-capability.ts): libs/core assumes it only to add an operator task to the deliverable inbox (active/shared/inbox/entries.jsonl, libs/core/task/deliverable-inbox.ts addInboxEntry) on behalf of a caller with no inbox grant: the CD-10 bolt-review rejection (libs/core/mission/mission-bolt-review.ts), the CD-11 operator hand-off / manual reminder tasks (libs/core/customer-decision/operator-handoff.ts) and scoped operator notification delivery (libs/core/surface/operator-notifications.ts). Its grant is the inbox and the shared lock directory; the tier guard narrows every write and mkdir to the inbox entries files (the shared root plus the tenants/<slug> and personal/<tenant>/owners/<sha256> scoped lanes of physicalScopeNamespace), their directories and the inbox's own deliverable-inbox-<sha256>.lock files. No other active/shared/runtime/ path, no knowledge, mission, approval or surface state.",
       "allow_read": ["active/shared/inbox/", "active/shared/runtime/locks/"],
       "allow_write": ["active/shared/inbox/", "active/shared/runtime/locks/"],
       "narrow": {
@@ -791,7 +793,25 @@
               "path": "active/shared/inbox/entries.jsonl"
             },
             {
+              "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+            },
+            {
+              "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+            },
+            {
               "pattern": "^active/shared/runtime/locks/deliverable-inbox-[a-f0-9]{64}\\.lock[.A-Za-z0-9_-]{0,160}$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/entries\\.jsonl$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/runtime/locks/deliverable-inbox-[a-f0-9]{64}\\.lock[.A-Za-z0-9_-]{0,160}$"
             }
           ],
           "mkdir": [
@@ -799,10 +819,28 @@
               "path": "active/shared/inbox"
             },
             {
+              "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+            },
+            {
+              "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+            },
+            {
               "path": "active/shared/runtime"
             },
             {
               "path": "active/shared/runtime/locks"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*$"
+            },
+            {
+              "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/runtime(/locks)?$"
             }
           ]
         },
@@ -810,6 +848,36 @@
         "content_check": [
           {
             "path": "active/shared/inbox/entries.jsonl",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/tenants/[^/]+(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
+            "kind": "append_only_jsonl",
+            "id_field": "entry_id",
+            "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"
+          },
+          {
+            "pattern": "^active/shared/runtime/vitest-live/[^/]+/shared/inbox/personal/[^/]+/owners/[a-f0-9]{64}(/(organizations|projects|missions|tasks|sessions)/[^/]+)*/entries\\.jsonl$",
             "kind": "append_only_jsonl",
             "id_field": "entry_id",
             "refusal_prefix": "[DELIVERABLE_INBOX_WRITE_REFUSED]"

@@ -1,6 +1,5 @@
 /** Durable named-pipeline tool: resume suspended work, never replay completed effects. */
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
 import { withLock } from '../foundation/lock-utils.js';
 import { readJsonIfPresent } from '../foundation/json.js';
 import { safeReadFileSnapshot, assertSafeRepositoryPath } from '../secure-io.js';
@@ -9,6 +8,7 @@ import { scopedArtifactDir, writeScopedArtifact } from './artifact-store.js';
 import { AgentRuntimeApprovalPendingError } from '../agent/agent-prompt-approval-port.js';
 import type { TaskToolBinding, TaskToolHandler } from './task-tool-runtime.js';
 import { validateTaskPipelineRefs } from '../foundation/task-tool-grant-validation.js';
+import { sha256Hex } from '../foundation/hash.js';
 export { validateTaskPipelineRefs } from '../foundation/task-tool-grant-validation.js';
 
 export interface TaskPipelineExecutionRequest {
@@ -16,6 +16,7 @@ export interface TaskPipelineExecutionRequest {
   sourceSha256: string;
   binding: TaskToolBinding;
   resumeRunId?: string;
+  signal?: AbortSignal;
   assertCurrent(): void;
 }
 export interface TaskPipelineExecutionResult {
@@ -60,7 +61,7 @@ export interface TaskPipelineToolOptions {
   outputHashes?: () => Record<string, string>;
   lock?: <T>(name: string, run: () => Promise<T>) => Promise<T>;
 }
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 export function createTaskPipelineTool(
   binding: TaskToolBinding,
   references: readonly string[],
@@ -102,8 +103,12 @@ export function createTaskPipelineTool(
       },
     },
     op: 'pipeline:run',
-    async execute(input) {
-      options.assertCurrent();
+    async execute(input, _binding, signal) {
+      const assertCurrent = () => {
+        signal?.throwIfAborted();
+        options.assertCurrent();
+      };
+      assertCurrent();
       if (typeof input.pipeline_ref !== 'string' || !sourceHashes.has(input.pipeline_ref))
         throw new Error('[TASK_PIPELINE_DENIED] Pipeline is not granted by the task contract');
       const ref = input.pipeline_ref;
@@ -134,7 +139,7 @@ export function createTaskPipelineTool(
       return (options.lock ?? ((name, run) => withLock(name, run, 120_000)))(
         `task-pipeline:${hash(file)}`,
         async () => {
-          options.assertCurrent();
+          assertCurrent();
           if (hash(readSource(assertSafeRepositoryPath(path.join(root, ref)))) !== sourceHash)
             throw new Error(
               '[TASK_PIPELINE_SOURCE_CHANGED] Pipeline source changed before execution'
@@ -179,22 +184,27 @@ export function createTaskPipelineTool(
             source_sha256: sourceHash,
             ...(resumeRunId ? { run_id: resumeRunId } : {}),
           };
-          options.assertCurrent();
+          assertCurrent();
           write(name, state);
-          let result: TaskPipelineExecutionResult;
+          let result: TaskPipelineExecutionResult | undefined;
           try {
             result = await (options.execute ?? executor)!({
               pipelineRef: ref,
               sourceSha256: sourceHash,
               binding,
               ...(resumeRunId ? { resumeRunId } : {}),
-              assertCurrent: options.assertCurrent,
+              assertCurrent,
+              signal,
             });
+            assertCurrent();
           } catch (error) {
-            write(name, { ...state, status: 'uncertain' });
+            write(name, {
+              ...state,
+              status: 'uncertain',
+              ...(result?.runId ? { run_id: result.runId } : {}),
+            });
             throw error;
           }
-          options.assertCurrent();
           if (
             result.status === 'suspended' &&
             result.runId &&

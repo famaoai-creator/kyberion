@@ -39,7 +39,9 @@ interface NarrowPathRule {
 }
 
 interface NarrowContentCheck {
-  path: string;
+  /** Exact repo-relative path, or a regex alternative for scope-derived lanes. */
+  path?: string;
+  pattern?: string;
   kind: 'append_only_jsonl';
   id_field: string;
   refusal_prefix?: string;
@@ -139,7 +141,7 @@ const nonEmptyLines = (text: string) => text.split('\n').filter((line) => line.t
  * each new line is a JSON object carrying a new string id field. Returns the
  * refusal detail (without the prefix), or null.
  */
-export function appendOnlyJsonlProblem(
+export function appendOnlyStoreProblem(
   previous: string | undefined,
   next: string,
   idField: string
@@ -284,11 +286,24 @@ export function narrowDeclarationValid(narrow: unknown): boolean {
     for (const check of narrow.content_check) {
       if (
         !isRecord(check) ||
-        !onlyKeys(check, ['path', 'kind', 'id_field', 'refusal_prefix']) ||
+        !onlyKeys(check, ['path', 'pattern', 'kind', 'id_field', 'refusal_prefix']) ||
         check.kind !== 'append_only_jsonl'
       )
         return false;
-      if (!nonEmptyString(check.path) || !nonEmptyString(check.id_field)) return false;
+      if (
+        (check.path === undefined && check.pattern === undefined) ||
+        (check.path !== undefined && !nonEmptyString(check.path)) ||
+        (check.pattern !== undefined && !nonEmptyString(check.pattern)) ||
+        !nonEmptyString(check.id_field)
+      )
+        return false;
+      if (check.pattern !== undefined) {
+        try {
+          new RegExp(String(check.pattern), 'u');
+        } catch {
+          return false;
+        }
+      }
       if (check.refusal_prefix !== undefined && !nonEmptyString(check.refusal_prefix)) return false;
     }
   }
@@ -428,7 +443,16 @@ export function roleNarrowingDenial(input: {
 
   if (operation === 'write' && Array.isArray(rules.content_check)) {
     for (const check of rules.content_check) {
-      if (check.path !== relativePath || check.kind !== 'append_only_jsonl') continue;
+      if (check.kind !== 'append_only_jsonl') continue;
+      let patternMatches = false;
+      if (check.pattern !== undefined) {
+        try {
+          patternMatches = new RegExp(check.pattern, 'u').test(relativePath);
+        } catch {
+          // An invalid declared pattern matches nothing.
+        }
+      }
+      if (check.path !== relativePath && !patternMatches) continue;
       const prefix = check.refusal_prefix ?? '[ROLE_NARROWING_CONTENT_REFUSED]';
       if (input.content === undefined)
         return `${prefix} writes only whole files whose content the guard checks`;
@@ -440,7 +464,7 @@ export function roleNarrowingDenial(input: {
       }
       const next =
         typeof input.content === 'string' ? input.content : input.content.toString('utf8');
-      const problem = appendOnlyJsonlProblem(previous, next, check.id_field);
+      const problem = appendOnlyStoreProblem(previous, next, check.id_field);
       if (problem) return `${prefix} ${problem}`;
     }
   }

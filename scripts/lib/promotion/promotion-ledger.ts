@@ -10,7 +10,7 @@
  * context; resolve the actor BEFORE entering it (the context rewrites
  * MISSION_ROLE / KYBERION_BASE_ROLE).
  */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@agent/core/foundation/hash';
 import { readConfiguredActorIdentity } from '@agent/core/identity-context-bridge';
 import {
   appendAssetRecord,
@@ -28,7 +28,7 @@ export const SCRATCH_PROMOTE_SOURCE_SYSTEM = 'scratch';
 export const PIPELINE_PROMOTE_SOURCE_SYSTEM = 'adf';
 
 export function sha256Text(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
+  return sha256Hex(text);
 }
 
 /**

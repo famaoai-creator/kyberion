@@ -121,6 +121,10 @@
         "minLength": 1
       }
     },
+    "content": {
+      "type": "string",
+      "minLength": 1
+    },
     "scope": {
       "type": "object",
       "additionalProperties": false,

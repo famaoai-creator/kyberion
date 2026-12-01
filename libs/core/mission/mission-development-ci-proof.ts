@@ -1,5 +1,4 @@
 /** Read-only bindings between canonical QA evidence and current required CI. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { readTextFile } from '../foundation/text.js';
 import { safeExistsSync } from '../secure-io.js';
@@ -8,6 +7,7 @@ import { loadMissionNextTaskObjectsAtPath } from './mission-next-task-reader.js'
 import { listWorkItems, type WorkItem } from '../workforce/work-coordination.js';
 import type { MissionState } from './mission-types.js';
 import type { VcsDevelopmentPr, VcsDevelopmentCiProof } from '../vcs/development-proof.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const closed = new Set(['done', 'completed', 'accepted', 'reviewed']);
 export function standardTestContract(
@@ -50,7 +50,7 @@ export function isRequiredCiEvidenceCurrent(
   )
     return false;
   const bytes = readTextFile(report, { maxSizeMB: 0.0625, label: 'required CI report' });
-  return createHash('sha256').update(bytes).digest('hex') === item.metadata.ci_report_sha256;
+  return sha256Hex(bytes) === item.metadata.ci_report_sha256;
 }
 export function hasCurrentRequiredCiEvidence(
   state: MissionState,

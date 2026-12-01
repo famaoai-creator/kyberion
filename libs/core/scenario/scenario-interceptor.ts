@@ -78,6 +78,7 @@ export type {
   ScenarioWarningRecord,
   ScenarioWriteRecord,
 } from './scenario-side-effect-log.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export const SCENARIO_CAPTURE_LISTENER_ID = 'scenario-capture';
 
@@ -162,7 +163,7 @@ function snapshotRunRoot(runRoot: string): RunRootSnapshot {
       const content = safeReadFile(abs, { encoding: null }) as Buffer;
       const relative = path.relative(runRoot, abs).split(path.sep).join('/');
       snapshot.set(relative, {
-        sha256: crypto.createHash('sha256').update(content).digest('hex'),
+        sha256: sha256Hex(content),
         bytes: content.length,
       });
     }

@@ -1,5 +1,4 @@
 /** Reuse-first learning intake. Planning and queueing never grant publication authority. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -31,6 +30,7 @@ import {
   reusableLearningMemorySourceRef,
   assertReusableLearningBinding,
 } from './reusable-learning-binding.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export type LearningDestination = 'knowledge' | 'skill' | 'pipeline' | 'procedure' | 'evidence';
 export type LearningPlanDecision =
@@ -73,7 +73,7 @@ const MAX_BYTES = 128 * 1024;
 const MAX_FILES = 300;
 const MAX_DIRECTORIES = 100;
 const ENTITY_FOLDERS = new Set(['organizations', 'projects', 'missions', 'tasks', 'sessions']);
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string) => sha256Hex(value);
 // Indentation inside fenced code and YAML is meaningful; normalize line endings only.
 const normalized = (value: string) => value.replaceAll('\r\n', '\n').trim();
 

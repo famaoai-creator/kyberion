@@ -23,7 +23,7 @@ import * as pathResolver from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { runtimeStatePath } from '../foundation/runtime-state-roots.js';
 import { readJson } from '../foundation/json.js';
-import { nowIso } from '../foundation/time.js';
+import { nowIso, sleepSync } from '../foundation/time.js';
 import { isRecord } from '../foundation/text.js';
 import {
   assertSafeRepositoryPath,
@@ -39,7 +39,8 @@ import {
   currentResourceAccessScope,
   runInResourceAccessScope,
 } from '../foundation/resource-access-scope.js';
-import { getActiveSandboxPolicy, withSandboxPolicy } from '../shell/sandbox-policy.js';
+import { getActiveSandboxPolicy } from '../shell/sandbox-policy.js';
+import { executionAuthorityContext } from '../foundation/execution-authority-context.js';
 
 const POLICY_PATH = 'knowledge/product/governance/tenant-rate-limit-policy.json';
 const STATE_PATH = runtimeStatePath('quota.tenantBuckets').physicalPath;
@@ -183,15 +184,15 @@ function writeRateLimitLeaf(
       allowProductKnowledgeRead: true,
     },
     () =>
-      withSandboxPolicy(
-        { ...policy, mode: 'workspace-write', writableRoots: [directory, ...missing] },
+      // Record system bookkeeping under the exact resource fence above.
+      executionAuthorityContext.run(
+        {
+          ...executionAuthorityContext.getStore(),
+          hostWritePaths: [target, ...missing].map((file) => path.resolve(file)),
+        },
         leaf
       )
   );
-}
-
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function isStaleLock(lockPath: string): boolean {

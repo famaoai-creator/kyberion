@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../foundation/hash.js';
 import { pathResolver } from '../path-resolver.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { safeLstat, safePublishExclusiveFileSync, safeReadFileSnapshot } from '../secure-io.js';
@@ -99,6 +99,8 @@ const MAX_RECORD_BYTES = 32 * 1024;
 const MAX_RECORD_SNAPSHOT_ATTEMPTS = 8;
 
 /** Sort keys recursively so property insertion order never changes semantic identity. */
+// Byte-frozen: feeds the persisted request digest — array `undefined` joins as
+// "" (not "null"), differing from canonicalJson; recorded bytes must not shift.
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value !== null && typeof value === 'object')
@@ -114,7 +116,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'undefined';
 }
 function digest(value: unknown): string {
-  return createHash('sha256').update(canonical(value), 'utf8').digest('hex');
+  return sha256Hex(canonical(value));
 }
 function text(value: unknown, label: string): string {
   if (

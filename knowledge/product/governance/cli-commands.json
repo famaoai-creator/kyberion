@@ -773,7 +773,12 @@
       "description": "cli_cmd_operator_cli_browser",
       "group": "operate",
       "effect": "connection",
-      "prerequisites": [{ "kind": "service_setup", "via": "browser profiles" }]
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
     },
     {
       "id": "operator-cli.browser.control",
@@ -785,7 +790,29 @@
       "description": "cli_cmd_operator_cli_browser_control",
       "group": "operate",
       "effect": "connection",
-      "prerequisites": [{ "kind": "service_setup", "via": "browser profiles" }]
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
+    },
+    {
+      "id": "operator-cli.browser.delegate",
+      "command": "browser delegate",
+      "noun": "browser",
+      "verb": "delegate",
+      "entry": "operator-cli",
+      "audience": "operator",
+      "description": "cli_cmd_operator_cli_browser_delegate",
+      "group": "operate",
+      "effect": "connection",
+      "prerequisites": [
+        {
+          "kind": "service_setup",
+          "via": "browser profiles"
+        }
+      ]
     },
     {
       "id": "operator-cli.grants",
@@ -1463,6 +1490,7 @@
         "browser-bridge wait",
         "browser",
         "browser control",
+        "browser delegate",
         "grants",
         "grants list",
         "grants check",
@@ -2746,6 +2774,16 @@
       "group": "dev"
     },
     {
+      "id": "script.generate.channel-capability-matrix",
+      "module": "scripts/generate/generate_channel_capability_matrix.ts",
+      "command": "generate channel-capability-matrix",
+      "noun": "generate",
+      "verb": "channel-capability-matrix",
+      "audience": "dev",
+      "description": "cli_cmd_script_generate_channel_capability_matrix",
+      "group": "dev"
+    },
+    {
       "id": "script.generate.cli-reference",
       "script": "generate:cli-reference",
       "command": "generate cli-reference",
@@ -3760,6 +3798,17 @@
       "verb": "install",
       "audience": "operator",
       "description": "cli_cmd_script_plugin_install",
+      "group": "operate",
+      "native_help": true
+    },
+    {
+      "id": "script.provider.install",
+      "script": "provider:install",
+      "command": "provider install",
+      "noun": "provider",
+      "verb": "install",
+      "audience": "operator",
+      "description": "cli_cmd_script_provider_install",
       "group": "operate",
       "native_help": true
     },

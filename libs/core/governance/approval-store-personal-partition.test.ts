@@ -1,9 +1,10 @@
 /** Real scoped approval IO; no external notification or human approval is fabricated. */
 import * as path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import { seedFirstJobTestRoot } from '../../../scripts/fixtures/first-job-approval-fixture.js';
 import { safeRmSync as removeRoot } from '../secure-io.js';
+import { sha256Hex } from '../foundation/hash.js';
 const previous = process.cwd();
 const root = path.join(previous, 'active/shared/tmp', `personal-approval-${randomUUID()}`);
 let store: typeof import('./approval-store.js');
@@ -82,7 +83,7 @@ describe('actual personal owner approval partition', () => {
     expect(located.partition).toEqual({
       kind: 'personal',
       tier: 'personal',
-      owner_hash: createHash('sha256').update(owner).digest('hex'),
+      owner_hash: sha256Hex(owner),
     });
     const file = paths.pathResolver.rootResolve(
       location.approvalRequestLogicalPathAt(located.partition, channel, record.id)
@@ -268,7 +269,7 @@ describe('actual personal owner approval partition', () => {
       payloadHash: 'a'.repeat(64),
       effectBinding: 'denial-only',
       seedPartition: { kind: 'system' },
-      personalOwnerHash: createHash('sha256').update(owner).digest('hex'),
+      personalOwnerHash: sha256Hex(owner),
     };
     expect(store.resolveSessionCacheSeed(entry).status).toBe('unusable');
     expect(asOwner('foreign-owner', () => store.resolveSessionCacheSeed(entry)).status).toBe(

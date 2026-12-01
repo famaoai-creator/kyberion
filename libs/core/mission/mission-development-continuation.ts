@@ -1,5 +1,18 @@
+import { registerProjectDeliveryDispatchVerifier } from './mission-project-delivery-dispatch.js';
+import {
+  invalidateProjectDevelopmentConvergence,
+  recordProjectDevelopmentConvergence,
+} from './mission-development-convergence.js';
+import { assertVerifiedWorkDependenciesReady } from '../workforce/work-dependency-evidence.js';
+import { reserveProjectDeliveryBudget } from '../project/project-delivery-budget.js';
+import { assertProjectDeliveryRecordedSpend } from '../finance/project-delivery-spend.js';
+import { loadProjectRecord } from '../project/project-registry.js';
+import { loadProjectTrackRecord } from '../project/project-track-registry.js';
+import {
+  assertProjectDeliveryResourcesCurrent,
+  issueProjectDeliveryEnvelope,
+} from '../project/project-delivery-envelope.js';
 /** A bounded VCS stage of the existing continuous mission owner, not another owner. */
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { withLock } from '../foundation/lock-utils.js';
 import { parseSafeJsonObjectValue } from '../foundation/safe-json.js';
@@ -9,6 +22,7 @@ import { currentScopeEnvelope } from '../scope-envelope.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { ExternalOperationApprovalRequired } from '../governance/external-operation.js';
 import {
+  assertFactoryProjectGrantCurrent,
   evaluateDiffAgainstFactoryEnvelope,
   type FactoryDeliveryEnvelope,
 } from '../governance/factory-delivery-envelope.js';
@@ -77,6 +91,7 @@ import {
   recordRequiredCiTaskEvidence,
   type RecordRequiredCiEvidence,
 } from './mission-development-ci-evidence.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 export interface MissionDevelopmentSpec {
   cwd: string;
@@ -89,6 +104,12 @@ export interface MissionDevelopmentSpec {
   max_repairs?: number;
   branch?: string;
   factory_envelope?: FactoryDeliveryEnvelope;
+  project_delivery?: {
+    grant_id: string;
+    budget_reservation_minor: number;
+    deliverable_ids: string[];
+    merge_mode: FactoryDeliveryEnvelope['merge_mode'];
+  };
 }
 export interface MissionDevelopmentInput {
   missionId: string;
@@ -110,6 +131,7 @@ export interface MissionDevelopmentResult {
 interface ContinuationState {
   version: 1;
   specification: string;
+  project_envelope_scope?: string;
   repairs: number;
   pushed_head?: string;
   pr_number?: number;
@@ -122,7 +144,7 @@ interface ContinuationState {
   factory_veto_head_sha?: string;
   factory_veto_window?: ApprovalVetoWindow;
 }
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const digest = (value: unknown) => sha256Hex(JSON.stringify(value));
 const closed = new Set(['completed', 'done', 'accepted', 'reviewed']);
 
 function isValidVetoWindow(value: unknown): value is ApprovalVetoWindow {
@@ -261,6 +283,23 @@ export interface MissionDevelopmentDeps {
   operationsHalted?: boolean;
 }
 
+export function installFactoryProjectDeliveryDispatchVerifier(): void {
+  registerProjectDeliveryDispatchVerifier((envelope, reservedMinor) => {
+    const grant = envelope.project_grant;
+    if (!grant || !envelope.tenant_slug)
+      throw new Error('Factory Project delivery envelope has no scoped Grant.');
+    assertFactoryProjectGrantCurrent(envelope);
+    assertProjectDeliveryResourcesCurrent(envelope);
+    reserveProjectDeliveryBudget({
+      tenant_slug: envelope.tenant_slug,
+      use: { ...grant, paths: envelope.allowed_paths },
+      execution_id: envelope.mission_id,
+      amount_minor: reservedMinor,
+      envelope,
+    });
+  });
+}
+
 export async function advanceMissionDevelopment(
   input: MissionDevelopmentInput,
   deps: MissionDevelopmentDeps = {}
@@ -286,30 +325,46 @@ export async function advanceMissionDevelopment(
   return withLock(
     `mission-development:${digest([pathResolver.rootDir(), input.development.cwd, branch])}`,
     async () => {
+      let spec = input.development;
+      let checkProjectBudget: (() => void) | undefined;
+      let checkRecordedSpend: ((completedTurn?: boolean) => void) | undefined;
+      let checkProjectDependencies: (() => void) | undefined;
       const check = () => {
         if (input.signal?.aborted) throw new Error('Development turn aborted');
         input.assertCurrent();
+        checkProjectDependencies?.();
+        checkProjectBudget?.();
+        if (spec.factory_envelope) {
+          assertFactoryProjectGrantCurrent(spec.factory_envelope);
+          assertProjectDeliveryResourcesCurrent(spec.factory_envelope);
+        }
       };
       try {
+        if (spec.factory_envelope?.authority_kind === 'project_grant' && !spec.project_delivery)
+          throw new Error(
+            'A Project Grant requires the approved Project delivery budget descriptor.'
+          );
         check();
-        const spec = input.development;
         const sourcePaths = validateTaskSourcePaths(spec.source_edit_paths);
-        if (spec.factory_envelope) {
-          if (spec.factory_envelope.development_branch !== branch) {
-            throw new Error(
-              `Factory delivery envelope branch mismatch: expected ${spec.factory_envelope.development_branch}, got ${branch}`
-            );
+        const validateEnvelope = () => {
+          if (spec.factory_envelope) {
+            if (spec.factory_envelope.development_branch !== branch) {
+              throw new Error(
+                `Factory delivery envelope branch mismatch: expected ${spec.factory_envelope.development_branch}, got ${branch}`
+              );
+            }
+            const envelopeCheck = evaluateDiffAgainstFactoryEnvelope({
+              envelope: spec.factory_envelope,
+              changed_paths: sourcePaths,
+            });
+            if (!envelopeCheck.ok) {
+              throw new Error(
+                `Factory delivery envelope violation: ${envelopeCheck.violations.map((v) => v.detail).join('; ')}`
+              );
+            }
           }
-          const envelopeCheck = evaluateDiffAgainstFactoryEnvelope({
-            envelope: spec.factory_envelope,
-            changed_paths: sourcePaths,
-          });
-          if (!envelopeCheck.ok) {
-            throw new Error(
-              `Factory delivery envelope violation: ${envelopeCheck.violations.map((v) => v.detail).join('; ')}`
-            );
-          }
-        }
+        };
+        validateEnvelope();
         const maxRepairs = spec.max_repairs ?? 2;
         if (!Number.isSafeInteger(maxRepairs) || maxRepairs < 0 || maxRepairs > 3)
           throw new Error('Development repair budget must be between zero and three');
@@ -379,9 +434,84 @@ export async function advanceMissionDevelopment(
             ...result('running', 'Register the canonical mission task WorkItems'),
             allow_task_dispatch: true,
           };
+        if (spec.project_delivery || item.depends_on?.length) {
+          checkProjectDependencies = () => {
+            const current = getWorkItem(item.item_id);
+            if (
+              !current ||
+              current.context?.mission_id !== state.mission_id ||
+              current.context.tenant_slug !== state.tenant_slug ||
+              current.context.organization_id !== state.organization_id ||
+              (state.relationships?.project?.project_id !== undefined &&
+                current.context.project_id !== state.relationships.project.project_id)
+            )
+              throw new Error('Development implementation WorkItem is outside its mission scope.');
+            assertVerifiedWorkDependenciesReady(current, getWorkItem);
+          };
+        }
+        if (!spec.project_delivery) checkProjectDependencies?.();
+        if (spec.project_delivery) {
+          if (spec.factory_envelope)
+            throw new Error('Project delivery cannot use a caller-provided Factory envelope.');
+          const projectId = state.relationships?.project?.project_id;
+          const phaseId = state.relationships?.track?.track_id;
+          const project = projectId ? loadProjectRecord(projectId) : null;
+          const phase = phaseId ? loadProjectTrackRecord(phaseId) : null;
+          if (!project || !scope.nhi_id)
+            throw new Error(
+              'Project delivery requires a registered Project and execution principal.'
+            );
+          if (
+            project.plan?.budget.currency === 'USD' &&
+            state.tenant_slug &&
+            state.organization_id
+          ) {
+            const spendScope = {
+              tenantSlug: state.tenant_slug,
+              organizationId: state.organization_id,
+              missionId: state.mission_id,
+              reservedMinor: spec.project_delivery.budget_reservation_minor,
+            };
+            checkRecordedSpend = (completedTurn) =>
+              assertProjectDeliveryRecordedSpend({ ...spendScope, completedTurn });
+          }
+          checkProjectDependencies?.();
+          spec = {
+            ...spec,
+            factory_envelope: issueProjectDeliveryEnvelope({
+              project,
+              mission: state,
+              phase: phase ?? undefined,
+              deliverableIds: spec.project_delivery.deliverable_ids,
+              grantId: spec.project_delivery.grant_id,
+              principalId: scope.nhi_id,
+              developmentBranch: branch,
+              mergeMode: spec.project_delivery.merge_mode,
+            }),
+          };
+          validateEnvelope();
+          check();
+        }
+        const grant = spec.factory_envelope?.project_grant;
+        if (
+          grant &&
+          (spec.factory_envelope?.mission_id !== state.mission_id ||
+            spec.factory_envelope.tenant_slug !== state.tenant_slug ||
+            grant.principal_id !== scope.nhi_id ||
+            grant.organization_id !== state.organization_id ||
+            grant.project_id !== state.relationships?.project?.project_id ||
+            grant.phase_id !== state.relationships?.track?.track_id)
+        )
+          throw new Error('Factory Project Grant envelope differs from the current mission scope.');
+        const issued = spec.project_delivery ? spec.factory_envelope : undefined;
+        // A freshly materialized envelope has a new issuance timestamp on each wake.
+        // Pin the approved descriptor and its effective authority instead of the clock.
+        const envelopeScopePin = issued
+          ? digest({ ...issued, issued_at: undefined, envelope_sha256: undefined })
+          : undefined;
         const pin = digest({
           mission: state.mission_id,
-          spec,
+          spec: input.development,
           scope: {
             tier: state.tier,
             tenant: state.tenant_slug,
@@ -394,6 +524,7 @@ export async function advanceMissionDevelopment(
             ? {
                 version: 1,
                 specification: pin,
+                ...(envelopeScopePin ? { project_envelope_scope: envelopeScopePin } : {}),
                 repairs: 0,
                 ...(typeof implTask.target_path === 'string'
                   ? { original_target_path: implTask.target_path }
@@ -406,6 +537,7 @@ export async function advanceMissionDevelopment(
         if (
           progress.version !== 1 ||
           progress.specification !== pin ||
+          progress.project_envelope_scope !== envelopeScopePin ||
           !Number.isSafeInteger(progress.repairs) ||
           progress.repairs < 0 ||
           progress.repairs > maxRepairs ||
@@ -432,6 +564,19 @@ export async function advanceMissionDevelopment(
             !isValidVetoWindow(progress.factory_veto_window))
         )
           throw new Error('Development continuation or specification changed');
+        if (spec.project_delivery && grant && spec.factory_envelope?.tenant_slug) {
+          const reservation = {
+            tenant_slug: spec.factory_envelope.tenant_slug,
+            use: { ...grant, paths: spec.factory_envelope.allowed_paths },
+            execution_id: state.mission_id,
+            amount_minor: spec.project_delivery.budget_reservation_minor,
+            envelope: spec.factory_envelope,
+          };
+          reserveProjectDeliveryBudget(reservation);
+          checkProjectBudget = () => {
+            reserveProjectDeliveryBudget(reservation);
+          };
+        }
         const assertChild = () => {
           check();
           const fresh = (deps.get ?? getWorkItem)(item.item_id);
@@ -457,20 +602,43 @@ export async function advanceMissionDevelopment(
         };
         const dispatch = async (ids: string[]) => {
           assertChild();
+          checkRecordedSpend?.();
           if (!deps.dispatch) {
             const bootstrap = await import('../reasoning/reasoning-bootstrap.js');
             bootstrap.prepareReasoningExecutionHost();
             await import('../mesh/a2a-bridge.js');
             await import('../agent/agent-prompt-approval.js');
           }
-          await (deps.dispatch ?? dispatchMissionWorkItems)(state, {
-            itemIds: ids,
-            limit: 1,
-            rounds: 1,
-            statuses: ['ready', 'backlog'],
-            finalStatus: 'done',
-          });
-          check();
+          assertChild();
+          const controller = new AbortController();
+          const signal = input.signal
+            ? AbortSignal.any([input.signal, controller.signal])
+            : controller.signal;
+          const timer = setInterval(() => {
+            try {
+              check();
+            } catch (error) {
+              controller.abort(error);
+              clearInterval(timer);
+            }
+          }, 1_000);
+          timer.unref();
+          try {
+            installFactoryProjectDeliveryDispatchVerifier();
+            await (deps.dispatch ?? dispatchMissionWorkItems)(state, {
+              itemIds: ids,
+              limit: 1,
+              rounds: 1,
+              statuses: ['ready', 'backlog'],
+              finalStatus: 'done',
+              signal,
+            });
+            signal.throwIfAborted();
+            check();
+            checkRecordedSpend?.(true);
+          } finally {
+            clearInterval(timer);
+          }
         };
         const terminal = ['completed', 'archived'].includes(state.status);
         // A reviewed task-board row is not successful implementation acceptance.
@@ -481,14 +649,23 @@ export async function advanceMissionDevelopment(
           if (item.metadata?.last_independent_reviewer_status === 'refuted') {
             if (terminal)
               return result('blocked', 'Terminal mission has rejected implementation output');
-            return queueRepair(input, state, item, progress, maxRepairs, save, deps, result, {
-              kind: 'implementation_acceptance_failure',
-              reviewer_status: 'refuted',
-              reviewer_excerpt: String(item.metadata.last_independent_reviewer_excerpt ?? '').slice(
-                0,
-                4000
-              ),
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'implementation_acceptance_failure',
+                reviewer_status: 'refuted',
+                reviewer_excerpt: String(
+                  item.metadata.last_independent_reviewer_excerpt ?? ''
+                ).slice(0, 4000),
+              }
+            );
           }
           return result('running', 'Waiting for canonical implementation acceptance');
         }
@@ -737,12 +914,22 @@ export async function advanceMissionDevelopment(
               'Post-publication CI failed; preserve merge evidence for operator recovery'
             );
           if (!spec.factory_envelope) {
-            return queueRepair(input, state, item, progress, maxRepairs, save, deps, result, {
-              kind: 'ci_failure',
-              head_sha: pr.headSha,
-              required_checks: ci.requiredChecks,
-              reasons: ci.reasons,
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'ci_failure',
+                head_sha: pr.headSha,
+                required_checks: ci.requiredChecks,
+                reasons: ci.reasons,
+              }
+            );
           }
           let syncPlan: FactoryMainSyncPlan | undefined;
           if (deps.syncBaseSha) {
@@ -790,7 +977,7 @@ export async function advanceMissionDevelopment(
             save();
             return result('running', decision.reason);
           }
-          return queueRepair(input, state, item, progress, maxRepairs, save, deps, result, {
+          return queueRepair(input, state, item, progress, maxRepairs, assertChild, deps, result, {
             kind: 'ci_failure',
             head_sha: pr.headSha,
             required_checks: ci.requiredChecks,
@@ -905,7 +1092,7 @@ export async function advanceMissionDevelopment(
                 work_item_id: item.item_id,
                 ci_policy_sha256: ci.policyDigest,
                 code_diff: codeDiff.stdout,
-                code_diff_sha256: createHash('sha256').update(codeDiff.stdout).digest('hex'),
+                code_diff_sha256: sha256Hex(codeDiff.stdout),
               },
               { missionId: state.mission_id, missionPath: dir }
             );
@@ -938,14 +1125,24 @@ export async function advanceMissionDevelopment(
           }
           if (reviewer.status === 'blocked') return pendingWorkItem(reviewer, result);
           if (reviewer.status === 'done' || reviewer.status === 'review')
-            return queueRepair(input, state, item, progress, maxRepairs, save, deps, result, {
-              kind: 'independent_review',
-              head_sha: pr.headSha,
-              review_task_id: spec.review_task_id,
-              receipt_ref: reviewTask.artifact_review_receipt,
-              findings: reviewTask.review_findings ?? [],
-              admission_reason: review.reason,
-            });
+            return queueRepair(
+              input,
+              state,
+              item,
+              progress,
+              maxRepairs,
+              assertChild,
+              deps,
+              result,
+              {
+                kind: 'independent_review',
+                head_sha: pr.headSha,
+                review_task_id: spec.review_task_id,
+                receipt_ref: reviewTask.artifact_review_receipt,
+                findings: reviewTask.review_findings ?? [],
+                admission_reason: review.reason,
+              }
+            );
           const reviewAncestors = implementationAncestors(tasks, spec.review_task_id);
           await dispatch(
             scoped
@@ -1083,11 +1280,22 @@ export async function advanceMissionDevelopment(
             return publish(mutation);
           }
         );
-        check();
+        assertChild();
         if (
           verified.status === 'merged' &&
           /^[a-f0-9]{40,64}$/iu.test(verified.knownMergeCommitSha ?? '')
         ) {
+          const convergenceRef = spec.project_delivery
+            ? recordProjectDevelopmentConvergence({
+                mission: state,
+                item,
+                repositoryUrl: spec.repository_url,
+                prNumber: pr.number,
+                baseBranch: pr.baseBranch,
+                mergeCommit: verified.knownMergeCommitSha!,
+                policyDigest: verified.policyDigest ?? '',
+              })
+            : undefined;
           const convergencePlan = spec.factory_envelope
             ? buildFactoryConvergencePlan({
                 mission_id: state.mission_id,
@@ -1105,6 +1313,7 @@ export async function advanceMissionDevelopment(
               `mission:${state.mission_id}`,
               pr.url,
               `commit:${verified.knownMergeCommitSha}`,
+              ...(convergenceRef ? [convergenceRef] : []),
             ],
             ...(mergeGate ? { factory_merge_decision: mergeGate } : {}),
             ...(convergencePlan ? { factory_convergence_plan: convergencePlan } : {}),
@@ -1116,6 +1325,12 @@ export async function advanceMissionDevelopment(
           const revertCtx = deps.postMergeRevertContext
             ? await deps.postMergeRevertContext(pr, verified)
             : { failureReproducedOnRerun: false, revertAttemptsUsed: 0 };
+          if (
+            spec.project_delivery &&
+            revertCtx.failureReproducedOnRerun &&
+            verified.knownMergeCommitSha
+          )
+            invalidateProjectDevelopmentConvergence(state, item, verified.knownMergeCommitSha);
           const revertPlan = planFactoryPostMergeRevert({
             mission_id: state.mission_id,
             merge_commit_sha: verified.knownMergeCommitSha ?? '',
@@ -1192,41 +1407,44 @@ function queueRepair(
   item: WorkItem,
   progress: ContinuationState,
   limit: number,
-  save: () => void,
+  assertChild: () => WorkItem,
   deps: MissionDevelopmentDeps,
   result: (status: MissionDevelopmentResult['status'], reason: string) => MissionDevelopmentResult,
   observations: Record<string, unknown>
 ): MissionDevelopmentResult {
   if (progress.repairs >= limit) return result('blocked', 'Development repair budget exhausted');
-  input.assertCurrent();
-  progress.repairs += 1;
-  progress.pushed_head = undefined;
-  progress.review_key = undefined;
-  progress.factory_veto_head_sha = undefined;
-  progress.factory_veto_window = undefined;
-  save();
-  const current = (deps.get ?? getWorkItem)(item.item_id);
-  if (!current) throw new Error('Repair WorkItem disappeared');
+  assertChild();
+  const nextProgress: ContinuationState = {
+    ...progress,
+    repairs: progress.repairs + 1,
+    pushed_head: undefined,
+    review_key: undefined,
+    factory_veto_head_sha: undefined,
+    factory_veto_window: undefined,
+  };
   const dir = missionPathOrNull(deps.missionPath ?? findMissionPath, state.mission_id);
   if (!dir) throw new Error('Repair mission disappeared');
   if (Buffer.byteLength(JSON.stringify(observations)) > 8192)
     throw new Error('Repair observations exceed the bounded model context');
   const evidence = path.join(
     dir,
-    `evidence/development/${input.development.implementation_task_id}/repair-${progress.repairs}.json`
+    `evidence/development/${input.development.implementation_task_id}/repair-${nextProgress.repairs}.json`
   );
+  assertChild();
   (deps.artifact ?? writeDispatchArtifact)(
     evidence,
     { mission_id: state.mission_id, work_item_id: item.item_id, observations },
     { missionId: state.mission_id, missionPath: dir }
   );
-  const evidenceHash = createHash('sha256').update(readTextFile(evidence)).digest('hex');
+  const evidenceHash = sha256Hex(readTextFile(evidence));
+  const current = assertChild();
   (deps.update ?? updateWorkItem)({
     itemId: current.item_id,
     expectedVersion: current.version,
     status: 'ready',
     metadata: {
       ...current.metadata,
+      mission_development: nextProgress,
       development_repair_evidence: pathResolver.toRepoRelative(evidence),
       development_repair_sha256: evidenceHash,
     },

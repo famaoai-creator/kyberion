@@ -22,6 +22,7 @@
  */
 
 import { getRegisteredEnvText } from '../foundation/env.js';
+import { canonicalJson } from '../foundation/canonical-json.js';
 import * as path from 'node:path';
 import { resolveActiveProfileRoot } from '../authn/profile-root.js';
 import { loadPersonalIdentityAtPath } from '../authn/personal-identity-state.js';
@@ -95,10 +96,6 @@ export function _getFormatCacheSizesForTests(): {
   };
 }
 
-function stableSerialize(obj: Record<string, unknown>): string {
-  return JSON.stringify(obj, Object.keys(obj).sort());
-}
-
 function toDate(value: Date | string | number): Date {
   return value instanceof Date ? value : new Date(value);
 }
@@ -163,7 +160,7 @@ export function formatDateTime(value: Date | string | number, opts: FormatDateTi
 }
 
 function getNumberFormatter(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
-  const key = `${locale}|${stableSerialize(options as Record<string, unknown>)}`;
+  const key = `${locale}|${canonicalJson(options as Record<string, unknown>)}`;
   let formatter = numberFormatterCache.get(key);
   if (!formatter) {
     formatter = new Intl.NumberFormat(locale, options);

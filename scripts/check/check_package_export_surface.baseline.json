@@ -1,7 +1,7 @@
 {
   "version": 1,
   "packages": {
-    "libs/core": 1958,
+    "libs/core": 1970,
     "libs/kernel": 4,
     "libs/shared-interaction": 11,
     "libs/shared-media": 83,
@@ -9,7 +9,7 @@
     "libs/shared-perception": 10,
     "libs/shared-ui": 3,
     "libs/shared-video": 23,
-    "libs/shared-vision": 12,
+    "libs/shared-vision": 15,
     "libs/shared-voice": 37
   }
 }

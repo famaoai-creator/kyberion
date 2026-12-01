@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withExecutionContext } from '../authority.js';
 import type { FrontDeskArtifactVerification } from '../dot/dot-state-paths.js';
@@ -154,6 +154,7 @@ import {
   frontDeskExecutionParentArtifactPath,
 } from './front-desk-execution-artifact.js';
 import { projectFrontDeskExecution } from './front-desk-execution-status.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 const viewer: SurfaceViewerScope = {
   principalId: 'human:alice',
@@ -172,7 +173,7 @@ const mapping: FrontDeskExecutionMapping = {
   exactCommand: FRONT_DESK_RECEIPT_COMMAND,
   pipeline: { path: FRONT_DESK_RECEIPT_PIPELINE, version: FRONT_DESK_RECEIPT_VERSION },
 };
-const sha256 = (content: string) => createHash('sha256').update(content).digest('hex');
+const sha256 = (content: string) => sha256Hex(content);
 const makeBinding = (n = 1): FrontDeskExecutionBinding => ({
   mapping_id: mapping.id,
   config_digest: frontDeskMappingDigest(mapping),

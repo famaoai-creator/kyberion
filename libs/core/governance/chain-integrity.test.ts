@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import {
@@ -10,6 +9,7 @@ import {
   registerChainIntegrityIo,
   resolveAuditChainKey,
 } from './chain-integrity.js';
+import { sha256Hex } from '../foundation/hash.js';
 
 describe('chain-integrity', () => {
   it('resolves key storage through the canonical checkout root, independent of cwd', () => {
@@ -41,9 +41,9 @@ describe('chain-integrity', () => {
       currentHash: '',
       action: 'test',
     };
-    const expected = createHash('sha256')
-      .update(entry.previousHash + JSON.stringify({ ...entry, currentHash: undefined }))
-      .digest('hex');
+    const expected = sha256Hex(
+      entry.previousHash + JSON.stringify({ ...entry, currentHash: undefined })
+    );
 
     expect(computeAuditEntryHash(entry, entry.previousHash)).toBe(expected);
   });

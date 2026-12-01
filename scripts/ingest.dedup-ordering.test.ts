@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as assetLedger from '@agent/core/ingest-asset-ledger';
 import {
@@ -11,6 +11,7 @@ import {
   safeWriteFile,
 } from '@agent/core';
 import { main } from './ingest.js';
+import { sha256Hex } from '@agent/core/foundation/hash';
 
 // Hermetic: tenant profiles, ledgers, landing roots and legacy registry fixtures live
 // under a uniquely named fixture root (the --root-dir seam).
@@ -93,7 +94,7 @@ describe('ingest tenant-local duplicate evidence', () => {
 
   it('ignores legacy global hashes without exposing or changing their records', async () => {
     const { doc, run, registry } = prepareTenants();
-    const hash = createHash('sha256').update(safeReadFile(doc)).digest('hex');
+    const hash = sha256Hex(safeReadFile(doc));
     const legacy =
       JSON.stringify({
         content_sha256: hash,

@@ -1,5 +1,9 @@
 /** Domain barrel — public surface for libs/core/knowledge */
+export * from './decision-knowledge.js';
+export * from './card-concept-links.js';
 export * from './distill-candidate-registry.js';
+export * from './domain-ontology.js';
+export * from './work-loop-feedback-ontology.js';
 export * from './feedback-loop.js';
 export * from './knowledge-adapter.js';
 export * from './knowledge-context.js';
@@ -15,6 +19,7 @@ export * from './knowledge-scope-health-history.js';
 export * from './knowledge-scope.js';
 export * from './knowledge-slices.js';
 export * from './knowledge-taxonomy.js';
+export * from './ontology-evaluation.js';
 export {
   loadKnowledgeUsageAggregateAtPath,
   writeKnowledgeUsageAggregateAtPath,
