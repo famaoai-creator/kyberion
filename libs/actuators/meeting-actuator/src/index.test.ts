@@ -15,6 +15,10 @@ import {
 } from '@agent/core/secure-io';
 import { handleAction } from './index.js';
 import {
+  overrideOperatorGateRootForTests,
+  resetOperatorGateStoreForTests,
+} from '@agent/core/surface/operator-gate-store';
+import {
   overrideMeetingSpeakLeaseRootForTests,
   releaseMeetingSpeakLease,
   spawnMeetingSpeakLease,
@@ -343,6 +347,7 @@ describe('meeting-actuator voice-consent gate', () => {
   let savedTenant: string | undefined;
 
   const LEASE_ROOT = 'active/shared/tmp/vitest-meeting-actuator-speak-leases';
+  const GATE_ROOT = 'active/shared/tmp/vitest-meeting-actuator-consent-gates';
   let activeLeaseId: string | undefined;
   /** A live `meeting-speak` lease for the fixture mission (one speaker per mission). */
   const speakLeaseId = (): string => {
@@ -351,6 +356,8 @@ describe('meeting-actuator voice-consent gate', () => {
   };
 
   beforeEach(() => {
+    overrideOperatorGateRootForTests(GATE_ROOT);
+    resetOperatorGateStoreForTests();
     overrideMeetingSpeakLeaseRootForTests(LEASE_ROOT);
     activeLeaseId = undefined;
     savedMission = process.env.MISSION_ID;
@@ -374,8 +381,11 @@ describe('meeting-actuator voice-consent gate', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    resetOperatorGateStoreForTests();
+    overrideOperatorGateRootForTests(null);
     overrideMeetingSpeakLeaseRootForTests(null);
     try {
+      safeRmSync(path.join(ROOT, GATE_ROOT), { recursive: true, force: true });
       safeRmSync(path.join(ROOT, LEASE_ROOT), { recursive: true, force: true });
       safeRmSync(MISSION_DIR, { recursive: true, force: true });
     } catch {
