@@ -1,4 +1,7 @@
+import { extractIngestedOntologyDraft, extractOntologyDraft } from '@agent/core/knowledge';
 import {
+  delegateStructured,
+  delegateTaskWithUntrustedData,
   getReasoningBackend,
   requestPeerAdvice,
   type GenerateWithToolsResult,
@@ -6,6 +9,7 @@ import {
   type ReasoningCallOptions,
   type ToolDefinition,
 } from '@agent/core/reasoning/reasoning-backend';
+import { withReasoningPayloadScope } from '@agent/core/reasoning/reasoning-egress-scope';
 import { renderDeferredToolAnnouncement } from '@agent/core/reasoning/prompt-cache-discipline';
 
 export interface PureReasoningInput {
@@ -261,3 +265,50 @@ export async function runReasoningLoop(input: ReasoningLoopInput): Promise<Reaso
     tool_execution_status: 'not_executed',
   };
 }
+
+/** Trusted ingest integrations supply the scoped owner projection and exact source bytes. */
+export function runOntologyCandidateExtraction(input: Parameters<typeof extractOntologyDraft>[0]) {
+  return extractOntologyDraft(input, proposeOntologyCandidate);
+}
+
+export function runIngestedOntologyCandidateExtraction(
+  input: Parameters<typeof extractIngestedOntologyDraft>[0]
+) {
+  return extractIngestedOntologyDraft(input, proposeOntologyCandidate);
+}
+
+const proposeOntologyCandidate: Parameters<typeof extractOntologyDraft>[1] = ({
+  text,
+  tenant,
+  schema,
+}) =>
+  withReasoningPayloadScope(
+    {
+      tier: 'confidential',
+      tenant_slug: tenant,
+      purpose: 'wisdom:ontology_candidate_extraction',
+      training_use: 'local_only',
+      attachment_count: 0,
+    },
+    () =>
+      delegateStructured(
+        {
+          delegateTask: (instruction) =>
+            delegateTaskWithUntrustedData(
+              getReasoningBackend(),
+              instruction,
+              { untrustedData: text, sourceLabel: 'ontology source' },
+              {
+                advisory: true,
+                permission_mode: 'readonly',
+                context: 'ontology_candidate_extraction',
+              }
+            ),
+        },
+        'Propose ontology concepts and relations using tenant namespace ' +
+          tenant +
+          '. Cite each concept and relation with an exact quotation from the source. Use supported concept or record endpoints.',
+        schema,
+        { maxRetries: 0 }
+      )
+  );

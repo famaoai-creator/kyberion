@@ -222,6 +222,7 @@
 - [Constrain Mesh Hub v1 to a Same-Tenant Single-Writer Control Plane](./product/architecture/decisions/2026-06-24-mesh-hub-v1-boundaries.md) (public | Ecosystem Architect)
 - [Keep Nine Mission Classes and Treat `knowledge_lifecycle` as a Category](./product/architecture/decisions/2026-06-22-knowledge-lifecycle-taxonomy-decision.md) (public | Ecosystem Architect)
 - [Outcome, Artifact, Evidence, Delivery and Result](./product/architecture/decisions/2026-11-12-outcome-result-model.md) (public | Unknown)
+- [Tenant domain ontology and canonical concept references](./product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) (public | Unknown)
 
 ## 📁 product/capability-assets
 - [Legacy Capability Resources](./product/capability-assets/README.md) (public | Ecosystem Architect)

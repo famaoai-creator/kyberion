@@ -675,6 +675,14 @@ Generic base type for document format design protocols. Implements a dual-layer 
 
 A governed actuator for reading, writing, listing, and appending coordination and observability artifacts under approved runtime paths such as `active/shared/coordination/` and `active/shared/observability/`.
 
+### Approval Request
+
+A governed request for a decision on a specific action or effect. The Approval Store owns its decision and apply history.
+
+### Decision Record
+
+A versioned entry in the Decision Ledger for a choice about an item and key within a case. Its basis identifies the sources and versions used by the decider.
+
 ### Approval Actuator
 
 A narrow actuator for creating, loading, deciding, and listing human approval requests without mixing that state machine into gateways or generic file operations.
@@ -870,13 +878,25 @@ A task-profile-driven placement rule declared in `knowledge/product/governance/k
 
 ### Knowledge Card
 
-A concise, frontmatter-backed knowledge artifact placed in the appropriate governed knowledge tier so later mission context retrieval can find and reuse it.
+A concise, frontmatter-backed knowledge artifact stored in a governed knowledge tier. Its [Knowledge Taxonomy](#knowledge-taxonomy) fields classify the document. Its optional `about` field points to registered concepts that the document covers. Candidate `relations` cite a source revision. See the [knowledge card contract](../knowledge/product/schemas/knowledge-card.schema.json).
+
+### Knowledge Taxonomy
+
+The classification used for knowledge placement and retrieval. `kind` identifies the document category, `authority` describes the document's standing, and `scope` describes its applicability. Access is determined by the governed storage tier and scope policy. See the [taxonomy schema](../knowledge/product/schemas/knowledge-taxonomy.schema.json).
+
+### Domain Ontology
+
+A tenant's typed vocabulary and relations for a business domain. It can reference product concepts and cite scoped business records. Decision and Approval state comes from the owner records. See the [domain ontology decision](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md).
+
+### Competency Question
+
+A question used to verify that an ontology can return the expected business answer and evidence for fixed inputs.
 
 ### Design Cascade
 
 The ordered resolution of creative design defaults from explicit mission choices through theme, pattern, and engine defaults. It keeps semantic content separate from per-element style literals.
 
-### Trace / Span / Event
+### Execution Trace
 
 Unified observability model inspired by OpenTelemetry. A Trace contains a tree of Spans (timed operations), each with Events (point-in-time occurrences) and Artifacts (screenshots, files).
 

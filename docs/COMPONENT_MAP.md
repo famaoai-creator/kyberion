@@ -18,6 +18,8 @@ For a layer-oriented view of the concepts themselves, read:
 - `knowledge/product/architecture/project-mission-artifact-service-model.md`
 - `knowledge/product/architecture/project-operational-state-store.md`
 
+The [tenant domain ontology](../knowledge/product/architecture/decisions/2026-12-01-tenant-domain-ontology.md) is a read-only knowledge projection that resolves product concept IDs and tenant records under the existing context visibility rules. The candidate evaluator checks JSON bundles, competency questions and relationship constraints against owner-provided fragments. Draft versions use the existing scoped artifact store. Ingest and knowledge search share typed card subject and relation metadata.
+
 ## System at a glance
 
 The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution — `libs/core/governance/egress-policy.ts` decides whether a host may be reached (deny/warn/allow); a `tenant_slug`-scoped call additionally enforces declared destinations under `scoped_modes.tenant: "enforce"`. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.

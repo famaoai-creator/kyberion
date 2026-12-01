@@ -531,7 +531,8 @@ CI be the first place a gate sees the change:
   `safeExec*` / `safeSpawn` helpers — not even in a test that proves the call
   is rejected. CodeQL's context-insensitive `IndirectCommandArgument` model
   then treats every argument of those helpers as shell-interpreted and flags
-  every caller (698 false alerts before the split).
+  every caller (698 false alerts before the split). Keep the ordinary and shell
+  process launch sites separate in both the synchronous and asynchronous helpers.
 - Actuator one-shot CLIs preserve failed/denied result payloads and exit nonzero;
   resident CLIs set `ok:false` on failed results. Callers still inspect command
   exit codes within terminal results and verify artifacts. Follow

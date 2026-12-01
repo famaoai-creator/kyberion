@@ -50840,6 +50840,46 @@
           "execution_kind": "reasoning_single"
         },
         {
+          "op": "ontology_candidate_extract",
+          "kind": "apply",
+          "owner": "wisdom",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                ]
+              },
+              "export_as": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["asset_id", "version"],
+            "additionalProperties": false
+          },
+          "examples": [
+            {
+              "asset_id": "{{commit.asset.asset_id}}",
+              "version": "{{commit.asset.version}}"
+            }
+          ],
+          "idempotency": "non_idempotent",
+          "execution_kind": "reasoning_single"
+        },
+        {
           "op": "a2a_fanout",
           "kind": "apply",
           "owner": "wisdom",
