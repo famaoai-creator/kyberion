@@ -1,5 +1,6 @@
 import type { MemberRole } from '../organization/member-registry.js';
 import {
+  EXTERNAL_OPERATION_DELEGATION,
   describeInvalidExternalOperationGrants,
   parseExternalOperationGrants,
   type ExternalOperationGrant,
@@ -504,6 +505,37 @@ export function envelopeFromForm(
       processing_categories: form.processing_categories,
     },
   };
+}
+
+const REPUTATIONAL_CLASSES: readonly ReputationalClass[] = ['A', 'B', 'C', 'D'];
+
+/**
+ * The lowest reputational class the named operations and decisions need. A
+ * lower class would deny each of them at use. Necessary, not sufficient: the
+ * other envelope elements (data tier, money) still apply.
+ */
+export function requiredReputationalClass(
+  input: {
+    operation_ids: readonly string[];
+    delegated_decisions: readonly string[];
+    allow_customer_outbound: boolean;
+  },
+  vocabulary: CharterDecisionVocabulary = loadCharterDecisionVocabulary()
+): ReputationalClass {
+  const needed: ReputationalClass[] = [
+    ...input.operation_ids.map(
+      (id) => EXTERNAL_OPERATION_DELEGATION[id]?.reputational_class ?? ('B' as const)
+    ),
+    ...input.delegated_decisions.map(
+      (type) => findCharterDecision(type, vocabulary)?.reputational_class ?? ('A' as const)
+    ),
+    ...(input.allow_customer_outbound ? (['B'] as const) : []),
+  ];
+  return needed.reduce<ReputationalClass>(
+    (max, cls) =>
+      REPUTATIONAL_CLASSES.indexOf(cls) > REPUTATIONAL_CLASSES.indexOf(max) ? cls : max,
+    'A'
+  );
 }
 
 export interface AcceptFromFormInput {

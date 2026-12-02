@@ -10,7 +10,10 @@
  * registry and ledger, operations halt, active missions). It changes nothing
  * and grants nothing.
  */
+import * as path from 'node:path';
 import { withExecutionContext } from '@agent/core/authority';
+import { pathResolver } from '@agent/core/path-resolver';
+import { resolveActiveProfileRoot } from '@agent/core/profile-root';
 import type { SupportedLocale } from '@agent/core/locale';
 import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
 import { isOperationsHalted } from '@agent/core/governance/operations-halt';
@@ -19,10 +22,12 @@ import {
   loadCharterUsage,
 } from '@agent/core/governance/accountability-charter-registry';
 import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
+import { listApprovalRequests } from '@agent/core/governance/approval-store-reader';
 import { readPendingProposal } from '@agent/core/governance/charter-proposal';
 import {
   buildOperatorNow,
   renderOperatorNowText,
+  summarizeApprovalDelegationDemand,
   type OperatorNowMissionSource,
   type OperatorNowSnapshot,
   type OperatorNowSources,
@@ -100,9 +105,26 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     } catch {
       pending = null;
     }
+    let demand: OperatorNowSources['delegation_demand'] = [];
+    let profileDir: string | undefined;
+    try {
+      // An unresolvable profile leaves nothing to suggest: the command would fail.
+      profileDir = path.relative(pathResolver.rootDir(), resolveActiveProfileRoot());
+      demand = summarizeApprovalDelegationDemand(
+        listApprovalRequests({ storageChannels: ['external-operation'] }),
+        charters.flatMap(({ charter }) =>
+          charter.scope.kind === 'person' ? (charter.envelope.external_operations ?? []) : []
+        ),
+        now
+      );
+    } catch {
+      demand = [];
+    }
     return {
       now,
       pending_charter_proposal: pending,
+      delegation_demand: demand,
+      profile_dir: profileDir,
       identity_name: name || null,
       operations_halted: isOperationsHalted(),
       charters,

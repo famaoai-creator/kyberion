@@ -1,5 +1,10 @@
 import { t } from '../localization/t.js';
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
+import {
+  approvalDelegationCommand,
+  charterAcceptsDelegation,
+  type ApprovalDelegationDemand,
+} from './approval-delegation-demand.js';
 import type { CharterScope } from '../foundation/charter-scope.js';
 import type {
   Charter,
@@ -8,6 +13,8 @@ import type {
   ExternalEffectPolicy,
   IrreversiblePolicy,
 } from './accountability-charter.js';
+
+export { summarizeApprovalDelegationDemand } from './approval-delegation-demand.js';
 
 /**
  * `kyberion now` — the agent's single pre-work call (harness accountability
@@ -31,6 +38,13 @@ export type OperatorNowNextAction =
   | { kind: 'onboard' }
   | { kind: 'propose_charter' }
   | { kind: 'await_charter_signature'; scope: string }
+  | {
+      kind: 'delegate_repeated_approval';
+      operation_id: string;
+      requests: number;
+      /** Existing command that drafts the delegation; the human still signs. */
+      command: string;
+    }
   | { kind: 'ask_acceptance_condition'; mission_id: string }
   | { kind: 'ask_verdict'; mission_id: string }
   | { kind: 'proceed' };
@@ -95,6 +109,10 @@ export interface OperatorNowSources {
   missions: OperatorNowMissionSource[];
   /** A charter draft waiting for the accountable human (`kyberion charter propose`). */
   pending_charter_proposal?: { scope: string; proposed_at: string } | null;
+  /** Approvals asked for repeatedly that a charter could cover. */
+  delegation_demand?: ApprovalDelegationDemand[];
+  /** Repository-relative active profile directory, for printed commands. */
+  profile_dir?: string;
 }
 
 export interface OperatorNowCharterView {
@@ -233,6 +251,22 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
         : { kind: 'propose_charter' }
     );
   }
+  // A personal charter that can be amended exists and the same delegable approval
+  // keeps coming back. Not while halted or while a draft is waiting for a signature.
+  if (
+    mode === 'chartered' &&
+    !sources.pending_charter_proposal &&
+    sources.charters.some(({ charter }) => charterAcceptsDelegation(charter))
+  ) {
+    for (const demand of sources.delegation_demand ?? []) {
+      next.push({
+        kind: 'delegate_repeated_approval',
+        operation_id: demand.grant.operation_id,
+        requests: demand.requests,
+        command: approvalDelegationCommand(demand, sources.now, sources.profile_dir),
+      });
+    }
+  }
   for (const item of work) {
     if (!item.human_acceptance)
       next.push({ kind: 'ask_acceptance_condition', mission_id: item.mission_id });
@@ -294,6 +328,16 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
             action.scope === 'person'
               ? t('cli:now_scope_person', undefined, locale)
               : t('cli:now_scope_organization', { tenant: action.scope }, locale),
+        },
+        locale
+      );
+    case 'delegate_repeated_approval':
+      return t(
+        'cli:now_next_delegate_repeated',
+        {
+          operation: action.operation_id,
+          requests: String(action.requests),
+          command: action.command,
         },
         locale
       );
