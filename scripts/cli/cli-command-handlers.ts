@@ -223,6 +223,26 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       );
       return;
     },
+    goal: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Records the requester's acceptance condition; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runGoalCommand } = await import('./cli-acceptance.js');
+      await runGoalCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    done: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Records the requester's verdict; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runDoneCommand } = await import('./cli-acceptance.js');
+      await runDoneCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
     capture: async (ctx) => {
       const { firstArg, restArgs, normalizedArgs } = ctx;
       if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');

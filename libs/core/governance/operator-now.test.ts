@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Charter } from './accountability-charter.js';
 import {
   buildOperatorNow,
+  deriveVerdictState,
   renderOperatorNowText,
   type OperatorNowSources,
 } from './operator-now.js';
@@ -210,5 +211,62 @@ describe('renderOperatorNowText', () => {
       expect(text).toContain('MSN-A');
     }
     expect(renderOperatorNowText(snapshot, { locale: 'ja' })).toContain('受け入れ条件');
+  });
+});
+
+describe('deriveVerdictState (D3: silence is not acceptance)', () => {
+  const base = { verification_method: 'human_acceptance', status: 'completed' };
+  it('reports the latest recorded verdict as is', () => {
+    expect(
+      deriveVerdictState(
+        { ...base, verdict: { verdict: 'reworked', source: 'human', at: '2026-12-01T00:00:00Z' } },
+        NOW
+      )
+    ).toBe('reworked');
+  });
+
+  it('waits, then turns silent after three days without a verdict', () => {
+    expect(deriveVerdictState({ ...base, last_event_at: '2026-12-01T00:00:00.000Z' }, NOW)).toBe(
+      'awaiting'
+    );
+    expect(deriveVerdictState({ ...base, last_event_at: '2026-11-28T00:00:00.000Z' }, NOW)).toBe(
+      'silent'
+    );
+  });
+
+  it('has nothing to say before delivery or without a human-checked condition', () => {
+    expect(deriveVerdictState({ ...base, status: 'active' }, NOW)).toBeNull();
+    expect(deriveVerdictState({ ...base, verification_method: 'test' }, NOW)).toBeNull();
+  });
+
+  it('asks for a verdict on delivered work and shows relayed verdicts as such', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        missions: [
+          {
+            mission_id: 'MSN-A',
+            success_criteria: ['I can decide'],
+            verification_method: 'human_acceptance',
+            status: 'validating',
+            last_event_at: '2026-12-02T04:00:00.000Z',
+          },
+          {
+            mission_id: 'MSN-B',
+            success_criteria: ['It ships'],
+            verification_method: 'human_acceptance',
+            status: 'completed',
+            verdict: { verdict: 'accepted', source: 'relayed', at: '2026-12-02T04:00:00.000Z' },
+          },
+        ],
+      })
+    );
+    expect(snapshot.next).toContainEqual({ kind: 'ask_verdict', mission_id: 'MSN-A' });
+    expect(snapshot.work.find((w) => w.mission_id === 'MSN-B')).toMatchObject({
+      verdict: 'accepted',
+      verdict_source: 'relayed',
+    });
+    const text = renderOperatorNowText(snapshot, { locale: 'en' });
+    expect(text).toContain('Verdict: delivered, waiting for your verdict');
+    expect(text).toContain('Verdict (relayed): accepted');
   });
 });

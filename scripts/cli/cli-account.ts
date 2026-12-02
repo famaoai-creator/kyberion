@@ -168,6 +168,11 @@ function missionSource(missionId: string, missionPath: string): ExplainMissionSo
     human_acceptance: state.outcome_contract?.verification_method === 'human_acceptance',
     history: (state.history ?? []).map((h) => ({ ts: h.ts, event: h.event, note: h.note })),
     open_task_ids: openTaskIds,
+    verification_method: state.outcome_contract?.verification_method,
+    verdict: (() => {
+      const last = state.acceptance_verdicts?.[state.acceptance_verdicts.length - 1];
+      return last ? { verdict: last.verdict, source: last.source, at: last.at } : null;
+    })(),
   };
 }
 

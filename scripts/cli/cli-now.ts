@@ -53,6 +53,13 @@ function parseNowArgs(argv: string[]): NowArgs {
   return args;
 }
 
+function latestVerdict(
+  verdicts: Array<{ verdict: string; source: 'human' | 'relayed'; at: string }> | undefined
+): OperatorNowMissionSource['verdict'] {
+  const last = verdicts?.[verdicts.length - 1];
+  return last ? { verdict: last.verdict, source: last.source, at: last.at } : null;
+}
+
 /** Reads every source; a store that cannot be read contributes nothing. */
 export function readOperatorNowSources(now: Date = new Date()): OperatorNowSources {
   return withExecutionContext('mission_controller', () => {
@@ -77,6 +84,9 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
           requested_result: state.outcome_contract?.requested_result,
           success_criteria: state.outcome_contract?.success_criteria ?? [],
           verification_method: state.outcome_contract?.verification_method,
+          status: state.status,
+          verdict: latestVerdict(state.acceptance_verdicts),
+          last_event_at: state.history?.[state.history.length - 1]?.ts,
         });
       }
     } catch {

@@ -1253,6 +1253,9 @@ const READ_ONLY_COMMANDS_WITHOUT_RUNTIME_BOOTSTRAP = new Set([
   // `why` appends one audit record; `explain` reads the audit chain and missions.
   'why',
   'explain',
+  // `goal` / `done` write one acceptance record through the governed mission module.
+  'goal',
+  'done',
   // Perception commands bind only the bridges they need (OCR / STT / ffmpeg).
   'see',
   'listen',

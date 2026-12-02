@@ -3388,6 +3388,10 @@
       "types": "./dist/mission/gate-ai-assessment.d.ts",
       "default": "./dist/mission/gate-ai-assessment.js"
     },
+    "./mission/mission-acceptance": {
+      "types": "./dist/mission/mission-acceptance.d.ts",
+      "default": "./dist/mission/mission-acceptance.js"
+    },
     "./mission/mission-admission": {
       "types": "./dist/mission/mission-admission.d.ts",
       "default": "./dist/mission/mission-admission.js"
