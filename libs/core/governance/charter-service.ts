@@ -510,9 +510,9 @@ export function envelopeFromForm(
 const REPUTATIONAL_CLASSES: readonly ReputationalClass[] = ['A', 'B', 'C', 'D'];
 
 /**
- * The lowest reputational class under which everything the draft names can
- * actually run. A lower class would let the human sign a charter that still
- * denies each named operation at use.
+ * The lowest reputational class the named operations and decisions need. A
+ * lower class would deny each of them at use. Necessary, not sufficient: the
+ * other envelope elements (data tier, money) still apply.
  */
 export function requiredReputationalClass(
   input: {

@@ -111,6 +111,8 @@ export interface OperatorNowSources {
   pending_charter_proposal?: { scope: string; proposed_at: string } | null;
   /** Approvals asked for repeatedly that a charter could cover. */
   delegation_demand?: ApprovalDelegationDemand[];
+  /** Repository-relative active profile directory, for printed commands. */
+  profile_dir?: string;
 }
 
 export interface OperatorNowCharterView {
@@ -261,7 +263,7 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
         kind: 'delegate_repeated_approval',
         operation_id: demand.grant.operation_id,
         requests: demand.requests,
-        command: approvalDelegationCommand(demand, sources.now),
+        command: approvalDelegationCommand(demand, sources.now, sources.profile_dir),
       });
     }
   }

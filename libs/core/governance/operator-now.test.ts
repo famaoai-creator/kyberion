@@ -355,7 +355,7 @@ describe('repeated delegable approvals', () => {
 
   it('names the pending request when there is one, else the exact preview command', () => {
     const pending = [...three, record('REQ-1', { status: 'pending' })];
-    const command = (records: typeof three) => {
+    const command = (records: typeof three, profile_dir?: string) => {
       const action = buildOperatorNow(
         sources({
           charters: [
@@ -365,6 +365,7 @@ describe('repeated delegable approvals', () => {
             },
           ],
           delegation_demand: summarizeApprovalDelegationDemand(records, [], NOW),
+          profile_dir,
         })
       ).next[0];
       return action?.kind === 'delegate_repeated_approval' ? action.command : '';
@@ -383,5 +384,18 @@ describe('repeated delegable approvals', () => {
       } as const,
     }));
     expect(command(quoted)).toContain("'branch=x'\\'';id;'\\''y'");
+    expect(command(three, 'knowledge/personal/stances/acme')).toContain(
+      " --out 'knowledge/personal/stances/acme/delegation-preview-"
+    );
+    expect(
+      summarizeApprovalDelegationDemand(
+        three.map((r) => ({
+          ...r,
+          delegation_target: { operation_id: 'network:shell', cmd: 'a\\b' } as never,
+        })),
+        [],
+        NOW
+      )
+    ).toEqual([]);
   });
 });

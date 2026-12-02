@@ -36,6 +36,7 @@ export const CHARTER_USAGE = `Usage:
 propose  Draft the charter you need for the accountable human to sign once. Without options it
          is the narrowest charter (personal scope, no money, no external effects, 30 days); each
          option widens it and appears in the statement the human signs. A draft grants nothing.
+         The draft carries no public read, so --operation grants are still denied at use.
 show     The pending draft and the exact statement to sign.`;
 
 const VALUE_FLAGS = new Set([

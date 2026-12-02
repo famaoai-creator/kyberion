@@ -10,7 +10,10 @@
  * registry and ledger, operations halt, active missions). It changes nothing
  * and grants nothing.
  */
+import * as path from 'node:path';
 import { withExecutionContext } from '@agent/core/authority';
+import { pathResolver } from '@agent/core/path-resolver';
+import { resolveActiveProfileRoot } from '@agent/core/profile-root';
 import type { SupportedLocale } from '@agent/core/locale';
 import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
 import { isOperationsHalted } from '@agent/core/governance/operations-halt';
@@ -103,7 +106,10 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
       pending = null;
     }
     let demand: OperatorNowSources['delegation_demand'] = [];
+    let profileDir: string | undefined;
     try {
+      // An unresolvable profile leaves nothing to suggest: the command would fail.
+      profileDir = path.relative(pathResolver.rootDir(), resolveActiveProfileRoot());
       demand = summarizeApprovalDelegationDemand(
         listApprovalRequests({ storageChannels: ['external-operation'] }),
         charters.flatMap(({ charter }) =>
@@ -118,6 +124,7 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
       now,
       pending_charter_proposal: pending,
       delegation_demand: demand,
+      profile_dir: profileDir,
       identity_name: name || null,
       operations_halted: isOperationsHalted(),
       charters,

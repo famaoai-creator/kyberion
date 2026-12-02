@@ -41,8 +41,10 @@ export function charterAcceptsDelegation(charter: Charter): boolean {
   );
 }
 
-// eslint-disable-next-line no-control-regex -- a command line must stay one line
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
+// Same rule as `assertPrintableCommandValue`: control characters break or forge
+// the printed line, and a backslash means different things in different shells.
+// eslint-disable-next-line no-control-regex
+const UNPRINTABLE_IN_COMMAND = /[\u0000-\u001f\u007f-\u009f\\]/u;
 
 /**
  * Personal-scope targets asked for repeatedly and not covered by `covered`.
@@ -66,7 +68,7 @@ export function summarizeApprovalDelegationDemand(
     const grant = parseExternalOperationGrant(record.delegation_target);
     if (!grant || record.status === 'cancelled') continue;
     // Values reach a printed command; one that cannot be shown safely is skipped.
-    if (Object.values(grant).some((value) => CONTROL_CHARACTERS.test(String(value)))) continue;
+    if (Object.values(grant).some((value) => UNPRINTABLE_IN_COMMAND.test(String(value)))) continue;
     const key = JSON.stringify(Object.entries(grant).sort(([a], [b]) => a.localeCompare(b)));
     const group = groups.get(key) ?? {
       demand: { grant, requests: 0, pending_request_id: null },
@@ -105,13 +107,18 @@ function shellQuote(value: string): string {
 /**
  * The existing governed command that drafts this delegation. Both keep what
  * the active charter already grants; a human approves and applies the result.
+ * `profileDir` is the active profile (a stance has its own): `--out` must be in it.
  */
-export function approvalDelegationCommand(demand: ApprovalDelegationDemand, now: Date): string {
+export function approvalDelegationCommand(
+  demand: ApprovalDelegationDemand,
+  now: Date,
+  profileDir = 'knowledge/personal'
+): string {
   if (demand.pending_request_id)
     return `pnpm kyberion approvals --delegate ${shellQuote(demand.pending_request_id)}`;
   const { operation_id, ...fields } = demand.grant as unknown as Record<string, string>;
   const expires = new Date(now.getTime() + DELEGATION_PREVIEW_DAYS * 86_400_000).toISOString();
-  const reviewed = shellQuote(`knowledge/personal/delegation-preview-${now.getTime()}.json`);
+  const reviewed = shellQuote(`${profileDir}/delegation-preview-${now.getTime()}.json`);
   const preview = [
     'pnpm onboarding authority preview',
     `--grant ${shellQuote(operation_id)}`,
