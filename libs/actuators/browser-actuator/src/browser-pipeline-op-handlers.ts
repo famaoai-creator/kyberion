@@ -12,7 +12,8 @@ import { retry } from '@agent/core/async-utils';
 import { processUntrustedContent } from '@agent/core/untrusted-content';
 import { executeLlmDecideOp } from '@agent/core/semantic-decide';
 import { getSecret } from '@agent/core/secret/secret-guard';
-import { clamp, nowIso } from '@agent/core/foundation';
+import { clamp, isRecord, nowIso } from '@agent/core/foundation';
+import type { AdfEngineContext } from '@agent/core/pipeline/adf-engine';
 import { browserRuntimeHelpers } from './browser-runtime-helpers.js';
 import { governBrowserHandlers } from './browser-external-governance.js';
 import { resolveRefOrRecordedTarget } from './recorded-ref-resolver.js';
@@ -42,7 +43,6 @@ import type {
   fillWithFallback,
   opApply,
   opCapture,
-  opTransform,
   recordedRefTargetFromParams,
   recordedSecretDomPath,
   resolveBrowserRepositoryPath,
@@ -510,33 +510,80 @@ const RAW_CAPTURE_HANDLERS: Record<string, BrowserCaptureOpHandler> = {
 };
 export const BROWSER_CAPTURE_OP_HANDLERS = governBrowserHandlers('capture', RAW_CAPTURE_HANDLERS);
 
+/** Params of one browser transform op: an open record whose context-key fields are text. */
+export type BrowserTransformParams = Record<string, unknown> & {
+  export_as?: string;
+  from?: string;
+};
+
+/**
+ * Parses a transform op's params. Absent params read as `{}`; a non-object,
+ * or an `export_as` / `from` context key that is not text, is rejected.
+ */
+export function parseBrowserTransformParams(op: string, raw: unknown): BrowserTransformParams {
+  if (raw === undefined || raw === null) return {};
+  if (!isRecord(raw)) {
+    throw new Error(
+      `[INVALID_OP_INPUT] browser:${op} params must be an object | evidence: params=${Array.isArray(raw) ? 'array' : typeof raw}`
+    );
+  }
+  const params: BrowserTransformParams = { ...raw };
+  for (const key of ['export_as', 'from'] as const) {
+    const value = raw[key];
+    if (value === undefined || value === null || value === '') delete params[key];
+    else if (typeof value === 'string') params[key] = value;
+    else {
+      throw new Error(
+        `[INVALID_OP_INPUT] browser:${op} ${key} must be a context key string | evidence: ${key}=${typeof value}`
+      );
+    }
+  }
+  return params;
+}
+
+function requireTransformExportAs(op: string, params: BrowserTransformParams): string {
+  if (params.export_as) return params.export_as;
+  throw new Error(
+    `[INVALID_OP_INPUT] browser:${op} requires export_as — without it the result was written under the key "undefined" | next: pass export_as`
+  );
+}
+
+/** The session id as a single file-name segment (default artifact paths embed it). */
+function sessionFileSegment(sessionId: unknown): string {
+  return String(sessionId || 'default').replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
 export interface BrowserTransformOpHandlerInput extends BrowserOpSupport {
   op: string;
-  params: Parameters<typeof opTransform>[1];
-  ctx: Parameters<typeof opTransform>[2];
-  resolve: Function;
+  params: BrowserTransformParams;
+  ctx: AdfEngineContext;
+  resolve: (value: unknown) => unknown;
 }
 export type BrowserTransformOpHandler = (
   input: BrowserTransformOpHandlerInput
-) => Promise<Parameters<typeof opTransform>[2]>;
+) => Promise<AdfEngineContext>;
 
 /** Op handlers keyed by op name (RS-07: mechanical replacement of the former switch). */
 export const BROWSER_TRANSFORM_OP_HANDLERS: Readonly<Record<string, BrowserTransformOpHandler>> = {
-  regex_extract: async ({ params, ctx }) => {
+  regex_extract: async ({ op, params, ctx }) => {
+    const exportAs = requireTransformExportAs(op, params);
     const input = String(ctx[params.from || 'last_capture'] || '');
-    const match = input.match(new RegExp(params.pattern, 'm'));
-    return { ...ctx, [params.export_as]: match ? match[1] : null };
+    const pattern = typeof params.pattern === 'string' ? params.pattern : '';
+    const match = input.match(new RegExp(pattern, 'm'));
+    return { ...ctx, [exportAs]: match ? match[1] : null };
   },
-  json_query: async ({ params, ctx }) => {
+  json_query: async ({ op, params, ctx }) => {
+    const exportAs = requireTransformExportAs(op, params);
     const data = ctx[params.from || 'last_capture'];
-    const res = getPathValue(data, params.path);
-    return { ...ctx, [params.export_as]: res };
+    const res = getPathValue(data, typeof params.path === 'string' ? params.path : undefined);
+    return { ...ctx, [exportAs]: res };
   },
   export_playwright: async ({ params, ctx, resolve, resolveBrowserRepositoryPath }) => {
     const trail = browserRuntimeHelpers.readRecordedActions(ctx, params.from);
     const outPath = resolveBrowserRepositoryPath(
       resolve(
-        params.path || `active/shared/tmp/browser/${ctx.session_id || 'default'}-playwright.spec.ts`
+        params.path ||
+          `active/shared/tmp/browser/${sessionFileSegment(ctx.session_id)}-playwright.spec.ts`
       )
     );
     if (!safeExistsSync(path.dirname(outPath)))
@@ -551,12 +598,16 @@ export const BROWSER_TRANSFORM_OP_HANDLERS: Readonly<Record<string, BrowserTrans
     const trail = browserRuntimeHelpers.readRecordedActions(ctx, params.from);
     const outPath = resolveBrowserRepositoryPath(
       resolve(
-        params.path || `active/shared/tmp/browser/${ctx.session_id || 'default'}-pipeline.json`
+        params.path ||
+          `active/shared/tmp/browser/${sessionFileSegment(ctx.session_id)}-pipeline.json`
       )
     );
     if (!safeExistsSync(path.dirname(outPath)))
       safeMkdir(path.dirname(outPath), { recursive: true });
-    const adf = browserRuntimeHelpers.renderBrowserAdf(trail, ctx.session_id || 'default');
+    const adf = browserRuntimeHelpers.renderBrowserAdf(
+      trail,
+      typeof ctx.session_id === 'string' && ctx.session_id ? ctx.session_id : 'default'
+    );
     safeWriteFile(outPath, JSON.stringify(adf, null, 2));
     return { ...ctx, [params.export_as || 'adf_path']: outPath };
   },
@@ -567,8 +618,8 @@ export const BROWSER_TRANSFORM_OP_HANDLERS: Readonly<Record<string, BrowserTrans
       session_id: ctx.session_id || 'default',
       created_at: nowIso(),
       error: ctx.error || ctx.last_error || null,
-      url: ctx.last_url || ctx.last_snapshot?.url || null,
-      title: ctx.last_snapshot?.title || null,
+      url: ctx.last_url || (isRecord(ctx.last_snapshot) ? ctx.last_snapshot.url : null) || null,
+      title: (isRecord(ctx.last_snapshot) ? ctx.last_snapshot.title : null) || null,
       snapshot: ctx.last_snapshot || null,
       screenshot: ctx.last_screenshot || null,
       trace_path: ctx.last_trace_path || ctx.trace_persisted_path || null,
@@ -585,7 +636,7 @@ export const BROWSER_TRANSFORM_OP_HANDLERS: Readonly<Record<string, BrowserTrans
       resolveBrowserRepositoryPath(
         params.path
           ? resolve(params.path)
-          : `active/shared/tmp/browser/${sessionId.replace(/[^a-zA-Z0-9._-]/g, '_')}-failure-bundle.json`
+          : `active/shared/tmp/browser/${sessionFileSegment(sessionId)}-failure-bundle.json`
       )
     );
     return {

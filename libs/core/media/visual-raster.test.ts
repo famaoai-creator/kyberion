@@ -161,11 +161,12 @@ describe.skipIf(!capabilities.hasPdfRaster)('PDF rasterization (requires poppler
       {
         version: '1.0.0',
         generatedAt: '2026-07-20T00:00:00.000Z',
-        canvas: { w: 8.5, h: 11 },
-        theme: {},
-        master: { elements: [] },
-        source: { body: 'Rasterization check. This page proves the pipeline runs end to end.' },
-      } as any,
+        // The PDF writer reads only the source body (no canvas / theme / master).
+        source: {
+          format: 'markdown',
+          body: 'Rasterization check. This page proves the pipeline runs end to end.',
+        },
+      },
       pdfPath
     );
 
@@ -207,7 +208,7 @@ describe.skipIf(!capabilities.hasSoffice || !capabilities.hasPdfRaster)(
               ],
             },
           ],
-        } as any,
+        },
         deckPath
       );
 

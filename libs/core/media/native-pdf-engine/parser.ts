@@ -713,7 +713,7 @@ export class NativePdfParser {
     );
     const extGStateResources = this.extractExtGStateResources(obj);
     const refs = this.extractContentRefs(obj);
-    const elements: any[] = [];
+    const elements: PdfLayoutElement[] = [];
     const images: PdfImageElement[] = [];
     const textParts: string[] = [];
 
@@ -857,9 +857,9 @@ export class NativePdfParser {
     content: string,
     pageHeight: number,
     extGStateResources: Map<string, number>
-  ): any[] {
+  ): PdfLayoutElement[] {
     type ColorState = { r: number; g: number; b: number };
-    const elements: any[] = [];
+    const elements: PdfLayoutElement[] = [];
     const rgbToHex = (color: ColorState) => {
       const toHex = (value: number) =>
         clamp(Math.round(value * 255), 0, 255)

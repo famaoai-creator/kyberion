@@ -104,8 +104,12 @@ export async function runVisualReviewLoop(
     if (report.status === 'reviewed' && actionable.length > 0 && input.applyFixes) {
       try {
         appliedFixes = await input.applyFixes(report.findings, round);
-      } catch (error: any) {
-        logger.warn(`[visual-review] fix application failed in round ${round}: ${error?.message}`);
+      } catch (error) {
+        const message =
+          typeof error === 'object' && error !== null && 'message' in error
+            ? error.message
+            : undefined;
+        logger.warn(`[visual-review] fix application failed in round ${round}: ${message}`);
       }
     }
 

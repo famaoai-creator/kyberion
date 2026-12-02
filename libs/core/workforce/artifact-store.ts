@@ -88,6 +88,16 @@ export const GOVERNED_ARTIFACT_ROLES = Object.keys(
   GOVERNED_ARTIFACT_ROLE_SET
 ) as readonly GovernedArtifactRole[];
 
+/** A store-writer role an artifact write may run as (caller input is checked before it is assumed). */
+export function isGovernedArtifactRole(value: unknown): value is GovernedArtifactRole {
+  return typeof value === 'string' && Object.hasOwn(GOVERNED_ARTIFACT_ROLE_SET, value);
+}
+
+/** A retention artifact class (it becomes a directory segment of the artifact path). */
+export function isRetentionArtifactClass(value: unknown): value is RetentionArtifactClass {
+  return RETENTION_ARTIFACT_CLASSES.some((artifactClass) => artifactClass === value);
+}
+
 function withRole<T>(role: GovernedArtifactRole, fn: () => T): T {
   return withExecutionContext(role, fn);
 }
@@ -640,6 +650,12 @@ export function writeScopedArtifact(
 ): WriteScopedArtifactResult {
   if (executionAuthorityContext.getStore()?.scratchWorkspaceId) {
     throw new Error('[SCRATCH_PROMOTION_REQUIRED] Use the scratch artifact promotion boundary');
+  }
+  // The role is assumed for the write: only the declared store-writer roles qualify.
+  if (input.role !== undefined && !isGovernedArtifactRole(input.role)) {
+    throw new Error(
+      `writeScopedArtifact: role ${JSON.stringify(input.role)} is not a governed artifact writer role — the write would run under an undeclared authority | next: use one of ${GOVERNED_ARTIFACT_ROLES.join(', ')} or omit role | evidence: role=${String(input.role)}`
+    );
   }
   return withScopedArtifactWriteLock(() =>
     withFileAccess(() => {

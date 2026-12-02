@@ -1,8 +1,13 @@
 import { resolveEastAsianFontFamily } from '@agent/core/design-fonts';
 import { resolveDocumentContentsLabel } from '@agent/shared-media/document-contents-policy';
 import { resolveReportSectionTitle } from '@agent/shared-media/document-outline-label-policy';
-import { nowIso } from '@agent/core/foundation';
+import { isRecord, nowIso } from '@agent/core/foundation';
 import { semanticToken } from '@agent/core/semantic-design-tokens';
+import type {
+  DocxBlockContent,
+  DocxTableCell,
+  DocxTableRow,
+} from '@agent/core/contracts/docx-protocol';
 import { normalizeStructuredSection } from './media-structured-content.js';
 import {
   buildMediaGenerationBoundary,
@@ -13,18 +18,23 @@ import {
   resolveThemeColorRole,
   type MediaReportDocxProtocol,
   type MediaReportPipelineDeps,
+  type ReportOutline,
+  type ReportTocEntry,
+  toReportBrief,
 } from './media-report-shared.js';
+import type { MediaBrief } from './media-brief-types.js';
 import { appendStructuredDocxBlocks } from './media-structured-docx.js';
 
 /** Builds the DOCX design protocol for a summary-report brief. */
 export function buildReportDocxProtocol(
   deps: MediaReportPipelineDeps,
   rootDir: string,
-  brief: any
+  source: MediaBrief
 ): MediaReportDocxProtocol {
-  const outline = buildReportNarrativeOutline(
+  const brief = toReportBrief(source);
+  const outline: ReportOutline = buildReportNarrativeOutline(
     rootDir,
-    brief,
+    source,
     deps.resolveDocumentCompositionPreset,
     (template, tokens, fallback = '') => {
       if (template === undefined || template === null) return fallback;
@@ -37,7 +47,7 @@ export function buildReportDocxProtocol(
       );
     }
   );
-  const { preset } = deps.resolveDocumentCompositionPreset(rootDir, brief);
+  const { preset } = deps.resolveDocumentCompositionPreset(rootDir, source);
   const { template } = deps.resolveDocumentLayoutTemplate(rootDir, {
     document_type: 'report',
     layout_template_id: brief.layout_template_id,
@@ -46,9 +56,14 @@ export function buildReportDocxProtocol(
   const themeHints = deps.themeToDocxStyleHints(activeTheme, brief.locale);
   const palette = deps.themeToPptxPalette(activeTheme);
   const isJa = Boolean(brief.locale?.startsWith('ja'));
-  const themeColorMap = ((activeTheme as any)?.colors ??
-    (activeTheme as any)?.theme?.colors ??
-    {}) as Record<string, unknown>;
+  // A theme table from the theme root, else its nested `theme` layer.
+  const themeTable = (key: string): Record<string, unknown> => {
+    const own = activeTheme?.[key];
+    if (own !== undefined && own !== null) return isRecord(own) ? own : {};
+    const nested = activeTheme?.theme?.[key];
+    return isRecord(nested) ? nested : {};
+  };
+  const themeColorMap = themeTable('colors');
   const themeColor = (key: string, fallback: string) =>
     String(themeColorMap[key] || fallback).replace('#', '');
   const accentHex = themeColor('accent', themeHints.accent || semanticToken('docx', 'docx.accent'));
@@ -60,12 +75,8 @@ export function buildReportDocxProtocol(
   // Design tokens: the same spacing/typography tables the slide layout
   // system reads, projected onto DOCX units — spacing is inches → twips
   // (1in = 1440twip), typography is points → half-points.
-  const themeSpacing = ((activeTheme as any)?.spacing ??
-    (activeTheme as any)?.theme?.spacing ??
-    {}) as Record<string, unknown>;
-  const themeTypography = ((activeTheme as any)?.typography ??
-    (activeTheme as any)?.theme?.typography ??
-    {}) as Record<string, unknown>;
+  const themeSpacing = themeTable('spacing');
+  const themeTypography = themeTable('typography');
   const spTw = (key: string, fallbackInches: number) =>
     Math.round(Number(themeSpacing[key] ?? fallbackInches) * 1440);
   const halfPt = (key: string, fallbackPt: number) =>
@@ -112,13 +123,13 @@ export function buildReportDocxProtocol(
   );
   const reportSectionTitle = resolveReportSectionTitle();
   const contentsEntry = Array.isArray(outline.toc)
-    ? outline.toc.find((entry: any) => String(entry.section_id) === 'contents')
+    ? outline.toc.find((entry: ReportTocEntry) => String(entry.section_id) === 'contents')
     : null;
   const titleText = brief.title || brief.payload?.title || 'Report';
   const eyebrowText = String(brief.document_profile || 'summary-report')
     .replace(/-/g, ' ')
     .toUpperCase();
-  const bodyBlocks: any[] = [
+  const bodyBlocks: DocxBlockContent[] = [
     {
       type: 'paragraph',
       paragraph: {
@@ -197,7 +208,7 @@ export function buildReportDocxProtocol(
   if (contentsEntry) {
     const tocEntries = Array.isArray(outline.toc)
       ? outline.toc.filter(
-          (entry: any) =>
+          (entry: ReportTocEntry) =>
             !['title', 'summary', 'contents', 'cover'].includes(
               String(entry?.section_id || '').toLowerCase()
             )
@@ -205,9 +216,9 @@ export function buildReportDocxProtocol(
       : [];
     const tocSource =
       tocEntries.length > 0
-        ? tocEntries.map((entry: any) => String(entry?.title || '').trim())
-        : (Array.isArray(brief.payload.sections) ? brief.payload.sections : []).map(
-            (section: any) => String(section?.heading || '').trim()
+        ? tocEntries.map((entry: ReportTocEntry) => String(entry?.title || '').trim())
+        : (Array.isArray(brief.payload.sections) ? brief.payload.sections : []).map((section) =>
+            String(section?.heading || '').trim()
           );
     const tocItems = tocSource.filter(Boolean);
     bodyBlocks.push({
@@ -251,7 +262,7 @@ export function buildReportDocxProtocol(
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-');
     const sectionPlan = Array.isArray(outline.toc)
-      ? outline.toc.find((entry: any) => entry.section_id === sectionId)
+      ? outline.toc.find((entry: ReportTocEntry) => entry.section_id === sectionId)
       : null;
     const headingStyle = sectionPlan?.layout_key === 'doc-appendix' ? 'Heading3' : 'Heading2';
     bodyBlocks.push({
@@ -299,7 +310,7 @@ export function buildReportDocxProtocol(
     }
 
     if (Array.isArray(section.callouts)) {
-      section.callouts.forEach((callout: any) => {
+      section.callouts.forEach((callout) => {
         const title = String(callout.title || '').trim();
         const toneColor =
           callout.tone === 'success'
@@ -345,7 +356,7 @@ export function buildReportDocxProtocol(
 
     const sectionTables = [...sm.tables, ...(sm.table ? [sm.table] : [])];
     if (sectionTables.length > 0) {
-      sectionTables.forEach((table: any) => {
+      sectionTables.forEach((table) => {
         if (table.title) {
           bodyBlocks.push({
             type: 'paragraph',
@@ -364,7 +375,7 @@ export function buildReportDocxProtocol(
           });
         }
         const columns = Array.isArray(table.columns)
-          ? table.columns.map((value: any) => String(value))
+          ? table.columns.map((value) => String(value))
           : [];
         const rows = Array.isArray(table.rows) ? table.rows : [];
         // rows[][]-only tables (no header) share the slide path's shape —
@@ -372,7 +383,7 @@ export function buildReportDocxProtocol(
         const columnCount =
           columns.length > 0
             ? columns.length
-            : Math.max(0, ...rows.map((r: any) => (Array.isArray(r) ? r.length : 1)));
+            : Math.max(0, ...rows.map((r) => (Array.isArray(r) ? r.length : 1)));
         if (columnCount === 0) {
           return;
         }
@@ -381,7 +392,7 @@ export function buildReportDocxProtocol(
         const totalTableTw = 7500;
         const colWidthsTw: number[] =
           Array.isArray(table.colWidths) && table.colWidths.length >= columnCount
-            ? table.colWidths.map((w: any) =>
+            ? table.colWidths.map((w) =>
                 Math.max(
                   300,
                   Math.round(Number(w) * 1440) || Math.floor(totalTableTw / columnCount)
@@ -415,7 +426,7 @@ export function buildReportDocxProtocol(
                 ? [
                     {
                       trPr: { tblHeader: true },
-                      cells: columns.map((column: string, columnIndex: number) => ({
+                      cells: columns.map((column: string, columnIndex: number): DocxTableCell => ({
                         tcPr: {
                           tcW: { w: colWidthsTw[columnIndex] || colWidthsTw[0], type: 'dxa' },
                           shd: {
@@ -443,13 +454,13 @@ export function buildReportDocxProtocol(
                     },
                   ]
                 : []),
-              ...rows.map((row: any) => {
+              ...rows.map((row): DocxTableRow => {
                 const values = Array.isArray(row)
                   ? row
                   : columns.map((column: string) => row?.[column] ?? '');
                 return {
                   trPr: { cantSplit: true },
-                  cells: values.map((value: any, valueIndex: number) => ({
+                  cells: values.map((value, valueIndex: number): DocxTableCell => ({
                     tcPr: {
                       tcW: { w: colWidthsTw[valueIndex] || colWidthsTw[0], type: 'dxa' },
                     },
@@ -503,10 +514,10 @@ export function buildReportDocxProtocol(
         brief.payload.summary || '',
         '',
         ...(Array.isArray(brief.payload.sections)
-          ? brief.payload.sections.flatMap((section: any) => [
+          ? brief.payload.sections.flatMap((section) => [
               section.heading || reportSectionTitle,
               ...(Array.isArray(section.body)
-                ? section.body.map((paragraph: any) => String(paragraph))
+                ? section.body.map((paragraph) => String(paragraph))
                 : []),
               ...(Array.isArray(section.bullets)
                 ? section.bullets.map((bullet: string) => `- ${bullet}`)
@@ -762,7 +773,7 @@ export function buildReportDocxProtocol(
       recommendedTheme: preset?.recommended_theme || 'kyberion-standard',
       branding: preset?.branding || {},
       sectionSemantics: Array.isArray(outline.toc)
-        ? outline.toc.map((entry: any) => ({
+        ? outline.toc.map((entry: ReportTocEntry) => ({
             section_id: entry.section_id,
             layout_key: entry.layout_key,
             media_kind: entry.media_kind,

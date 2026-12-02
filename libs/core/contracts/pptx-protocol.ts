@@ -88,7 +88,9 @@ export interface PptxChartData {
 export interface PptxElement {
   type: 'shape' | 'text' | 'line' | 'image' | 'table' | 'smartart' | 'chart' | 'raw';
   name?: string;
-  placeholderType?: 'title' | 'body' | 'ctrTitle' | 'subTitle' | 'dt' | 'ftr' | 'sldNum';
+  /** Placeholder type as read from `p:ph` (other schema values — `pic`, `obj`, `chart`, … — are kept as written). */
+  placeholderType?:
+    'title' | 'body' | 'ctrTitle' | 'subTitle' | 'dt' | 'ftr' | 'sldNum' | (string & {});
   pos: PptxPos;
   text?: string;
   style?: PptxStyle;

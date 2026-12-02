@@ -10,13 +10,15 @@
 import * as path from 'node:path';
 import { assertSafeRepositoryPath, safeExistsSync } from '@agent/core/secure-io';
 import { getPngDisplaySize } from './media-layout-catalog.js';
+import type { PdfImageElement, PdfVectorElement } from '@agent/core/contracts/pdf-protocol';
 import type { StructuredSectionModel } from './media-structured-content.js';
+import type { MediaReportPdfElement, PdfRgb, ReportPdfLayout } from './media-report-shared.js';
 
 export interface PdfStructuredCtx {
-  elements: any[];
-  vectors: any[];
-  pageImages: any[];
-  pdfLayout: any;
+  elements: MediaReportPdfElement[];
+  vectors: PdfVectorElement[];
+  pageImages: PdfImageElement[];
+  pdfLayout: ReportPdfLayout;
   /** Content width in pt. */
   tableWidth: number;
   /** Resolved theme fills (RGB 0-1 tuples). */
@@ -66,7 +68,13 @@ export function appendStructuredPdfBlocks(
   // Local wrapped-text emitter bound to *this* call's cursor — the builder's
   // own pushWrappedText closes over the builder's cursorY, which doesn't move
   // while this function runs.
-  const pushWrappedText = (text: string, x: number, fontSize: number, color?: any, indentW = 0) => {
+  const pushWrappedText = (
+    text: string,
+    x: number,
+    fontSize: number,
+    color?: PdfRgb,
+    indentW = 0
+  ) => {
     wrapText(text, tableWidth - (x - contentX) - indentW, fontSize).forEach((line) => {
       elements.push({ type: 'text', x, y: cursorY, text: line, fontSize, color });
       cursorY += pdfLayout.line_height || 16;
@@ -408,12 +416,12 @@ export function appendStructuredPdfBlocks(
     for (let ri = 0; ri < quadRows; ri += 1) {
       const rowQuads = quadrants.slice(ri * 2, ri * 2 + 2);
       const quadHeights = rowQuads.map(
-        (q: any) => rowH + 14 + Math.max(0, q.items?.length || 0) * (rowH * 0.9)
+        (q) => rowH + 14 + Math.max(0, q.items?.length || 0) * (rowH * 0.9)
       );
       const quadH = Math.max(...quadHeights);
       ensureSpace(quadH + gapM);
       const quadY = cursorY;
-      rowQuads.forEach((q: any, qi: number) => {
+      rowQuads.forEach((q, qi) => {
         const x = (pdfLayout.table_x || 56) + qi * (cellW + gapM);
         vectors.push({
           shape: { kind: 'rect', x, y: quadY - 8, width: cellW, height: quadH },
@@ -430,7 +438,7 @@ export function appendStructuredPdfBlocks(
             color: headerFill,
           });
         }
-        (Array.isArray(q?.items) ? q.items : []).forEach((item: any, ii: number) => {
+        (Array.isArray(q?.items) ? q.items : []).forEach((item, ii) => {
           wrapText(`• ${String(item ?? '')}`, cellW - 26, pdfLayout.body_font_size || 10)
             .slice(0, 4)
             .forEach((line, li) => {

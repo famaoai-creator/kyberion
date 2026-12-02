@@ -381,6 +381,14 @@ export function buildAgenticSourceReviewParticipants(
     );
   }
   const externalEgress = input.externalEgress ?? 'deny';
+  // Pipeline params reach this untyped: a value that is neither 'allow' nor
+  // 'deny' (e.g. 'ALLOW') skipped the approval check below and landed in the
+  // participants' security scope, where egress preflight blocks only 'deny'.
+  if (externalEgress !== 'allow' && externalEgress !== 'deny') {
+    throw new Error(
+      `[AGENTIC_SOURCE_REVIEW_EGRESS_INVALID] external_egress must be 'allow' or 'deny': ${String(externalEgress)}`
+    );
+  }
   if (externalEgress === 'allow' && input.externalEgressApproved !== true) {
     throw new Error(
       '[AGENTIC_SOURCE_REVIEW_EGRESS_APPROVAL_REQUIRED] external egress requires explicit approval'

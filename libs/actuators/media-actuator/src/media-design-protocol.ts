@@ -21,8 +21,19 @@ import {
   resolveDocumentProfileKeywords as resolveDocumentProfileKeywordsPolicy,
 } from '@agent/shared-media/document-inference-policy';
 import { createProposalPptxFlow } from './proposal-pptx-helpers.js';
+import type { MediaBrief, MediaOutline } from './media-brief-types.js';
+import type { MediaOpParams, MediaResolve } from './media-op-params.js';
+import type { MediaPipelineContext } from './media-pipeline-context.js';
+import {
+  toSemanticComponentRule,
+  type DocumentLayoutTemplate,
+  type SemanticComponentRule,
+} from './media-report-shared.js';
 import {
   createMediaDocumentPipelineHelpers,
+  type CompiledBriefDesign,
+  type CompiledDesignProtocol,
+  type CompiledProtocolRenderOptions,
   type MediaInvoicePdfProtocol,
   type MediaPptxProtocol,
 } from './media-document-pipeline-helpers.js';
@@ -34,7 +45,6 @@ import {
   buildMediaGenerationBoundary,
   resolveMediaBriefCategory,
   normalizeBriefForCategory,
-  type ProtocolKind,
   buildReportNarrativeOutline,
   buildSpreadsheetNarrativeOutline,
   buildDiagramNarrativeOutline,
@@ -340,7 +350,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function resolveDesignBindingHints(brief: any): {
+function resolveDesignBindingHints(brief: MediaBrief): {
   tenant_id?: string;
   client_key?: string;
   design_system_id?: string;
@@ -481,7 +491,7 @@ function resolveImportedDesignReference(
 
 function recommendImportedDesignReferences(
   rootDir: string,
-  brief: any,
+  brief: MediaBrief,
   limit = 3
 ): ImportedDesignRecommendation[] {
   const catalog = loadImportedDesignMdIndex(rootDir);
@@ -501,7 +511,7 @@ function recommendImportedDesignReferences(
       brief?.payload?.client,
       brief?.story?.core_message,
       brief?.story?.closing_cta,
-      brief?.payload?.story?.core_message,
+      recordValue(brief?.payload?.story).core_message,
       brief?.audience,
       brief?.payload?.audience,
     ]
@@ -558,7 +568,7 @@ function recommendImportedDesignReferences(
 
 function resolveMediaDesignSystem(
   rootDir: string,
-  brief: any
+  brief: MediaBrief
 ): {
   designSystemId: string;
   system: MediaDesignSystemDefinition;
@@ -659,16 +669,16 @@ function resolveSemanticComponentRule(
   semanticType: string | undefined,
   medium: string,
   component: string
-): Record<string, unknown> {
+): SemanticComponentRule {
   const tokens = resolveSemanticRenderTokens(rootDir, semanticType);
   const mediumTokens = tokens[medium];
   if (!mediumTokens) return {};
   const componentTokens = mediumTokens[component];
-  if (isRecord(componentTokens)) return { ...componentTokens };
+  if (isRecord(componentTokens)) return toSemanticComponentRule(componentTokens);
   // PDF rules are defined directly under the medium rather than beneath a
   // component key. Preserve that schema shape while keeping docx component
   // lookups strict and fail-closed when the requested component is absent.
-  return medium === 'pdf' ? { ...mediumTokens } : {};
+  return medium === 'pdf' ? toSemanticComponentRule(mediumTokens) : {};
 }
 
 function resolveNamedTheme(rootDir: string, preferredTheme?: string): MediaTheme | null {
@@ -701,7 +711,7 @@ function resolveNamedTheme(rootDir: string, preferredTheme?: string): MediaTheme
 
 function resolveDocumentCompositionPresetCore(
   rootDir: string,
-  brief: any
+  brief: MediaBrief
 ): { profileId: string; preset: MediaCompositionPreset } {
   const catalog = loadDocumentCompositionCatalog(rootDir);
   const profiles = catalog.profiles || {};
@@ -859,15 +869,15 @@ const mediaSpreadsheetPipelineHelpers = createMediaSpreadsheetPipelineHelpers({
 
 function resolveDocumentCompositionPreset(
   rootDir: string,
-  brief: any
+  brief: MediaBrief
 ): DocumentCompositionPresetResolution {
   return resolveDocumentCompositionPresetCore(rootDir, brief);
 }
 
 function buildOutlineDrivenPptxProtocol(
   rootDir: string,
-  outline: any
-): { protocol: MediaPptxProtocol; theme: any; themeName: string } {
+  outline: MediaOutline
+): { protocol: MediaPptxProtocol; theme: Record<string, unknown>; themeName: string } {
   return mediaDocumentPipelineHelpers.buildOutlineDrivenPptxProtocol(rootDir, outline);
 }
 
@@ -878,47 +888,49 @@ const proposalPptxFlow = createProposalPptxFlow({
 
 function buildPresentationPptxProtocol(
   rootDir: string,
-  brief: any
-): { protocol: MediaPptxProtocol; outline: any; theme: any; themeName: string } {
+  brief: MediaBrief
+): {
+  protocol: MediaPptxProtocol;
+  outline: MediaOutline;
+  theme: Record<string, unknown>;
+  themeName: string;
+} {
   return mediaDocumentPipelineHelpers.buildPresentationPptxProtocol(rootDir, brief);
 }
 
 function buildOutlineFromNormalizedBrief(
   rootDir: string,
   category: 'presentation' | 'document' | 'spreadsheet' | 'diagram',
-  brief: any
-): any {
+  brief: MediaBrief
+): MediaOutline {
   return mediaDocumentPipelineHelpers.buildOutlineFromNormalizedBrief(rootDir, category, brief);
 }
 
 function buildCompiledBriefContext(input: {
   rootDir: string;
-  ctx: any;
-  rawBrief: any;
+  ctx: MediaPipelineContext;
+  rawBrief: MediaBrief;
   exportAs?: string;
   briefContextKey?: string;
-}): any {
+}): MediaPipelineContext {
   return mediaDocumentPipelineHelpers.buildCompiledBriefContext(input);
 }
 
 async function renderCompiledProtocol(
-  compiled: {
-    protocol: any;
-    protocolKind: ProtocolKind;
-  },
+  compiled: CompiledDesignProtocol,
   outPath: string,
-  options?: any
+  options?: CompiledProtocolRenderOptions
 ): Promise<void> {
   return mediaDocumentPipelineHelpers.renderCompiledProtocol(compiled, outPath, options);
 }
 
 async function renderDiagramDocumentBrief(
   rootDir: string,
-  brief: any,
+  brief: MediaBrief,
   outPath: string,
-  params: any,
-  ctx: any,
-  resolve: Function
+  params: MediaOpParams,
+  ctx: MediaPipelineContext,
+  resolve: MediaResolve
 ): Promise<void> {
   return mediaDocumentPipelineHelpers.renderDiagramDocumentBrief(
     rootDir,
@@ -931,29 +943,19 @@ async function renderDiagramDocumentBrief(
 }
 
 function resolveObjectInput(
-  ctx: any,
-  params: any,
-  resolve: Function,
+  ctx: MediaPipelineContext,
+  params: MediaOpParams,
+  resolve: MediaResolve,
   defaults: {
     paramKey?: string;
     fromKey?: string;
     opName: string;
   }
-): any {
+): MediaBrief {
   return mediaDocumentPipelineHelpers.resolveObjectInput(ctx, params, resolve, defaults);
 }
 
-function compileBriefToDesignProtocol(
-  rootDir: string,
-  rawBrief: any
-): {
-  protocol: any;
-  outline: any;
-  theme: any;
-  themeName: string;
-  protocolKind: ProtocolKind;
-  exportKey: string;
-} {
+function compileBriefToDesignProtocol(rootDir: string, rawBrief: MediaBrief): CompiledBriefDesign {
   return mediaDocumentPipelineHelpers.compileBriefToDesignProtocol(rootDir, rawBrief);
 }
 
@@ -1045,7 +1047,7 @@ function resolveThemeHexColor(
 }
 
 function applyCompositionTemplate(
-  template: any,
+  template: unknown,
   tokens: Record<string, string>,
   fallback = ''
 ): string {
@@ -1072,41 +1074,55 @@ function normalizeAudienceList(value: unknown, fallback: string[]): string[] {
   return proposalPptxFlow.normalizeAudienceList(value, fallback);
 }
 
-function buildCanonicalProposalEvidence(brief: any): Array<{ title: string; point: string }> {
+function buildCanonicalProposalEvidence(
+  brief: MediaBrief
+): Array<{ title: string; point: string }> {
   return proposalPptxFlow.buildCanonicalProposalEvidence(brief);
 }
 
-function buildCanonicalProposalSlides(rootDir: string, brief: any): any[] {
+function buildCanonicalProposalSlides(
+  rootDir: string,
+  brief: MediaBrief
+): ReturnType<typeof proposalPptxFlow.buildCanonicalProposalSlides> {
   return proposalPptxFlow.buildCanonicalProposalSlides(rootDir, brief);
 }
 
-function buildProposalNarrativeOutline(rootDir: string, brief: any): any {
+function buildProposalNarrativeOutline(
+  rootDir: string,
+  brief: MediaBrief
+): ReturnType<typeof proposalPptxFlow.buildProposalNarrativeOutline> {
   return proposalPptxFlow.buildProposalNarrativeOutline(rootDir, brief);
 }
 
-function normalizeProposalBrief(rootDir: string, input: any): any {
+function normalizeProposalBrief(
+  rootDir: string,
+  input: MediaBrief
+): ReturnType<typeof proposalPptxFlow.normalizeProposalBrief> {
   return proposalPptxFlow.normalizeProposalBrief(rootDir, input);
 }
 
-function buildReportDocxProtocol(rootDir: string, brief: any): MediaReportDocxProtocol {
+function buildReportDocxProtocol(rootDir: string, brief: MediaBrief): MediaReportDocxProtocol {
   return mediaReportPipelineHelpers.buildReportDocxProtocol(rootDir, brief);
 }
 
-function buildReportPdfProtocol(rootDir: string, brief: any): MediaReportPdfProtocol {
+function buildReportPdfProtocol(rootDir: string, brief: MediaBrief): MediaReportPdfProtocol {
   return mediaReportPipelineHelpers.buildReportPdfProtocol(rootDir, brief);
 }
 
-function buildTrackerSpreadsheetProtocol(rootDir: string, brief: any): MediaTrackerXlsxProtocol {
+function buildTrackerSpreadsheetProtocol(
+  rootDir: string,
+  brief: MediaBrief
+): MediaTrackerXlsxProtocol {
   return mediaSpreadsheetPipelineHelpers.buildTrackerSpreadsheetProtocol(rootDir, brief);
 }
 function resolveDocumentLayoutTemplate(
   rootDir: string,
-  brief: any
-): { templateId: string; template: any } {
+  brief: MediaBrief
+): { templateId: string; template: DocumentLayoutTemplate } {
   return mediaDocumentPipelineHelpers.resolveDocumentLayoutTemplate(rootDir, brief);
 }
 
-function buildDocumentPdfProtocol(rawBrief: any): MediaInvoicePdfProtocol {
+function buildDocumentPdfProtocol(rawBrief: MediaBrief): MediaInvoicePdfProtocol {
   return mediaDocumentPipelineHelpers.buildDocumentPdfProtocol(rawBrief);
 }
 

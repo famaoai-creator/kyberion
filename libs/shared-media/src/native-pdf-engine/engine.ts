@@ -36,7 +36,7 @@ import { createLogger } from '@agent/core/logger';
 
 const logger = createLogger('native-pdf-engine');
 import type {
-  PdfDesignProtocol,
+  PdfRenderProtocol,
   PdfRenderOptions,
   PdfImageElement,
   PdfAnnotation,
@@ -458,7 +458,14 @@ function buildTextContent(
 }
 
 function buildAestheticContent(
-  elements: Array<{ type: string; x: number; y: number; text?: string; fontSize?: number }>,
+  elements: Array<{
+    type: string;
+    x: number;
+    y: number;
+    text?: string;
+    fontSize?: number;
+    color?: readonly unknown[];
+  }>,
   pageHeight: number,
   unicode: boolean,
   encodeText?: (text: string) => string
@@ -469,8 +476,8 @@ function buildAestheticContent(
       const fontSize = el.fontSize || 12;
       // Nonstroking fill color via `rg` — a graphics-state op, so it must sit
       // OUTSIDE the text object. One BT/ET pair per element.
-      const rgb = Array.isArray((el as any).color)
-        ? (el as any).color.map((c: number) => Math.min(1, Math.max(0, Number(c) || 0)))
+      const rgb = Array.isArray(el.color)
+        ? el.color.map((c) => Math.min(1, Math.max(0, Number(c) || 0)))
         : [0, 0, 0];
       s += `${rgb.join(' ')} rg\n`;
       s += 'BT\n';
@@ -486,7 +493,7 @@ function buildAestheticContent(
   return s;
 }
 
-function protocolRequiresCjkFont(protocol: PdfDesignProtocol): boolean {
+function protocolRequiresCjkFont(protocol: PdfRenderProtocol): boolean {
   if (hasNonAscii(protocol.source?.body || '')) return true;
   if (hasNonAscii(protocol.source?.title || '')) return true;
   if (hasNonAscii(protocol.metadata?.title || '')) return true;
@@ -515,7 +522,7 @@ function protocolRequiresCjkFont(protocol: PdfDesignProtocol): boolean {
   return false;
 }
 
-function buildPrimaryFontObject(protocol: PdfDesignProtocol): string {
+function buildPrimaryFontObject(protocol: PdfRenderProtocol): string {
   if (!protocolRequiresCjkFont(protocol)) {
     return '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
   }
@@ -858,7 +865,7 @@ function buildDocumentParts(
 // ─── Public API ──────────────────────────────────────────────
 
 export async function generateNativePdf(
-  protocol: PdfDesignProtocol,
+  protocol: PdfRenderProtocol,
   outputPath: string,
   options?: PdfRenderOptions
 ): Promise<void> {
@@ -882,14 +889,15 @@ export async function generateNativePdf(
   if (!safeExistsSync(outDir)) throw new Error(`output directory does not exist: ${outDir}`);
 
   // ── Options ──────────────────────────────────────────────
-  const opts: Required<PdfRenderOptions> = {
+  // Every option resolved, except encryption, which stays absent (it is rejected above).
+  const opts: Required<Omit<PdfRenderOptions, 'encrypt'>> & Pick<PdfRenderOptions, 'encrypt'> = {
     compress: options?.compress ?? protocol.renderOptions?.compress ?? true,
     unicode: options?.unicode ?? protocol.renderOptions?.unicode ?? true,
     objectStreams: options?.objectStreams ?? protocol.renderOptions?.objectStreams ?? false,
     xmpMetadata: options?.xmpMetadata ?? protocol.renderOptions?.xmpMetadata ?? true,
     tagged: options?.tagged ?? protocol.renderOptions?.tagged ?? !!protocol.structTree,
     linearize: options?.linearize ?? protocol.renderOptions?.linearize ?? false,
-    encrypt: options?.encrypt ?? protocol.renderOptions?.encrypt ?? (undefined as any),
+    encrypt: options?.encrypt ?? protocol.renderOptions?.encrypt,
     embedCjkFont:
       options?.embedCjkFont ??
       options?.embed_cjk_font ??

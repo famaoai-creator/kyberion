@@ -299,3 +299,15 @@ export function geometryToDeckProtocol(
     slideCount: slides.length,
   };
 }
+
+/** A geometry read back from a pipeline context: boxes[] and texts[] as measured. */
+export function isDeckGeometry(value: unknown): value is DeckGeometry {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'boxes' in value &&
+    'texts' in value &&
+    Array.isArray(value.boxes) &&
+    Array.isArray(value.texts)
+  );
+}

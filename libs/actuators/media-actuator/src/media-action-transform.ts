@@ -1,11 +1,16 @@
 import { listDesignStyles } from '@agent/core/design-foundation';
 import { draftDeckSectionBodies, selectDeckTheme } from '@agent/shared-media/deck-theme-direction';
 import { DECK_CANVAS_4_3, DECK_CANVAS_16_9, htmlToDeckProtocol } from './html-deck-helpers.js';
-import { buildDeckMeasurementScript, geometryToDeckProtocol } from './deck-geometry-helpers.js';
+import {
+  buildDeckMeasurementScript,
+  geometryToDeckProtocol,
+  isDeckGeometry,
+  type DeckGeometryOptions,
+} from './deck-geometry-helpers.js';
 import { logger } from '@agent/core/core';
 import { resolveLocale } from '@agent/core/locale';
 import { localeToBcp47 } from '@agent/core/foundation/locale-normalize';
-import { clamp, nowIso } from '@agent/core/foundation';
+import { clamp, isRecord, nowIso } from '@agent/core/foundation';
 import {
   assertSafeRepositoryPath,
   safeReadFile,
@@ -87,6 +92,23 @@ import { loadLayoutTemplateCatalogFromPath } from './media-layout-catalog.js';
 import type { ProposalStorylineADF } from '@agent/core/contracts/proposal-storyline-adf';
 import { loadDesignPattern } from './media-catalog-loaders.js';
 import { opCapture, PDF_PYPDF_OPS } from './media-action-capture.js';
+import {
+  isPathSegmentSlug,
+  optionalText,
+  parseMediaOpParams,
+  type MediaResolve,
+} from './media-op-params.js';
+import {
+  ctxArray,
+  ctxRecord,
+  ctxString,
+  isArtifactVerificationInput,
+  isPptxDesignObject,
+  type MediaPipelineContext,
+} from './media-pipeline-context.js';
+import { recordedLayoutDiagnostics } from './media-document-pipeline-helpers.js';
+import type { MediaTocEntry } from './media-brief-types.js';
+import type { PptxDesignProtocol } from '@agent/core/contracts/pptx-protocol';
 import { STORAGE_DATA_TIERS } from '@agent/core/storage-layout';
 
 function resolveMediaRepositoryPath(rootDir: string, value: unknown, label: string): string {
@@ -113,20 +135,20 @@ async function maybeAugmentPdfDesignWithImageOcr(
   if (!Array.isArray(pdfDesign.content?.pages) || pdfDesign.content.pages.length === 0)
     return pdfDesign;
 
-  const cloned = cloneJsonValue(pdfDesign as any) as PdfDesignProtocol;
-  for (const page of cloned.content.pages as any[]) {
+  const cloned = cloneJsonValue(pdfDesign);
+  for (const page of cloned.content.pages) {
     const pageWidth = page?.width || 960;
     const pageHeight = page?.height || 540;
     const pageArea = pageWidth * pageHeight;
     const images = Array.isArray(page?.images) ? page.images : [];
     const dominantImage = images.find(
-      (image: any) => (image.width || 0) * (image.height || 0) >= pageArea * 0.85
+      (image) => (image.width || 0) * (image.height || 0) >= pageArea * 0.85
     );
     const positionedTextElements = Array.isArray(page?.elements)
-      ? page.elements.filter((element: any) => ['text', 'heading'].includes(element?.type))
+      ? page.elements.filter((element) => ['text', 'heading'].includes(element?.type))
       : [];
     const existingTextCount = positionedTextElements.length;
-    const reliableTextCount = positionedTextElements.filter((element: any) =>
+    const reliableTextCount = positionedTextElements.filter((element) =>
       mediaPdfHelpers.isLikelyReliablePdfText(String(element?.text || ''))
     ).length;
     const hasMostlyUnreliableText =
@@ -149,32 +171,57 @@ async function maybeAugmentPdfDesignWithImageOcr(
         dominantImage,
         ocr
       );
-    } catch (error: any) {
+    } catch (error) {
       logger.warn(
-        `[MEDIA_TRANSFORM] fullPageImageOcrOverlay failed on page ${page.pageNumber}: ${error.message}`
+        `[MEDIA_TRANSFORM] fullPageImageOcrOverlay failed on page ${page.pageNumber}: ${(error as Error).message}`
       );
     }
   }
   return cloned;
 }
 
-async function opTransform(op: string, params: any, ctx: any, resolve: Function) {
+async function opTransform(
+  op: string,
+  rawParams: unknown,
+  ctx: MediaPipelineContext,
+  resolve: MediaResolve
+): Promise<MediaPipelineContext> {
+  const params = parseMediaOpParams(op, rawParams);
+  const text = (field: string, value: unknown) => optionalText(op, field, resolve(value));
+  // Deck geometry options as `buildDeckMeasurementScript` reads them: an aspect
+  // other than 16:9 and a canvas without both sides fall back to the defaults.
+  const deckGeometryOptions = (): DeckGeometryOptions => {
+    const aspect = resolve(params.aspect);
+    const canvas = isRecord(params.canvas)
+      ? { w: Number(params.canvas.w) || undefined, h: Number(params.canvas.h) || undefined }
+      : undefined;
+    return {
+      aspect: aspect === '16:9' || aspect === '4:3' ? aspect : undefined,
+      canvas,
+      viewportPx: params.viewport_px === undefined ? undefined : Number(params.viewport_px),
+      font: text('font', params.font),
+    };
+  };
   const rootDir = pathResolver.rootDir();
   if (PDF_PYPDF_OPS.has(op)) return opCapture(op, params, ctx, resolve);
-  const handlers: Record<string, () => Promise<any>> = {
+  const handlers: Record<string, () => Promise<MediaPipelineContext>> = {
     find_slides_by_owner: async () => {
       const slides = (params.slides ||
         ctx[params.from || 'last_pptx_slides'] ||
         []) as MediaSlideText[];
+      const ctxLabels = ctxArray(ctx, params.owner_labels_from || 'owner_labels');
       const labels = Array.isArray(params.owner_labels)
         ? params.owner_labels.map(String)
-        : Array.isArray(ctx[params.owner_labels_from || 'owner_labels'])
-          ? ctx[params.owner_labels_from || 'owner_labels'].map(String)
+        : ctxLabels
+          ? ctxLabels.map(String)
           : [];
       const result = findSlidesByOwner({
         slides,
         owner_labels: labels,
-        match_mode: params.match_mode,
+        match_mode:
+          params.match_mode === 'run_exact' || params.match_mode === 'substring'
+            ? params.match_mode
+            : undefined,
       });
       return {
         ...ctx,
@@ -232,7 +279,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         logger.warn('[MEDIA_TRANSFORM] theme catalog not found, skipping theme application');
         return ctx;
       }
-      let themeName = resolve(params.theme) || themes.default_theme || 'kyberion-standard';
+      let themeName = text('theme', params.theme) || themes.default_theme || 'kyberion-standard';
       // LLM-boundary audit fix A: theme: 'auto' selects a story-matched theme
       // from the governed catalog (selection only — never invents colors);
       // failure or an empty story keeps the catalog default.
@@ -245,12 +292,11 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
           params.story ||
           ctx.last_json ||
           {};
+        const story = isRecord(storySource) ? storySource : {};
         themeName = await selectDeckTheme({
-          title: String(
-            (storySource as any).title || (storySource as any).document_type || 'Document'
-          ),
+          title: String(story.title || story.document_type || 'Document'),
           summary: JSON.stringify(storySource).slice(0, 1500),
-          catalog: Object.entries(themes.themes).map(([id, record]: [string, any]) => ({
+          catalog: Object.entries(themes.themes).map(([id, record]) => ({
             id,
             name: record?.name ? String(record.name) : undefined,
           })),
@@ -304,18 +350,27 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       return { ...ctx, active_pattern: pattern, pattern_id: pattern.pattern_id };
     },
     merge_content: async () => {
-      const pattern = ctx.active_pattern;
+      const pattern = ctxRecord(ctx, 'active_pattern');
       const theme = ctx.active_theme;
       const contentData = resolve(params.content_data) || pattern?.content_data || [];
-      const outputFormat =
-        resolve(params.output_format) || pattern?.media_actuator_config?.engine || 'pptx';
+      const patternConfig = isRecord(pattern?.media_actuator_config)
+        ? pattern.media_actuator_config
+        : undefined;
+      const outputFormat = resolve(params.output_format) || patternConfig?.engine || 'pptx';
 
       if (outputFormat === 'pptx') {
+        if (!Array.isArray(contentData)) {
+          throw new Error(
+            `merge_content: content_data is not a list — each entry becomes one slide | next: pass content_data as an array or load a pattern with content_data | evidence: content_data=${typeof contentData}`
+          );
+        }
         const themeColors = resolveThemeColors(theme);
-        const themePack = ctx.active_theme_pack || null;
-        const activeMaster = ctx.active_pptx_master || themePack?.pptx?.master;
-        const canvas = ctx.active_canvas || themePack?.pptx?.canvas || { w: 10, h: 5.625 };
-        const protocol: any = {
+        const themePack = ctxRecord(ctx, 'active_theme_pack');
+        const themePackPptx = isRecord(themePack?.pptx) ? themePack.pptx : undefined;
+        const activeMaster = ctx.active_pptx_master || themePackPptx?.master;
+        const master = isRecord(activeMaster) ? activeMaster : undefined;
+        const canvas = pptxCanvas(ctx.active_canvas || themePackPptx?.canvas);
+        const baseProtocol: PptxDesignProtocol = {
           version: '3.0.0',
           generatedAt: nowIso(),
           canvas,
@@ -328,17 +383,17 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
             accent2: (themeColors.secondary || '#334155').replace('#', ''),
           },
           master: {
-            elements: Array.isArray(activeMaster?.elements) ? activeMaster.elements : [],
-            extensions: activeMaster?.extensions,
-            bgXml: activeMaster?.bgXml,
+            elements: Array.isArray(master?.elements) ? master.elements : [],
+            extensions: typeof master?.extensions === 'string' ? master.extensions : undefined,
+            bgXml: typeof master?.bgXml === 'string' ? master.bgXml : undefined,
           },
-          slides: contentData.map((data: any, idx: number) =>
+          slides: contentData.map((data: unknown, idx: number) =>
             buildPptxSlideFromPattern(rootDir, data, idx, theme, pattern, activeMaster, canvas)
           ),
         };
-        protocol.metadata = {
-          ...(protocol.metadata || {}),
-          layoutDiagnostics: summarizeMediaPptxLayout(protocol),
+        const protocol = {
+          ...baseProtocol,
+          metadata: { layoutDiagnostics: summarizeMediaPptxLayout(baseProtocol) },
         };
         return { ...ctx, last_pptx_design: protocol, merged_output_format: 'pptx' };
       }
@@ -347,13 +402,13 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       return { ...ctx, merged_content: contentData, merged_output_format: outputFormat };
     },
     set: async () => {
-      const key = resolve(params.key);
+      const key = text('key', params.key);
       const value = resolve(params.value);
       if (key) return { ...ctx, [key]: value };
       return ctx;
     },
     layout_template_from_pptx_design: async () => {
-      const fromKey = resolve(params.from) || 'last_pptx_design';
+      const fromKey = text('from', params.from) || 'last_pptx_design';
       const design = ctx[fromKey];
       if (!design)
         throw new Error(`layout_template_from_pptx_design: context key not found: ${fromKey}`);
@@ -362,7 +417,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       const publicCatalog = loadLayoutTemplateCatalog(rootDir);
       const publicMatch = matchLayoutTemplate(geometry, publicCatalog);
 
-      const tenantSlug: string = resolve(params.tenant_slug) || ctx.tenant_slug || '';
+      const tenantSlug =
+        text('tenant_slug', params.tenant_slug) || ctxString(ctx, 'tenant_slug') || '';
+      // The slug becomes a path segment under knowledge/confidential/.
+      if (tenantSlug && !isPathSegmentSlug(tenantSlug)) {
+        throw new Error(
+          `layout_template_from_pptx_design: tenant_slug '${tenantSlug}' is not a tenant slug — it would address a path outside the tenant's confidential root | next: pass the registered tenant slug (letters, digits, _ . -, no path separators) | evidence: tenant_slug=${tenantSlug}`
+        );
+      }
       let confMatch: { id: string; score: number; catalog?: string } | null = null;
       if (tenantSlug) {
         const confPath = `knowledge/confidential/${tenantSlug}/design/layout-templates.json`;
@@ -378,7 +440,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       }
 
       const THRESHOLD = 0.85;
-      const chosen: any =
+      const chosen: { id: string; score: number; catalog?: string } | null =
         (confMatch?.score ?? 0) >= (publicMatch?.score ?? 0) ? confMatch : publicMatch;
       const baseTemplate = chosen?.id
         ? chosen?.catalog === 'public' || !chosen?.catalog
@@ -389,11 +451,11 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         design,
         baseTemplate || publicCatalog.templates?.[chosen?.id || 'corporate-standard'] || {}
       );
-      const result: any = {
+      const result = {
         geometry,
         matched_template_id: chosen && chosen.score >= THRESHOLD ? chosen.id : null,
         match_score: chosen?.score ?? 0,
-        match_catalog: (chosen as any)?.catalog || 'public',
+        match_catalog: chosen?.catalog || 'public',
         needs_new_template: !chosen || chosen.score < THRESHOLD,
         recommended_template_id: chosen?.id || 'corporate-standard',
         template,
@@ -401,17 +463,17 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       return { ...ctx, [params.export_as || 'last_layout_geometry']: result };
     },
     theme_from_pptx_design: async () => {
-      const fromKey = resolve(params.from) || 'last_pptx_design';
+      const fromKey = text('from', params.from) || 'last_pptx_design';
       const design = ctx[fromKey];
-      if (!design) {
+      if (!isRecord(design)) {
         throw new Error(`theme_from_pptx_design could not find context key: ${fromKey}`);
       }
 
-      const derivedTheme = deriveThemeFromPptxDesign(design, resolve(params.name));
-      const nextCtx: Record<string, any> = {
+      const derivedTheme = deriveThemeFromPptxDesign(design, text('name', params.name));
+      const nextCtx: MediaPipelineContext = {
         ...ctx,
         active_theme: derivedTheme,
-        active_theme_name: derivedTheme.name || resolve(params.name) || 'pptx-extracted-theme',
+        active_theme_name: derivedTheme.name || text('name', params.name) || 'pptx-extracted-theme',
         active_pptx_master: design.master,
         active_canvas: design.canvas,
         active_pptx_design: design,
@@ -421,13 +483,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       if (params.export_as) {
         nextCtx[params.export_as] = derivedTheme;
       }
-      if (params.export_master_as) {
-        nextCtx[params.export_master_as] = design.master;
+      const masterKey = optionalText(op, 'export_master_as', params.export_master_as);
+      if (masterKey) {
+        nextCtx[masterKey] = design.master;
       }
       return nextCtx;
     },
     pptx_inherit_template: async () => {
-      const fromKey = resolve(params.from) || 'last_pptx_design';
+      const fromKey = text('from', params.from) || 'last_pptx_design';
       const slidesKey = params.slides_from ? String(resolve(params.slides_from)) : undefined;
       if (params.slides !== undefined && slidesKey) {
         throw new Error(
@@ -441,21 +504,25 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         );
       }
       const slides = slidesKey ? ctx[slidesKey] : resolve(params.slides);
-      const result = inheritPptxTemplate(design, slides);
+      // inheritPptxTemplate checks the template (raw layouts / master) and the slides itself.
+      const result = inheritPptxTemplate(
+        isPptxDesignObject(design) ? design : null,
+        Array.isArray(slides) ? slides : null
+      );
       return {
         ...ctx,
         [params.export_as || 'last_pptx_design']: result.design,
       };
     },
     proposal_storyline_from_brief: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
+      const fromKey = text('from', params.from) || 'last_json';
       const rawBrief = ctx[fromKey];
-      if (!rawBrief || typeof rawBrief !== 'object') {
+      if (!isRecord(rawBrief)) {
         throw new Error(`proposal_storyline_from_brief could not find context key: ${fromKey}`);
       }
       const brief = normalizeProposalBrief(rootDir, rawBrief);
       const outline = buildProposalNarrativeOutline(rootDir, brief);
-      const slides = outline.toc.map((entry: any, idx: number) => ({
+      const slides = outline.toc.map((entry: MediaTocEntry, idx: number) => ({
         id: entry.section_id || `slide_${idx + 1}`,
         title: entry.title,
         objective: entry.objective,
@@ -492,9 +559,9 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     document_outline_from_brief: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
+      const fromKey = text('from', params.from) || 'last_json';
       const rawBrief = ctx[fromKey];
-      if (!rawBrief || typeof rawBrief !== 'object') {
+      if (!isRecord(rawBrief)) {
         throw new Error(`document_outline_from_brief could not find context key: ${fromKey}`);
       }
       const category = resolveMediaBriefCategory(rawBrief);
@@ -505,19 +572,20 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // only when the brief did not explicitly choose one — operator intent
       // always wins, and failure keeps the preset default.
       // A KDS style (design_style / design_system_id `kds-*`) is an explicit choice too.
-      const briefFields = brief as unknown as Record<string, unknown> & {
-        payload?: Record<string, unknown>;
-      };
+      const briefFields: Record<string, unknown> = isRecord(brief) ? brief : {};
+      const briefPayload = isRecord(briefFields.payload) ? briefFields.payload : {};
+      const optionalBriefText = (field: string) =>
+        briefFields[field] ? String(briefFields[field]) : undefined;
       const explicitTheme =
         briefFields.theme ||
-        briefFields.payload?.theme ||
+        briefPayload.theme ||
         briefFields.design_style ||
-        briefFields.payload?.design_style ||
+        briefPayload.design_style ||
         (String(briefFields.design_system_id || '').startsWith('kds-') ? 'kds' : '');
       if (!explicitTheme && outline?.recommended_theme) {
         const catalogRaw = loadThemeCatalog(rootDir)?.themes || {};
         const catalog = [
-          ...Object.entries(catalogRaw).map(([id, record]: [string, any]) => ({
+          ...Object.entries(catalogRaw).map(([id, record]) => ({
             id,
             name: record?.name ? String(record.name) : undefined,
           })),
@@ -527,12 +595,13 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
             .map((style) => ({ id: `kds:${style.id}`, name: `${style.label} — ${style.intent}` })),
         ];
         outline.recommended_theme = await selectDeckTheme({
-          title: String((brief as any).title || outline.document_type || 'Document'),
-          summary: JSON.stringify(
-            (brief as any).sections ?? (brief as any).objective ?? brief
-          ).slice(0, 1500),
-          tone: (brief as any).tone ? String((brief as any).tone) : undefined,
-          audience: (brief as any).audience ? String((brief as any).audience) : undefined,
+          title: String(briefFields.title || outline.document_type || 'Document'),
+          summary: JSON.stringify(briefFields.sections ?? briefFields.objective ?? brief).slice(
+            0,
+            1500
+          ),
+          tone: optionalBriefText('tone'),
+          audience: optionalBriefText('audience'),
           catalog,
           defaultTheme: String(outline.recommended_theme),
         });
@@ -542,26 +611,30 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // llm_zone declared draft_body_content but nothing implemented it —
       // body-less briefs rendered heading-only decks). Existing bodies and
       // failures leave the outline untouched.
-      const outlineSections = Array.isArray((outline as any)?.sections)
-        ? ((outline as any).sections as any[])
+      const outlineSections: Record<string, unknown>[] = Array.isArray(outline.sections)
+        ? outline.sections.filter(isRecord)
         : [];
-      const draftTargets = outlineSections.map((section: any) => ({
+      const draftTargets = outlineSections.map((section) => ({
         id: String(section.section_id || section.id || section.title || 'section'),
         title: String(section.title || section.section_id || 'Section'),
-        body: Array.isArray(section.body) ? section.body.join(' ') : section.body,
+        body: Array.isArray(section.body)
+          ? section.body.join(' ')
+          : typeof section.body === 'string'
+            ? section.body
+            : undefined,
       }));
       if (draftTargets.some((section) => !String(section.body ?? '').trim())) {
         const drafts = await draftDeckSectionBodies({
-          title: String((brief as any).title || outline.document_type || 'Document'),
-          tone: (brief as any).tone ? String((brief as any).tone) : undefined,
-          audience: (brief as any).audience ? String((brief as any).audience) : undefined,
-          locale: (brief as any).locale ? String((brief as any).locale) : undefined,
+          title: String(briefFields.title || outline.document_type || 'Document'),
+          tone: optionalBriefText('tone'),
+          audience: optionalBriefText('audience'),
+          locale: optionalBriefText('locale'),
           sections: draftTargets,
         });
         for (const section of outlineSections) {
           const key = String(section.section_id || section.id || section.title || 'section');
           const hasBody = Array.isArray(section.body)
-            ? section.body.some((value: any) => String(value ?? '').trim())
+            ? section.body.some((value: unknown) => String(value ?? '').trim())
             : Boolean(String(section.body ?? '').trim());
           if (!hasBody && drafts[key]) {
             section.body = Array.isArray(section.body) ? [drafts[key]] : drafts[key];
@@ -575,17 +648,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     brief_to_design_protocol: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
-      const rawBrief =
-        params.brief && typeof params.brief === 'object' ? params.brief : ctx[fromKey];
-      if (!rawBrief || typeof rawBrief !== 'object') {
+      const fromKey = text('from', params.from) || 'last_json';
+      const rawBrief = isRecord(params.brief) ? params.brief : ctx[fromKey];
+      if (!isRecord(rawBrief)) {
         throw new Error(`brief_to_design_protocol could not find context key: ${fromKey}`);
       }
       const sourceBrief =
-        (rawBrief as any).kind === 'locked-media-brief' &&
-        (rawBrief as any).source_brief &&
-        typeof (rawBrief as any).source_brief === 'object'
-          ? (rawBrief as any).source_brief
+        rawBrief.kind === 'locked-media-brief' && isRecord(rawBrief.source_brief)
+          ? rawBrief.source_brief
           : rawBrief;
       const compiled = compileBriefToDesignProtocol(rootDir, sourceBrief);
       const exportKey = params.export_as || compiled.exportKey;
@@ -615,7 +685,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
           label: 'deck_from_html input',
         }) as string;
       }
-      if (html === undefined) html = ctx[resolve(params.from) || 'last_html'];
+      if (html === undefined) html = ctx[text('from', params.from) || 'last_html'];
       if (typeof html !== 'string' || !html.trim()) {
         throw new Error(
           'deck_from_html requires HTML via params.html, params.path, or a ctx channel (params.from)'
@@ -624,9 +694,16 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // 既定は 16:9。既存デッキへ差し込む場合は差し込み先と同じ比率を指定する
       // （params.aspect: '4:3' | '16:9'、または params.canvas: { w, h } インチ）。
       const aspect = String(resolve(params.aspect) || '').trim();
-      const canvas =
-        params.canvas ||
-        (aspect === '4:3' ? DECK_CANVAS_4_3 : aspect === '16:9' ? DECK_CANVAS_16_9 : undefined);
+      const canvas = isRecord(params.canvas)
+        ? {
+            w: typeof params.canvas.w === 'number' ? params.canvas.w : undefined,
+            h: typeof params.canvas.h === 'number' ? params.canvas.h : undefined,
+          }
+        : aspect === '4:3'
+          ? DECK_CANVAS_4_3
+          : aspect === '16:9'
+            ? DECK_CANVAS_16_9
+            : undefined;
       const { protocol, slideCount } = htmlToDeckProtocol(html, canvas);
       const exportKey = params.export_as || 'last_pptx_design';
       return {
@@ -643,30 +720,25 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // 計測スクリプトと deck_from_geometry は同じ幾何スキーマの対なので、
       // スクリプトをパイプラインに手書きさせず、この actuator が版管理する。
       const script = buildDeckMeasurementScript({
-        aspect: resolve(params.aspect),
-        canvas: params.canvas,
-        viewportPx: params.viewport_px,
-        font: resolve(params.font),
-        deckCss: resolve(params.deck_css),
+        ...deckGeometryOptions(),
+        deckCss: text('deck_css', params.deck_css),
       });
       return { ...ctx, [params.export_as || 'last_deck_measurement_script']: script };
     },
     deck_from_geometry: async () => {
       // ブラウザが確定させた幾何を PptxDesignProtocol へ転写する（純変換）。
       // 推定でなく実測なので、列幅・折返し位置がレポート HTML と一致する。
-      const fromKey = resolve(params.from) || 'last_capture';
+      const fromKey = text('from', params.from) || 'last_capture';
       const geometry = params.geometry || ctx[fromKey];
       if (!geometry || typeof geometry !== 'object') {
         throw new Error(
           `deck_from_geometry: geometry not found (params.geometry or ctx.${fromKey})`
         );
       }
-      const { protocol, slideCount } = geometryToDeckProtocol(geometry as never, {
-        aspect: resolve(params.aspect),
-        canvas: params.canvas,
-        viewportPx: params.viewport_px,
-        font: resolve(params.font),
-      });
+      if (!isDeckGeometry(geometry)) {
+        throw new Error('deck_from_geometry: geometry must have boxes[] and texts[]');
+      }
+      const { protocol, slideCount } = geometryToDeckProtocol(geometry, deckGeometryOptions());
       const exportKey = params.export_as || 'last_pptx_design';
       return {
         ...ctx,
@@ -678,9 +750,9 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     pptx_layout_preflight: async () => {
-      const fromKey = resolve(params.from) || 'last_pptx_design';
+      const fromKey = text('from', params.from) || 'last_pptx_design';
       const protocol = ctx[fromKey];
-      if (!protocol || typeof protocol !== 'object') {
+      if (!isRecord(protocol)) {
         throw new Error(`pptx_layout_preflight could not find context key: ${fromKey}`);
       }
       assertMediaProtocolLayoutReady(protocol, {
@@ -691,8 +763,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         level: resolve(params.text_fit),
         allowLayoutOverflow: params.allow_layout_overflow === true,
       });
-      const diagnostics =
-        protocol?.metadata?.layoutDiagnostics || summarizeMediaPptxLayout(protocol);
+      const diagnostics = recordedLayoutDiagnostics(protocol) || summarizeMediaPptxLayout(protocol);
       return {
         ...ctx,
         [params.export_as || 'media_layout_diagnostics']: { ...diagnostics, textFit },
@@ -702,15 +773,15 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // MP-05: fix the brief before anything is produced, and record which
       // parts the operator actually decided. An inference nobody can see is
       // how a deck ends up written for the wrong reader.
-      const fromKey = resolve(params.from) || 'last_json';
+      const fromKey = text('from', params.from) || 'last_json';
       const raw = ctx[fromKey];
-      if (!raw || typeof raw !== 'object') {
+      if (!isRecord(raw)) {
         throw new Error(`[UNKNOWN_INPUT] lock_media_brief could not find context key: ${fromKey}`);
       }
 
       const stated: Record<string, string | undefined> = {};
       for (const field of ['audience', 'objective', 'tone', 'locale', 'render_target', 'title']) {
-        const value = (raw as any)[field];
+        const value = raw[field];
         if (typeof value === 'string' && value.trim()) stated[field] = value.trim();
       }
 
@@ -734,19 +805,18 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       // pipeline writing `"visual_review_rounds": "{{rounds}}"` would otherwise
       // hand the op the literal placeholder. Resolve each value here; the
       // run-shape schema then coerces the resulting strings.
-      const rawRunShape =
-        params.run_shape && typeof params.run_shape === 'object' ? params.run_shape : {};
+      const rawRunShape = isRecord(params.run_shape) ? params.run_shape : {};
       const runShape: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(rawRunShape)) {
         runShape[key] = typeof value === 'string' ? resolve(value) : value;
       }
 
       const locked = lockMediaBrief({
-        intent: String((raw as any).title || (raw as any).objective || 'media brief'),
+        intent: String(raw.title || raw.objective || 'media brief'),
         stated,
         inferred,
-        runShape: runShape as any,
-        sourceBrief: raw as Record<string, unknown>,
+        runShape,
+        sourceBrief: raw,
       });
 
       // Surfaced, not buried: the operator needs to see the guesses.
@@ -759,10 +829,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
     },
     visual_review: async () => {
       const capabilities = detectRasterCapabilities({ refresh: true });
-      const lockedBrief = ctx[String(resolve(params.brief_from) || 'locked_media_brief')];
-      const runShape = lockedBrief?.run_shape;
-      const tier = String(resolve(params.tier) || 'public');
-      if (!(STORAGE_DATA_TIERS as readonly string[]).includes(tier)) {
+      const lockedBrief = ctxRecord(
+        ctx,
+        String(resolve(params.brief_from) || 'locked_media_brief')
+      );
+      const runShape = isRecord(lockedBrief?.run_shape) ? lockedBrief.run_shape : undefined;
+      const tierText = String(resolve(params.tier) || 'public');
+      const tier = STORAGE_DATA_TIERS.find((candidate) => candidate === tierText);
+      if (!tier) {
         throw new Error(
           '[VISUAL_REVIEW_TIER_INVALID] tier must be public, confidential, or personal'
         );
@@ -779,7 +853,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
           ? runShape.allow_external_visual_review === true
           : tier === 'public' && params.allow_external_egress === true;
       const requestedWorkDir = params.work_dir
-        ? resolve(params.work_dir)
+        ? text('work_dir', params.work_dir)
         : tier === 'public'
           ? undefined
           : missionId !== 'none'
@@ -806,7 +880,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
           assertVisualReviewPathScope({
             artifactPath: htmlPath,
             workDir: requestedWorkDir,
-            tier: tier as any,
+            tier,
             tenantSlug,
             missionId,
           });
@@ -816,7 +890,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         assertVisualReviewPathScope({
           artifactPath,
           workDir: requestedWorkDir,
-          tier: tier as any,
+          tier,
           tenantSlug,
           missionId,
         });
@@ -833,8 +907,8 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         read_tiers: [tier],
         write_tier: tier,
         purpose: 'media visual review',
-        external_egress: allowExternal ? 'allow' : 'deny',
-      } as any;
+        external_egress: allowExternal ? ('allow' as const) : ('deny' as const),
+      };
 
       // Zero rounds means the operator turned the review off; that is a
       // deliberate skip, not a pass.
@@ -845,7 +919,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
             status: 'skipped',
             rubric_model:
               'visual-review-rubric@' +
-              String((loadVisualReviewRubric({ tenantSlug }) as any).version || '1'),
+              String(loadVisualReviewRubric({ tenantSlug }).version || '1'),
             error_count: 0,
             warning_count: 0,
             images_reviewed: 0,
@@ -858,7 +932,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         };
       }
 
-      let lastRaster: any = {
+      let lastRaster: RasterizeResult = {
         available: false,
         images: [],
         unavailable_reason: 'rasterization did not run',
@@ -870,7 +944,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
                 htmlPaths: rawHtmlPaths,
                 label,
                 ...(requestedWorkDir ? { workDir: requestedWorkDir } : {}),
-                tier: tier as any,
+                tier,
                 tenantSlug,
                 missionId,
               })
@@ -880,7 +954,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
                 ...(params.dpi ? { dpi: Number(params.dpi) } : {}),
                 ...(params.max_pages ? { maxPages: Number(params.max_pages) } : {}),
                 ...(requestedWorkDir ? { workDir: requestedWorkDir } : {}),
-                tier: tier as any,
+                tier,
                 tenantSlug,
                 missionId,
               });
@@ -951,8 +1025,11 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
                 2
               )
             );
-          } catch (error: any) {
-            logger.warn('[MEDIA] visual review evidence could not be persisted: ' + error?.message);
+          } catch (error) {
+            logger.warn(
+              '[MEDIA] visual review evidence could not be persisted: ' +
+                (error instanceof Error ? error.message : String(error))
+            );
           }
         } else {
           logger.warn(
@@ -966,8 +1043,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         [params.export_as || 'media_visual_review']: {
           status: report.status,
           rubric_model:
-            'visual-review-rubric@' +
-            String((loadVisualReviewRubric({ tenantSlug }) as any).version || '1'),
+            'visual-review-rubric@' + String(loadVisualReviewRubric({ tenantSlug }).version || '1'),
           error_count: report.error_count,
           warning_count: report.warning_count,
           images_reviewed: report.images_reviewed,
@@ -992,14 +1068,21 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     visual_review_delivery_gate: async () => {
-      const fromKey = String(resolve(params.from) || 'media_visual_review');
+      const fromKey = String(text('from', params.from) || 'media_visual_review');
       const report = ctx[fromKey];
-      if (!report || typeof report !== 'object') {
+      if (!isRecord(report)) {
         throw new Error('[VISUAL_REVIEW_GATE_BLOCKED] visual review report is missing');
       }
-      const deliveryStatus = String((report as any).delivery_status || '');
-      const verification = (report as any).artifact_verification;
-      if (verification && typeof verification === 'object') {
+      const deliveryStatus = String(report.delivery_status || '');
+      const verification = report.artifact_verification;
+      if (verification !== undefined && verification !== null) {
+        // A verification that is present but unreadable blocks: ignoring it would publish.
+        if (!isArtifactVerificationInput(verification)) {
+          throw new Error(
+            '[VISUAL_REVIEW_GATE_BLOCKED] KA-06 verification is present but not readable — publication cannot be authorized | next: record artifact_verification as { job, file, content, visual_review, human_approval } | evidence: artifact_verification=' +
+              (Array.isArray(verification) ? 'array' : typeof verification)
+          );
+        }
         const summary = evaluateArtifactVerification(verification);
         if (!summary.publication_allowed) {
           throw new Error(
@@ -1011,7 +1094,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       if (deliveryStatus !== 'clean') {
         throw new Error(
           '[VISUAL_REVIEW_GATE_BLOCKED] delivery requires a clean visual review: ' +
-            String((report as any).summary || (report as any).skipped_reason || deliveryStatus)
+            String(report.summary || report.skipped_reason || deliveryStatus)
         );
       }
       return {
@@ -1024,13 +1107,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     proposal_content_from_storyline: async () => {
-      const fromKey = resolve(params.from) || 'proposal_storyline';
+      const fromKey = text('from', params.from) || 'proposal_storyline';
       const storyline = ctx[fromKey];
-      if (!storyline || typeof storyline !== 'object' || !Array.isArray(storyline.slides)) {
+      if (!isRecord(storyline) || !Array.isArray(storyline.slides)) {
         throw new Error(`proposal_content_from_storyline could not find context key: ${fromKey}`);
       }
 
-      const contentData = storyline.slides.map((slide: any) => ({
+      const storylineSlides: unknown[] = storyline.slides;
+      const contentData = storylineSlides.filter(isRecord).map((slide) => ({
         title: slide.title,
         body: Array.isArray(slide.body) ? slide.body : [slide.objective].filter(Boolean),
         subtitle: slide.objective,
@@ -1047,16 +1131,19 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
         ...ctx,
         active_theme:
           ctx.active_theme ||
-          resolveNamedTheme(rootDir, storyline.recommended_theme) ||
+          resolveNamedTheme(
+            rootDir,
+            optionalText(op, 'recommended_theme', storyline.recommended_theme)
+          ) ||
           ctx.active_theme,
         active_theme_name: ctx.active_theme_name || storyline.recommended_theme,
         [params.export_as || 'proposal_content_data']: contentData,
       };
     },
     document_pdf_from_brief: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
+      const fromKey = text('from', params.from) || 'last_json';
       const brief = ctx[fromKey];
-      if (!brief || typeof brief !== 'object') {
+      if (!isRecord(brief)) {
         throw new Error(`document_pdf_from_brief could not find context key: ${fromKey}`);
       }
 
@@ -1067,7 +1154,7 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     pdf_text_edit: async () => {
-      const fromKey = resolve(params.from) || 'last_pdf_design';
+      const fromKey = text('from', params.from) || 'last_pdf_design';
       const design = ctx[fromKey];
       if (!design || typeof design !== 'object') {
         throw new Error(`pdf_text_edit could not find context key: ${fromKey}`);
@@ -1117,14 +1204,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
       };
     },
     document_diagram_asset_from_brief: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
+      const fromKey = text('from', params.from) || 'last_json';
       const rawBrief = ctx[fromKey];
-      if (!rawBrief || typeof rawBrief !== 'object') {
+      if (!isRecord(rawBrief)) {
         throw new Error(`document_diagram_asset_from_brief could not find context key: ${fromKey}`);
       }
 
       const brief = normalizeDiagramDocumentBrief(rawBrief);
-      const nextCtx: Record<string, any> = {
+      const nextCtx: MediaPipelineContext = {
         ...ctx,
         [params.export_as || 'document_diagram_asset']: brief.payload.source || brief.payload.graph,
         document_diagram_render_target: brief.render_target,
@@ -1182,11 +1269,11 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
     drawio_from_graph: async () => {
       const graph = resolveGraphDefinition(rootDir, params, ctx, resolve);
       const iconMap = resolveDrawioIconMap(rootDir, params, resolve);
-      const preferredTheme = resolve(params.theme) || graph?.render_hints?.theme;
+      const preferredTheme = text('theme', params.theme) || graph?.render_hints?.theme;
       const activeTheme =
         ctx.active_theme || loadFallbackDrawioTheme(rootDir, preferredTheme, loadThemeCatalog);
       const document = generateDrawioDocument(graph, {
-        title: resolve(params.title) || graph.title || 'Architecture Diagram',
+        title: text('title', params.title) || graph.title || 'Architecture Diagram',
         theme: activeTheme,
         iconMap,
         iconRoot: params.icon_root
@@ -1203,6 +1290,16 @@ async function opTransform(op: string, params: any, ctx: any, resolve: Function)
   const handler = handlers[op];
   if (!handler) throw new Error(`[UNKNOWN_OP] Unknown op: ${op}`);
   return handler();
+}
+
+type RasterizeResult =
+  Awaited<ReturnType<typeof rasterizeHtml>> | ReturnType<typeof rasterizeDocument>;
+
+/** A slide canvas in inches; anything but numeric w/h falls back to 16:9 (10 x 5.625). */
+function pptxCanvas(value: unknown): { w: number; h: number } {
+  return isRecord(value) && typeof value.w === 'number' && typeof value.h === 'number'
+    ? { w: value.w, h: value.h }
+    : { w: 10, h: 5.625 };
 }
 
 // Warn once per palette: runtime/personal/tenant themes bypass the CI
@@ -1225,15 +1322,15 @@ function auditThemeContrast(colors: Record<string, string>): void {
   }
 }
 
-function resolveThemeColors(theme: any): Record<string, string> {
-  const cssVars = {
-    ...(theme?.css_vars || {}),
-    ...(theme?.theme?.css_vars || {}),
-  };
-  const colors = {
-    ...(theme?.colors || {}),
-    ...(theme?.theme?.colors || {}),
-  };
+function resolveThemeColors(theme: unknown): Record<string, string> {
+  const root = isRecord(theme) ? theme : {};
+  const nested = isRecord(root.theme) ? root.theme : {};
+  const table = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
+  const cssVars = { ...table(root.css_vars), ...table(nested.css_vars) };
+  const colors: Record<string, string> = {};
+  for (const [key, value] of Object.entries({ ...table(root.colors), ...table(nested.colors) })) {
+    if (typeof value === 'string') colors[key] = value;
+  }
   const mappedFromCssVars = {
     background: cssVarHex(cssVars['--kb-bg-main']),
     primary: cssVarHex(cssVars['--kb-panel-bg']) || cssVarHex(cssVars['--kb-bg-main']),

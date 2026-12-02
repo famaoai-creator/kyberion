@@ -1,5 +1,17 @@
 import { resolveBorderKeySides } from '@agent/shared-media/media-style-policy';
 import type { PdfDesignProtocol } from '@agent/shared-media/media-contracts';
+import type { PdfLayoutElement } from '@agent/core/contracts/pdf-protocol';
+import type { PptxDesignProtocol, PptxSlide } from '@agent/core/contracts/pptx-protocol';
+import type {
+  XlsxBorder,
+  XlsxCell,
+  XlsxCellStyle,
+  XlsxDesignProtocol,
+  XlsxFill,
+  XlsxFont,
+  XlsxRow,
+  XlsxWorksheet,
+} from '@agent/core/contracts/xlsx-protocol';
 import { nowIso } from '@agent/core/foundation';
 import * as mediaPdfHelpers from './media-pdf-helpers.js';
 
@@ -227,10 +239,63 @@ export function getXlsxColLetter(columnIndex: number): string {
   return result || 'A';
 }
 
+/** Every channel below this reads as black — the parser's own black threshold. */
+const PDF_NEAR_BLACK = 0.05;
+
+/**
+ * A PDF colour as RGB channels (0-1). The parser records the text fill (`rg`)
+ * as an RGB tuple; a hand-authored design may give `#RRGGBB` / `#RGB`, or a
+ * grey (1 value) or CMYK (4 values) tuple. Anything else is not a colour.
+ */
+function pdfColorChannels(color: unknown): [number, number, number] | undefined {
+  if (typeof color === 'string') {
+    const hex = color.trim().replace(/^#/, '');
+    const full = /^[0-9a-f]{3}$/i.test(hex)
+      ? hex.replace(/./g, (digit) => digit + digit)
+      : /^[0-9a-f]{6}$/i.test(hex)
+        ? hex
+        : '';
+    if (!full) return undefined;
+    const channel = (at: number) => Number.parseInt(full.slice(at, at + 2), 16) / 255;
+    return [channel(0), channel(2), channel(4)];
+  }
+  if (!Array.isArray(color)) return undefined;
+  const values: number[] = [];
+  for (const value of color) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    values.push(Math.min(1, Math.max(0, value)));
+  }
+  if (values.length === 3) return [values[0], values[1], values[2]];
+  if (values.length === 1) return [values[0], values[0], values[0]];
+  if (values.length === 4) {
+    const [c, m, y, k] = values;
+    return [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+  }
+  return undefined;
+}
+
+/**
+ * Text colour of a PDF element as `RRGGBB`, or undefined for no colour or the
+ * default black — so default text adds no cell style and the style table
+ * only grows with the colours a page really uses.
+ */
+export function pdfTextHexColor(element: { color?: unknown }): string | undefined {
+  const rgb = pdfColorChannels(element.color);
+  if (!rgb || rgb.every((channel) => channel < PDF_NEAR_BLACK)) return undefined;
+  return rgb
+    .map((channel) =>
+      Math.round(channel * 255)
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('')
+    .toUpperCase();
+}
+
 export function buildPptxProtocolFromPdfDesign(
   pdfDesign: PdfDesignProtocol,
   hints?: PdfToPptxHints
-): any {
+): PptxDesignProtocol {
   const resolvedHints: PdfToPptxHints = {
     canvas: { ...DEFAULT_PDF_TO_PPTX_HINTS.canvas, ...(hints?.canvas || {}) },
     features: { ...DEFAULT_PDF_TO_PPTX_HINTS.features, ...(hints?.features || {}) },
@@ -255,7 +320,7 @@ export function buildPptxProtocolFromPdfDesign(
     4
   );
 
-  const slides = [
+  const slides: PptxSlide[] = [
     {
       id: 'pdf-title',
       elements: [
@@ -294,7 +359,7 @@ export function buildPptxProtocolFromPdfDesign(
         },
       ],
     },
-    ...pageTexts.map((page, index) => {
+    ...pageTexts.map((page, index): PptxSlide => {
       const pageArea = (page?.width || 960) * (page?.height || 540);
       const positionedClipBlocks = mediaPdfHelpers.buildPositionedSlideClipBlocksFromPdfPage(
         page,
@@ -307,24 +372,21 @@ export function buildPptxProtocolFromPdfDesign(
       const positionedImages = mediaPdfHelpers.buildPositionedSlideImagesFromPdfPage(page, canvas);
       const dominantBackgroundImage = resolvedHints.features?.fullPageImageOverlay
         ? Array.isArray(page?.images)
-          ? page.images.find(
-              (image: any) => (image.width || 0) * (image.height || 0) >= pageArea * 0.85
-            )
+          ? page.images.find((image) => (image.width || 0) * (image.height || 0) >= pageArea * 0.85)
           : null
         : null;
-      const backgroundImageElement = dominantBackgroundImage
-        ? {
-            type: 'image',
-            id: `pdf-page-bg-${index + 1}`,
-            pos: { x: 0, y: 0, w: canvas.w, h: canvas.h },
-            imagePath: dominantBackgroundImage.path,
-          }
-        : null;
+      const backgroundImageElement: mediaPdfHelpers.PdfDerivedSlideElement | null =
+        dominantBackgroundImage
+          ? {
+              type: 'image',
+              id: `pdf-page-bg-${index + 1}`,
+              pos: { x: 0, y: 0, w: canvas.w, h: canvas.h },
+              imagePath: dominantBackgroundImage.path,
+            }
+          : null;
       const overlayMode = Boolean(backgroundImageElement);
       const foregroundImages = dominantBackgroundImage
-        ? positionedImages.filter(
-            (element: any) => element.imagePath !== dominantBackgroundImage.path
-          )
+        ? positionedImages.filter((element) => element.imagePath !== dominantBackgroundImage.path)
         : positionedImages;
       const effectiveClipBlocks = overlayMode ? [] : positionedClipBlocks;
       const ocrOverlayElements = overlayMode
@@ -334,9 +396,9 @@ export function buildPptxProtocolFromPdfDesign(
         ? ocrOverlayElements.length > 0
           ? ocrOverlayElements
           : positionedElements
-              .filter((element: any) => element.type === 'text')
+              .filter((element) => element.type === 'text')
               .filter(
-                (element: any) =>
+                (element) =>
                   element.style?.bold ||
                   0 ||
                   (element.style?.fontSize || 0) >= 18 ||
@@ -439,7 +501,7 @@ export function buildPptxProtocolFromPdfDesign(
 export function buildXlsxProtocolFromPdfDesign(
   pdfDesign: PdfDesignProtocol,
   hints?: PdfToXlsxHints
-): any {
+): XlsxDesignProtocol {
   const H = {
     grid: { ...DEFAULT_PDF_TO_XLSX_HINTS.grid, ...(hints?.grid || {}) },
     desk: { ...DEFAULT_PDF_TO_XLSX_HINTS.desk, ...(hints?.desk || {}) },
@@ -460,7 +522,7 @@ export function buildXlsxProtocolFromPdfDesign(
   };
 
   const pages = Array.isArray(pdfDesign.content?.pages) ? pdfDesign.content.pages : [];
-  const emptyProtocol = {
+  const emptyProtocol: XlsxDesignProtocol = {
     version: '3.0.0',
     generatedAt: nowIso(),
     theme: {
@@ -536,13 +598,13 @@ export function buildXlsxProtocolFromPdfDesign(
     return index;
   };
 
-  const sheets = pages.map((page: any, pageIndex: number) => {
+  const sheets = pages.map((page, pageIndex): XlsxWorksheet => {
     const elements = Array.isArray(page?.elements) ? page.elements : [];
-    const rects = elements.filter((element: any) => element.type === 'rect');
-    const clips = elements.filter((element: any) => element.type === 'clip');
-    const borders = elements.filter((element: any) => element.type === 'border');
+    const rects = elements.filter((element) => element.type === 'rect');
+    const clips = elements.filter((element) => element.type === 'clip');
+    const borders = elements.filter((element) => element.type === 'border');
     const texts = elements.filter(
-      (element: any) =>
+      (element) =>
         !['rect', 'line', 'ellipse', 'clip', 'border'].includes(element.type) &&
         typeof element.text === 'string' &&
         element.text.trim()
@@ -552,10 +614,10 @@ export function buildXlsxProtocolFromPdfDesign(
     const pageHeight = page?.height || 595;
     const pageArea = pageWidth * pageHeight;
 
-    const mergedRects: any[] = [];
+    const mergedRects: PdfLayoutElement[] = [];
     for (const rect of rects) {
       const existing = mergedRects.find(
-        (candidate: any) =>
+        (candidate) =>
           Math.abs(candidate.x - rect.x) < H.grid.rectMergeTolerance &&
           Math.abs(candidate.y - rect.y) < H.grid.rectMergeTolerance &&
           Math.abs(candidate.width - rect.width) < H.grid.rectMergeTolerance &&
@@ -570,29 +632,29 @@ export function buildXlsxProtocolFromPdfDesign(
     }
 
     const cellRects = mergedRects.filter(
-      (rect: any) => (rect.width || 0) * (rect.height || 0) < pageArea * H.grid.bgAreaThreshold
+      (rect) => (rect.width || 0) * (rect.height || 0) < pageArea * H.grid.bgAreaThreshold
     );
     const rawXValues: number[] = [];
     const rawYValues: number[] = [];
 
-    borders.forEach((border: any) => {
+    borders.forEach((border) => {
       if ((border.width || 0) > (border.height || 0)) {
         rawYValues.push(Math.round(border.y || 0));
       } else {
         rawXValues.push(Math.round(border.x || 0));
       }
     });
-    clips.forEach((clip: any) => {
+    clips.forEach((clip) => {
       rawXValues.push(Math.round(clip.x || 0), Math.round((clip.x || 0) + (clip.width || 0)));
       rawYValues.push(Math.round(clip.y || 0), Math.round((clip.y || 0) + (clip.height || 0)));
     });
-    cellRects.forEach((rect: any) => {
+    cellRects.forEach((rect) => {
       rawXValues.push(Math.round(rect.x || 0), Math.round((rect.x || 0) + (rect.width || 0)));
       rawYValues.push(Math.round(rect.y || 0), Math.round((rect.y || 0) + (rect.height || 0)));
     });
 
     const baseYBounds = clusterCoords(rawYValues, H.grid.clusterTolerance);
-    const sortedTexts = [...texts].sort((left: any, right: any) => (left.y || 0) - (right.y || 0));
+    const sortedTexts = [...texts].sort((left, right) => (left.y || 0) - (right.y || 0));
     let lastAddedY = -Infinity;
     for (const text of sortedTexts) {
       const y = Math.round(text.y || 0);
@@ -640,7 +702,7 @@ export function buildXlsxProtocolFromPdfDesign(
     }
 
     if (xBounds.length < 2 || yBounds.length < 2) {
-      const fallbackRows = texts.map((text: any, index: number) => ({
+      const fallbackRows = texts.map((text, index): XlsxRow => ({
         index: index + 1,
         height: 18,
         customHeight: true,
@@ -649,7 +711,7 @@ export function buildXlsxProtocolFromPdfDesign(
             ref: `A${index + 1}`,
             type: 'inlineStr',
             value: String(text.text || '').trim(),
-            styleIndex: ensureCellStyle(undefined, text.fontSize, text.color, ''),
+            styleIndex: ensureCellStyle(undefined, text.fontSize, pdfTextHexColor(text), ''),
           },
         ],
       }));
@@ -705,7 +767,7 @@ export function buildXlsxProtocolFromPdfDesign(
       const isFillOnly =
         Boolean(rect.fillColor) &&
         !cellRects.some(
-          (candidate: any) =>
+          (candidate) =>
             candidate !== rect &&
             !candidate.fillColor &&
             Math.abs((candidate.x || 0) - (rect.x || 0)) < H.grid.rectMergeTolerance &&
@@ -732,7 +794,7 @@ export function buildXlsxProtocolFromPdfDesign(
       const subMergeRows: number[] = [startRow];
       if (spanRows > H.subMerge.minRowSpan) {
         const rectTexts = texts
-          .filter((text: any) => {
+          .filter((text) => {
             const x = text.x || 0;
             const y = text.y || 0;
             return (
@@ -742,7 +804,7 @@ export function buildXlsxProtocolFromPdfDesign(
               y < yBounds[endRow] + 5
             );
           })
-          .sort((left: any, right: any) => (left.y || 0) - (right.y || 0));
+          .sort((left, right) => (left.y || 0) - (right.y || 0));
         let lastTextRow = startRow;
         for (const text of rectTexts) {
           const textRow = snapToGrid(Math.round(text.y || 0), yBounds);
@@ -871,12 +933,12 @@ export function buildXlsxProtocolFromPdfDesign(
       }
     }
 
-    const sheetRows: any[] = [];
+    const sheetRows: XlsxRow[] = [];
     const usedTexts = new Set<number>();
     for (let rowIndex = 0; rowIndex < numRows; rowIndex += 1) {
       const rowY = yBounds[rowIndex];
       const rowHeight = yBounds[rowIndex + 1] - rowY;
-      const cells: any[] = [];
+      const cells: XlsxCell[] = [];
 
       for (let colIndex = 0; colIndex < numCols; colIndex += 1) {
         const cellX = xBounds[colIndex];
@@ -908,7 +970,7 @@ export function buildXlsxProtocolFromPdfDesign(
         }
 
         const cellTexts = texts
-          .map((text: any, textIndex: number) => ({ text, textIndex }))
+          .map((text, textIndex) => ({ text, textIndex }))
           .filter(({ text, textIndex }) => {
             if (usedTexts.has(textIndex)) return false;
             return (
@@ -943,7 +1005,7 @@ export function buildXlsxProtocolFromPdfDesign(
           .map(({ text }) => text.fontSize)
           .find((value) => Number.isFinite(value));
         const dominantFontColor = cellTexts
-          .map(({ text }) => text.color)
+          .map(({ text }) => pdfTextHexColor(text))
           .find((value) => typeof value === 'string');
         const fillColor = cellFillMap.get(`${rowIndex},${colIndex}`);
         const cellBorders = cellBorderMap.get(`${rowIndex},${colIndex}`);
@@ -1002,10 +1064,10 @@ export function buildXlsxProtocolFromPdfDesign(
   const grayFill = { patternType: 'gray125' as const };
   const thinSide = { style: H.border.style, color: { rgb: H.border.color } };
 
-  const fonts: any[] = [defaultFont];
-  const fills: any[] = [noFill, grayFill];
-  const borders: any[] = [noBorder];
-  const cellXfs: any[] = [
+  const fonts: XlsxFont[] = [defaultFont];
+  const fills: XlsxFill[] = [noFill, grayFill];
+  const borders: XlsxBorder[] = [noBorder];
+  const cellXfs: XlsxCellStyle[] = [
     {
       font: defaultFont,
       fill: noFill,
@@ -1018,20 +1080,20 @@ export function buildXlsxProtocolFromPdfDesign(
     },
   ];
 
-  const fontCache = new Map<string, any>();
+  const fontCache = new Map<string, XlsxFont>();
   fontCache.set(
     `${H.fonts.defaultSize}|${H.fonts.defaultColor.replace('#', '').toUpperCase()}`,
     defaultFont
   );
-  const fillCache = new Map<string, any>();
+  const fillCache = new Map<string, XlsxFill>();
   fillCache.set('', noFill);
-  const borderCache = new Map<string, any>();
+  const borderCache = new Map<string, XlsxBorder>();
   borderCache.set('', noBorder);
 
-  const resolveBorder = (key: string): any => {
+  const resolveBorder = (key: string): XlsxBorder => {
     if (!key) return noBorder;
     if (borderCache.has(key)) return borderCache.get(key)!;
-    const border: any = {};
+    const border: XlsxBorder = {};
     for (const side of resolveBorderKeySides(key)) {
       border[side] = thinSide;
     }

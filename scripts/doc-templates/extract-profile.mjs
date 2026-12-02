@@ -75,6 +75,14 @@ function collectRunText(content) {
       out.push(node.text);
       return;
     }
+    // 変更履歴で削除・移動元になった run は本文ではない。
+    if (node.type === 'del' || node.type === 'moveFrom') return;
+    if (node.type === 'textbox') {
+      for (const frame of node.textboxes ?? []) {
+        if (!frame.fallback) frame.content.forEach(walk);
+      }
+      return;
+    }
     // run 配下（run.content）も辿る。pPr（スタイル指定）は本文でないため除外。
     for (const [k, v] of Object.entries(node)) {
       if (k === 'pPr' || k === 'type' || k === 'text') continue;
@@ -90,6 +98,7 @@ function cellParagraphs(cell) {
   const paras = [];
   const walk = (node) => {
     if (!node || typeof node !== 'object') return;
+    if (node.type === 'del' || node.type === 'moveFrom') return;
     if (node.type === 'paragraph' && node.paragraph) {
       paras.push(node.paragraph);
       return;
@@ -103,12 +112,27 @@ function cellParagraphs(cell) {
   return paras;
 }
 
+// コンテンツコントロール / customXml / 変更履歴で包まれた本文・行・セルを平らにする
+//（sdt.content / sdt.rows / sdt.cells）。削除・移動元の変更履歴と、そのまま保持した XML（行・セル間の
+// ブックマーク等の位置マーカー）は本文ではないので落とす。
+const UNWRAPPED_TYPES = new Set(['sdt', 'customXml', 'ins', 'moveTo']);
+function unwrapItems(items, key) {
+  const list = Array.isArray(items) ? items : Object.values(items ?? {});
+  return list.flatMap((item) => {
+    if (item && (item.type === 'del' || item.type === 'moveFrom' || item.type === 'rawXml'))
+      return [];
+    return item && UNWRAPPED_TYPES.has(item.type) && Array.isArray(item[key])
+      ? unwrapItems(item[key], key)
+      : [item];
+  });
+}
+
 function extractDocxLines(design) {
   const lines = [];
   const headingStyles = new Set();
   let tableCount = 0;
   const tableCols = [];
-  for (const el of design.body ?? []) {
+  for (const el of unwrapItems(design.body ?? [], 'content')) {
     if (el.type === 'paragraph' && el.paragraph) {
       const style = el.paragraph?.pPr?.pStyle;
       if (/^Heading[0-9]$/.test(String(style))) headingStyles.add(style);
@@ -116,13 +140,11 @@ function extractDocxLines(design) {
       if (text) lines.push(text);
     } else if (el.type === 'table' && el.table) {
       tableCount += 1;
-      const rows = el.table.rows ?? [];
+      const rows = unwrapItems(el.table.rows ?? [], 'rows');
       let maxCols = 0;
       for (const row of rows) {
-        const cells = row.cells ?? row.children ?? [];
         const cellTexts = [];
-        const list = Array.isArray(cells) ? cells : Object.values(cells);
-        for (const cell of list) {
+        for (const cell of unwrapItems(row.cells ?? row.children ?? [], 'cells')) {
           const t = cellParagraphs(cell)
             .map((p) => collectRunText(p.content))
             .filter(Boolean)

@@ -9,9 +9,12 @@ import { nowIso } from '@agent/core/foundation/time';
 import { safeExistsSync, safeReadFile } from '@agent/core/secure-io';
 import { sanitizeXmlText } from '@agent/core/foundation/text-escaping';
 import {
+  DOCX_CHILD_ORDER,
   DOCX_IMAGE_CONTENT_TYPES,
   diagramPartContentType,
+  docxElementInner,
   escapeDocxXml,
+  mergeUnmodeledDocxChildren,
   normalizeSymChar,
   splitDocxTextToXml,
 } from '@agent/core/media/docx-xml';
@@ -37,6 +40,23 @@ import type {
   DocxBorderEdge,
   DocxShading,
   DocxTheme,
+  DocxRevision,
+  DocxRevisionKind,
+  DocxSdtParts,
+  DocxTagWrapperParts,
+  DocxTagWrapperKind,
+  DocxTextbox,
+  DocxPassthroughPart,
+  DocxContainerWrapper,
+  DocxTableCellItem,
+  DocxTableRowItem,
+  DocxDrawing,
+} from '@agent/core/contracts/docx-protocol';
+import {
+  docxBlockParagraphs,
+  docxParagraphRuns,
+  docxRawIsCurrent,
+  docxHyperlinkContent,
 } from '@agent/core/contracts/docx-protocol';
 
 // Re-use PPTX engine's theme generator (DrawingML theme is identical)
@@ -55,7 +75,7 @@ const escXml = escapeDocxXml;
 function borderEdgeXml(edge: DocxBorderEdge | undefined, tag: string): string {
   if (!edge) return '';
   let xml = `<w:${tag}`;
-  if (edge.val) xml += ` w:val="${edge.val}"`;
+  if (edge.val) xml += ` w:val="${escXml(edge.val)}"`;
   if (edge.sz !== undefined) xml += ` w:sz="${edge.sz}"`;
   if (edge.space !== undefined) xml += ` w:space="${edge.space}"`;
   if (edge.color) xml += ` w:color="${edge.color}"`;
@@ -75,23 +95,36 @@ function shadingXml(shd: DocxShading | undefined): string {
 
 function runPropertiesXml(rPr: DocxRunProperties | undefined): string {
   if (!rPr) return '';
-  if (rPr.rawXml) return `<w:rPr>${rPr.rawXml}</w:rPr>`;
+  if (docxRawIsCurrent(rPr)) return `<w:rPr>${rPr.rawXml}</w:rPr>`;
 
+  // Children follow the CT_RPr sequence (ECMA-376 §17.3.2): Word rejects or
+  // ignores out-of-order members.
   let xml = '<w:rPr>';
   if (rPr.rStyle) xml += `<w:rStyle w:val="${escXml(rPr.rStyle)}"/>`;
   if (rPr.rFonts) {
+    const f = rPr.rFonts;
     xml += '<w:rFonts';
-    if (rPr.rFonts.ascii) xml += ` w:ascii="${escXml(rPr.rFonts.ascii)}"`;
-    if (rPr.rFonts.hAnsi) xml += ` w:hAnsi="${escXml(rPr.rFonts.hAnsi)}"`;
-    if (rPr.rFonts.eastAsia) xml += ` w:eastAsia="${escXml(rPr.rFonts.eastAsia)}"`;
-    if (rPr.rFonts.cs) xml += ` w:cs="${escXml(rPr.rFonts.cs)}"`;
+    if (f.ascii) xml += ` w:ascii="${escXml(f.ascii)}"`;
+    if (f.eastAsia) xml += ` w:eastAsia="${escXml(f.eastAsia)}"`;
+    if (f.hAnsi) xml += ` w:hAnsi="${escXml(f.hAnsi)}"`;
+    if (f.cs) xml += ` w:cs="${escXml(f.cs)}"`;
+    if (f.hint) xml += ` w:hint="${escXml(f.hint)}"`;
+    if (f.asciiTheme) xml += ` w:asciiTheme="${escXml(f.asciiTheme)}"`;
+    if (f.eastAsiaTheme) xml += ` w:eastAsiaTheme="${escXml(f.eastAsiaTheme)}"`;
+    if (f.hAnsiTheme) xml += ` w:hAnsiTheme="${escXml(f.hAnsiTheme)}"`;
+    if (f.cstheme) xml += ` w:cstheme="${escXml(f.cstheme)}"`;
     xml += '/>';
   }
-  if (rPr.bold) xml += '<w:b/>';
-  if (rPr.italic) xml += '<w:i/>';
-  if (rPr.strike) xml += '<w:strike/>';
-  if (rPr.dstrike) xml += '<w:dstrike/>';
-  if (rPr.underline) xml += `<w:u w:val="${rPr.underline}"/>`;
+  // An explicit false is an override of the style ("not bold here"), so it is written out.
+  xml += onOffXml('b', rPr.bold);
+  xml += onOffXml('i', rPr.italic);
+  xml += onOffXml('strike', rPr.strike);
+  xml += onOffXml('dstrike', rPr.dstrike);
+  xml += onOffXml('outline', rPr.outline);
+  xml += onOffXml('shadow', rPr.shadow);
+  xml += onOffXml('emboss', rPr.emboss);
+  xml += onOffXml('imprint', rPr.imprint);
+  xml += onOffXml('vanish', rPr.vanish);
   if (rPr.color?.val) {
     xml += `<w:color w:val="${rPr.color.val}"`;
     if (rPr.color.theme) xml += ` w:themeColor="${rPr.color.theme}"`;
@@ -101,65 +134,193 @@ function runPropertiesXml(rPr: DocxRunProperties | undefined): string {
   if (rPr.sz) xml += `<w:sz w:val="${rPr.sz}"/>`;
   if (rPr.szCs) xml += `<w:szCs w:val="${rPr.szCs}"/>`;
   if (rPr.highlight) xml += `<w:highlight w:val="${rPr.highlight}"/>`;
+  if (rPr.underline) xml += `<w:u w:val="${rPr.underline}"/>`;
   xml += shadingXml(rPr.shd);
-  if (rPr.vertAlign) xml += `<w:vertAlign w:val="${rPr.vertAlign}"/>`;
-  if (rPr.outline) xml += '<w:outline/>';
-  if (rPr.shadow) xml += '<w:shadow/>';
-  if (rPr.vanish) xml += '<w:vanish/>';
-  xml += '</w:rPr>';
-  return xml;
+  if (rPr.vertAlign) xml += `<w:vertAlign w:val="${escXml(rPr.vertAlign)}"/>`;
+  if (rPr.lang && (rPr.lang.val || rPr.lang.eastAsia || rPr.lang.bidi)) {
+    xml += '<w:lang';
+    if (rPr.lang.val) xml += ` w:val="${escXml(rPr.lang.val)}"`;
+    if (rPr.lang.eastAsia) xml += ` w:eastAsia="${escXml(rPr.lang.eastAsia)}"`;
+    if (rPr.lang.bidi) xml += ` w:bidi="${escXml(rPr.lang.bidi)}"`;
+    xml += '/>';
+  }
+  return wrapMerged(
+    'rPr',
+    xml.slice('<w:rPr>'.length),
+    rPr.rawXml,
+    RPR_OWNED,
+    DOCX_CHILD_ORDER.rPr
+  );
 }
 
-function runContentXml(content: DocxRunContent): string {
-  const c = content as any;
-  const renderers: Record<string, () => string> = {
+function onOffXml(tag: string, value: boolean | undefined): string {
+  if (value === true) return `<w:${tag}/>`;
+  if (value === false) return `<w:${tag} w:val="0"/>`;
+  return '';
+}
+
+// Children each distiller reads into a structured field. On re-render these are
+// authoritative; every other child of the source block is carried over verbatim.
+const RPR_OWNED = new Set([
+  'rStyle',
+  'rFonts',
+  'b',
+  'i',
+  'strike',
+  'dstrike',
+  'outline',
+  'shadow',
+  'vanish',
+  'color',
+  'spacing',
+  'sz',
+  'szCs',
+  'highlight',
+  'u',
+  'shd',
+  'vertAlign',
+  'lang',
+]);
+const PPR_OWNED = new Set([
+  'pStyle',
+  'keepNext',
+  'keepLines',
+  'pageBreakBefore',
+  'widowControl',
+  'numPr',
+  'pBdr',
+  'shd',
+  'spacing',
+  'ind',
+  'jc',
+  'outlineLvl',
+  'rPr',
+  'sectPr',
+]);
+const TBLPR_OWNED = new Set(['tblStyle', 'tblW', 'jc', 'tblBorders']);
+const TRPR_OWNED = new Set(['trHeight', 'tblHeader', 'cantSplit']);
+const TCPR_OWNED = new Set(['tcW', 'gridSpan', 'vMerge', 'tcBorders', 'shd', 'vAlign']);
+const SECTPR_OWNED = new Set(['headerReference', 'footerReference', 'pgSz', 'pgMar', 'titlePg']);
+
+/**
+ * Close a structured property block, carrying over the source block's children
+ * the model does not represent (see mergeUnmodeledDocxChildren). `rawXml` is the
+ * block's inner XML for rPr/pPr and the whole element for the other blocks.
+ */
+function wrapMerged(
+  tag: string,
+  renderedInner: string,
+  rawXml: string | undefined,
+  owned: ReadonlySet<string>,
+  order: readonly string[]
+): string {
+  const wrapped = rawXml !== undefined && new RegExp(`^\\s*<w:${tag}[\\s/>]`).test(rawXml);
+  const rawInner = wrapped ? docxElementInner(rawXml) : rawXml;
+  return `<w:${tag}>${mergeUnmodeledDocxChildren(renderedInner, rawInner, owned, order)}</w:${tag}>`;
+}
+
+/** Close the last open `<w:tag>` of `xml` (written by a structured renderer) via wrapMerged. */
+function closeMerged(
+  xml: string,
+  tag: string,
+  rawXml: string | undefined,
+  owned: ReadonlySet<string>,
+  order: readonly string[]
+): string {
+  const open = `<w:${tag}>`;
+  const start = xml.lastIndexOf(open);
+  return (
+    xml.slice(0, start) + wrapMerged(tag, xml.slice(start + open.length), rawXml, owned, order)
+  );
+}
+
+function drawingXml(drawing: DocxDrawing): string {
+  if (drawing.rawXml) return `<w:drawing>${drawing.rawXml}</w:drawing>`;
+  // Structured inline image: callers supply an rId (registered in
+  // document.xml.rels) plus an extent in EMUs — the engine builds the
+  // wp:inline wrapper. Round-tripped drawings still arrive as rawXml and
+  // bypass this entirely.
+  if (drawing.imageRId && drawing.extent) {
+    const cx = Math.round(drawing.extent.cx);
+    const cy = Math.round(drawing.extent.cy);
+    const name = escXml(drawing.name || 'Figure');
+    // wp:docPr ids must be unique within the part — hash the full rId
+    // string so digit-suffix collisions (rId1 vs rIdImg1) can't occur.
+    const docPrId = [...String(drawing.imageRId)].reduce((a, c) => a + c.charCodeAt(0), 0) || 1;
+    return (
+      `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+      `<wp:extent cx="${cx}" cy="${cy}"/>` +
+      `<wp:docPr id="${docPrId}" name="${name}"` +
+      (drawing.description ? ` descr="${escXml(drawing.description)}"` : '') +
+      `/>` +
+      `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:pic>` +
+      `<pic:nvPicPr><pic:cNvPr id="0" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:blipFill><a:blip r:embed="${drawing.imageRId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+      `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
+    );
+  }
+  return '';
+}
+
+function runContentXml(c: DocxRunContent): string {
+  switch (c.type) {
     // Split tabs / breaks / soft hyphens into dedicated elements (WordCraft pieces).
-    text: () => splitDocxTextToXml(c.text),
-    break: () => (c.breakType ? `<w:br w:type="${c.breakType}"/>` : '<w:br/>'),
-    tab: () => '<w:tab/>',
-    cr: () => '<w:cr/>',
-    softHyphen: () => '<w:softHyphen/>',
-    noBreakHyphen: () => '<w:noBreakHyphen/>',
-    drawing: () => {
-      const drawing = c.drawing;
-      if (drawing.rawXml) return `<w:drawing>${drawing.rawXml}</w:drawing>`;
-      // Structured inline image: callers supply an rId (registered in
-      // document.xml.rels) plus an extent in EMUs — the engine builds the
-      // wp:inline wrapper. Round-tripped drawings still arrive as rawXml and
-      // bypass this entirely.
-      if (drawing.imageRId && drawing.extent) {
-        const cx = Math.round(drawing.extent.cx);
-        const cy = Math.round(drawing.extent.cy);
-        const name = escXml(drawing.name || 'Figure');
-        // wp:docPr ids must be unique within the part — hash the full rId
-        // string so digit-suffix collisions (rId1 vs rIdImg1) can't occur.
-        const docPrId = [...String(drawing.imageRId)].reduce((a, c) => a + c.charCodeAt(0), 0) || 1;
-        return (
-          `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
-          `<wp:extent cx="${cx}" cy="${cy}"/>` +
-          `<wp:docPr id="${docPrId}" name="${name}"` +
-          (drawing.description ? ` descr="${escXml(drawing.description)}"` : '') +
-          `/>` +
-          `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
-          `<pic:pic>` +
-          `<pic:nvPicPr><pic:cNvPr id="0" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
-          `<pic:blipFill><a:blip r:embed="${drawing.imageRId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-          `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
-          `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
-          `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
-        );
-      }
-      return '';
-    },
-    fieldChar: () => `<w:fldChar w:fldCharType="${c.fldCharType}"/>`,
-    instrText: () => `<w:instrText xml:space="preserve">${escXml(c.text)}</w:instrText>`,
-    sym: () => {
+    case 'text':
+      return splitDocxTextToXml(c.text);
+    case 'break':
+      return c.breakType ? `<w:br w:type="${escXml(c.breakType)}"/>` : '<w:br/>';
+    case 'tab':
+      return '<w:tab/>';
+    case 'cr':
+      return '<w:cr/>';
+    case 'softHyphen':
+      return '<w:softHyphen/>';
+    case 'noBreakHyphen':
+      return '<w:noBreakHyphen/>';
+    case 'drawing':
+      return drawingXml(c.drawing);
+    case 'fieldChar':
+      return `<w:fldChar w:fldCharType="${escXml(c.fldCharType)}"/>`;
+    case 'instrText':
+      return `<w:instrText xml:space="preserve">${escXml(c.text)}</w:instrText>`;
+    case 'delText':
+      return `<w:delText xml:space="preserve">${escXml(c.text)}</w:delText>`;
+    case 'sym': {
       const char = normalizeSymChar(c.char);
       return char ? `<w:sym w:font="${escXml(c.font)}" w:char="${char}"/>` : '';
-    },
-    rawXml: () => c.xml,
-  };
-  return renderers[content.type]?.() ?? '';
+    }
+    case 'textbox':
+      return textboxShapeXml(c.shapeXml, c.textboxes);
+    case 'rawXml':
+      return c.xml;
+    default:
+      return '';
+  }
+}
+
+/**
+ * A shape with text frames: the source shape XML verbatim around each frame. An
+ * untouched frame is written back verbatim; an edited one from its blocks. A
+ * fallback copy whose counterpart was edited (and that was not edited itself) is
+ * rewritten from the counterpart, keeping `mc:Choice` and `mc:Fallback` in step.
+ */
+function textboxShapeXml(shapeXml: string[], textboxes: DocxTextbox[]): string {
+  let xml = shapeXml[0] ?? '';
+  textboxes.forEach((textbox, i) => {
+    const counterpart = textbox.mirrorOf === undefined ? undefined : textboxes[textbox.mirrorOf];
+    const source =
+      counterpart && !docxRawIsCurrent(counterpart) && docxRawIsCurrent(textbox)
+        ? counterpart
+        : textbox;
+    xml += docxRawIsCurrent(source)
+      ? (source.rawXml ?? '')
+      : source.content.map(blockContentXml).join('');
+    xml += shapeXml[i + 1] ?? '';
+  });
+  return xml;
 }
 
 function runXml(run: DocxRun): string {
@@ -174,14 +335,16 @@ function runXml(run: DocxRun): string {
 
 function paragraphPropertiesXml(pPr: DocxParagraphProperties | undefined): string {
   if (!pPr) return '';
-  if (pPr.rawXml) return `<w:pPr>${pPr.rawXml}</w:pPr>`;
+  if (docxRawIsCurrent(pPr)) return `<w:pPr>${pPr.rawXml}</w:pPr>`;
 
+  // Children follow the CT_PPr sequence (ECMA-376 §17.3.1.26).
   let xml = '<w:pPr>';
   if (pPr.pStyle) xml += `<w:pStyle w:val="${escXml(pPr.pStyle)}"/>`;
   if (pPr.keepNext) xml += '<w:keepNext/>';
   if (pPr.keepLines) xml += '<w:keepLines/>';
   if (pPr.pageBreakBefore) xml += '<w:pageBreakBefore/>';
   if (pPr.widowControl === false) xml += '<w:widowControl w:val="0"/>';
+  else if (pPr.widowControl === true) xml += '<w:widowControl/>';
 
   if (pPr.numPr) {
     xml += `<w:numPr><w:ilvl w:val="${pPr.numPr.ilvl}"/><w:numId w:val="${pPr.numPr.numId}"/></w:numPr>`;
@@ -190,8 +353,8 @@ function paragraphPropertiesXml(pPr: DocxParagraphProperties | undefined): strin
   if (pPr.pBdr) {
     xml += '<w:pBdr>';
     if (pPr.pBdr.top) xml += borderEdgeXml(pPr.pBdr.top, 'top');
-    if (pPr.pBdr.bottom) xml += borderEdgeXml(pPr.pBdr.bottom, 'bottom');
     if (pPr.pBdr.left) xml += borderEdgeXml(pPr.pBdr.left, 'left');
+    if (pPr.pBdr.bottom) xml += borderEdgeXml(pPr.pBdr.bottom, 'bottom');
     if (pPr.pBdr.right) xml += borderEdgeXml(pPr.pBdr.right, 'right');
     if (pPr.pBdr.between) xml += borderEdgeXml(pPr.pBdr.between, 'between');
     xml += '</w:pBdr>';
@@ -200,51 +363,123 @@ function paragraphPropertiesXml(pPr: DocxParagraphProperties | undefined): strin
   xml += shadingXml(pPr.shd);
 
   if (pPr.spacing) {
+    const s = pPr.spacing;
     xml += '<w:spacing';
-    if (pPr.spacing.before !== undefined) xml += ` w:before="${pPr.spacing.before}"`;
-    if (pPr.spacing.after !== undefined) xml += ` w:after="${pPr.spacing.after}"`;
-    if (pPr.spacing.line !== undefined) xml += ` w:line="${pPr.spacing.line}"`;
-    if (pPr.spacing.lineRule) xml += ` w:lineRule="${pPr.spacing.lineRule}"`;
+    if (s.before !== undefined) xml += ` w:before="${s.before}"`;
+    if (s.beforeLines !== undefined) xml += ` w:beforeLines="${s.beforeLines}"`;
+    if (s.beforeAutospacing !== undefined)
+      xml += ` w:beforeAutospacing="${s.beforeAutospacing ? 1 : 0}"`;
+    if (s.after !== undefined) xml += ` w:after="${s.after}"`;
+    if (s.afterLines !== undefined) xml += ` w:afterLines="${s.afterLines}"`;
+    if (s.afterAutospacing !== undefined)
+      xml += ` w:afterAutospacing="${s.afterAutospacing ? 1 : 0}"`;
+    if (s.line !== undefined) xml += ` w:line="${s.line}"`;
+    if (s.lineRule) xml += ` w:lineRule="${escXml(s.lineRule)}"`;
     xml += '/>';
   }
 
   if (pPr.ind) {
+    const ind = pPr.ind;
     xml += '<w:ind';
-    if (pPr.ind.left !== undefined) xml += ` w:left="${pPr.ind.left}"`;
-    if (pPr.ind.right !== undefined) xml += ` w:right="${pPr.ind.right}"`;
-    if (pPr.ind.firstLine !== undefined) xml += ` w:firstLine="${pPr.ind.firstLine}"`;
-    if (pPr.ind.hanging !== undefined) xml += ` w:hanging="${pPr.ind.hanging}"`;
+    if (ind.leftChars !== undefined) xml += ` w:leftChars="${ind.leftChars}"`;
+    if (ind.left !== undefined) xml += ` w:left="${ind.left}"`;
+    if (ind.rightChars !== undefined) xml += ` w:rightChars="${ind.rightChars}"`;
+    if (ind.right !== undefined) xml += ` w:right="${ind.right}"`;
+    if (ind.hangingChars !== undefined) xml += ` w:hangingChars="${ind.hangingChars}"`;
+    if (ind.hanging !== undefined) xml += ` w:hanging="${ind.hanging}"`;
+    if (ind.firstLineChars !== undefined) xml += ` w:firstLineChars="${ind.firstLineChars}"`;
+    if (ind.firstLine !== undefined) xml += ` w:firstLine="${ind.firstLine}"`;
     xml += '/>';
   }
 
-  if (pPr.jc) xml += `<w:jc w:val="${pPr.jc}"/>`;
+  if (pPr.jc) xml += `<w:jc w:val="${escXml(pPr.jc)}"/>`;
   if (pPr.outlineLevel !== undefined) xml += `<w:outlineLvl w:val="${pPr.outlineLevel}"/>`;
   if (pPr.rPr) xml += runPropertiesXml(pPr.rPr);
   // Intermediate section break (must be last child of pPr per OOXML spec)
   if (pPr.sectPr) xml += sectionPropertiesXml(pPr.sectPr);
-  xml += '</w:pPr>';
-  return xml;
+  return wrapMerged(
+    'pPr',
+    xml.slice('<w:pPr>'.length),
+    pPr.rawXml,
+    PPR_OWNED,
+    DOCX_CHILD_ORDER.pPr
+  );
 }
 
 function paragraphContentXml(pc: DocxParagraphContent): string {
-  const p = pc as any;
-  const renderers: Record<string, () => string> = {
-    run: () => runXml(p.run),
-    hyperlink: () => {
+  switch (pc.type) {
+    case 'run':
+      return runXml(pc.run);
+    case 'hyperlink': {
       let xml = '<w:hyperlink';
-      if (p.hyperlink.rId) xml += ` r:id="${p.hyperlink.rId}"`;
-      if (p.hyperlink.anchor) xml += ` w:anchor="${escXml(p.hyperlink.anchor)}"`;
+      if (pc.hyperlink.rId) xml += ` r:id="${pc.hyperlink.rId}"`;
+      if (pc.hyperlink.anchor) xml += ` w:anchor="${escXml(pc.hyperlink.anchor)}"`;
+      if (pc.hyperlink.extraAttrs) xml += ` ${pc.hyperlink.extraAttrs}`;
       xml += '>';
-      for (const r of p.hyperlink.runs) xml += runXml(r);
+      xml += paragraphContentListXml(docxHyperlinkContent(pc.hyperlink));
       xml += '</w:hyperlink>';
       return xml;
-    },
-    bookmarkStart: () =>
-      `<w:bookmarkStart w:id="${p.bookmark.id}" w:name="${escXml(p.bookmark.name)}"/>`,
-    bookmarkEnd: () => `<w:bookmarkEnd w:id="${p.id}"/>`,
-    rawXml: () => p.xml,
-  };
-  return renderers[pc.type]?.() ?? '';
+    }
+    case 'bookmarkStart':
+      return `<w:bookmarkStart w:id="${pc.bookmark.id}" w:name="${escXml(pc.bookmark.name)}"/>`;
+    case 'bookmarkEnd':
+      return `<w:bookmarkEnd w:id="${pc.id}"/>`;
+    case 'ins':
+    case 'del':
+    case 'moveFrom':
+    case 'moveTo':
+      return revisionXml(pc.type, pc.revision, paragraphContentListXml(pc.content));
+    case 'sdt':
+      return sdtXml(pc, paragraphContentListXml(pc.content));
+    case 'smartTag':
+    case 'customXml':
+    case 'fldSimple':
+    case 'dir':
+    case 'bdo':
+      return tagWrapperXml(pc.type, pc, paragraphContentListXml(pc.content));
+    case 'rawXml':
+      return pc.xml;
+    default:
+      return '';
+  }
+}
+
+function paragraphContentListXml(content: DocxParagraphContent[]): string {
+  return content.map(paragraphContentXml).join('');
+}
+
+function revisionXml(
+  tag: DocxRevisionKind,
+  revision: DocxRevision | undefined,
+  inner: string
+): string {
+  let xml = `<w:${tag}`;
+  if (revision?.id !== undefined) xml += ` w:id="${escXml(revision.id)}"`;
+  if (revision?.author !== undefined) xml += ` w:author="${escXml(revision.author)}"`;
+  if (revision?.date !== undefined) xml += ` w:date="${escXml(revision.date)}"`;
+  if (revision?.extraAttrs) xml += ` ${revision.extraAttrs}`;
+  return `${xml}>${inner}</w:${tag}>`;
+}
+
+/** A content control: source sdtPr / sdtEndPr verbatim around the rendered content. */
+function sdtXml(parts: DocxSdtParts, inner: string): string {
+  return (
+    `<w:sdt>${parts.sdtPrXml ?? ''}${parts.sdtEndPrXml ?? ''}` +
+    `<w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+  );
+}
+
+/** Custom markup / simple field / bidi wrapper: source start-tag attributes and properties verbatim around the content. */
+function tagWrapperXml(tag: DocxTagWrapperKind, parts: DocxTagWrapperParts, inner: string): string {
+  const attrs = parts.attrs ? ` ${parts.attrs}` : '';
+  return `<w:${tag}${attrs}>${parts.propsXml ?? ''}${inner}</w:${tag}>`;
+}
+
+/** Row- / cell-level wrapper (content control or custom markup). */
+function containerWrapperXml(wrapper: DocxContainerWrapper, inner: string): string {
+  return wrapper.type === 'sdt'
+    ? sdtXml(wrapper, inner)
+    : tagWrapperXml('customXml', wrapper, inner);
 }
 
 function paragraphXml(p: DocxParagraph): string {
@@ -261,11 +496,12 @@ function paragraphXml(p: DocxParagraph): string {
 function tableCellXml(cell: DocxTableCell): string {
   let xml = '<w:tc>';
   if (cell.tcPr) {
-    if (cell.tcPr.rawXml) {
+    if (docxRawIsCurrent(cell.tcPr)) {
       xml += cell.tcPr.rawXml;
     } else {
       xml += '<w:tcPr>';
-      if (cell.tcPr.tcW) xml += `<w:tcW w:w="${cell.tcPr.tcW.w}" w:type="${cell.tcPr.tcW.type}"/>`;
+      if (cell.tcPr.tcW)
+        xml += `<w:tcW w:w="${cell.tcPr.tcW.w}" w:type="${escXml(cell.tcPr.tcW.type)}"/>`;
       if (cell.tcPr.gridSpan) xml += `<w:gridSpan w:val="${cell.tcPr.gridSpan}"/>`;
       if (cell.tcPr.vMerge === 'restart') xml += '<w:vMerge w:val="restart"/>';
       else if (cell.tcPr.vMerge === 'continue') xml += '<w:vMerge/>';
@@ -278,8 +514,8 @@ function tableCellXml(cell: DocxTableCell): string {
         xml += '</w:tcBorders>';
       }
       xml += shadingXml(cell.tcPr.shd);
-      if (cell.tcPr.vAlign) xml += `<w:vAlign w:val="${cell.tcPr.vAlign}"/>`;
-      xml += '</w:tcPr>';
+      if (cell.tcPr.vAlign) xml += `<w:vAlign w:val="${escXml(cell.tcPr.vAlign)}"/>`;
+      xml = closeMerged(xml, 'tcPr', cell.tcPr.rawXml, TCPR_OWNED, DOCX_CHILD_ORDER.tcPr);
     }
   }
   for (const block of cell.content) {
@@ -293,26 +529,40 @@ function tableCellXml(cell: DocxTableCell): string {
 
 function tableRowXml(row: DocxTableRow): string {
   let xml = '<w:tr>';
+  // Table property exceptions (verbatim) precede the row properties.
+  if (row.tblPrExXml) xml += row.tblPrExXml;
   if (row.trPr) {
-    if (row.trPr.rawXml) {
+    if (docxRawIsCurrent(row.trPr)) {
       xml += row.trPr.rawXml;
     } else {
       xml += '<w:trPr>';
       if (row.trPr.trHeight) {
         xml += `<w:trHeight w:val="${row.trPr.trHeight.val}"`;
-        if (row.trPr.trHeight.hRule) xml += ` w:hRule="${row.trPr.trHeight.hRule}"`;
+        if (row.trPr.trHeight.hRule) xml += ` w:hRule="${escXml(row.trPr.trHeight.hRule)}"`;
         xml += '/>';
       }
       if (row.trPr.tblHeader) xml += '<w:tblHeader/>';
       if (row.trPr.cantSplit) xml += '<w:cantSplit/>';
-      xml += '</w:trPr>';
+      xml = closeMerged(xml, 'trPr', row.trPr.rawXml, TRPR_OWNED, DOCX_CHILD_ORDER.trPr);
     }
   }
-  for (const cell of row.cells) {
-    xml += tableCellXml(cell);
-  }
+  xml += row.cells.map(tableCellItemXml).join('');
   xml += '</w:tr>';
   return xml;
+}
+
+function tableCellItemXml(item: DocxTableCellItem): string {
+  if (item.type === 'rawXml') return item.xml;
+  return item.type === 'sdt' || item.type === 'customXml'
+    ? containerWrapperXml(item, item.cells.map(tableCellItemXml).join(''))
+    : tableCellXml(item);
+}
+
+function tableRowItemXml(item: DocxTableRowItem): string {
+  if (item.type === 'rawXml') return item.xml;
+  return item.type === 'sdt' || item.type === 'customXml'
+    ? containerWrapperXml(item, item.rows.map(tableRowItemXml).join(''))
+    : tableRowXml(item);
 }
 
 function tableXml(table: DocxTable): string {
@@ -320,13 +570,13 @@ function tableXml(table: DocxTable): string {
 
   let xml = '<w:tbl>';
   if (table.tblPr) {
-    if (table.tblPr.rawXml) {
+    if (docxRawIsCurrent(table.tblPr)) {
       xml += table.tblPr.rawXml;
     } else {
       xml += '<w:tblPr>';
       if (table.tblPr.tblStyle) xml += `<w:tblStyle w:val="${escXml(table.tblPr.tblStyle)}"/>`;
       if (table.tblPr.tblW)
-        xml += `<w:tblW w:w="${table.tblPr.tblW.w}" w:type="${table.tblPr.tblW.type}"/>`;
+        xml += `<w:tblW w:w="${table.tblPr.tblW.w}" w:type="${escXml(table.tblPr.tblW.type)}"/>`;
       if (table.tblPr.jc) xml += `<w:jc w:val="${table.tblPr.jc}"/>`;
       if (table.tblPr.tblBorders) {
         xml += '<w:tblBorders>';
@@ -348,7 +598,7 @@ function tableXml(table: DocxTable): string {
         if (m.right !== undefined) xml += `<w:right w:w="${m.right}" w:type="dxa"/>`;
         xml += '</w:tblCellMar>';
       }
-      xml += '</w:tblPr>';
+      xml = closeMerged(xml, 'tblPr', table.tblPr.rawXml, TBLPR_OWNED, DOCX_CHILD_ORDER.tblPr);
     }
   }
 
@@ -361,47 +611,50 @@ function tableXml(table: DocxTable): string {
     xml += '</w:tblGrid>';
   }
 
-  for (const row of table.rows) {
-    xml += tableRowXml(row);
-  }
+  xml += table.rows.map(tableRowItemXml).join('');
   xml += '</w:tbl>';
   return xml;
 }
 
 function blockContentXml(block: DocxBlockContent): string {
-  const b = block as any;
-  const renderers: Record<string, () => string> = {
-    paragraph: () => paragraphXml(b.paragraph),
-    table: () => tableXml(b.table),
-    sdt: () => {
-      let xml = '<w:sdt>';
-      if (b.rawXml) return b.rawXml;
-      for (const c of b.content) xml += blockContentXml(c);
-      xml += '</w:sdt>';
-      return xml;
-    },
-    rawXml: () => b.xml,
-  };
-  return renderers[block.type]?.() ?? '';
+  switch (block.type) {
+    case 'paragraph':
+      return paragraphXml(block.paragraph);
+    case 'table':
+      return tableXml(block.table);
+    case 'sdt':
+      return block.rawXml ?? sdtXml(block, block.content.map(blockContentXml).join(''));
+    case 'customXml':
+      return tagWrapperXml('customXml', block, block.content.map(blockContentXml).join(''));
+    case 'ins':
+    case 'del':
+    case 'moveFrom':
+    case 'moveTo':
+      return revisionXml(block.type, block.revision, block.content.map(blockContentXml).join(''));
+    case 'rawXml':
+      return block.xml;
+    default:
+      return '';
+  }
 }
 
 function sectionPropertiesXml(sect: DocxSectionProperties): string {
-  if (sect.rawXml) return sect.rawXml;
+  if (docxRawIsCurrent(sect)) return sect.rawXml as string;
 
   let xml = '<w:sectPr>';
   if (sect.headerRefs) {
     for (const ref of sect.headerRefs) {
-      xml += `<w:headerReference w:type="${ref.type}" r:id="${ref.rId}"/>`;
+      xml += `<w:headerReference w:type="${escXml(ref.type)}" r:id="${ref.rId}"/>`;
     }
   }
   if (sect.footerRefs) {
     for (const ref of sect.footerRefs) {
-      xml += `<w:footerReference w:type="${ref.type}" r:id="${ref.rId}"/>`;
+      xml += `<w:footerReference w:type="${escXml(ref.type)}" r:id="${ref.rId}"/>`;
     }
   }
   if (sect.pgSz) {
     xml += `<w:pgSz w:w="${sect.pgSz.w}" w:h="${sect.pgSz.h}"`;
-    if (sect.pgSz.orient) xml += ` w:orient="${sect.pgSz.orient}"`;
+    if (sect.pgSz.orient) xml += ` w:orient="${escXml(sect.pgSz.orient)}"`;
     xml += '/>';
   }
   if (sect.pgMar) {
@@ -423,8 +676,7 @@ function sectionPropertiesXml(sect: DocxSectionProperties): string {
     if (sect.docGrid.type) xml += ` w:type="${sect.docGrid.type}"`;
     xml += '/>';
   }
-  xml += '</w:sectPr>';
-  return xml;
+  return closeMerged(xml, 'sectPr', sect.rawXml, SECTPR_OWNED, DOCX_CHILD_ORDER.sectPr);
 }
 
 // ─── Part Generators ────────────────────────────────────────
@@ -469,8 +721,7 @@ function generateContentTypes(
   for (const rel of relationships) {
     if (rel.type !== 'image') continue;
     const ext = path.extname(rel.target).replace(/^\./, '').toLowerCase();
-    if (ext === 'jpg') imageExts.add('jpeg');
-    else if (DOCX_IMAGE_CONTENT_TYPES[ext]) imageExts.add(ext === 'tif' ? 'tiff' : ext);
+    if (DOCX_IMAGE_CONTENT_TYPES[ext]) imageExts.add(ext);
   }
 
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -478,7 +729,7 @@ function generateContentTypes(
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>`;
   for (const ext of imageExts) {
-    const ct = DOCX_IMAGE_CONTENT_TYPES[ext] || (ext === 'jpeg' ? 'image/jpeg' : undefined);
+    const ct = DOCX_IMAGE_CONTENT_TYPES[ext];
     if (ct) xml += `\n  <Default Extension="${ext}" ContentType="${ct}"/>`;
   }
   xml += `
@@ -502,8 +753,14 @@ function generateContentTypes(
     xml += `\n  <Override PartName="/word/${target}" ContentType="${contentType}"/>`;
   }
 
+  // A carried part declares its source content type (falling back to the known
+  // ones); a part already declared above (core / app properties, font table) is not
+  // declared twice.
+  const declared = new Set([...xml.matchAll(/PartName="([^"]+)"/g)].map((m) => m[1]));
   for (const part of passthroughParts || []) {
+    if (declared.has(`/${part.path}`)) continue;
     const contentType =
+      part.contentType ||
       PASSTHROUGH_CONTENT_TYPES[part.path] ||
       diagramPartContentType(part.path) ||
       (/^customXml\/itemProps\d*\.xml$/.test(part.path)
@@ -512,7 +769,7 @@ function generateContentTypes(
           ? 'application/xml'
           : null);
     if (contentType) {
-      xml += `\n  <Override PartName="/${part.path}" ContentType="${contentType}"/>`;
+      xml += `\n  <Override PartName="/${sanitizeXmlText(part.path)}" ContentType="${sanitizeXmlText(contentType)}"/>`;
     }
   }
 
@@ -520,13 +777,80 @@ function generateContentTypes(
   return xml;
 }
 
-function generateGlobalRels(): string {
+const PKG_CORE_PROPS_REL =
+  'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties';
+
+/**
+ * Package relationships: the source ones whose targets this writer emits (main
+ * document, core / app / custom properties, thumbnail, any carried part) keep
+ * their ids and types; the main document, core and app properties are added
+ * with non-colliding ids when the source did not have them.
+ */
+function generateGlobalRels(protocol: DocxDesignProtocol): string {
+  const written = new Set([
+    'word/document.xml',
+    'docProps/core.xml',
+    'docProps/app.xml',
+    ...(protocol.passthroughParts || []).map((part) => part.path),
+  ]);
+  const required = [
+    { type: `${RT_BASE}/officeDocument`, target: 'word/document.xml' },
+    { type: PKG_CORE_PROPS_REL, target: 'docProps/core.xml' },
+    { type: `${RT_BASE}/extended-properties`, target: 'docProps/app.xml' },
+  ];
+  const preserved = (protocol.packageRelationships || []).filter(
+    (rel) => rel.targetMode !== 'External' && written.has(rel.target.replace(/^\//, ''))
+  );
+  const usedIds = new Set(preserved.map((rel) => rel.id));
+  let nextIdNum = 0;
+  const nextId = (): string => {
+    do {
+      nextIdNum += 1;
+    } while (usedIds.has(`rId${nextIdNum}`));
+    return `rId${nextIdNum}`;
+  };
+  let rels = '';
+  for (const rel of preserved) {
+    rels += `  <Relationship Id="${escXml(rel.id)}" Type="${escXml(rel.typeUri ?? relTypeUri(rel.type))}" Target="${escXml(rel.target)}"/>\n`;
+  }
+  for (const rel of required) {
+    if (preserved.some((p) => p.target.replace(/^\//, '') === rel.target)) continue;
+    rels += `  <Relationship Id="${nextId()}" Type="${rel.type}" Target="${rel.target}"/>\n`;
+  }
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="${PKG_REL_NS}">
-  <Relationship Id="rId1" Type="${RT_BASE}/officeDocument" Target="word/document.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
-  <Relationship Id="rId3" Type="${RT_BASE}/extended-properties" Target="docProps/app.xml"/>
-</Relationships>`;
+${rels}</Relationships>`;
+}
+
+function passthroughPart(
+  protocol: DocxDesignProtocol,
+  partPath: string
+): DocxPassthroughPart | undefined {
+  return (protocol.passthroughParts || []).find((part) => part.path === partPath);
+}
+
+function passthroughText(part: DocxPassthroughPart): string {
+  if (part.encoding !== 'base64') return part.content;
+  const bytes = Buffer.from(part.content, 'base64');
+  const utf16le = bytes[0] === 0xff && bytes[1] === 0xfe;
+  const utf16be = bytes[0] === 0xfe && bytes[1] === 0xff;
+  const encoding = utf16le ? 'utf-16le' : utf16be ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(encoding)
+    .decode(bytes)
+    .replace(/^(<\?xml\b[^?]*?\bencoding\s*=\s*)(["'])[^"']+\2/i, '$1"UTF-8"');
+}
+
+/**
+ * Source core properties with the caller's title: replaces `dc:title`, or adds
+ * it when the source had none. Without a title the source is kept as is.
+ */
+function mergeCoreTitle(coreXml: string, title: string): string {
+  if (!title) return coreXml;
+  const titleXml = `<dc:title>${sanitizeXmlText(title)}</dc:title>`;
+  if (/<dc:title\b[^>]*\/>|<dc:title\b[^>]*>[\s\S]*?<\/dc:title>/.test(coreXml)) {
+    return coreXml.replace(/<dc:title\b[^>]*\/>|<dc:title\b[^>]*>[\s\S]*?<\/dc:title>/, titleXml);
+  }
+  return coreXml.replace(/<\/cp:coreProperties>\s*$/, `${titleXml}</cp:coreProperties>`);
 }
 
 function generateDocumentRels(protocol: DocxDesignProtocol): string {
@@ -550,16 +874,35 @@ function generateDocumentRels(protocol: DocxDesignProtocol): string {
     return `rId${nextIdNum}`;
   };
 
+  // Parts this writer generates. A carried source font table brings its own
+  // relationship (preserved above).
+  const builtIns = [
+    { type: 'styles', target: 'styles.xml' },
+    { type: 'theme', target: 'theme/theme1.xml' },
+    ...(passthroughPaths.has('word/fontTable.xml')
+      ? []
+      : [{ type: 'fontTable', target: 'fontTable.xml' }]),
+    ...(protocol.numbering ? [{ type: 'numbering', target: 'numbering.xml' }] : []),
+  ];
+  // A generated part keeps the id its source relationship had (when still free),
+  // so an unchanged document keeps its relationship ids.
+  const builtInIds = builtIns.map((builtIn) => {
+    const sourceId = protocol.relationships.find(
+      (rel) =>
+        rel.type === builtIn.type && relTargetPartPath(rel.target) === `word/${builtIn.target}`
+    )?.id;
+    if (!sourceId || usedIds.has(sourceId)) return undefined;
+    usedIds.add(sourceId);
+    return sourceId;
+  });
+
   let rels = '';
-  rels += `  <Relationship Id="${nextId()}" Type="${RT_BASE}/styles" Target="styles.xml"/>\n`;
-  rels += `  <Relationship Id="${nextId()}" Type="${RT_BASE}/theme" Target="theme/theme1.xml"/>\n`;
-  rels += `  <Relationship Id="${nextId()}" Type="${RT_BASE}/fontTable" Target="fontTable.xml"/>\n`;
-  if (protocol.numbering) {
-    rels += `  <Relationship Id="${nextId()}" Type="${RT_BASE}/numbering" Target="numbering.xml"/>\n`;
-  }
+  builtIns.forEach((builtIn, i) => {
+    rels += `  <Relationship Id="${builtInIds[i] ?? nextId()}" Type="${RT_BASE}/${builtIn.type}" Target="${builtIn.target}"/>\n`;
+  });
 
   for (const rel of preserved) {
-    rels += `  <Relationship Id="${rel.id}" Type="${relTypeUri(rel.type)}" Target="${rel.target}"`;
+    rels += `  <Relationship Id="${rel.id}" Type="${rel.typeUri ?? relTypeUri(rel.type)}" Target="${rel.target}"`;
     if (rel.targetMode) rels += ` TargetMode="${rel.targetMode}"`;
     rels += '/>\n';
   }
@@ -596,7 +939,7 @@ function generateStyles(protocol: DocxDesignProtocol): string {
     if (style.rawXml) {
       xml += style.rawXml;
     } else {
-      xml += `<w:style w:type="${style.type}" w:styleId="${escXml(style.styleId)}"`;
+      xml += `<w:style w:type="${escXml(style.type)}" w:styleId="${escXml(style.styleId)}"`;
       if (style.isDefault) xml += ' w:default="1"';
       xml += '>';
       xml += `<w:name w:val="${escXml(style.name)}"/>`;
@@ -658,8 +1001,14 @@ function generateNumbering(protocol: DocxDesignProtocol): string {
 }
 
 function generateDocument(protocol: DocxDesignProtocol): string {
+  // A round-tripped design keeps its source root (namespace declarations and the
+  // mc:Ignorable list that verbatim property XML may rely on).
+  const sourceRoot =
+    protocol.documentElement && /^<w:document\b[^>]*>$/.test(protocol.documentElement)
+      ? protocol.documentElement
+      : undefined;
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="${REL_NS}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="${WML_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk" xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" mc:Ignorable="w14 wp14">
+${sourceRoot ?? DEFAULT_DOCUMENT_ROOT}
 <w:body>`;
 
   // Body content
@@ -675,6 +1024,8 @@ function generateDocument(protocol: DocxDesignProtocol): string {
   xml += '</w:body></w:document>';
   return xml;
 }
+
+const DEFAULT_DOCUMENT_ROOT = `<w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="${REL_NS}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:w="${WML_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk" xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" mc:Ignorable="w14 wp14">`;
 
 function generateFontTable(theme: DocxTheme): string {
   const headingFont = resolveLatinFontFamily(theme.majorFont || KYBERION_BRAND_FONT_STACK);
@@ -716,38 +1067,50 @@ export async function generateNativeDocx(
   );
 
   zip.addFile('[Content_Types].xml', Buffer.from(contentTypes, 'utf8'));
-  zip.addFile('_rels/.rels', Buffer.from(generateGlobalRels(), 'utf8'));
+  zip.addFile('_rels/.rels', Buffer.from(generateGlobalRels(protocol), 'utf8'));
 
   // Doc props — write the protocol title when present (never a fake placeholder).
+  // Source core / app properties (carried as passthrough parts) are kept; only the
+  // title the caller set is written into the source core properties.
   const docTitle = String(protocol.source?.title ?? '').trim();
+  const sourceCore = passthroughPart(protocol, 'docProps/core.xml');
   const titleXml = docTitle ? `  <dc:title>${sanitizeXmlText(docTitle)}</dc:title>\n` : '';
   zip.addFile(
     'docProps/core.xml',
-    Buffer.from(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    sourceCore?.encoding === 'base64' && !docTitle
+      ? Buffer.from(sourceCore.content, 'base64')
+      : Buffer.from(
+          sourceCore
+            ? mergeCoreTitle(passthroughText(sourceCore), docTitle)
+            : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 ${titleXml}<dcterms:created xsi:type="dcterms:W3CDTF">${protocol.generatedAt || nowIso()}</dcterms:created>
 </cp:coreProperties>`,
-      'utf8'
-    )
+          'utf8'
+        )
   );
 
-  zip.addFile(
-    'docProps/app.xml',
-    Buffer.from(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  if (!passthroughPart(protocol, 'docProps/app.xml')) {
+    zip.addFile(
+      'docProps/app.xml',
+      Buffer.from(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">
   <Application>Kyberion Native DOCX Engine</Application>
 </Properties>`,
-      'utf8'
-    )
-  );
+        'utf8'
+      )
+    );
+  }
 
   // Word parts
   zip.addFile('word/document.xml', Buffer.from(generateDocument(protocol), 'utf8'));
   zip.addFile('word/_rels/document.xml.rels', Buffer.from(generateDocumentRels(protocol), 'utf8'));
   zip.addFile('word/styles.xml', Buffer.from(generateStyles(protocol), 'utf8'));
-  zip.addFile('word/fontTable.xml', Buffer.from(generateFontTable(protocol.theme), 'utf8'));
+  // The source font table (carried as a passthrough part) wins over the theme fallback.
+  if (!(protocol.passthroughParts || []).some((part) => part.path === 'word/fontTable.xml')) {
+    zip.addFile('word/fontTable.xml', Buffer.from(generateFontTable(protocol.theme), 'utf8'));
+  }
 
   // Theme
   const themeColors: Record<string, string> = {};
@@ -782,8 +1145,10 @@ ${titleXml}<dcterms:created xsi:type="dcterms:W3CDTF">${protocol.generatedAt || 
     }
   }
 
-  // Passthrough parts (footnotes, settings, customXml, …) verbatim
+  // Passthrough parts (footnotes, settings, customXml, …) verbatim; the source
+  // core properties were written above with the caller's title merged in.
   for (const part of protocol.passthroughParts || []) {
+    if (part.path === 'docProps/core.xml') continue;
     zip.addFile(
       part.path,
       part.encoding === 'base64'
@@ -814,37 +1179,21 @@ function embedImages(
     }
   }
 
-  function walk(blocks: DocxBlockContent[]) {
-    for (const block of blocks) {
-      if (block.type === 'paragraph') {
-        for (const pc of block.paragraph.content) {
-          if (pc.type === 'run') {
-            for (const c of pc.run.content) {
-              if (c.type === 'drawing' && c.drawing.imageRId) {
-                const target = imageRels.get(c.drawing.imageRId);
-                if (target && c.drawing.imageData) {
-                  zip.addFile(`word/${target}`, Buffer.from(c.drawing.imageData, 'base64'));
-                } else if (target && c.drawing.imagePath && safeExistsSync(c.drawing.imagePath)) {
-                  zip.addFile(
-                    `word/${target}`,
-                    safeReadFile(c.drawing.imagePath, { encoding: null }) as Buffer
-                  );
-                }
-              }
-            }
-          }
+  // Every paragraph, including those in tables, content controls and custom markup.
+  for (const paragraph of docxBlockParagraphs(blocks)) {
+    for (const run of docxParagraphRuns(paragraph.content)) {
+      for (const c of run.content) {
+        if (c.type !== 'drawing' || !c.drawing.imageRId) continue;
+        const target = imageRels.get(c.drawing.imageRId);
+        if (target && c.drawing.imageData) {
+          zip.addFile(`word/${target}`, Buffer.from(c.drawing.imageData, 'base64'));
+        } else if (target && c.drawing.imagePath && safeExistsSync(c.drawing.imagePath)) {
+          zip.addFile(
+            `word/${target}`,
+            safeReadFile(c.drawing.imagePath, { encoding: null }) as Buffer
+          );
         }
-      } else if (block.type === 'table') {
-        for (const row of block.table.rows) {
-          for (const cell of row.cells) {
-            walk(cell.content);
-          }
-        }
-      } else if (block.type === 'sdt') {
-        walk(block.content);
       }
     }
   }
-
-  walk(blocks);
 }

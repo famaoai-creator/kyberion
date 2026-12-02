@@ -161,6 +161,15 @@ describe('agentic source review plan', () => {
         externalEgress: 'allow',
       })
     ).toThrow('[AGENTIC_SOURCE_REVIEW_EGRESS_APPROVAL_REQUIRED]');
+    // Pipeline params arrive untyped: a near-miss spelling must not bypass the approval check.
+    expect(() =>
+      buildAgenticSourceReviewParticipants({
+        tenantSlug: 'tenant-sample',
+        projectId: 'sample-app',
+        missionId: 'MSN-SAMPLE-20260823',
+        externalEgress: JSON.parse('"ALLOW"'),
+      })
+    ).toThrow('[AGENTIC_SOURCE_REVIEW_EGRESS_INVALID]');
     expect(
       buildAgenticSourceReviewParticipants({
         tenantSlug: 'tenant-sample',

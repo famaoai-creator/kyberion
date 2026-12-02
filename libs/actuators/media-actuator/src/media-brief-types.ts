@@ -37,7 +37,8 @@ export interface MediaBrief extends Record<string, unknown> {
   story?: Record<string, unknown>;
   summary?: string;
   document_type?: string;
-  document_profile?: Record<string, unknown>;
+  /** The composition profile id (e.g. `qualified-invoice`). */
+  document_profile?: string;
   render_target?: string;
   artifact_family?: string;
   layout_template_id?: string;

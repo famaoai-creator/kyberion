@@ -26,7 +26,7 @@ export const DIFF_USAGE = `Usage: pnpm kyberion diff <a> <b> [--json]
 
 Structural diff of two ${DIFFABLE_EXTENSIONS.join(' / ')} files via their distilled design protocols.
 Reports which design fields differ (body blocks, styles, theme, sections, relationships, passthrough parts).
-Volatile fields (generatedAt, extracted image paths) are ignored.
+Volatile fields (generatedAt, extracted image paths, document created / modified timestamps) are ignored.
   --json      Print {format, identical, diff_count, diffs:[{path, a, b}]} as JSON
   --verbose   Keep runtime logs (off by default so stdout stays the summary)
 
@@ -55,14 +55,26 @@ function parseDiffArgs(argv: string[]): DiffArgs {
   return args;
 }
 
+/** Core properties without the created / modified timestamps (they differ on every save). */
+function stripVolatileCoreProps(coreXml: string): string {
+  return coreXml.replace(/<dcterms:(created|modified)\b[^>]*>[^<]*<\/dcterms:\1>/g, '');
+}
+
 type Distiller = (filePath: string) => Promise<Record<string, unknown>>;
 
 async function resolveDistiller(ext: DiffableExtension): Promise<Distiller> {
   switch (ext) {
     case '.docx': {
       const { distillDocxDesign } = await import('@agent/core/media/docx-utils');
-      return async (filePath) =>
-        (await distillDocxDesign(filePath)) as unknown as Record<string, unknown>;
+      return async (filePath) => {
+        const design = await distillDocxDesign(filePath);
+        // The carried core properties hold the save / render timestamps.
+        for (const part of design.passthroughParts ?? []) {
+          if (part.path === 'docProps/core.xml')
+            part.content = stripVolatileCoreProps(part.content);
+        }
+        return design as unknown as Record<string, unknown>;
+      };
     }
     case '.pptx': {
       const { distillPptxDesign } = await import('@agent/shared-media/media-contracts');

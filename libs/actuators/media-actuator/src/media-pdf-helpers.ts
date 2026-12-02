@@ -1,6 +1,44 @@
 import type { PdfDesignProtocol } from '@agent/shared-media/media-contracts';
 import type { OcrResult } from '@agent/core/contracts/ocr-types';
-import { clamp } from '@agent/core/foundation';
+import type {
+  PdfImageElement,
+  PdfLayoutElement,
+  PdfOcrOverlayLine,
+  PdfPage,
+} from '@agent/core/contracts/pdf-protocol';
+import type { PptxElement } from '@agent/core/contracts/pptx-protocol';
+import { clamp, isRecord } from '@agent/core/foundation';
+
+/** An axis-aligned region in PDF page points; absent coordinates read as 0. */
+export interface PdfRegion {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * Tesseract-shaped OCR payload accepted by the legacy overlay builder. Lines
+ * come from an OCR engine, so they are read field by field rather than trusted.
+ */
+export interface PdfOcrPayload {
+  data?: { text?: unknown; confidence?: unknown; lines?: unknown };
+}
+
+/** A slide element derived from a PDF page: a PPTX element with a stable id. */
+export type PdfDerivedSlideElement = PptxElement & { id: string };
+
+/** Text elements regrouped into one visual line of a PDF page. */
+export interface PdfRenderableLine {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  type: PdfLayoutElement['type'];
+  parts: PdfLayoutElement[];
+  text: string;
+}
 
 export interface PdfToPptxHints {
   canvas?: { fallbackW?: number; fallbackH?: number };
@@ -139,24 +177,32 @@ export function isLikelyReliablePdfText(text: string): boolean {
   return true;
 }
 
+/** The page fields the OCR overlay builders read; a contract `PdfPage` satisfies it. */
+export interface PdfPageFrame {
+  pageNumber?: number;
+  width?: number;
+  height?: number;
+}
+
 export function mapOcrLineToPdfOverlay(
-  page: any,
-  line: any,
+  page: PdfPageFrame | undefined,
+  line: unknown,
   index: number,
-  fallbackConfidence: number
-): any | null {
-  const text = String(line?.text || '')
+  fallbackConfidence: unknown
+): PdfOcrOverlayLine | null {
+  const fields = isRecord(line) ? line : {};
+  const text = String(fields.text || '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!text || text.length < 2) return null;
-  const bbox = line?.bbox || {};
+  const bbox = isRecord(fields.bbox) ? fields.bbox : {};
   const x0 = Number(bbox.x0 ?? 0);
   const y0 = Number(bbox.y0 ?? 0);
   const x1 = Number(bbox.x1 ?? x0);
   const y1 = Number(bbox.y1 ?? y0);
   const width = Math.max(1, x1 - x0);
   const height = Math.max(1, y1 - y0);
-  const confidence = Number(line?.confidence ?? fallbackConfidence ?? 0);
+  const confidence = Number(fields.confidence ?? fallbackConfidence ?? 0);
   if (confidence < 35) return null;
   return {
     id: `pdf-ocr-${page?.pageNumber || 0}-${index + 1}`,
@@ -171,13 +217,15 @@ export function mapOcrLineToPdfOverlay(
   };
 }
 
-export function buildPdfPageOcrOverlayLines(page: any, dominantImage: any, ocr: any): any[] {
-  const ocrLines = Array.isArray(ocr?.data?.lines) ? ocr.data.lines : [];
+export function buildPdfPageOcrOverlayLines(
+  page: PdfPageFrame | undefined,
+  dominantImage: PdfRegion | undefined,
+  ocr: PdfOcrPayload | undefined
+): PdfOcrOverlayLine[] {
+  const ocrLines: unknown[] = Array.isArray(ocr?.data?.lines) ? ocr.data.lines : [];
   const fromLines = ocrLines
-    .map((line: any, index: number) =>
-      mapOcrLineToPdfOverlay(page, line, index, ocr?.data?.confidence ?? 0)
-    )
-    .filter(Boolean);
+    .map((line, index) => mapOcrLineToPdfOverlay(page, line, index, ocr?.data?.confidence ?? 0))
+    .filter((line): line is PdfOcrOverlayLine => line !== null);
   if (fromLines.length > 0) return fromLines;
 
   const text = String(ocr?.data?.text || '').replace(/\r/g, '\n');
@@ -214,10 +262,10 @@ export function buildPdfPageOcrOverlayLines(page: any, dominantImage: any, ocr: 
 
 /** Convert a shared OCR result into the legacy PDF overlay shape. */
 export function buildPdfPageOcrOverlayLinesFromResult(
-  page: any,
-  dominantImage: any,
+  page: PdfPageFrame | undefined,
+  dominantImage: PdfRegion | undefined,
   result: OcrResult
-): any[] {
+): PdfOcrOverlayLine[] {
   const imageX = Number(dominantImage?.x ?? 0);
   const imageY = Number(dominantImage?.y ?? 0);
   const imageWidth = Math.max(1, Number(dominantImage?.width ?? page?.width ?? 960));
@@ -258,13 +306,13 @@ export function buildPdfPageOcrOverlayLinesFromResult(
 }
 
 export function buildPositionedSlideOcrElementsFromPdfPage(
-  page: any,
+  page: PdfPage | undefined,
   canvas: { w: number; h: number }
-) {
+): PdfDerivedSlideElement[] {
   const pageWidth = page?.width || 960;
   const pageHeight = page?.height || 540;
   const lines = Array.isArray(page?.ocrLines) ? page.ocrLines : [];
-  return lines.slice(0, 8).map((line: any) => ({
+  return lines.slice(0, 8).map((line) => ({
     type: 'text',
     id: line.id,
     pos: {
@@ -555,22 +603,24 @@ export function isRenderablePdfLineText(text: string): boolean {
   return true;
 }
 
-export function buildRenderablePdfLines(page: any) {
+export function buildRenderablePdfLines(
+  page: Pick<PdfPage, 'elements'> | undefined
+): PdfRenderableLine[] {
   const pageElements = Array.isArray(page?.elements) ? page.elements : [];
   const sorted = pageElements
     .filter(
-      (element: any) =>
+      (element) =>
         (element.type === 'text' || element.type === 'heading') &&
         isRenderablePdfElementText(element.text)
     )
-    .map((element: any) => ({
+    .map((element) => ({
       ...element,
       text: normalizePdfElementText(element.text),
     }))
-    .filter((element: any) => element.text)
-    .sort((a: any, b: any) => a.y - b.y || a.x - b.x);
+    .filter((element) => element.text)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
 
-  const lines: any[] = [];
+  const lines: Array<Omit<PdfRenderableLine, 'text'>> = [];
   for (const element of sorted) {
     const previous = lines[lines.length - 1];
     const tolerance = Math.max(4, (element.fontSize || 12) * 0.45);
@@ -599,7 +649,7 @@ export function buildRenderablePdfLines(page: any) {
   return lines
     .map((line) => {
       const text = finalizePdfLineText(
-        line.parts.sort((a: any, b: any) => a.x - b.x).map((part: any) => part.text)
+        line.parts.sort((a, b) => a.x - b.x).map((part) => part.text ?? '')
       );
       return { ...line, text };
     })
@@ -611,14 +661,14 @@ export function buildRenderablePdfLines(page: any) {
     });
 }
 
-export function isGridLikePdfPage(page: any): boolean {
+export function isGridLikePdfPage(page: Pick<PdfPage, 'elements'> | undefined): boolean {
   const pageElements = Array.isArray(page?.elements) ? page.elements : [];
   if (pageElements.length < 60) return false;
 
-  const xBuckets = new Set(pageElements.map((element: any) => Math.round((element.x || 0) / 20)));
-  const undefinedFontCount = pageElements.filter((element: any) => !element.fontName).length;
+  const xBuckets = new Set(pageElements.map((element) => Math.round((element.x || 0) / 20)));
+  const undefinedFontCount = pageElements.filter((element) => !element.fontName).length;
   const shortCount = pageElements.filter(
-    (element: any) => normalizePdfElementText(element.text).length <= 4
+    (element) => normalizePdfElementText(element.text).length <= 4
   ).length;
   const shortRatio = pageElements.length > 0 ? shortCount / pageElements.length : 0;
   const undefinedFontRatio = pageElements.length > 0 ? undefinedFontCount / pageElements.length : 0;
@@ -626,10 +676,10 @@ export function isGridLikePdfPage(page: any): boolean {
   return xBuckets.size >= 18 && (shortRatio > 0.35 || undefinedFontRatio > 0.2);
 }
 
-function getPdfPageClips(page: any) {
+function getPdfPageClips(page: Pick<PdfPage, 'elements'> | undefined): PdfLayoutElement[] {
   return Array.isArray(page?.elements)
     ? page.elements.filter(
-        (element: any) =>
+        (element) =>
           element?.type === 'clip' && (element.width || 0) > 8 && (element.height || 0) > 8
       )
     : [];
@@ -655,24 +705,24 @@ function intersectsPdfRegion(
 }
 
 export function buildPositionedSlideClipBlocksFromPdfPage(
-  page: any,
+  page: PdfPage,
   canvas: { w: number; h: number }
-) {
+): PdfDerivedSlideElement[] {
   const pageWidth = page?.width || 960;
   const pageHeight = page?.height || 540;
   const clips = getPdfPageClips(page);
   const rects = Array.isArray(page?.elements)
-    ? page.elements.filter((element: any) => element?.type === 'rect')
+    ? page.elements.filter((element) => element?.type === 'rect')
     : [];
   const borders = Array.isArray(page?.elements)
-    ? page.elements.filter((element: any) => element?.type === 'border')
+    ? page.elements.filter((element) => element?.type === 'border')
     : [];
   const pageArea = pageWidth * pageHeight;
 
   return clips
-    .filter((clip: any) => (clip.width || 0) * (clip.height || 0) < pageArea * 0.92)
-    .map((clip: any, index: number) => {
-      let bestRect: any = null;
+    .filter((clip) => (clip.width || 0) * (clip.height || 0) < pageArea * 0.92)
+    .map((clip, index): PdfDerivedSlideElement => {
+      let bestRect: PdfLayoutElement | null = null;
       let bestArea = 0;
       for (const rect of rects) {
         const overlapLeft = Math.max(clip.x || 0, rect.x || 0);
@@ -694,7 +744,7 @@ export function buildPositionedSlideClipBlocksFromPdfPage(
           bestRect = rect;
         }
       }
-      let bestBorder: any = null;
+      let bestBorder: PdfLayoutElement | null = null;
       let bestBorderScore = -1;
       for (const border of borders) {
         const horizontal = (border.width || 0) >= (border.height || 0);
@@ -757,18 +807,16 @@ export function buildPositionedSlideClipBlocksFromPdfPage(
 }
 
 export function buildPositionedSlideElementsFromPdfPage(
-  page: any,
+  page: PdfPage,
   canvas: { w: number; h: number }
-) {
+): PdfDerivedSlideElement[] {
   const pageWidth = page?.width || 960;
   const pageHeight = page?.height || 540;
   if (Array.isArray(page?.elements) && page.elements.length >= 60) {
-    const xBuckets = new Set(
-      page.elements.map((element: any) => Math.round((element.x || 0) / 20))
-    );
-    const undefinedFontCount = page.elements.filter((element: any) => !element.fontName).length;
+    const xBuckets = new Set(page.elements.map((element) => Math.round((element.x || 0) / 20)));
+    const undefinedFontCount = page.elements.filter((element) => !element.fontName).length;
     const shortCount = page.elements.filter(
-      (element: any) => normalizePdfElementText(element.text).length <= 4
+      (element) => normalizePdfElementText(element.text).length <= 4
     ).length;
     const shortRatio = page.elements.length > 0 ? shortCount / page.elements.length : 0;
     const undefinedFontRatio =
@@ -782,9 +830,9 @@ export function buildPositionedSlideElementsFromPdfPage(
       : {
           ...page,
           elements: (Array.isArray(page?.elements) ? page.elements : []).filter(
-            (element: any) =>
+            (element) =>
               !['text', 'heading'].includes(element?.type) ||
-              clips.some((clip: any) =>
+              clips.some((clip) =>
                 intersectsPdfRegion(
                   element.x || 0,
                   element.y || 0,
@@ -800,7 +848,7 @@ export function buildPositionedSlideElementsFromPdfPage(
     lines.length > 0 && lines.filter((line) => line.text.length < 6).length / lines.length > 0.45;
   if (noisyPage) return [];
 
-  return lines.slice(0, 12).map((line: any, index: number) => {
+  return lines.slice(0, 12).map((line, index): PdfDerivedSlideElement => {
     const x = Number(((line.x / pageWidth) * canvas.w).toFixed(3));
     const y = Number(((line.y / pageHeight) * canvas.h).toFixed(3));
     const w = Number(
@@ -825,20 +873,23 @@ export function buildPositionedSlideElementsFromPdfPage(
   });
 }
 
-export function buildPositionedSlideImagesFromPdfPage(page: any, canvas: { w: number; h: number }) {
+export function buildPositionedSlideImagesFromPdfPage(
+  page: PdfPage,
+  canvas: { w: number; h: number }
+): PdfDerivedSlideElement[] {
   const pageWidth = page?.width || 960;
   const pageHeight = page?.height || 540;
   const images = Array.isArray(page?.images) ? page.images : [];
   const clips = Array.isArray(page?.elements)
-    ? page.elements.filter((element: any) => element?.type === 'clip')
+    ? page.elements.filter((element) => element?.type === 'clip')
     : [];
 
-  const findBestClip = (image: any) => {
+  const findBestClip = (image: PdfImageElement): Required<PdfRegion> | null => {
     const imageLeft = image.x || 0;
     const imageTop = image.y || 0;
     const imageRight = imageLeft + (image.width || 0);
     const imageBottom = imageTop + (image.height || 0);
-    let bestClip: any = null;
+    let bestClip: Required<PdfRegion> | null = null;
     let bestArea = 0;
     for (const clip of clips) {
       const clipLeft = clip.x || 0;
@@ -867,15 +918,15 @@ export function buildPositionedSlideImagesFromPdfPage(page: any, canvas: { w: nu
   };
 
   return images
-    .filter((image: any) => typeof image?.path === 'string' && image.path)
-    .map((image: any, index: number) => {
+    .filter((image) => typeof image?.path === 'string' && image.path)
+    .map((image, index) => {
       const clip = findBestClip(image);
       const visible = clip || image;
       const x = Number((((visible.x || 0) / pageWidth) * canvas.w).toFixed(3));
       const y = Number((((visible.y || 0) / pageHeight) * canvas.h).toFixed(3));
       const w = Number(Math.max(0.3, ((visible.width || 0) / pageWidth) * canvas.w).toFixed(3));
       const h = Number(Math.max(0.3, ((visible.height || 0) / pageHeight) * canvas.h).toFixed(3));
-      const result: any = {
+      const result: PdfDerivedSlideElement = {
         type: 'image',
         id: `pdf-image-${page.pageNumber || 0}-${index + 1}`,
         pos: { x, y, w, h },

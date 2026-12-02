@@ -390,7 +390,7 @@ export async function generateNativePptx(
       } else if (el.type === 'raw' && el.rawXml) {
         let finalXml = el.rawXml;
         if (el.rawRels) {
-          for (const [oldRId] of Object.entries(el.rawRels) as [string, any][]) {
+          for (const [oldRId] of Object.entries(el.rawRels)) {
             const newRId = `rId${masterIdCounter++}`;
             finalXml = finalXml.replace(
               new RegExp(`r:embed="${oldRId}"`, 'g'),
@@ -587,7 +587,7 @@ export async function generateNativePptx(
 
         if (el.smartArtData.rels && Object.keys(el.smartArtData.rels).length > 0) {
           let dataRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`;
-          for (const [key, rel] of Object.entries(el.smartArtData.rels) as [string, any][]) {
+          for (const [key, rel] of Object.entries(el.smartArtData.rels)) {
             dataRelsXml += `\n  <Relationship Id="${key}" Type="${rel.type}" Target="${rel.target}"/>`;
           }
           dataRelsXml += `\n</Relationships>`;
@@ -614,7 +614,7 @@ export async function generateNativePptx(
 
         if (el.chartData.rels && Object.keys(el.chartData.rels).length > 0) {
           let chartRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`;
-          for (const [key, rel] of Object.entries(el.chartData.rels) as [string, any][]) {
+          for (const [key, rel] of Object.entries(el.chartData.rels)) {
             chartRelsXml += `\n  <Relationship Id="${key}" Type="${rel.type}" Target="${rel.target}"/>`;
           }
           chartRelsXml += `\n</Relationships>`;
@@ -628,7 +628,7 @@ export async function generateNativePptx(
       } else if (el.type === 'raw' && el.rawXml) {
         let finalXml = el.rawXml;
         if (el.rawRels) {
-          for (const [oldRId, imgPath] of Object.entries(el.rawRels) as [string, any][]) {
+          for (const [oldRId, imgPath] of Object.entries(el.rawRels)) {
             const ext = path.extname(imgPath).toLowerCase() || '.png';
             const targetName = `image${imageCounter}${ext}`;
             const newRId = `rId${slideIdCounter++}`;

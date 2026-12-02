@@ -11,6 +11,8 @@ import {
   docxToMarkdown,
 } from '@agent/shared-media/media-contracts';
 import { distillExcelDesign } from '@agent/shared-media';
+import type { PptxDesignProtocol } from '@agent/core/contracts/pptx-protocol';
+import type { XlsxDesignProtocol } from '@agent/core/contracts/xlsx-protocol';
 
 /**
  * doc-to-text Reborn (Digital Archaeologist)
@@ -30,13 +32,20 @@ export interface ExtractionOptions {
   preserveRaw?: boolean;
 }
 
+/**
+ * The lossless protocol of the source file: the PPTX design, or the workbook
+ * design (artisan Excel distiller here; core XLSX distiller in xlsx-extraction).
+ */
+export type ExtractionRawLayer =
+  PptxDesignProtocol | XlsxDesignProtocol | Awaited<ReturnType<typeof distillExcelDesign>>;
+
 export interface ExtractionResult {
   file: string;
   layers: {
     content?: string; // High-fidelity Markdown/Structure
     aesthetic?: Aesthetic; // Design, Layout, Branding
-    metadata?: any; // Context, Properties
-    raw?: any; // Lossless protocol / raw passthrough layer
+    metadata?: Record<string, unknown>; // Context, Properties
+    raw?: ExtractionRawLayer; // Lossless protocol / raw passthrough layer
   };
 }
 
@@ -64,7 +73,7 @@ export interface LayoutElement {
   text?: string;
   font_size?: number;
   font_name?: string;
-  style?: any;
+  style?: Record<string, unknown>;
 }
 
 /**
@@ -103,8 +112,8 @@ export async function extract(
     }
 
     return result;
-  } catch (err: any) {
-    throw new Error(`Extraction failed for ${path.basename(filePath)}: ${err.message}`);
+  } catch (err) {
+    throw new Error(`Extraction failed for ${path.basename(filePath)}: ${(err as Error).message}`);
   }
 }
 
@@ -313,8 +322,8 @@ async function processPptx(
         branding: { logo_presence: false, tone: 'professional' },
       };
     }
-  } catch (e: any) {
-    result.layers.content = 'PowerPoint content extraction failed: ' + e.message;
+  } catch (e) {
+    result.layers.content = 'PowerPoint content extraction failed: ' + (e as Error).message;
     result.layers.metadata = { type: 'PowerPoint' };
     result.layers.aesthetic = { layout: 'unknown' };
   }
