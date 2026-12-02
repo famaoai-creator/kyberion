@@ -31,6 +31,22 @@ import { isRecord } from '../foundation/primitives.js';
 const logger = createLogger('policy-decision');
 
 /**
+ * Total `isRecord`: the real one calls `Array.isArray`, which throws a
+ * TypeError for a *revoked* proxy — and revoked proxies are exactly the
+ * input class the non-throwing audit-degradation paths exist to survive.
+ * Every classification this module performs on caller-controlled data goes
+ * through this wrapper, so an uninspectable value is simply "not a record"
+ * instead of an exception escaping the fallback it was supposed to power.
+ */
+function safeIsRecord(value: unknown): value is Record<string, unknown> {
+  try {
+    return isRecord(value);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Bounded warn-once logging. The logging policy bars per-event warnings on
  * repeatable factory/loop paths: a persistent typo or a confused caller must
  * not fill log streams. Each distinct key warns once per process; repeats
@@ -88,8 +104,12 @@ export function isJsonSerializableData(value: unknown): boolean {
  * object values and array elements are tolerated (stringify drops/nulls
  * those positions). Plain objects (Object/null prototype) and plain arrays
  * (Array/null prototype) are copied; anything else — class instances,
- * bigint/symbol/function at any depth, non-finite numbers, cycles — is
- * rejected. Accessor properties are never invoked: they are rejected, since
+ * bigint/symbol/function values at any depth of the copied projection,
+ * non-finite numbers, cycles — is rejected. The projection is the enumerable
+ * own string-keyed surface (plus array indices): non-enumerable properties
+ * are neither copied nor inspected, matching what stringify would emit, so
+ * a non-enumerable function-valued property is harmless — it never reaches
+ * the copy or the serialized record. Accessor properties are never invoked: they are rejected, since
  * copying a computed value would freeze a lie of a different kind. Array
  * indices are read through descriptors only; enumerable non-index array
  * properties are rejected because stringify would silently drop them —
@@ -115,6 +135,21 @@ function isCanonicalArrayIndex(key: string): boolean {
   return Number.isInteger(n) && n >= 0 && n < 4294967295;
 }
 
+/**
+ * Stringify silently drops symbol-keyed properties, so accepting them would
+ * lose caller data in audit evidence — the same defect the named-array-
+ * property rule exists to prevent. Enumerable symbol keys reject; inspection
+ * failures on exotic input surface as invalid data through the caller's
+ * try/catch, never as a thrown escape.
+ */
+function rejectEnumerableSymbols(value: unknown): void {
+  for (const sym of Object.getOwnPropertySymbols(value)) {
+    if (Object.prototype.propertyIsEnumerable.call(value, sym)) {
+      throw new NotJsonData();
+    }
+  }
+}
+
 function copyJsonDataInner(value: unknown, seen: Set<unknown>): unknown {
   if (value === null || value === undefined) return value;
   const t = typeof value;
@@ -132,21 +167,32 @@ function copyJsonDataInner(value: unknown, seen: Set<unknown>): unknown {
       if (proto !== Array.prototype && proto !== null) throw new NotJsonData();
       const arr = value as unknown[];
       // Enumerable non-index keys would be silently dropped by stringify —
-      // reject rather than lose caller data in audit evidence.
+      // reject rather than lose caller data in audit evidence. Symbol keys
+      // are likewise dropped by stringify, so enumerable ones reject too.
       for (const key of Object.keys(arr)) {
         if (!isCanonicalArrayIndex(key)) throw new NotJsonData();
       }
+      rejectEnumerableSymbols(arr);
+      // Captured once: the length of exotic input may shift or lie, and the
+      // copy must preserve the original shape — trailing holes serialize as
+      // null in the source, so they must exist (as holes) in the copy too.
+      const length = arr.length;
+      if (!Number.isInteger(length) || length < 0 || length > 4294967295) {
+        throw new NotJsonData();
+      }
       const copy: unknown[] = [];
-      for (let i = 0; i < arr.length; i += 1) {
+      for (let i = 0; i < length; i += 1) {
         const descriptor = Object.getOwnPropertyDescriptor(arr, String(i));
-        if (!descriptor) continue; // hole — serializes as null either way
+        if (!descriptor) continue; // hole — stays a hole, serializes as null
         if (!('value' in descriptor)) throw new NotJsonData();
         copy[i] = copyJsonDataInner(descriptor.value, seen);
       }
+      copy.length = length;
       return copy;
     }
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) throw new NotJsonData();
+    rejectEnumerableSymbols(value);
     const copy: Record<string, unknown> = {};
     for (const key of Object.keys(value as Record<string, unknown>)) {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -239,7 +285,7 @@ function safeErrorDetail(error: unknown): string {
  */
 function safeInputReason(input: unknown): string | undefined {
   try {
-    if (!isRecord(input)) return undefined;
+    if (!safeIsRecord(input)) return undefined;
     const descriptor = Object.getOwnPropertyDescriptor(input, 'reason');
     if (!descriptor || !('value' in descriptor)) return undefined;
     return typeof descriptor.value === 'string' ? descriptor.value : undefined;
@@ -475,7 +521,7 @@ export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): Poli
   }
   let metadataCopy: unknown;
   if (snap.metadata !== undefined) {
-    if (!isRecord(snap.metadata)) {
+    if (!safeIsRecord(snap.metadata)) {
       throw new Error('[POLICY_DECISION_INVALID] metadata must be a plain object when present');
     }
     // Validate-and-copy: the envelope embeds the plain-data projection, so
@@ -523,7 +569,7 @@ const INPUT_FIELDS = [
  */
 function snapshotInputData(input: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  if (!isRecord(input)) return out;
+  if (!safeIsRecord(input)) return out;
   for (const field of INPUT_FIELDS) {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -667,14 +713,17 @@ export function tryPolicyDecisionAuditFields(
     const reason = snapOptions.reason ?? safeInputReason(input);
     // Defensive copy: accessors are never invoked and function values are
     // dropped, so a hostile or exotic metadata object cannot throw out of
-    // this fallback or control the serialized record. The canonical key is
+    // this fallback. The copy is shallow (see copyAuditMetadata), so nested
+    // objects are shared by reference under that documented contract — the
+    // guarantee here is that this fallback never throws and never invokes
+    // input code, not deep isolation. The canonical key is
     // reserved for factory-built envelopes — a caller-supplied value in a
     // record with no validated envelope would be shape-accepted by the read
     // side as if real, so it never survives the copy. Presence is detected
     // on the copied plain object — probing the original exotic metadata
     // could itself throw.
     const safeMetadata =
-      copyAuditMetadata(isRecord(snapOptions.metadata) ? snapOptions.metadata : {}) ?? {};
+      copyAuditMetadata(safeIsRecord(snapOptions.metadata) ? snapOptions.metadata : {}) ?? {};
     const hadDecisionKey = Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision');
     delete safeMetadata.policy_decision;
     if (hadDecisionKey) {
@@ -703,7 +752,7 @@ const OPTION_FIELDS = ['action', 'result', 'reason', 'metadata'] as const;
  */
 function snapshotOptionsData(options: unknown): PolicyDecisionAuditOptions {
   const out: Record<string, unknown> = {};
-  if (!isRecord(options)) return out;
+  if (!safeIsRecord(options)) return out;
   for (const field of OPTION_FIELDS) {
     let descriptor: PropertyDescriptor | undefined;
     try {
@@ -760,7 +809,7 @@ function isCanonicalIsoTimestamp(value: string): boolean {
  * that wrote it.
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
-  if (!isRecord(value)) return false;
+  if (!safeIsRecord(value)) return false;
   // Mirror the factory invariants for scalar fields: required fields are
   // non-blank strings in their canonical stored form (the factory trims
   // policy_id), decided_at is a canonical ISO-8601 timestamp — verified by
@@ -787,7 +836,7 @@ export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisio
   if (value.matched_rule_id !== undefined && typeof value.matched_rule_id !== 'string')
     return false;
   if (value.subject !== undefined && typeof value.subject !== 'string') return false;
-  if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
+  if (value.metadata !== undefined && !safeIsRecord(value.metadata)) return false;
   return true;
 }
 
@@ -799,7 +848,7 @@ export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisio
 export function policyDecisionFromAuditMetadata(
   metadata: unknown
 ): PolicyDecisionEnvelope | undefined {
-  if (!isRecord(metadata)) return undefined;
+  if (!safeIsRecord(metadata)) return undefined;
   // Own keys only — an in-memory object could inherit a policy_decision from
   // its prototype; persisted JSON cannot encode that, so the prototype-chain
   // value is never a real recorded envelope.

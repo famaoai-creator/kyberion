@@ -354,8 +354,9 @@ export function assertSubagentOpAllowed(input: SubagentOpCheckInput): PolicyDeci
           policy_id: decision.matchedPolicy ?? 'subagent-capability-profiles',
           raw_verdict: decision.action,
           // The evaluator's own rationale only — the audit-level reason is
-          // the computed one below (reserved-goal ops carry no evaluator
-          // message), projected through the options override.
+          // the computed one passed via options below (for reserved-goal ops
+          // that is the specific reservation rationale, not the engine's
+          // generic deny message), projected through the options override.
           ...(decision.message ? { reason: decision.message } : {}),
         },
         {

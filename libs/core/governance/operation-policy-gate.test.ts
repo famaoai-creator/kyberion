@@ -5,6 +5,7 @@ import {
   currentDelegationDepth,
 } from './operation-policy-gate.js';
 import { auditChain } from './audit-chain.js';
+import { isPolicyDecisionEnvelope } from './policy-decision.js';
 import { withExecutionContextAsync } from '../authority.js';
 import { policyEngine } from './policy-engine.js';
 
@@ -49,6 +50,29 @@ describe('operation-policy-gate (SA-05)', () => {
     expect(auditChain.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'policy_violation', operation: 'reasoning_delegation' })
     );
+  });
+
+  it('embeds a validated policy-decision envelope in the denial audit record', () => {
+    expect(() =>
+      assertOperationPolicy({
+        operation: 'reasoning_delegation',
+        context: { delegation_depth: 5 },
+      })
+    ).toThrow('[POLICY_BLOCKED]');
+    const call = vi.mocked(auditChain.record).mock.calls.at(-1)?.[0] as {
+      result?: string;
+      metadata?: Record<string, unknown>;
+    };
+    expect(call.result).toBe('failed');
+    expect(isPolicyDecisionEnvelope(call.metadata?.policy_decision)).toBe(true);
+    const envelope = call.metadata?.policy_decision as {
+      policy_id: string;
+      raw_verdict: string;
+      verdict: string;
+    };
+    expect(envelope.policy_id).toBeTruthy();
+    expect(envelope.raw_verdict).toBe('deny');
+    expect(envelope.verdict).toBe('deny');
   });
 
   it('evaluates with the execution-scope persona, not the process env (B2)', async () => {

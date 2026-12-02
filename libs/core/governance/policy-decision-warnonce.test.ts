@@ -282,4 +282,57 @@ describe('input snapshotting regressions', () => {
     original.mode = 'permissive';
     expect((env2.metadata as Record<string, unknown>).mode).toBe('enforce');
   });
+
+  it('tryPolicyDecisionAuditFields is total for revoked proxies as options and as options.metadata', async () => {
+    const mod = await freshModule();
+    // Array.isArray — reached through isRecord — throws TypeError on a
+    // revoked proxy; the non-throwing audit contract must survive that.
+    const revokedOptions = Proxy.revocable({}, {});
+    revokedOptions.revoke();
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny' },
+      revokedOptions.proxy as never
+    );
+    expect(fields.action).toBe('policy_decision');
+    expect(fields.metadata).toEqual({});
+
+    const revokedMetadata = Proxy.revocable({}, {});
+    revokedMetadata.revoke();
+    const fields2 = mod.tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny' },
+      { metadata: revokedMetadata.proxy as never, reason: 'r' }
+    );
+    expect(fields2.reason).toBe('r');
+    expect(fields2.metadata).toEqual({});
+    // A valid input with a revoked-proxy options bag still builds the envelope.
+    const fields3 = mod.tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      revokedOptions.proxy as never
+    );
+    expect(fields3.metadata).toBeDefined();
+  });
+
+  it('sparse arrays preserve their length — trailing holes serialize as null like the original', async () => {
+    const mod = await freshModule();
+    const copied = mod.copyJsonData(new Array(3)) as unknown[];
+    expect(copied.length).toBe(3);
+    expect(JSON.stringify(copied)).toBe('[null,null,null]');
+    const mixed = mod.copyJsonData([1, , ,] as unknown[]) as unknown[]; // eslint-disable-line no-sparse-arrays
+    expect(mixed.length).toBe(3);
+    expect(JSON.stringify(mixed)).toBe('[1,null,null]');
+    // The copy matches the original's serialized shape exactly.
+    const original = [1, , 3] as unknown[]; // eslint-disable-line no-sparse-arrays
+    expect(JSON.stringify(mod.copyJsonData(original))).toBe(JSON.stringify(original));
+  });
+
+  it('enumerable symbol-keyed properties reject rather than silently vanish', async () => {
+    const mod = await freshModule();
+    const sym = Symbol('s');
+    expect(mod.copyJsonData({ [sym]: 1 })).toBeUndefined();
+    expect(mod.copyJsonData(Object.assign([1], { [sym]: 2 }))).toBeUndefined();
+    // Non-enumerable symbol keys are outside the serialized projection — tolerated.
+    const obj: Record<string | symbol, unknown> = { a: 1 };
+    Object.defineProperty(obj, sym, { value: 2, enumerable: false });
+    expect(mod.copyJsonData(obj)).toEqual({ a: 1 });
+  });
 });

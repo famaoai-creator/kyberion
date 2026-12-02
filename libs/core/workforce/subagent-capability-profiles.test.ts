@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditChain } from '../governance/audit-chain.js';
+import { isPolicyDecisionEnvelope } from '../governance/policy-decision.js';
 import {
   DEFAULT_TEAM_ROLE_CAPABILITY_PROFILE,
   RESERVED_GOAL_OP_PREFIX,
@@ -127,6 +128,24 @@ describe('subagent-capability-profiles (KD-05)', () => {
       })
     );
 
+    // The shared policy-decision envelope rides the same record: validated
+    // shape, engine verdict normalized, legacy metadata preserved alongside.
+    const auditCall = vi.mocked(auditChain.record).mock.calls.at(-1)?.[0] as {
+      reason?: string;
+      metadata?: Record<string, unknown>;
+    };
+    expect(isPolicyDecisionEnvelope(auditCall.metadata?.policy_decision)).toBe(true);
+    const envelope = auditCall.metadata?.policy_decision as {
+      policy_id: string;
+      raw_verdict: string;
+      verdict: string;
+    };
+    expect(envelope.policy_id).toBeTruthy();
+    expect(envelope.raw_verdict).toBe('deny');
+    expect(envelope.verdict).toBe('deny');
+    expect(auditCall.metadata?.subagent_profile).toBe('explorer');
+    expect(auditCall.metadata?.delegation_id).toBe('deleg-1');
+
     const governanceEvents = events.filter((event) => event.type === 'governance_action');
     expect(governanceEvents).toHaveLength(1);
     expect(governanceEvents[0]?.payload).toMatchObject({
@@ -156,6 +175,32 @@ describe('subagent-capability-profiles (KD-05)', () => {
         })
       ).toThrow(/KD-01/);
     }
+  });
+
+  it('reserved-goal denial audit carries the reservation rationale at top level and the engine message inside the envelope', () => {
+    vi.mocked(auditChain.record).mockClear();
+    expect(() =>
+      assertSubagentOpAllowed({
+        profileName: 'implementer',
+        opId: `${RESERVED_GOAL_OP_PREFIX}update`,
+      })
+    ).toThrow(/KD-01/);
+    const auditCall = vi.mocked(auditChain.record).mock.calls.at(-1)?.[0] as {
+      reason?: string;
+      metadata?: Record<string, unknown>;
+    };
+    expect(auditCall.reason).toContain('reserved for the main worker');
+    const envelope = auditCall.metadata?.policy_decision as {
+      reason?: string;
+      raw_verdict: string;
+      verdict: string;
+    };
+    expect(isPolicyDecisionEnvelope(auditCall.metadata?.policy_decision)).toBe(true);
+    expect(envelope.verdict).toBe('deny');
+    expect(envelope.raw_verdict).toBe('deny');
+    // The envelope keeps the evaluator's own rationale, distinct from the
+    // audit-level reservation override.
+    expect(envelope.reason ?? '').not.toContain('reserved for the main worker');
   });
 
   it('throws for an unknown profile name passed to assertSubagentOpAllowed', () => {
