@@ -747,7 +747,7 @@ export async function startMission(args: {
   });
 
   if (state) transitionStatus(state.status, 'active');
-  checkPrerequisites();
+  checkPrerequisites({ tier: finalTier });
 
   logger.info(`🚀 Activating Mission: ${upperId} (Tier: ${finalTier})...`);
 

@@ -13,12 +13,19 @@ vi.mock('./mission-state.js', () => ({
     store.set(id, structuredClone(state));
   }),
 }));
+const snapshots: Array<Record<string, unknown>> = [];
+vi.mock('./mission-intent-delta.js', () => ({
+  emitMissionLifecycleIntentSnapshot: vi.fn(async (input: Record<string, unknown>) => {
+    snapshots.push(input);
+  }),
+}));
 vi.mock('../governance/audit-chain.js', () => ({
   auditChain: { record: vi.fn((entry: Record<string, unknown>) => auditRecords.push(entry)) },
 }));
 
 const {
   latestAcceptanceVerdict,
+  recordMissionGoalBaseline,
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
 } = await import('./mission-acceptance.js');
@@ -46,6 +53,7 @@ const OWNER = { id: 'user:owner', name: 'Owner', role: 'owner' as const };
 beforeEach(() => {
   store.clear();
   auditRecords.length = 0;
+  snapshots.length = 0;
 });
 
 describe('recordMissionAcceptanceCondition', () => {
@@ -195,5 +203,47 @@ describe('recordMissionAcceptanceVerdict', () => {
         recordedBy: 'agent',
       })
     ).rejects.toThrow(/Unknown verdict/u);
+  });
+});
+
+describe('recordMissionGoalBaseline', () => {
+  it('records the first goal without approval, with user provenance for the drift gate', async () => {
+    seed('MSN-A');
+    const result = await recordMissionGoalBaseline({
+      missionId: 'MSN-A',
+      goal: 'Let the AI drive the work',
+      recordedBy: 'agent',
+    });
+    expect(result).toEqual({
+      mission_id: 'MSN-A',
+      goal: 'Let the AI drive the work',
+      changed: true,
+    });
+    const state = store.get('MSN-A')!;
+    expect(state.intent).toMatchObject({
+      goal_summary: 'Let the AI drive the work',
+      source_text: 'Let the AI drive the work',
+    });
+    expect(state.outcome_contract?.requested_result).toBe('Let the AI drive the work');
+    expect(state.history.at(-1)?.event).toBe('GOAL_BASELINE');
+    expect(snapshots[0]).toMatchObject({ source: 'user_prompt', stage: 'intake' });
+    expect(auditRecords[0]).toMatchObject({ action: 'mission.goal_baseline' });
+  });
+
+  it('is idempotent and never replaces an agreed goal', async () => {
+    seed('MSN-A', { intent: { goal_summary: 'Ship the report' } } as Partial<MissionState>);
+    expect(
+      (
+        await recordMissionGoalBaseline({
+          missionId: 'MSN-A',
+          goal: 'Ship the report',
+          recordedBy: 'a',
+        })
+      ).changed
+    ).toBe(false);
+    await expect(
+      recordMissionGoalBaseline({ missionId: 'MSN-A', goal: 'Rewrite billing', recordedBy: 'a' })
+    ).rejects.toThrow(/scope-approve/u);
+    expect(store.get('MSN-A')!.intent?.goal_summary).toBe('Ship the report');
   });
 });

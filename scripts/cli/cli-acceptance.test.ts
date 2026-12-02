@@ -41,6 +41,43 @@ describe('runGoalCommand', () => {
   });
 });
 
+describe('runGoalCommand --summary', () => {
+  it('records the goal first, then the condition', async () => {
+    const calls: string[] = [];
+    const out: string[] = [];
+    await runGoalCommand(['It works'], (text) => out.push(text), {
+      locale: 'en',
+      activeMissions: () => ['MSN-A'],
+      recordGoal: (async (input: { goal: string }) => {
+        calls.push(`goal:${input.goal}`);
+        return { mission_id: 'MSN-A', goal: input.goal, changed: true };
+      }) as never,
+      record: (async (input: { condition: string }) => {
+        calls.push(`condition:${input.condition}`);
+        return { mission_id: 'MSN-A', condition: input.condition, changed: true };
+      }) as never,
+    } as never);
+    expect(calls).toEqual(['condition:It works']);
+    calls.length = 0;
+    await runGoalCommand(['It works', '--summary', 'Let the AI drive'], (text) => out.push(text), {
+      locale: 'en',
+      activeMissions: () => ['MSN-A'],
+      recordGoal: (async (input: { goal: string }) => {
+        calls.push(`goal:${input.goal}`);
+        return { mission_id: 'MSN-A', goal: input.goal, changed: true };
+      }) as never,
+      record: (async (input: { condition: string }) => {
+        calls.push(`condition:${input.condition}`);
+        return { mission_id: 'MSN-A', condition: input.condition, changed: true };
+      }) as never,
+    });
+    expect(calls).toEqual(['goal:Let the AI drive', 'condition:It works']);
+    expect(out.at(-1)).toBe(
+      'Goal for MSN-A: Let the AI drive\nAcceptance condition for MSN-A: It works'
+    );
+  });
+});
+
 describe('runDoneCommand', () => {
   it('maps the short words and passes the named human', async () => {
     const record = vi.fn(async (input: { verdict: string; decidedBy?: unknown }) => ({

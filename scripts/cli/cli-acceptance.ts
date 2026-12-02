@@ -19,6 +19,7 @@ import { listActiveMissions } from '@agent/core/mission/mission-state';
 import {
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
+  recordMissionGoalBaseline,
   type AcceptanceVerdict,
 } from '@agent/core/mission/mission-acceptance';
 import type { HumanDecidedBy } from '@agent/core/mission/mission-types';
@@ -30,6 +31,7 @@ export const GOAL_USAGE = `Usage: pnpm kyberion goal "<condition>" [--mission <I
 Record what "done" means, in the requester's own words. The condition becomes
 the mission's acceptance criterion, checked by the requester (human_acceptance).
 An agreed condition is never replaced here; use \`pnpm mission scope-approve\`.
+  --summary     Also record the mission's goal, when it has none yet (first record, no approval)
   --mission     Mission (default: the only active mission)
   --decided-by  The human who stated the condition (user:<member-id>)
   --actor       Who typed it (default: agent)`;
@@ -58,6 +60,7 @@ const VERDICT_LABEL_KEYS: Record<AcceptanceVerdict, VocabularyKey> = {
 
 const VALUE_FLAGS = new Set([
   '--mission',
+  '--summary',
   '--actor',
   '--note',
   '--decided-by',
@@ -125,6 +128,7 @@ export async function runGoalCommand(
     locale?: SupportedLocale;
     activeMissions?: () => string[];
     record?: typeof recordMissionAcceptanceCondition;
+    recordGoal?: typeof recordMissionGoalBaseline;
   } = {}
 ) {
   const args = parseArgs(argv, GOAL_USAGE);
@@ -134,6 +138,27 @@ export async function runGoalCommand(
   }
   if (args.positional.length === 0) throw new ScriptExitError(1, GOAL_USAGE);
   const missionId = resolveMission(args.values.get('--mission'), deps.activeMissions);
+  const summary = args.values.get('--summary');
+  const lines: string[] = [];
+  let goalResult: Awaited<ReturnType<typeof recordMissionGoalBaseline>> | undefined;
+  if (summary) {
+    const recordGoal = deps.recordGoal ?? recordMissionGoalBaseline;
+    goalResult = await withExecutionContext('mission_controller', () =>
+      recordGoal({
+        missionId,
+        goal: summary,
+        recordedBy: args.values.get('--actor') ?? 'agent',
+        ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
+      })
+    ).catch(fail);
+    lines.push(
+      t(
+        goalResult.changed ? 'cli:goal_summary_recorded' : 'cli:goal_summary_unchanged',
+        { mission: goalResult.mission_id, goal: goalResult.goal },
+        deps.locale ?? 'en'
+      )
+    );
+  }
   const record = deps.record ?? recordMissionAcceptanceCondition;
   const result = await withExecutionContext('mission_controller', () =>
     record({
@@ -143,14 +168,17 @@ export async function runGoalCommand(
       ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
     })
   ).catch(fail);
+  lines.push(
+    t(
+      result.changed ? 'cli:goal_recorded' : 'cli:goal_unchanged',
+      { mission: result.mission_id, condition: result.condition },
+      deps.locale ?? 'en'
+    )
+  );
   print(
     args.json
-      ? JSON.stringify(result, null, 2)
-      : t(
-          result.changed ? 'cli:goal_recorded' : 'cli:goal_unchanged',
-          { mission: result.mission_id, condition: result.condition },
-          deps.locale ?? 'en'
-        )
+      ? JSON.stringify(goalResult ? { ...result, goal: goalResult } : result, null, 2)
+      : lines.join('\n')
   );
   return result;
 }

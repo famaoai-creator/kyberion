@@ -11969,6 +11969,16 @@
         "en": "{mission}: no verdict for 3 days — silence is not acceptance",
         "ja": "{mission}: 3日間判定なし（沈黙は受け入れではない）",
         "qps-ploc": "⟦{mission}: ñő ṽėřḓïƈŧ ƒőř 3 ḓȧẏş — şïŀėñƈė ïş ñőŧ ȧƈƈėṗŧȧñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "goal_summary_recorded": {
+        "en": "Goal for {mission}: {goal}",
+        "ja": "{mission} のゴール: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ƒőř {mission}: {goal} ŀőřėɱ ïṗ⟧"
+      },
+      "goal_summary_unchanged": {
+        "en": "Goal already recorded for {mission}: {goal}",
+        "ja": "{mission} のゴールは記録済みです: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {goal} ŀőřėɱ ïṗşůɱ ḓő⟧"
       }
     },
     "recorder": {

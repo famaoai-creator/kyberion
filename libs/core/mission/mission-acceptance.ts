@@ -1,4 +1,5 @@
 import { auditChain } from '../governance/audit-chain.js';
+import { emitMissionLifecycleIntentSnapshot } from './mission-intent-delta.js';
 import { loadState, saveState } from './mission-state.js';
 import type {
   HumanDecidedBy,
@@ -167,4 +168,73 @@ export function latestAcceptanceVerdict(
 ): AcceptanceVerdictRecord | null {
   const list = state.acceptance_verdicts ?? [];
   return list.length > 0 ? list[list.length - 1] : null;
+}
+
+export interface GoalBaselineResult {
+  mission_id: string;
+  goal: string;
+  changed: boolean;
+}
+
+/**
+ * Record a mission's first agreed goal (harness accountability kernel P4,
+ * D2). A first record is not a change, so — like `mission start --goal` on a
+ * planned mission — it needs no approval. An agreed goal is never replaced
+ * here; `scope-approve` owns that change. The goal becomes the outcome's
+ * requested result and a user-provenance intake snapshot for the drift gate.
+ */
+export async function recordMissionGoalBaseline(input: {
+  missionId: string;
+  goal: string;
+  recordedBy: string;
+  decidedBy?: HumanDecidedBy;
+  now?: Date;
+}): Promise<GoalBaselineResult> {
+  const missionId = input.missionId.toUpperCase();
+  const goal = normalize(input.goal);
+  if (!goal) throw new Error('[ACCEPTANCE] A goal needs words.');
+  if (goal.length > 500) {
+    throw new Error('[ACCEPTANCE] Keep the goal to one sentence (500 characters).');
+  }
+  const state = loadMission(missionId);
+  const agreed = normalize(state.intent?.goal_summary);
+  if (agreed === goal) return { mission_id: missionId, goal, changed: false };
+  if (agreed) {
+    throw new Error(
+      `[ACCEPTANCE] Mission ${missionId} already has an agreed goal ("${agreed}") — it is not replaced here | next: \`pnpm mission scope-approve ${missionId} --goal "<new>" --request-approval\``
+    );
+  }
+  const at = (input.now ?? new Date()).toISOString();
+  state.intent = {
+    ...(state.intent ?? {}),
+    goal_summary: goal,
+    source_text: state.intent?.source_text ?? goal,
+  };
+  if (state.outcome_contract) state.outcome_contract.requested_result = goal;
+  state.history.push({
+    ts: at,
+    event: 'GOAL_BASELINE',
+    note: `First agreed goal recorded: ${goal}`,
+    ...(input.decidedBy ? { decided_by: input.decidedBy } : {}),
+  });
+  await saveState(missionId, state);
+  auditChain.record({
+    agentId: input.recordedBy,
+    action: 'mission.goal_baseline',
+    operation: `goal:${missionId}`,
+    result: 'completed',
+    metadata: {
+      mission_id: missionId,
+      goal,
+      ...(input.decidedBy ? { decided_by: input.decidedBy.id } : {}),
+    },
+  });
+  await emitMissionLifecycleIntentSnapshot({
+    missionId,
+    stage: 'intake',
+    text: goal,
+    source: 'user_prompt',
+    extraction: 'canonical_only',
+  });
+  return { mission_id: missionId, goal, changed: true };
 }
