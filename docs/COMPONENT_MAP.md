@@ -294,6 +294,7 @@ The operations console does not directly own mission state. It delegates to:
 
 ### 5. Service binding and channel delivery
 
+- `libs/core/information-assets/catalog.ts` and `catalog-management.ts` manage scoped collecting locations and inventory entries. `information-classes.ts` resolves product and tenant classes and projects the operator report. The [information assets runbook](../knowledge/product/governance/information-assets-runbook.md) covers the CLI.
 - `libs/core/information-assets/collector.ts` (typed read-only collectors: `provider-gmail.ts`, `provider-calendar.ts` for Google Calendar meeting prep / follow-up windows, `provider-code-work.ts`; capture admission in `libs/core/service/service-capture-admission.ts`)
 - `libs/core/information-assets/work-preparation.ts` + `work-types.ts` (recipe preparation; provider-derived matter and source facts on every intake artifact)
 - `libs/core/information-assets/commitments.ts` (Commitment Loop: read-only projection of completed intake artifacts into owed / waiting commitments and the morning digest, `pnpm organization information-assets commitments`)

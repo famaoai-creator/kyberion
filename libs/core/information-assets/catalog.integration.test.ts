@@ -67,9 +67,13 @@ function provision() {
     };
     copy('knowledge/product/governance');
     copy('knowledge/product/schemas');
-    const types = 'knowledge/product/orchestration/information-asset-types.json';
-    initialIO.safeMkdir(path.join(ROOT, path.dirname(types)), { recursive: true });
-    initialIO.safeCopyFileSync(path.join(SOURCE, types), path.join(ROOT, types));
+    for (const file of [
+      'knowledge/product/orchestration/information-asset-types.json',
+      'knowledge/product/orchestration/information-classes.json',
+    ]) {
+      initialIO.safeMkdir(path.join(ROOT, path.dirname(file)), { recursive: true });
+      initialIO.safeCopyFileSync(path.join(SOURCE, file), path.join(ROOT, file));
+    }
   });
 }
 beforeAll(async () => {
@@ -152,6 +156,114 @@ afterAll(() => {
   );
 });
 describe('catalog real governed IO', () => {
+  it('registers tenant classes and inventoried places with CAS and reports them per class', async () => {
+    const vendorInvoice = {
+      class_id: 'acme.vendor-invoice',
+      title: 'Vendor invoice',
+      aliases: ['vendor invoice'],
+      broader: 'finance.invoice',
+    };
+    const entry = {
+      inventory_id: 'invoice-archive',
+      scope,
+      title: 'Invoice archive folder',
+      information_classes: ['acme.vendor-invoice'],
+      container: { kind: 'storage_folder' as const, provider: 'box', ref: '123456' },
+      tier: 'confidential' as const,
+      authoritative: true,
+      location_id: 'requests',
+      reviewed_at: '2026-11-01T00:00:00Z',
+      review_interval_seconds: 90 * 86400,
+      enabled: true,
+    };
+    // Unknown tenant class is rejected before anything is written.
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, { scope, entry, expectedVersion: 0 })
+    ).rejects.toThrow(/unknown information class/);
+    const preview = await catalog.saveManagedInformationClass(auth, {
+      scope,
+      information_class: vendorInvoice,
+      expectedVersion: 0,
+      dryRun: true,
+    });
+    expect(preview.version).toBe(1);
+    expect((await catalog.listManagedInformationAssetLocations(auth, scope)).version).toBe(0);
+    await catalog.saveManagedInformationClass(auth, {
+      scope,
+      information_class: vendorInvoice,
+      expectedVersion: 0,
+    });
+    // Inventory may link only an existing connected location.
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, { scope, entry, expectedVersion: 1 })
+    ).rejects.toThrow(/missing location/);
+    await catalog.saveManagedInformationAssetLocation(auth, {
+      scope,
+      location: { ...location, information_classes: ['finance.invoice'] },
+      expectedVersion: 1,
+    });
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, {
+        scope,
+        entry: {
+          ...entry,
+          container: { kind: 'storage_folder', ref: 'https://x.example/?token=abc' },
+        },
+        expectedVersion: 2,
+      })
+    ).rejects.toThrow(/credential/);
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, { scope, entry, expectedVersion: 1 })
+    ).rejects.toThrow(/changed/);
+    const saved = await catalog.saveManagedInformationAssetInventory(auth, {
+      scope,
+      entry,
+      expectedVersion: 2,
+    });
+    expect(saved.inventory).toEqual([
+      expect.objectContaining({ inventory_id: 'invoice-archive', version: 1 }),
+    ]);
+    await expect(
+      catalog.removeManagedInformationClass(auth, {
+        scope,
+        class_id: 'acme.vendor-invoice',
+        expectedVersion: 3,
+      })
+    ).rejects.toThrow(/unknown information class/);
+    await expect(
+      catalog.removeManagedInformationAssetLocation(auth, {
+        scope,
+        location_id: 'requests',
+        expectedVersion: 3,
+      })
+    ).rejects.toThrow(/unlink them first/);
+    const classes = await catalog.listManagedInformationClasses(auth, scope);
+    expect(classes.classes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ class_id: 'acme.vendor-invoice', origin: 'tenant' }),
+      ])
+    );
+    const report = await catalog.reportManagedInformationClasses(auth, scope, {
+      now: '2026-12-03T00:00:00Z',
+      classTerm: 'finance.invoice',
+    });
+    expect(report.rows.map((row) => [row.class_id, row.connected, row.inventoried])).toEqual([
+      ['acme.vendor-invoice', 0, 1],
+      ['finance.invoice', 1, 0],
+    ]);
+    const removed = await catalog.removeManagedInformationAssetInventory(auth, {
+      scope,
+      inventory_id: 'invoice-archive',
+      expectedVersion: 3,
+    });
+    expect(removed.inventory).toBeUndefined();
+    await catalog.removeManagedInformationClass(auth, {
+      scope,
+      class_id: 'acme.vendor-invoice',
+      expectedVersion: 4,
+    });
+  });
+
   it('migrates Project resource references into durable Assets and replays without changing the version', async () => {
     const projectId = 'assets-project';
     const file = path.join(ROOT, 'active/shared/runtime/projects/assets-project.json');

@@ -1,7 +1,7 @@
 ---
 title: 情報資産の所在・観測・作業化の接続
 tags: [information-assets, intake, organization, collectors, governance]
-last_updated: 2026-11-27
+last_updated: 2026-12-03
 ---
 
 # 情報資産の所在・観測・作業化の接続
@@ -23,16 +23,26 @@ flowchart LR
 
 ## 正本と責務
 
-| 対象                        | 正本                                                           | 含めるもの                                                                                                    |
-| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| 論理資産型                  | `knowledge/product/orchestration/information-asset-types.json` | 型名、alias、説明、既定の鮮度                                                                                 |
-| 所在                        | `organizationStateDir(...)/information-assets.json`            | tenant / organization / optional project、binding_id、service / collector、selectors、正本指定、鮮度、version |
-| 接続権限と秘密              | 既存 service binding / secret store                            | owner、allowed_actions、approval_policy、secret_refs                                                          |
-| 取得状態                    | tenant と組織・project を持つ既存 Dot runtime partition        | cursor、pending page、受理済み観測、coverage                                                                  |
-| 作業                        | 既存 WorkItem / Dot action ledger                              | 型付き context、観測への参照、recipe version、claim、実行結果                                                 |
-| 明示的な knowledge 取り込み | 既存 ingest asset ledger                                       | source / source_version / version / asset provenance                                                          |
+| 対象                            | 正本                                                                                | 含めるもの                                                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 論理資産型                      | `knowledge/product/orchestration/information-asset-types.json`                      | 型名、alias、説明、既定の鮮度                                                                                                  |
+| 情報の分類（Information Class） | `knowledge/product/orchestration/information-classes.json` と組織台帳の `classes[]` | 分類 ID、alias、上位分類、既定の重要度、tier の上限、個人データの有無、取込可否。論理資産型は `information_class` で分類を指す |
+| 棚卸しした所在                  | 組織台帳の `inventory[]`                                                            | 接続のない所在：分類、入れ物（container）、所有 Asset、重要度、確認日と確認間隔、接続済み所在への link                         |
+| 所在                            | `organizationStateDir(...)/information-assets.json`                                 | tenant / organization / optional project、binding_id、service / collector、selectors、正本指定、鮮度、version                  |
+| 接続権限と秘密                  | 既存 service binding / secret store                                                 | owner、allowed_actions、approval_policy、secret_refs                                                                           |
+| 取得状態                        | tenant と組織・project を持つ既存 Dot runtime partition                             | cursor、pending page、受理済み観測、coverage                                                                                   |
+| 作業                            | 既存 WorkItem / Dot action ledger                                                   | 型付き context、観測への参照、recipe version、claim、実行結果                                                                  |
+| 明示的な knowledge 取り込み     | 既存 ingest asset ledger                                                            | source / source_version / version / asset provenance                                                                           |
 
 所在は接続の参照を持つ。binding の秘密、承認状態、トークンを台帳に複製しない。`owner_kind: organization` の binding の `owner_ref` は **tenant slug** であり organization_id ではない。組織への所属は、所有者の認可を通した所在登録で確立する。
+
+## 分類と棚卸し
+
+所在台帳は「どこから取れるか」に加えて「それは何か」を持つ。分類は製品の基本分類をデータファイルで定義し、テナントは組織台帳の `classes[]` に `broader` 付きで細分類を足す。テナント分類は上位分類の未指定項目を引き継ぎ、個人データの有無と取込可否は厳しくする方向にだけ変えられる。重要度（1〜4）はリスク判定と優先度の入力であり、認可には使わない。
+
+接続（binding / collector）のない所在は `inventory[]` に登録する。collector と dots intake は `locations[]` だけを読むため、棚卸しの登録は取得経路に影響しない。棚卸しは `reviewed_at` と `review_interval_seconds` を必須とし、期限を過ぎたものは report で期限切れとして示す。後から collector で取れるようになったら `location_id` で接続済みの所在に結ぶ。`container` は場所の ID と検索条件だけを書き、認証情報らしい値（URL の userinfo、token 系のクエリ、鍵の形）は保存時に拒否する。取込禁止の分類（例: `credential.secret`）は棚卸しにだけ登録でき、接続済みの所在には付けられない。
+
+`pnpm organization information-assets report` は分類ごとに接続済みの所在・棚卸し・未接続・確認期限切れ・最大重要度を返す。`--class` は指定した分類とその細分類に絞る。
 
 ## 認可と整合性
 

@@ -1,0 +1,190 @@
+[
+  {
+    "class_id": "communication.request",
+    "title": "連絡・依頼",
+    "description": "メールやチャットで届く問い合わせ・依頼・連絡。",
+    "aliases": ["request", "inquiry", "依頼", "問い合わせ"],
+    "default_importance": 2,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "meeting.schedule",
+    "title": "予定・会議案内",
+    "description": "カレンダーの予定、会議の招待と議題。",
+    "aliases": ["calendar", "schedule", "予定", "会議案内"],
+    "default_importance": 1,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "meeting.minutes",
+    "title": "議事録・会議記録",
+    "description": "会議の議事録、文字起こし、決定事項とアクション。",
+    "aliases": ["minutes", "transcript", "議事録", "議事メモ"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "workflow.approval",
+    "title": "申請・承認",
+    "description": "稟議、承認依頼、申請とその判断の記録。",
+    "aliases": ["approval", "ringi", "稟議", "申請"],
+    "default_importance": 2,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "contract.agreement",
+    "title": "契約書・覚書",
+    "description": "契約書、覚書、NDA、発注書・注文請書など法的な合意文書。",
+    "aliases": ["contract", "agreement", "nda", "契約書", "覚書"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed",
+    "retention_hint": "契約終了後も法定・社内規程の期間保存"
+  },
+  {
+    "class_id": "finance.accounting-record",
+    "title": "会計記録",
+    "description": "仕訳の根拠となる証憑と会計帳簿の記録。",
+    "aliases": ["accounting", "証憑", "会計記録"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed",
+    "retention_hint": "法定保存期間（例: 7年）",
+    "legal_basis": ["電子帳簿保存法"]
+  },
+  {
+    "class_id": "finance.invoice",
+    "title": "請求書",
+    "description": "取引先から受け取る、または発行する請求書・領収書。",
+    "aliases": ["invoice", "receipt", "請求書", "ご請求書", "領収書"],
+    "broader": "finance.accounting-record",
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed",
+    "retention_hint": "法定保存期間（例: 7年）",
+    "legal_basis": ["電子帳簿保存法", "適格請求書等保存方式"]
+  },
+  {
+    "class_id": "finance.plan",
+    "title": "予算・見積・原価",
+    "description": "予算、予実、見積、原価と収益の分析。",
+    "aliases": ["budget", "estimate", "予算", "見積", "原価"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "design.spec",
+    "title": "設計書・仕様書",
+    "description": "要件定義、基本・詳細設計、画面・API 仕様、構成図。",
+    "aliases": ["spec", "design", "設計書", "仕様書", "構成図"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "source.code",
+    "title": "ソースコード・構成定義",
+    "description": "アプリケーションのソースコード、IaC、設定とその変更・レビュー。",
+    "aliases": ["code", "repository", "iac", "ソースコード"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "operations.record",
+    "title": "運用記録・ログ",
+    "description": "運用手順の実施記録、作業ログ、監視とアラートの記録。",
+    "aliases": ["log", "runbook-record", "運用記録", "作業ログ"],
+    "default_importance": 2,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "incident.record",
+    "title": "障害・インシデント記録",
+    "description": "障害報告、セキュリティインシデントの経緯・影響・対策。",
+    "aliases": ["incident", "postmortem", "障害報告", "インシデント"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "security.vulnerability",
+    "title": "脆弱性・診断結果",
+    "description": "脆弱性診断、スキャン結果、ペネトレーションテストの報告。",
+    "aliases": ["vulnerability", "pentest", "脆弱性", "診断結果"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "personal-data.customer",
+    "title": "顧客の個人データ",
+    "description": "顧客・利用者を識別できる情報（氏名、連絡先、口座、本人確認書類など）。",
+    "aliases": ["customer-pii", "顧客情報", "個人情報"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "always",
+    "ingest": "allowed",
+    "legal_basis": ["個人情報保護法"]
+  },
+  {
+    "class_id": "personal-data.employee",
+    "title": "従業員の個人データ",
+    "description": "従業員・委託先要員を識別できる情報（人事、評価、勤怠、連絡先など）。",
+    "aliases": ["employee-pii", "人事情報"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "always",
+    "ingest": "allowed",
+    "legal_basis": ["個人情報保護法"]
+  },
+  {
+    "class_id": "credential.secret",
+    "title": "認証情報・秘密鍵",
+    "description": "パスワード、API キー、トークン、秘密鍵。所在の把握だけを行い、取り込まない。",
+    "aliases": ["credential", "secret", "認証情報", "秘密鍵"],
+    "default_importance": 4,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "forbidden"
+  },
+  {
+    "class_id": "sales.proposal",
+    "title": "提案・営業資料",
+    "description": "提案書、RFI/RFP 回答、営業資料、顧客向け説明資料。",
+    "aliases": ["proposal", "rfp", "提案書", "営業資料"],
+    "default_importance": 2,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "none",
+    "ingest": "allowed"
+  },
+  {
+    "class_id": "governance.board-material",
+    "title": "経営・会議体資料",
+    "description": "取締役会・経営会議・委員会の資料と報告。",
+    "aliases": ["board", "committee", "取締役会資料", "経営会議"],
+    "default_importance": 3,
+    "tier_ceiling": "confidential",
+    "contains_personal_data": "possible",
+    "ingest": "allowed"
+  }
+]

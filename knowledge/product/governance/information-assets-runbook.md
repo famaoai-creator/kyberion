@@ -1,7 +1,7 @@
 ---
 title: 情報資産の所在登録・取得・完了確認の運用
 tags: [information-assets, runbook, intake, collectors, organization]
-last_updated: 2026-11-27
+last_updated: 2026-12-03
 ---
 
 # 情報資産の所在登録・取得・完了確認の運用
@@ -59,6 +59,66 @@ pnpm organization information-assets save --tenant acme --organization-id suppor
 ```
 
 version conflict は新しい list を読み、他の編集と意図を比較してから再適用する。catalog ファイルを手で編集しない。削除も `remove --location-id <id> --expected-version <version> --apply` を使う。
+
+## 分類と棚卸しを登録する
+
+分類の一覧（製品の基本分類とテナント分類）を確認する。
+
+```sh
+pnpm organization information-assets classes --tenant acme --organization-id support
+```
+
+製品の分類で足りないときは、テナント分類を `broader` 付きで足す。製品の分類 ID を上書きしない。
+
+```json
+{
+  "class_id": "acme.vendor-invoice",
+  "title": "仕入先からの請求書",
+  "aliases": ["仕入請求書"],
+  "broader": "finance.invoice"
+}
+```
+
+```sh
+pnpm organization information-assets save-class --tenant acme --organization-id support --file active/shared/tmp/class.json --expected-version 3
+pnpm organization information-assets save-class --tenant acme --organization-id support --file active/shared/tmp/class.json --expected-version 3 --apply
+```
+
+接続のない所在（手作業の棚卸しで分かったフォルダ、Wiki スペース、課題管理のプロジェクトなど）は棚卸しとして登録する。`container.ref` には場所の ID や検索条件だけを書き、URL にトークンや認証情報を含めない。共有リンク（Box の `/s/...`、Drive の「リンクを知っている全員」など）はリンク自体がアクセス権になり、形では見分けられない。フォルダ ID を書き、共有リンクは書かない。`asset_ref` は組織台帳の Asset（`kind: asset`）か、組織のサービス（`kind: organization_service`）を指す。
+
+```json
+{
+  "inventory_id": "design-root",
+  "scope": { "tenant_slug": "acme", "organization_id": "support" },
+  "title": "設計書の共有フォルダ",
+  "information_classes": ["design.spec"],
+  "container": { "kind": "storage_folder", "provider": "box", "ref": "123456789" },
+  "asset_ref": { "kind": "organization_service", "id": "customer-app" },
+  "importance": 3,
+  "tier": "confidential",
+  "authoritative": true,
+  "reviewed_at": "2026-12-01T00:00:00Z",
+  "review_interval_seconds": 7776000,
+  "enabled": true
+}
+```
+
+```sh
+pnpm organization information-assets save-inventory --tenant acme --organization-id support --file active/shared/tmp/design-root.json --expected-version 4
+pnpm organization information-assets save-inventory --tenant acme --organization-id support --file active/shared/tmp/design-root.json --expected-version 4 --apply
+pnpm organization information-assets remove-inventory --tenant acme --organization-id support --inventory-id design-root --expected-version 5 --apply
+```
+
+接続済みの所在にも `information_classes`・`asset_ref`・`importance` を任意で付けられる。棚卸しの場所を collector で取れるようにしたら、棚卸しの `location_id` に所在 ID を入れて結ぶ。結ばれた所在を削除する前に link を外す。
+
+分類ごとの所在・棚卸しの状況を見る。
+
+```sh
+pnpm organization information-assets report --tenant acme --organization-id support
+pnpm organization information-assets report --tenant acme --organization-id support --class 請求書 --format json
+```
+
+確認期限切れ（⚠️）の棚卸しは、場所がまだ正しいかを確かめ、`reviewed_at` を更新して保存し直す。分類のない接続済みの所在は report の末尾に出る。表の status 列は登録の有効・無効を示す。期限を計算できない棚卸しは `invalid due date` と表示し、確認期限切れに含める。
 
 ## 取得を既存 Dot に接続する
 

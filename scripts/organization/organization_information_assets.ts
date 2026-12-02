@@ -1,4 +1,7 @@
-import { verifyManagedRepositoryAsset, type RepositoryAssetVerification } from './organization_repository_asset.js';
+import {
+  verifyManagedRepositoryAsset,
+  type RepositoryAssetVerification,
+} from './organization_repository_asset.js';
 import { updateManagedProject } from '@agent/core/project/project-management';
 import { authorizeInformationAssetManagement } from '@agent/core/information-assets/access';
 import { withExecutionContextAsync } from '@agent/core/authority';
@@ -29,10 +32,19 @@ import {
   saveManagedInformationAssetLocation,
   removeManagedInformationAssetLocation,
   resolveManagedInformationAssets,
+  listManagedInformationClasses,
+  reportManagedInformationClasses,
+  saveManagedInformationAssetInventory,
+  removeManagedInformationAssetInventory,
+  saveManagedInformationClass,
+  removeManagedInformationClass,
+  renderInformationClassReport,
 } from '@agent/core/information-assets/catalog';
 import type {
+  InformationAssetInventoryEntry,
   InformationAssetLocation,
   ManagedInformationAsset,
+  TenantInformationClass,
 } from '@agent/core/information-assets/types';
 import {
   informationAssetCollectionStatePath,
@@ -67,6 +79,12 @@ export async function runOrganizationInformationAssets(
           'collect',
           'work',
           'commitments',
+          'classes',
+          'report',
+          'save-inventory',
+          'remove-inventory',
+          'save-class',
+          'remove-class',
         ],
         default: 'list',
       })
@@ -78,6 +96,17 @@ export async function runOrganizationInformationAssets(
     .option('asset-type', { type: 'string' })
     .option('file', { type: 'string' })
     .option('location-id', { type: 'string' })
+    .option('inventory-id', { type: 'string' })
+    .option('class-id', { type: 'string' })
+    .option('class', {
+      type: 'string',
+      description: 'report: limit to an Information Class (id or alias) and its narrower classes',
+    })
+    .option('all-classes', {
+      type: 'boolean',
+      default: false,
+      description: 'report: also list classes with no location or inventory',
+    })
     .option('expected-version', { type: 'number' })
     .option('apply', { type: 'boolean', default: false })
     .option('cutover', { type: 'boolean', default: false })
@@ -108,6 +137,18 @@ export async function runOrganizationInformationAssets(
     print(await listManagedInformationAssetLocations(auth, scope));
     return;
   }
+  if (args.action === 'classes') {
+    print(await listManagedInformationClasses(auth, scope));
+    return;
+  }
+  if (args.action === 'report') {
+    const report = await reportManagedInformationClasses(auth, scope, {
+      ...(args.class ? { classTerm: args.class } : {}),
+      includeEmpty: args.allClasses,
+    });
+    print(args.format === 'json' ? report : renderInformationClassReport(report));
+    return;
+  }
   if (args.action === 'resolve') {
     if (!args.assetType) throw new Error('--asset-type is required.');
     print(
@@ -124,15 +165,28 @@ export async function runOrganizationInformationAssets(
   }
   if (args.action === 'verify-repository') {
     if (!args.file) throw new Error('--file is required.');
-    const input = readSafeJsonFile<RepositoryAssetVerification>(args.file, 'Repository Asset version');
+    const input = readSafeJsonFile<RepositoryAssetVerification>(
+      args.file,
+      'Repository Asset version'
+    );
     if (args.apply && (!Number.isInteger(args.expectedVersion) || args.expectedVersion! < 0))
       throw new Error('--expected-version is required with --apply.');
-    print(await verifyManagedRepositoryAsset(auth, scope, input, args.apply ? args.expectedVersion : undefined));
+    print(
+      await verifyManagedRepositoryAsset(
+        auth,
+        scope,
+        input,
+        args.apply ? args.expectedVersion : undefined
+      )
+    );
     return;
   }
   if (args.action === 'verify-dataset') {
     if (!args.file) throw new Error('--file is required.');
-    const input = readSafeJsonFile<{ assetId: string; receiptId?: string; artifactRef?: string }>(args.file, 'Dataset version');
+    const input = readSafeJsonFile<{ assetId: string; receiptId?: string; artifactRef?: string }>(
+      args.file,
+      'Dataset version'
+    );
     const { bytes, ...version } = await readManagedDatasetVersion(auth, { ...input, scope });
     print({ ...version, size_bytes: bytes.byteLength });
     return;
@@ -287,6 +341,70 @@ export async function runOrganizationInformationAssets(
       return;
     }
     print(await saveManagedInformationAssetLocation(auth, { scope, location, expectedVersion }));
+    return;
+  }
+  if (args.action === 'save-inventory') {
+    if (!args.file) throw new Error('--file is required.');
+    const entry = readSafeJsonFile<InformationAssetInventoryEntry>(
+      args.file,
+      'Information asset inventory entry'
+    );
+    const result = await saveManagedInformationAssetInventory(auth, {
+      scope,
+      entry,
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print(
+      args.apply
+        ? result
+        : { dry_run: true, inventory_id: entry.inventory_id, version: result.version }
+    );
+    return;
+  }
+  if (args.action === 'remove-inventory') {
+    if (!args.inventoryId) throw new Error('--inventory-id is required.');
+    const result = await removeManagedInformationAssetInventory(auth, {
+      scope,
+      inventory_id: args.inventoryId,
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print(
+      args.apply
+        ? result
+        : { dry_run: true, inventory_id: args.inventoryId, version: result.version }
+    );
+    return;
+  }
+  if (args.action === 'save-class') {
+    if (!args.file) throw new Error('--file is required.');
+    const informationClass = readSafeJsonFile<TenantInformationClass>(
+      args.file,
+      'Tenant information class'
+    );
+    const result = await saveManagedInformationClass(auth, {
+      scope,
+      information_class: informationClass,
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print(
+      args.apply
+        ? result
+        : { dry_run: true, class_id: informationClass.class_id, version: result.version }
+    );
+    return;
+  }
+  if (args.action === 'remove-class') {
+    if (!args.classId) throw new Error('--class-id is required.');
+    const result = await removeManagedInformationClass(auth, {
+      scope,
+      class_id: args.classId,
+      expectedVersion,
+      dryRun: !args.apply,
+    });
+    print(args.apply ? result : { dry_run: true, class_id: args.classId, version: result.version });
     return;
   }
   if (!args.locationId) throw new Error('--location-id is required.');
