@@ -2016,6 +2016,10 @@
       "types": "./dist/governance/policy-engine.d.ts",
       "default": "./dist/governance/policy-engine.js"
     },
+    "./governance/policy-decision": {
+      "types": "./dist/governance/policy-decision.d.ts",
+      "default": "./dist/governance/policy-decision.js"
+    },
     "./governance/pr-publication-runtime": {
       "types": "./dist/governance/pr-publication-runtime.d.ts",
       "default": "./dist/governance/pr-publication-runtime.js"

@@ -48,6 +48,7 @@ import {
 // remain explicit rather than being hidden by a second I/O implementation.
 // eslint-disable-next-line import/no-cycle
 import { policyEngine } from './governance/policy-engine.js';
+import { tryPolicyDecisionAuditFields } from './governance/policy-decision.js';
 import * as auditChainModule from './governance/audit-chain.js';
 import { recordGovernanceAction } from './governance/governance-action-recorder.js';
 import { createLogger } from './logger.js';
@@ -717,13 +718,19 @@ export function safeWriteFile(
         // a lock timeout instead of this denial.
         auditChain.recordDeferrable({
           agentId: executionAgentId(),
-          action: 'policy_violation',
+          ...tryPolicyDecisionAuditFields(
+            {
+              policy_id: policyDecision.matchedPolicy ?? 'agent-policies',
+              raw_verdict: policyDecision.action,
+              reason: policyDecision.message || 'policy violation',
+            },
+            {
+              action: 'policy_violation',
+              result: 'failed',
+              metadata: { target_tier: detectTier(tierPath) },
+            }
+          ),
           operation: 'file_write',
-          result: 'failed',
-          reason: policyDecision.message || 'policy violation',
-          metadata: {
-            target_tier: detectTier(tierPath),
-          },
         });
         throw new Error(
           `[POLICY_BLOCKED] Write to ${resolved} denied: ${policyDecision.message || 'policy violation'}`
@@ -1262,11 +1269,15 @@ function assertExecPolicy(command: string, args: readonly string[] = []): void {
     recordGovernanceAction(executionAgentId(), 'execute_command', `${command}:denied`, true);
     auditChain.recordDeferrable({
       agentId: executionAgentId(),
-      action: 'policy_violation',
+      ...tryPolicyDecisionAuditFields(
+        {
+          policy_id: decision.matchedPolicy ?? 'agent-policies',
+          raw_verdict: decision.action,
+          reason: decision.message || 'policy violation',
+        },
+        { action: 'policy_violation', result: 'failed', metadata: { command } }
+      ),
       operation: 'execute_command',
-      result: 'failed',
-      reason: decision.message || 'policy violation',
-      metadata: { command },
     });
     throw new Error(
       `[POLICY_BLOCKED] execute_command denied (${command}): ${decision.message || 'policy violation'}`

@@ -299,6 +299,8 @@ export * from './pipeline/pipeline-preview.js';
 
 export * from './governance/policy-engine.js';
 
+export * from './governance/policy-decision.js';
+
 export * from './governance/trust-engine.js';
 
 export * from './governance/audit-chain.js';
