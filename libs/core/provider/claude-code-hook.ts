@@ -225,10 +225,13 @@ export const PRE_TOOL_USE_DENIED_ACTION = 'claude_code_tool_denied';
 function shellPolicyEnvelope(
   decision: ShellCommandPolicyDecision
 ): PolicyDecisionEnvelope | undefined {
+  // No reason and no subject: this module's metadata contract keeps the
+  // reason *text* — like command text — out of the audit record. The matched
+  // rule id already identifies the decision, and today's static shell-policy
+  // reasons add no fact beyond it.
   return tryPolicyDecisionMetadata({
     policy_id: 'shell-command-policy',
     raw_verdict: decision.verdict,
-    reason: decision.reason,
     ...(decision.matchedRuleId ? { matched_rule_id: decision.matchedRuleId } : {}),
   })?.policy_decision;
 }

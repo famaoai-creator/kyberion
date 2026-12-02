@@ -31,6 +31,110 @@ import { isRecord } from '../foundation/primitives.js';
 const logger = createLogger('policy-decision');
 
 /**
+ * Bounded warn-once logging. The logging policy bars per-event warnings on
+ * repeatable factory/loop paths: a persistent typo or a confused caller must
+ * not fill log streams. Each distinct key warns once per process; repeats
+ * drop to debug. The key set is capped so distinct-key warnings (e.g. one
+ * per unmapped verdict literal) cannot grow without bound either.
+ */
+const warnedKeys = new Set<string>();
+const WARN_KEY_CAP = 64;
+let warnCapNoticeEmitted = false;
+
+function warnOnce(key: string, message: string): void {
+  if (warnedKeys.has(key)) {
+    logger.debug(message);
+    return;
+  }
+  if (warnedKeys.size >= WARN_KEY_CAP) {
+    if (!warnCapNoticeEmitted) {
+      warnCapNoticeEmitted = true;
+      logger.warn(
+        '[POLICY_DECISION] distinct-warning cap reached — further warnings emitted at debug level'
+      );
+    }
+    logger.debug(message);
+    return;
+  }
+  warnedKeys.add(key);
+  logger.warn(message);
+}
+
+/**
+ * True when `value` is audit-serializable JSON data: null, finite numbers,
+ * strings, booleans, plain arrays/objects, no cycles, no
+ * bigint/symbol/function at any depth. Shared references that do not form a
+ * cycle are fine (they serialize as duplicates). `undefined` object values
+ * and array elements are tolerated because JSON.stringify drops/nulls them —
+ * lossy but never a serialization failure. Non-plain objects (class
+ * instances with a prototype-chain `toJSON`) are rejected: their serialized
+ * form is code-controlled rather than data-controlled.
+ */
+export function isJsonSerializableData(value: unknown, seen: Set<unknown> = new Set()): boolean {
+  if (value === null || value === undefined) return true;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return true;
+  if (t === 'number') return Number.isFinite(value as number);
+  if (t !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return (value as unknown[]).every((item) => isJsonSerializableData(item, seen));
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.keys(value as Record<string, unknown>).every((key) =>
+      isJsonSerializableData((value as Record<string, unknown>)[key], seen)
+    );
+  } finally {
+    seen.delete(value);
+  }
+}
+
+/**
+ * Defensive own-data copy of caller metadata for audit use. Accessors are
+ * never invoked (getter bodies are code, not data, and can throw or carry
+ * side effects); function values and the `toJSON` key are dropped because
+ * neither is audit data — an own `toJSON` would otherwise control what
+ * JSON.stringify persists. Returns undefined when the copy itself cannot be
+ * performed; callers treat that as unrecoverable metadata and continue with
+ * an empty object so the audit record is never suppressed.
+ */
+function copyAuditMetadata(source: Record<string, unknown>): Record<string, unknown> | undefined {
+  try {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (key === 'toJSON') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(source, key);
+      if (!descriptor || !('value' in descriptor)) continue;
+      if (typeof descriptor.value === 'function') continue;
+      out[key] = descriptor.value;
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Warning-safe error detail: only the factory's own static validation
+ * messages (all prefixed POLICY_DECISION_INVALID) may be echoed — arbitrary
+ * caught messages can come from throwing getters on hostile input and are
+ * caller-controlled text, so they must not land in logs verbatim.
+ */
+function safeErrorDetail(error: unknown): string {
+  if (
+    error instanceof Error &&
+    error.message.startsWith('[POLICY_DECISION_INVALID]') &&
+    error.message.length < 200
+  ) {
+    return error.message;
+  }
+  return 'input validation failed';
+}
+
+/**
  * Effect a policy decision has on the operation it judged.
  *
  *  - `allow`            the operation may proceed
@@ -61,82 +165,83 @@ export const NORMALIZED_POLICY_VERDICTS: readonly NormalizedPolicyVerdict[] = [
  * {@link normalizePolicyVerdict}, which handles casing/whitespace — direct
  * table lookup is case-sensitive and bypasses the unmapped-literal warning.
  */
-export const VERDICT_NORMALIZATION: Readonly<Record<string, NormalizedPolicyVerdict>> = {
-  allow: 'allow',
-  allowed: 'allow',
-  approve: 'allow',
-  approved: 'allow',
-  accept: 'allow',
-  accepted: 'allow',
-  pass: 'allow',
-  passed: 'allow',
-  ok: 'allow',
-  ready: 'allow',
-  grant: 'allow',
-  granted: 'allow',
-  permit: 'allow',
-  permitted: 'allow',
-  go: 'allow',
-  yes: 'allow',
-  deny: 'deny',
-  denied: 'deny',
-  reject: 'deny',
-  rejected: 'deny',
-  block: 'deny',
-  blocked: 'deny',
-  refuse: 'deny',
-  refused: 'deny',
-  forbid: 'deny',
-  forbidden: 'deny',
-  fail: 'deny',
-  failed: 'deny',
-  no_go: 'deny',
-  violation: 'deny',
-  require_approval: 'require_approval',
-  needs_approval: 'require_approval',
-  approval_required: 'require_approval',
-  escalate: 'require_approval',
-  escalated: 'require_approval',
-  require_review: 'require_approval',
-  review_required: 'require_approval',
-  conditional_go: 'require_approval',
-  changes_requested: 'require_approval',
-  concerns: 'require_approval',
-  defer: 'defer',
-  deferred: 'defer',
-  pending: 'defer',
-  indeterminate: 'defer',
-  unknown: 'defer',
-  unmeasurable: 'defer',
-  unprobed: 'defer',
-  unproven: 'defer',
-  unregistered: 'defer',
-  malformed: 'defer',
-  broken: 'defer',
-  no_history: 'defer',
-  no_change: 'defer',
-  skip: 'defer',
-  skipped: 'defer',
-  maybe: 'defer',
-  mixed: 'defer',
-  partial: 'defer',
-  open: 'defer',
-  stale: 'defer',
-  suspended: 'defer',
-  conflict: 'defer',
-  confounded: 'defer',
-  inform: 'inform',
-  audit: 'inform',
-  warn: 'inform',
-  warning: 'inform',
-  notice: 'inform',
-  observed: 'inform',
-  note: 'inform',
-  reviewed: 'inform',
-  registered: 'inform',
-  retired: 'inform',
-  supported: 'inform',
-};
+export const VERDICT_NORMALIZATION: Readonly<Partial<Record<string, NormalizedPolicyVerdict>>> =
+  Object.freeze({
+    allow: 'allow',
+    allowed: 'allow',
+    approve: 'allow',
+    approved: 'allow',
+    accept: 'allow',
+    accepted: 'allow',
+    pass: 'allow',
+    passed: 'allow',
+    ok: 'allow',
+    ready: 'allow',
+    grant: 'allow',
+    granted: 'allow',
+    permit: 'allow',
+    permitted: 'allow',
+    go: 'allow',
+    yes: 'allow',
+    deny: 'deny',
+    denied: 'deny',
+    reject: 'deny',
+    rejected: 'deny',
+    block: 'deny',
+    blocked: 'deny',
+    refuse: 'deny',
+    refused: 'deny',
+    forbid: 'deny',
+    forbidden: 'deny',
+    fail: 'deny',
+    failed: 'deny',
+    no_go: 'deny',
+    violation: 'deny',
+    require_approval: 'require_approval',
+    needs_approval: 'require_approval',
+    approval_required: 'require_approval',
+    escalate: 'require_approval',
+    escalated: 'require_approval',
+    require_review: 'require_approval',
+    review_required: 'require_approval',
+    conditional_go: 'require_approval',
+    changes_requested: 'require_approval',
+    concerns: 'require_approval',
+    defer: 'defer',
+    deferred: 'defer',
+    pending: 'defer',
+    indeterminate: 'defer',
+    unknown: 'defer',
+    unmeasurable: 'defer',
+    unprobed: 'defer',
+    unproven: 'defer',
+    unregistered: 'defer',
+    malformed: 'defer',
+    broken: 'defer',
+    no_history: 'defer',
+    no_change: 'defer',
+    skip: 'defer',
+    skipped: 'defer',
+    maybe: 'defer',
+    mixed: 'defer',
+    partial: 'defer',
+    open: 'defer',
+    stale: 'defer',
+    suspended: 'defer',
+    conflict: 'defer',
+    confounded: 'defer',
+    inform: 'inform',
+    audit: 'inform',
+    warn: 'inform',
+    warning: 'inform',
+    notice: 'inform',
+    observed: 'inform',
+    note: 'inform',
+    reviewed: 'inform',
+    registered: 'inform',
+    retired: 'inform',
+    supported: 'inform',
+  });
 
 /**
  * Normalize a domain-specific verdict literal. Matching is exact after
@@ -154,8 +259,10 @@ export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVer
     ? VERDICT_NORMALIZATION[key]
     : undefined;
   if (mapped === undefined && key !== '') {
-    logger.warn(
-      `[POLICY_DECISION] unmapped verdict literal ${JSON.stringify(rawVerdict)} — normalizing to 'defer'; add it to VERDICT_NORMALIZATION if it is a real gating verdict`
+    const echo = rawVerdict.length > 80 ? `${rawVerdict.slice(0, 80)}…` : rawVerdict;
+    warnOnce(
+      `unmapped:${key.slice(0, 80)}`,
+      `[POLICY_DECISION] unmapped verdict literal ${JSON.stringify(echo)} — normalizing to 'defer' | next: add it to VERDICT_NORMALIZATION if it is a real gating verdict`
     );
   }
   return mapped ?? 'defer';
@@ -223,6 +330,24 @@ export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): Poli
   if (typeof input.raw_verdict !== 'string' || input.raw_verdict.trim() === '') {
     throw new Error('[POLICY_DECISION_INVALID] raw_verdict must be a non-empty string');
   }
+  // Optional fields are validated so the write side never emits an envelope
+  // the read side would reject — the round-trip invariant is what makes
+  // `metadata.policy_decision.verdict` safe to branch on.
+  for (const field of ['reason', 'matched_rule_id', 'subject'] as const) {
+    if (input[field] !== undefined && typeof input[field] !== 'string') {
+      throw new Error(`[POLICY_DECISION_INVALID] ${field} must be a string when present`);
+    }
+  }
+  if (input.metadata !== undefined) {
+    if (!isRecord(input.metadata)) {
+      throw new Error('[POLICY_DECISION_INVALID] metadata must be a plain object when present');
+    }
+    if (!isJsonSerializableData(input.metadata)) {
+      throw new Error(
+        '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, or class instances)'
+      );
+    }
+  }
   return {
     policy_id: input.policy_id.trim(),
     verdict: normalizePolicyVerdict(input.raw_verdict),
@@ -277,7 +402,11 @@ export interface PolicyDecisionAuditOptions {
   /**
    * Site metadata merged into the record. The envelope always wins the
    * `policy_decision` slot — a caller-supplied `policy_decision` key is
-   * overwritten (with a warning, since it signals a confused caller).
+   * overwritten (with a warning, since it signals a confused caller). Copied
+   * defensively: accessors are never invoked and function values/`toJSON`
+   * are dropped, since neither is audit data. Values must already be
+   * audit-serializable — this is the same pre-existing contract the audit
+   * chain enforces on any metadata, not something this module revalidates.
    */
   metadata?: Record<string, unknown>;
 }
@@ -306,17 +435,22 @@ export function policyDecisionAuditFields(
   envelope: PolicyDecisionEnvelope,
   options: PolicyDecisionAuditOptions = {}
 ): PolicyDecisionAuditFields {
-  if (options.metadata !== undefined && 'policy_decision' in options.metadata) {
-    logger.warn(
-      '[POLICY_DECISION] caller metadata carried policy_decision — overwritten by the envelope'
+  if (
+    options.metadata !== undefined &&
+    Object.prototype.hasOwnProperty.call(options.metadata, 'policy_decision')
+  ) {
+    warnOnce(
+      'metadata-overwrite',
+      '[POLICY_DECISION] caller metadata carried policy_decision — overwritten by the envelope | next: drop the key; the canonical slot is written by the projection only'
     );
   }
   const reason = options.reason ?? envelope.reason;
+  const siteMetadata = copyAuditMetadata(options.metadata ?? {});
   return {
     action: options.action ?? 'policy_decision',
     result: options.result ?? VERDICT_TO_AUDIT_RESULT[envelope.verdict],
     ...(reason !== undefined ? { reason } : {}),
-    metadata: { ...(options.metadata ?? {}), policy_decision: envelope },
+    metadata: { ...(siteMetadata ?? {}), policy_decision: envelope },
   };
 }
 
@@ -334,18 +468,25 @@ export function tryPolicyDecisionAuditFields(
   try {
     return policyDecisionAuditFields(policyDecisionEnvelope(input), options);
   } catch (error) {
-    logger.warn(
-      `[POLICY_DECISION] envelope construction failed — auditing without envelope: ${error instanceof Error ? error.message : String(error)}`
+    warnOnce(
+      'construction-failed-audit',
+      `[POLICY_DECISION] envelope construction failed — auditing without envelope | evidence: ${safeErrorDetail(error)}`
     );
     const { metadata, ...rest } = options;
-    const reason = rest.reason ?? input?.reason;
-    const safeMetadata: Record<string, unknown> = { ...(metadata ?? {}) };
-    if (Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision')) {
-      // The canonical key is reserved for factory-built envelopes. With no
-      // envelope constructed, a caller-supplied value is unverifiable and
-      // would be accepted by the read side as if it were real — strip it.
-      delete safeMetadata.policy_decision;
-      logger.warn(
+    const reason = rest.reason ?? (typeof input?.reason === 'string' ? input.reason : undefined);
+    // Defensive copy: accessors are never invoked and function values are
+    // dropped, so a hostile or exotic metadata object cannot throw out of
+    // this fallback or control the serialized record. The canonical key is
+    // reserved for factory-built envelopes — a caller-supplied value in a
+    // record with no validated envelope would be shape-accepted by the read
+    // side as if real, so it never survives the copy.
+    const hadDecisionKey =
+      isRecord(metadata) && Object.prototype.hasOwnProperty.call(metadata, 'policy_decision');
+    const safeMetadata = copyAuditMetadata(metadata ?? {}) ?? {};
+    delete safeMetadata.policy_decision;
+    if (hadDecisionKey) {
+      warnOnce(
+        'metadata-strip-fallback',
         '[POLICY_DECISION] dropped caller-supplied metadata.policy_decision in envelope-less fallback — the canonical key is reserved for validated envelopes'
       );
     }
@@ -372,11 +513,23 @@ export function tryPolicyDecisionMetadata(
   try {
     return { policy_decision: policyDecisionEnvelope(input) };
   } catch (error) {
-    logger.warn(
-      `[POLICY_DECISION] envelope construction failed — metadata embedding skipped: ${error instanceof Error ? error.message : String(error)}`
+    warnOnce(
+      'construction-failed-metadata',
+      `[POLICY_DECISION] envelope construction failed — metadata embedding skipped | evidence: ${safeErrorDetail(error)}`
     );
     return undefined;
   }
+}
+
+/**
+ * True when `value` is exactly the canonical form `new Date().toISOString()`
+ * produces — verified by round-trip equality so acceptance does not depend
+ * on the host's lenient Date.parse (which recognizes non-ISO strings).
+ */
+function isCanonicalIsoTimestamp(value: string): boolean {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return false;
+  return new Date(time).toISOString() === value;
 }
 
 /**
@@ -390,12 +543,22 @@ export function tryPolicyDecisionMetadata(
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
   if (!isRecord(value)) return false;
-  // Mirror the factory invariants: required fields are non-blank strings,
-  // decided_at parses as a timestamp, verdict is a normalized literal, and
-  // optional fields carry their declared types when present.
-  if (typeof value.policy_id !== 'string' || value.policy_id.trim() === '') return false;
+  // Mirror the factory invariants exactly: required fields are non-blank
+  // strings in their canonical stored form (the factory trims policy_id),
+  // decided_at is a canonical ISO-8601 timestamp — verified by round-trip
+  // rather than implementation-lenient Date.parse — verdict is a normalized
+  // literal, and optional fields carry their declared types when present.
+  // raw_verdict is the exception: the factory preserves it verbatim
+  // (whitespace included), so only non-blankness is checked.
+  if (
+    typeof value.policy_id !== 'string' ||
+    value.policy_id.trim() === '' ||
+    value.policy_id !== value.policy_id.trim()
+  ) {
+    return false;
+  }
   if (typeof value.raw_verdict !== 'string' || value.raw_verdict.trim() === '') return false;
-  if (typeof value.decided_at !== 'string' || Number.isNaN(Date.parse(value.decided_at))) {
+  if (typeof value.decided_at !== 'string' || !isCanonicalIsoTimestamp(value.decided_at)) {
     return false;
   }
   if (!NORMALIZED_POLICY_VERDICTS.includes(value.verdict as NormalizedPolicyVerdict)) return false;
@@ -416,11 +579,16 @@ export function policyDecisionFromAuditMetadata(
   metadata: unknown
 ): PolicyDecisionEnvelope | undefined {
   if (!isRecord(metadata)) return undefined;
+  // Own keys only — an in-memory object could inherit a policy_decision from
+  // its prototype; persisted JSON cannot encode that, so the prototype-chain
+  // value is never a real recorded envelope.
+  if (!Object.prototype.hasOwnProperty.call(metadata, 'policy_decision')) return undefined;
   const candidate = metadata.policy_decision;
   if (candidate === undefined) return undefined;
   if (isPolicyDecisionEnvelope(candidate)) return candidate;
-  logger.warn(
-    '[POLICY_DECISION] metadata.policy_decision present but malformed — entry predates or bypasses policyDecisionEnvelope'
+  warnOnce(
+    'malformed-stored-envelope',
+    '[POLICY_DECISION] metadata.policy_decision present but malformed — entry predates or bypasses policyDecisionEnvelope | next: inspect the entry producer; repeated occurrences logged at debug level'
   );
   return undefined;
 }

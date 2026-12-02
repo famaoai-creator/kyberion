@@ -258,3 +258,109 @@ describe('round-2 review regressions', () => {
     expect(tryPolicyDecisionMetadata({ policy_id: 'x', raw_verdict: '' })).toBeUndefined();
   });
 });
+
+describe('round-3 review regressions', () => {
+  it('factory rejects non-string optional fields and non-JSON metadata', () => {
+    const base = { policy_id: 'p', raw_verdict: 'deny' };
+    expect(() => policyDecisionEnvelope({ ...base, reason: 42 as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() => policyDecisionEnvelope({ ...base, matched_rule_id: 7 as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() => policyDecisionEnvelope({ ...base, subject: null as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() => policyDecisionEnvelope({ ...base, metadata: null as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() => policyDecisionEnvelope({ ...base, metadata: { n: 1n } as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(() => policyDecisionEnvelope({ ...base, metadata: circular })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() =>
+      policyDecisionEnvelope({ ...base, metadata: { x: Number.POSITIVE_INFINITY } })
+    ).toThrow(/POLICY_DECISION_INVALID/);
+    // Valid JSON metadata — including a shared (non-circular) reference — passes.
+    const shared = { k: 1 };
+    expect(
+      policyDecisionEnvelope({ ...base, metadata: { a: shared, b: shared } }).metadata
+    ).toBeDefined();
+  });
+
+  it('try-variant degrades invalid optional fields instead of embedding a rejected envelope', () => {
+    const fields = tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny', reason: 42 as never },
+      { action: 'policy_violation', result: 'failed' }
+    );
+    expect('policy_decision' in fields.metadata).toBe(false);
+    // Non-string input.reason must not leak into the audit record either.
+    expect(fields.reason).toBeUndefined();
+  });
+
+  it('fallback preserves a genuine string input.reason', () => {
+    const fields = tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny', reason: 'kept' },
+      {}
+    );
+    expect(fields.reason).toBe('kept');
+  });
+
+  it('defensive copy never invokes getters and drops functions and toJSON', () => {
+    let getterInvoked = false;
+    const hostile: Record<string, unknown> = {};
+    Object.defineProperty(hostile, 'exploit', {
+      enumerable: true,
+      get() {
+        getterInvoked = true;
+        throw new Error('getter fired');
+      },
+    });
+    hostile.fn = () => 1;
+    hostile.toJSON = () => ({ policy_decision: 'forged' });
+    hostile.plain = 'kept';
+    const fields = tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      { metadata: hostile }
+    );
+    expect(getterInvoked).toBe(false);
+    expect(fields.metadata.plain).toBe('kept');
+    expect('fn' in fields.metadata).toBe(false);
+    expect('toJSON' in fields.metadata).toBe(false);
+    expect('exploit' in fields.metadata).toBe(false);
+    // The success path embeds the real envelope; the fallback strips the key.
+    expect(isPolicyDecisionEnvelope(fields.metadata.policy_decision)).toBe(true);
+  });
+
+  it('success path is not controlled by an own toJSON in caller metadata', () => {
+    const hostile = { toJSON: () => ({ policy_decision: 'forged' }), plain: 1 };
+    const fields = tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      { metadata: hostile }
+    );
+    const serialized = JSON.parse(JSON.stringify(fields.metadata)) as Record<string, unknown>;
+    expect(serialized.plain).toBe(1);
+    expect(isPolicyDecisionEnvelope(serialized.policy_decision)).toBe(true);
+  });
+
+  it('validator requires canonical trimmed policy_id and ISO-round-trip decided_at', () => {
+    const valid = policyDecisionEnvelope({ policy_id: 'egress-policy', raw_verdict: 'deny' });
+    expect(isPolicyDecisionEnvelope({ ...valid, policy_id: ' egress-policy' })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, policy_id: 'egress-policy ' })).toBe(false);
+    // Lenient-parseable but non-canonical timestamps are rejected.
+    expect(isPolicyDecisionEnvelope({ ...valid, decided_at: 'January 1, 2026' })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, decided_at: '2026-01-01' })).toBe(false);
+    expect(isPolicyDecisionEnvelope(valid)).toBe(true);
+  });
+
+  it('read side ignores an inherited policy_decision key', () => {
+    const valid = policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'deny' });
+    const inherited = Object.create({ policy_decision: valid }) as Record<string, unknown>;
+    expect(policyDecisionFromAuditMetadata(inherited)).toBeUndefined();
+    expect(policyDecisionFromAuditMetadata({ policy_decision: valid })).toBeDefined();
+  });
+});

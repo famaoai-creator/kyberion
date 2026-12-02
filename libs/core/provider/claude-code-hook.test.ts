@@ -44,15 +44,24 @@ vi.mock('../shell/shell-command-policy.js', () => ({
             args: ['install'],
             reason: 'Shell command requires approval under Kyberion governance.',
           }
-        : {
-            verdict: 'allow',
-            command,
-            executable: 'ls',
-            args: [],
-            reason: 'Allowed by shell command policy.',
-          },
+        : command.startsWith('malformed-decision')
+          ? {
+              verdict: '',
+              command,
+              executable: 'malformed-decision',
+              args: [],
+              reason: 'Simulated malformed evaluator output.',
+            }
+          : {
+              verdict: 'allow',
+              command,
+              executable: 'ls',
+              args: [],
+              reason: 'Allowed by shell command policy.',
+            },
 }));
 
+import { isPolicyDecisionEnvelope } from '../governance/policy-decision.js';
 import {
   clearCoSessionNamespace,
   clearCoSessionStore,
@@ -166,6 +175,17 @@ describe('claude-code-hook — PreToolUse denial audit', () => {
     });
     expect(JSON.stringify(row)).not.toContain('pdftotext');
     expect(JSON.stringify(row)).not.toContain('confidential');
+    const envelope = row.metadata.policy_decision;
+    expect(isPolicyDecisionEnvelope(envelope)).toBe(true);
+    expect(envelope).toMatchObject({
+      policy_id: 'shell-command-policy',
+      raw_verdict: 'deny',
+      verdict: 'deny',
+      matched_rule_id: 'document-hand-extraction',
+    });
+    // Contract: no reason text and no subject in the hook audit record.
+    expect(envelope).not.toHaveProperty('reason');
+    expect(envelope).not.toHaveProperty('subject');
   });
 
   it('records a strict-gate shell deny but nothing for allowed commands', () => {
@@ -175,6 +195,22 @@ describe('claude-code-hook — PreToolUse denial audit', () => {
     expect(denials()).toHaveLength(1);
     expect(denials()[0].metadata.reason_category).toBe('shell_policy');
     expect(JSON.stringify(denials()[0])).not.toContain('pnpm install');
+    const envelope = denials()[0].metadata.policy_decision;
+    expect(isPolicyDecisionEnvelope(envelope)).toBe(true);
+    expect(envelope).toMatchObject({
+      policy_id: 'shell-command-policy',
+      raw_verdict: 'require_approval',
+      verdict: 'require_approval',
+    });
+  });
+
+  it('degrades to a legacy envelope-less denial record on malformed evaluator output', () => {
+    evaluatePreToolUse({ tool_name: 'Bash', tool_input: { command: 'malformed-decision x' } });
+    expect(denials()).toHaveLength(1);
+    const row = denials()[0];
+    expect(row.metadata.reason_category).toBe('shell_policy');
+    expect('policy_decision' in row.metadata).toBe(false);
+    expect(JSON.stringify(row)).not.toContain('malformed-decision');
   });
 
   it('records a tier-guard deny with the tier only, never the protected path', () => {
