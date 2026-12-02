@@ -274,7 +274,7 @@ A short human-readable execution summary such as `PDF を解析 -> レイアウ�
 
 ### Result
 
-The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work. A Result can be an answer, an incomplete report or a request for a decision; it does not itself claim successful completion. See the [outcome model](../knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result).
+The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work. A Result can be an answer, an incomplete report or a request for a decision; it does not itself claim successful completion. Per the [harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md), a Result also carries the rationale recorded when decisions were made and the requester's acceptance verdict (`accepted`, `accepted_with_edits`, `reworked`, `rejected` or `silent`; silence is not acceptance), and `kyberion explain` renders Results over a time window or work item. See the [outcome model](../knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result).
 
 ### Operator Interaction Packet
 
@@ -321,7 +321,7 @@ See the [information asset scope model](./developer/improvement-plans-2026-11/IN
 
 ### Outcome
 
-The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion.
+The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion. At least one criterion is stated in the requester's own words and verified with the `human_acceptance` method ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)).
 
 ### Artifact
 
@@ -765,7 +765,9 @@ and inspect `signal_triage` for the latest proposed and applied routes. →
 
 ### Accountability Charter
 
-A tenant-scoped standing declaration of the accountable human, authority envelope (spend limits, deputies, validity) and loss appetite (`libs/core/governance/accountability-charter*.ts`). The charter bounds delegation of existing authority. An eligible action within an active charter may run with accountable-human attribution and no per-action approval. A delegation miss can fall back to individual approval when the policy and execution boundary allow it. A hard stop blocks execution. See the [external-operation decision table](../knowledge/product/architecture/scope-governance-plane.md#外部操作1件の認可). Owners sign it in Concierge Settings › Organization and members; `approval_inbox charter` reports what ran under it. Distinct from a dot charter and from the Charter (`AGENTS.md`).
+A standing declaration by an accountable human of the authority envelope and loss appetite the agent may act within; actions inside it run without per-action approval, actions outside it escalate, and work without one runs in safe mode.
+
+_Transitioning_ ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)): today the charter is tenant-scoped (authority envelope with spend limits, deputies and validity, plus loss appetite; `libs/core/governance/accountability-charter*.ts`), is wired only to the call sites listed in its plan, and its absence falls back to per-action approval. The decided target makes it the default delegation boundary, adds person-scope charters, and replaces the fallback halt with safe mode. The charter bounds delegation of existing authority. An eligible action within an active charter may run with accountable-human attribution and no per-action approval. A delegation miss can fall back to individual approval when the policy and execution boundary allow it. A hard stop blocks execution. See the [external-operation decision table](../knowledge/product/architecture/scope-governance-plane.md#外部操作1件の認可). Owners sign it in Concierge Settings › Organization and members; `approval_inbox charter` reports what ran under it. Distinct from a dot charter and from the Charter (`AGENTS.md`).
 
 ### Run Manifest
 

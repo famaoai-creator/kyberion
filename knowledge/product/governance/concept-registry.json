@@ -803,6 +803,24 @@
       "not_to_confuse_with": ["grant", "work-item", "routing-decision"]
     },
     {
+      "id": "accountability-charter",
+      "term": "Accountability Charter",
+      "category": "governance",
+      "definition": "A standing declaration by an accountable human of the authority envelope and loss appetite the agent may act within; actions inside it run without per-action approval, actions outside it escalate, and work without one runs in safe mode.",
+      "glossary_anchor": "accountability-charter",
+      "canonical_doc": "docs/GLOSSARY.md#accountability-charter",
+      "owner_modules": [
+        "libs/core/governance/accountability-charter.ts",
+        "libs/core/governance/accountability-charter-registry.ts"
+      ],
+      "not_to_confuse_with": ["grant", "approval-request", "run-manifest"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md",
+        "plan": "docs/developer/improvement-plans-2026-12/HARNESS_ACCOUNTABILITY_KERNEL_DESIGN_2026-12-02.ja.md"
+      }
+    },
+    {
       "id": "run-manifest",
       "term": "Run Manifest",
       "aliases": ["Effect Manifest"],

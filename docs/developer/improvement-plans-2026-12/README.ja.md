@@ -1,0 +1,14 @@
+---
+title: README
+tags: [improvement-plan, 2026-12]
+last_updated: 2026-12-02
+status: active
+---
+
+# コードベース改善計画 2026-12
+
+12月に起案・更新した計画の索引です。ドキュメント構成の正本は[ドキュメント索引](../../documentation-source-map.json)、全体の現況索引は[2026-08 索引](../improvement-plans-2026-08/README.ja.md)です。計画ごとの実装状況は各文書の `status` を正本とします。この索引は `concept-registry` ゲートが「月のフォルダの全計画を参照していること」を検査します。
+
+## ハーネスの重心
+
+- [ハーネスの重心移動 — Charter・Account・Acceptance](./HARNESS_ACCOUNTABILITY_KERNEL_DESIGN_2026-12-02.ja.md) — planned
