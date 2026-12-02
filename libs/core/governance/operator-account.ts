@@ -1,5 +1,10 @@
 import { t } from '../localization/t.js';
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
+import {
+  deriveVerdictState,
+  renderVerdictLine,
+  type OperatorVerdictState,
+} from './operator-now.js';
 
 /**
  * `kyberion why` / `kyberion explain` — the explanation half of the harness
@@ -31,6 +36,8 @@ export interface ExplainMissionSource {
   human_acceptance: boolean;
   history: Array<{ ts: string; event: string; note?: string }>;
   open_task_ids: string[];
+  verification_method?: string;
+  verdict?: { verdict: string; source: 'human' | 'relayed'; at: string } | null;
 }
 
 export interface ExplainSources {
@@ -45,6 +52,7 @@ export interface ExplainSources {
 export type ExplainRemaining =
   | { kind: 'open_tasks'; mission_id: string; count: number }
   | { kind: 'acceptance_unconfirmed'; mission_id: string }
+  | { kind: 'awaiting_verdict'; mission_id: string; silent: boolean }
   | { kind: 'no_rationale' };
 
 export interface OperatorExplanation {
@@ -60,6 +68,8 @@ export interface OperatorExplanation {
     human_acceptance: boolean;
     events: Array<{ ts: string; event: string; note: string | null }>;
     open_tasks: number;
+    verdict: OperatorVerdictState;
+    verdict_source: 'human' | 'relayed' | null;
   }>;
   remaining: ExplainRemaining[];
 }
@@ -189,6 +199,16 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
         .filter((h) => inWindow(h.ts, since, until))
         .map((h) => ({ ts: h.ts, event: h.event, note: h.note ?? null })),
       open_tasks: m.open_task_ids.length,
+      verdict: deriveVerdictState(
+        {
+          verdict: m.verdict ?? null,
+          status: m.status,
+          verification_method: m.verification_method,
+          last_event_at: m.history[m.history.length - 1]?.ts,
+        },
+        until
+      ),
+      verdict_source: m.verdict?.source ?? null,
     }));
 
   const remaining: ExplainRemaining[] = [];
@@ -197,6 +217,12 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
       remaining.push({ kind: 'open_tasks', mission_id: m.mission_id, count: m.open_tasks });
     if (!m.human_acceptance)
       remaining.push({ kind: 'acceptance_unconfirmed', mission_id: m.mission_id });
+    else if (m.verdict === 'awaiting' || m.verdict === 'silent')
+      remaining.push({
+        kind: 'awaiting_verdict',
+        mission_id: m.mission_id,
+        silent: m.verdict === 'silent',
+      });
   }
   const worked = toolCalls > 0 || missions.some((m) => m.events.length > 0);
   if (worked && rationale.length === 0) remaining.push({ kind: 'no_rationale' });
@@ -228,6 +254,12 @@ function remainingLine(item: ExplainRemaining, locale: SupportedLocale): string 
       );
     case 'acceptance_unconfirmed':
       return t('cli:explain_remaining_acceptance', { mission: item.mission_id }, locale);
+    case 'awaiting_verdict':
+      return t(
+        item.silent ? 'cli:explain_remaining_silent' : 'cli:explain_remaining_verdict',
+        { mission: item.mission_id },
+        locale
+      );
     case 'no_rationale':
       return t('cli:explain_remaining_no_rationale', undefined, locale);
   }
@@ -294,6 +326,8 @@ export function renderOperatorExplanationText(
         : 'cli:now_acceptance_unconfirmed';
       lines.push(t(key, { criteria: m.acceptance.join(' / ') }, locale));
     }
+    const verdictLine = renderVerdictLine(m.verdict, m.verdict_source, locale);
+    if (verdictLine) lines.push(verdictLine);
     const events = m.events.slice(-MAX_EVENTS_SHOWN);
     for (const e of events) {
       lines.push(`    ${hhmm(e.ts)} ${e.event}${e.note ? ` — ${clip(e.note)}` : ''}`);

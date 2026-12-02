@@ -11884,6 +11884,131 @@
         "en": "Recorded: {reason}",
         "ja": "記録しました: {reason}",
         "qps-ploc": "⟦Řėƈőřḓėḓ: {reason} ŀőřėɱ⟧"
+      },
+      "cli_cmd_operator_cli_goal": {
+        "en": "Record what \"done\" means, in the requester's own words",
+        "ja": "「完了」の条件を、頼んだ人の言葉で記録",
+        "qps-ploc": "⟦Řėƈőřḓ ẇħȧŧ \"ḓőñė\" ɱėȧñş, ïñ ŧħė řėɋůėşŧėř'ş őẇñ ẇőřḓş ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "cli_cmd_operator_cli_done": {
+        "en": "Record the requester's verdict on what was delivered",
+        "ja": "届いたものへの、頼んだ人の判定を記録",
+        "qps-ploc": "⟦Řėƈőřḓ ŧħė řėɋůėşŧėř'ş ṽėřḓïƈŧ őñ ẇħȧŧ ẇȧş ḓėŀïṽėřėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "goal_recorded": {
+        "en": "Acceptance condition for {mission}: {condition}",
+        "ja": "{mission} の受け入れ条件: {condition}",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ƒőř {mission}: {condition} ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "goal_unchanged": {
+        "en": "Already recorded for {mission}: {condition}",
+        "ja": "{mission} には記録済みです: {condition}",
+        "qps-ploc": "⟦Ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {condition} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "done_recorded_human": {
+        "en": "Recorded for {mission}: {verdict}",
+        "ja": "{mission} に記録しました: {verdict}",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř {mission}: {verdict} ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "done_recorded_relayed": {
+        "en": "Recorded for {mission}: {verdict} (relayed — no human named; add --decided-by user:<id>)",
+        "ja": "{mission} に記録しました: {verdict}（伝聞。判断した人の指定なし。--decided-by user:<id> で指定）",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř {mission}: {verdict} (řėŀȧẏėḓ — ñő ħůɱȧñ ñȧɱėḓ; ȧḓḓ --ḓėƈïḓėḓ-ƀẏ ůşėř:<ïḓ>) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "verdict_accepted": {
+        "en": "accepted",
+        "ja": "受け取った",
+        "qps-ploc": "⟦ȧƈƈėṗŧėḓ ŀőř⟧"
+      },
+      "verdict_accepted_with_edits": {
+        "en": "accepted after edits",
+        "ja": "手直しして受け取った",
+        "qps-ploc": "⟦ȧƈƈėṗŧėḓ ȧƒŧėř ėḓïŧş ŀőřėɱ ⟧"
+      },
+      "verdict_reworked": {
+        "en": "sent back for rework",
+        "ja": "やり直しになった",
+        "qps-ploc": "⟦şėñŧ ƀȧƈķ ƒőř řėẇőřķ ŀőřėɱ ⟧"
+      },
+      "verdict_rejected": {
+        "en": "rejected",
+        "ja": "受け取らなかった",
+        "qps-ploc": "⟦řėĵėƈŧėḓ ŀőř⟧"
+      },
+      "verdict_awaiting": {
+        "en": "delivered, waiting for your verdict",
+        "ja": "納品済み・あなたの判定待ち",
+        "qps-ploc": "⟦ḓėŀïṽėřėḓ, ẇȧïŧïñɠ ƒőř ẏőůř ṽėřḓïƈŧ ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "verdict_silent": {
+        "en": "delivered, no verdict for 3 days (silence is not acceptance)",
+        "ja": "納品済み・3日間判定なし（沈黙は受け入れではありません）",
+        "qps-ploc": "⟦ḓėŀïṽėřėḓ, ñő ṽėřḓïƈŧ ƒőř 3 ḓȧẏş (şïŀėñƈė ïş ñőŧ ȧƈƈėṗŧȧñƈė) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_verdict": {
+        "en": "  Verdict: {verdict}",
+        "ja": "  判定: {verdict}",
+        "qps-ploc": "⟦  Ṽėřḓïƈŧ: {verdict} ŀőřėɱ ⟧"
+      },
+      "now_verdict_relayed": {
+        "en": "  Verdict (relayed): {verdict}",
+        "ja": "  判定（伝聞）: {verdict}",
+        "qps-ploc": "⟦  Ṽėřḓïƈŧ (řėŀȧẏėḓ): {verdict} ŀőřėɱ ïṗşů⟧"
+      },
+      "now_next_ask_verdict": {
+        "en": "Ask for a verdict on {mission}: ok, tweak, redo or no",
+        "ja": "{mission} について、受け取るか（ok / tweak / redo / no）を聞く",
+        "qps-ploc": "⟦Ȧşķ ƒőř ȧ ṽėřḓïƈŧ őñ {mission}: őķ, ŧẇėȧķ, řėḓő őř ñő ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "explain_remaining_verdict": {
+        "en": "{mission}: delivered, waiting for a verdict",
+        "ja": "{mission}: 納品済み・判定待ち",
+        "qps-ploc": "⟦{mission}: ḓėŀïṽėřėḓ, ẇȧïŧïñɠ ƒőř ȧ ṽėřḓïƈŧ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "explain_remaining_silent": {
+        "en": "{mission}: no verdict for 3 days — silence is not acceptance",
+        "ja": "{mission}: 3日間判定なし（沈黙は受け入れではない）",
+        "qps-ploc": "⟦{mission}: ñő ṽėřḓïƈŧ ƒőř 3 ḓȧẏş — şïŀėñƈė ïş ñőŧ ȧƈƈėṗŧȧñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "goal_summary_recorded": {
+        "en": "Goal for {mission}: {goal}",
+        "ja": "{mission} のゴール: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ƒőř {mission}: {goal} ŀőřėɱ ïṗ⟧"
+      },
+      "goal_summary_unchanged": {
+        "en": "Goal already recorded for {mission}: {goal}",
+        "ja": "{mission} のゴールは記録済みです: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {goal} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "cli_cmd_operator_cli_charter": {
+        "en": "Draft the charter the agent needs, for the accountable human to sign once",
+        "ja": "AIが必要な憲章の案を作り、責任者に一度だけ署名してもらう",
+        "qps-ploc": "⟦Ḓřȧƒŧ ŧħė ƈħȧřŧėř ŧħė ȧɠėñŧ ñėėḓş, ƒőř ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ ŧő şïɠñ őñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "charter_proposal_title": {
+        "en": "Charter draft ({scope}) by {by} — it grants nothing until the accountable human signs",
+        "ja": "憲章の案（{scope}）作成: {by} — 責任者が署名するまで何も許可しません",
+        "qps-ploc": "⟦Ƈħȧřŧėř ḓřȧƒŧ ({scope}) ƀẏ {by} — ïŧ ɠřȧñŧş ñőŧħïñɠ ůñŧïŀ ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ şïɠñş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈő⟧"
+      },
+      "charter_proposal_why": {
+        "en": "Why: {why}",
+        "ja": "理由: {why}",
+        "qps-ploc": "⟦Ẇħẏ: {why} ŀőř⟧"
+      },
+      "charter_proposal_sign": {
+        "en": "To sign: Concierge › Settings › Organization and members › Accountability charter (load the pending draft, review the statement, agree).",
+        "ja": "署名: Concierge › 設定 › 組織とメンバー › 責任者憲章 で案を読み込み、文面を確認して同意してください。",
+        "qps-ploc": "⟦Ŧő şïɠñ: Ƈőñƈïėřɠė › Şėŧŧïñɠş › Őřɠȧñïẑȧŧïőñ ȧñḓ ɱėɱƀėřş › Ȧƈƈőůñŧȧƀïŀïŧẏ ƈħȧřŧėř (ŀőȧḓ ŧħė ṗėñḓïñɠ ḓřȧƒŧ, řėṽïėẇ ŧħė şŧȧŧėɱėñŧ, ȧɠřėė). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈï⟧"
+      },
+      "charter_proposal_none": {
+        "en": "No charter draft is waiting.",
+        "ja": "署名待ちの憲章の案はありません。",
+        "qps-ploc": "⟦Ñő ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ. ŀőřėɱ ïṗş⟧"
+      },
+      "now_next_await_charter": {
+        "en": "A {scope} charter draft is waiting for the human's signature; stay in safe mode until then",
+        "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
+        "qps-ploc": "⟦Ȧ {scope} ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ ƒőř ŧħė ħůɱȧñ'ş şïɠñȧŧůřė; şŧȧẏ ïñ şȧƒė ɱőḓė ůñŧïŀ ŧħėñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       }
     },
     "recorder": {

@@ -30,7 +30,9 @@ export type OperatorNowNextAction =
   | { kind: 'clear_halt' }
   | { kind: 'onboard' }
   | { kind: 'propose_charter' }
+  | { kind: 'await_charter_signature'; scope: string }
   | { kind: 'ask_acceptance_condition'; mission_id: string }
+  | { kind: 'ask_verdict'; mission_id: string }
   | { kind: 'proceed' };
 
 export interface OperatorNowCharterSource {
@@ -43,6 +45,45 @@ export interface OperatorNowMissionSource {
   requested_result?: string;
   success_criteria: string[];
   verification_method?: string;
+  status?: string;
+  /** Latest recorded verdict (`mission-acceptance.ts`), if any. */
+  verdict?: { verdict: string; source: 'human' | 'relayed'; at: string } | null;
+  /** Timestamp of the mission's latest history event. */
+  last_event_at?: string;
+}
+
+/** Delivered work waiting this long without a verdict is shown as `silent` (D3). */
+export const ACCEPTANCE_SILENCE_MS = 72 * 60 * 60 * 1000;
+
+/** Mission statuses in which the work has been handed over for acceptance. */
+export const DELIVERED_MISSION_STATUSES: ReadonlySet<string> = new Set([
+  'validating',
+  'distilling',
+  'completed',
+]);
+
+export type OperatorVerdictState =
+  'accepted' | 'accepted_with_edits' | 'reworked' | 'rejected' | 'awaiting' | 'silent' | null;
+
+/**
+ * The verdict as the human should read it: the latest recorded verdict, or —
+ * for delivered work checked by the requester — `awaiting`, turning `silent`
+ * after ACCEPTANCE_SILENCE_MS. Silence is reported, never read as acceptance.
+ */
+export function deriveVerdictState(
+  source: Pick<
+    OperatorNowMissionSource,
+    'verdict' | 'status' | 'verification_method' | 'last_event_at'
+  >,
+  now: Date
+): OperatorVerdictState {
+  if (source.verdict) return source.verdict.verdict as OperatorVerdictState;
+  if (source.verification_method !== 'human_acceptance') return null;
+  if (!source.status || !DELIVERED_MISSION_STATUSES.has(source.status)) return null;
+  const since = source.last_event_at ? Date.parse(source.last_event_at) : NaN;
+  return Number.isFinite(since) && now.getTime() - since >= ACCEPTANCE_SILENCE_MS
+    ? 'silent'
+    : 'awaiting';
 }
 
 export interface OperatorNowSources {
@@ -52,6 +93,8 @@ export interface OperatorNowSources {
   operations_halted: boolean;
   charters: OperatorNowCharterSource[];
   missions: OperatorNowMissionSource[];
+  /** A charter draft waiting for the accountable human (`kyberion charter propose`). */
+  pending_charter_proposal?: { scope: string; proposed_at: string } | null;
 }
 
 export interface OperatorNowCharterView {
@@ -77,6 +120,9 @@ export interface OperatorNowWorkView {
   acceptance: string[];
   /** True only when the criteria are verified by the requester (`human_acceptance`). */
   human_acceptance: boolean;
+  verdict: OperatorVerdictState;
+  /** `relayed` when no human member was named on the verdict. */
+  verdict_source: 'human' | 'relayed' | null;
 }
 
 export interface OperatorNowSnapshot {
@@ -123,13 +169,15 @@ function charterView(source: OperatorNowCharterSource): OperatorNowCharterView {
   };
 }
 
-function workView(source: OperatorNowMissionSource): OperatorNowWorkView {
+function workView(source: OperatorNowMissionSource, now: Date): OperatorNowWorkView {
   const goal = source.requested_result?.trim() || null;
   return {
     mission_id: source.mission_id,
     goal,
     acceptance: source.success_criteria.map((c) => c.trim()).filter(Boolean),
     human_acceptance: source.verification_method === 'human_acceptance',
+    verdict: deriveVerdictState(source, now),
+    verdict_source: source.verdict?.source ?? null,
   };
 }
 
@@ -145,7 +193,7 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
           : a.scope.kind.localeCompare(b.scope.kind)
   );
   const work = sources.missions
-    .map(workView)
+    .map((m) => workView(m, sources.now))
     .sort((a, b) => a.mission_id.localeCompare(b.mission_id));
 
   const tripwire = charters.some((c) => c.tripwires_hit.length > 0);
@@ -178,10 +226,18 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
   const next: OperatorNowNextAction[] = [];
   if (mode === 'halted') next.push({ kind: 'clear_halt' });
   if (modeReason === 'not_onboarded') next.push({ kind: 'onboard' });
-  if (charters.length === 0) next.push({ kind: 'propose_charter' });
+  if (charters.length === 0) {
+    next.push(
+      sources.pending_charter_proposal
+        ? { kind: 'await_charter_signature', scope: sources.pending_charter_proposal.scope }
+        : { kind: 'propose_charter' }
+    );
+  }
   for (const item of work) {
     if (!item.human_acceptance)
       next.push({ kind: 'ask_acceptance_condition', mission_id: item.mission_id });
+    else if (item.verdict === 'awaiting' || item.verdict === 'silent')
+      next.push({ kind: 'ask_verdict', mission_id: item.mission_id });
   }
   if (next.length === 0) next.push({ kind: 'proceed' });
 
@@ -230,11 +286,46 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
       return t('cli:now_next_onboard', undefined, locale);
     case 'propose_charter':
       return t('cli:now_next_propose_charter', undefined, locale);
+    case 'await_charter_signature':
+      return t(
+        'cli:now_next_await_charter',
+        {
+          scope:
+            action.scope === 'person'
+              ? t('cli:now_scope_person', undefined, locale)
+              : t('cli:now_scope_organization', { tenant: action.scope }, locale),
+        },
+        locale
+      );
     case 'ask_acceptance_condition':
       return t('cli:now_next_ask_acceptance', { mission: action.mission_id }, locale);
+    case 'ask_verdict':
+      return t('cli:now_next_ask_verdict', { mission: action.mission_id }, locale);
     case 'proceed':
       return t('cli:now_next_proceed', undefined, locale);
   }
+}
+
+const VERDICT_KEYS = {
+  accepted: 'cli:verdict_accepted',
+  accepted_with_edits: 'cli:verdict_accepted_with_edits',
+  reworked: 'cli:verdict_reworked',
+  rejected: 'cli:verdict_rejected',
+  awaiting: 'cli:verdict_awaiting',
+  silent: 'cli:verdict_silent',
+} as const;
+
+/** One indented line for a work item's verdict, or null when there is none to show. */
+export function renderVerdictLine(
+  verdict: OperatorVerdictState,
+  source: 'human' | 'relayed' | null,
+  locale: SupportedLocale
+): string | null {
+  if (!verdict) return null;
+  const label = t(VERDICT_KEYS[verdict], undefined, locale);
+  return source === 'relayed'
+    ? t('cli:now_verdict_relayed', { verdict: label }, locale)
+    : t('cli:now_verdict', { verdict: label }, locale);
 }
 
 /** Short plain text for the human who typed `kyberion now` (D1). */
@@ -300,6 +391,8 @@ export function renderOperatorNowText(
         : 'cli:now_acceptance_unconfirmed';
       lines.push(t(key, { criteria: w.acceptance.join(' / ') }, locale));
     }
+    const verdictLine = renderVerdictLine(w.verdict, w.verdict_source, locale);
+    if (verdictLine) lines.push(verdictLine);
   }
 
   lines.push(t('cli:now_next_title', undefined, locale));

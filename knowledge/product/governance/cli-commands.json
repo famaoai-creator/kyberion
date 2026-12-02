@@ -695,6 +695,36 @@
       "effect": "readiness"
     },
     {
+      "id": "operator-cli.goal",
+      "command": "goal",
+      "noun": "goal",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_goal",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.done",
+      "command": "done",
+      "noun": "done",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_done",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.charter",
+      "command": "charter",
+      "noun": "charter",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_charter",
+      "group": "inspect"
+    },
+    {
       "id": "operator-cli.see",
       "command": "see",
       "noun": "see",
@@ -1550,6 +1580,9 @@
         "now",
         "why",
         "explain",
+        "goal",
+        "done",
+        "charter",
         "see",
         "listen",
         "browser-bridge",
