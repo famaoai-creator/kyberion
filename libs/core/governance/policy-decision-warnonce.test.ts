@@ -375,6 +375,77 @@ describe('input snapshotting regressions', () => {
     expect(mod.isPolicyDecisionEnvelope({ ...valid, future_field: 'x' })).toBe(true);
   });
 
+  it('validator accepts fail-safe defer degradation but rejects authority-upgrading inconsistency', async () => {
+    const mod = await freshModule();
+    const valid = mod.policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'deny' });
+    // Durability: a literal unmapped at decision time degrades to 'defer';
+    // adding it to the normalization table later must not invalidate the
+    // historical record — 'defer' carries no actionable authority.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, verdict: 'defer' })).toBe(true);
+    // The dangerous direction still rejects: verdict claiming more than
+    // the raw verdict produces.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, verdict: 'allow' })).toBe(false);
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, verdict: 'require_approval' })).toBe(false);
+    // Exact same-version consistency still validates.
+    expect(mod.isPolicyDecisionEnvelope(valid)).toBe(true);
+  });
+
+  it('policyDecisionFromAuditMetadata returns an inert copy isolated from the source object', async () => {
+    const mod = await freshModule();
+    const valid = mod.policyDecisionEnvelope({
+      policy_id: 'p',
+      raw_verdict: 'deny',
+      metadata: { mode: 'enforce' },
+    });
+    const stored = JSON.parse(JSON.stringify({ policy_decision: valid }));
+    const env = mod.policyDecisionFromAuditMetadata(stored);
+    expect(env).toBeDefined();
+    // Mutating the source object after the read cannot reach the returned copy.
+    stored.policy_decision.metadata.mode = 'permissive';
+    stored.policy_decision.verdict = 'allow';
+    expect((env?.metadata as Record<string, unknown>).mode).toBe('enforce');
+    expect(env?.verdict).toBe('deny');
+    // Exotic in-memory input with an active toJSON unknown key: the consumer
+    // never receives the active object — either the copy is inert or the
+    // payload is rejected outright. Here the function value rejects the copy.
+    const active = {
+      ...valid,
+      toJSON() {
+        return { controlled: true };
+      },
+    };
+    expect(mod.policyDecisionFromAuditMetadata({ policy_decision: active })).toBeUndefined();
+    // A bigint unknown field likewise rejects rather than being certified.
+    expect(
+      mod.policyDecisionFromAuditMetadata({ policy_decision: { ...valid, extra: 1n } })
+    ).toBeUndefined();
+    // Forward-compatible ordinary-JSON unknown keys survive the projection.
+    const forward = mod.policyDecisionFromAuditMetadata({
+      policy_decision: { ...valid, future_field: 'x' },
+    });
+    expect(forward).toBeDefined();
+    expect((forward as Record<string, unknown>).future_field).toBe('x');
+    // Custom-prototype envelopes reject even when every field is inherited-valid.
+    expect(
+      mod.policyDecisionFromAuditMetadata({ policy_decision: Object.create(valid) })
+    ).toBeUndefined();
+  });
+
+  it('valid input keeps its envelope when options.metadata is a revoked proxy', async () => {
+    const mod = await freshModule();
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      { metadata: revoked.proxy as never }
+    );
+    // Copy-first probing: the uninspectable metadata cannot cost a valid
+    // decision its envelope.
+    expect(
+      mod.isPolicyDecisionEnvelope((fields.metadata as Record<string, unknown>).policy_decision)
+    ).toBe(true);
+  });
+
   it('enumerable symbol-keyed properties reject rather than silently vanish', async () => {
     const mod = await freshModule();
     const sym = Symbol('s');

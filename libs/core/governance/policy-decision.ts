@@ -672,17 +672,21 @@ export function policyDecisionAuditFields(
   envelope: PolicyDecisionEnvelope,
   options: PolicyDecisionAuditOptions = {}
 ): PolicyDecisionAuditFields {
+  const reason = options.reason ?? envelope.reason;
+  // Copy first, probe second: presence is detected on the copied plain
+  // object, never the original — probing exotic metadata (a revoked proxy
+  // throws even for hasOwnProperty) must not cost a valid decision its
+  // envelope in the non-throwing variant's catch path.
+  const siteMetadata = copyAuditMetadata(options.metadata ?? {});
   if (
-    options.metadata !== undefined &&
-    Object.prototype.hasOwnProperty.call(options.metadata, 'policy_decision')
+    siteMetadata !== undefined &&
+    Object.prototype.hasOwnProperty.call(siteMetadata, 'policy_decision')
   ) {
     warnOnce(
       'metadata-overwrite',
       '[POLICY_DECISION] caller metadata carried policy_decision — overwritten by the envelope | next: drop the key; the canonical slot is written by the projection only'
     );
   }
-  const reason = options.reason ?? envelope.reason;
-  const siteMetadata = copyAuditMetadata(options.metadata ?? {});
   return {
     action: options.action ?? 'policy_decision',
     result: options.result ?? VERDICT_TO_AUDIT_RESULT[envelope.verdict],
@@ -717,12 +721,13 @@ export function tryPolicyDecisionAuditFields(
       `[POLICY_DECISION] envelope construction failed — auditing without envelope | evidence: ${safeErrorDetail(error)}`
     );
     const reason = snapOptions.reason ?? safeInputReason(input);
-    // Defensive copy: accessors are never invoked and function values are
-    // dropped, so a hostile or exotic metadata object cannot throw out of
-    // this fallback. The copy is shallow (see copyAuditMetadata), so nested
-    // objects are shared by reference under that documented contract — the
-    // guarantee here is that this fallback never throws and never invokes
-    // input code, not deep isolation. The canonical key is
+    // Defensive copy: accessors/getters are never invoked and function
+    // values are dropped, and no input-code exception escapes this
+    // fallback. Proxy inspection traps (ownKeys/getOwnPropertyDescriptor)
+    // may still run — proxies are undetectable — but their throws are
+    // contained. The copy is shallow (see copyAuditMetadata), so nested
+    // objects are shared by reference under that documented contract; the
+    // guarantee here is totality, not deep isolation. The canonical key is
     // reserved for factory-built envelopes — a caller-supplied value in a
     // record with no validated envelope would be shape-accepted by the read
     // side as if real, so it never survives the copy. Presence is detected
@@ -813,9 +818,30 @@ function isCanonicalIsoTimestamp(value: string): boolean {
  * cannot distinguish an evaluator-produced decision from a hand-built one.
  * Provenance comes from the audit entry's hash chain and the trusted caller
  * that wrote it.
+ *
+ * Certification scope: the checked surface is the serialized projection —
+ * known fields as own enumerable data, plain prototype, metadata deep-valid
+ * as copyable JSON. Unknown keys are tolerated unchecked for
+ * forward-compatibility, so this predicate alone does not certify INERTNESS
+ * of untrusted in-memory objects (an unknown key could carry a callable
+ * toJSON). Consumers of untrusted in-memory input should use
+ * {@link policyDecisionFromAuditMetadata}, which validates AND returns an
+ * inert plain-data copy; consumers of JSON-parsed stored data — where no
+ * active shapes can exist — may use either.
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
   if (!safeIsRecord(value)) return false;
+  // Plain-data prototypes only. A custom prototype can carry an inherited
+  // callable toJSON — which JSON.stringify invokes even though no own
+  // property reveals it — so accepting one would certify an object whose
+  // serialization is attacker-controlled. Inspection failure is exotic
+  // input, hence not an envelope.
+  try {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+  } catch {
+    return false;
+  }
   // Snapshot the known fields through own-data descriptors — never `.`
   // access. Direct reads could throw out of this documented-non-throwing
   // validator on exotic input (accessor or proxy traps), and inherited
@@ -856,7 +882,19 @@ export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisio
   if (typeof decidedAt !== 'string' || !isCanonicalIsoTimestamp(decidedAt)) return false;
   const verdict = fields.get('verdict');
   if (!NORMALIZED_POLICY_VERDICTS.includes(verdict as NormalizedPolicyVerdict)) return false;
-  if (verdict !== normalizePolicyVerdict(rawVerdict)) return false;
+  // Consistency: verdict is what normalization of raw_verdict produces —
+  // with one deliberate durability exception. Audit records outlive the
+  // normalization table: a literal unmapped at decision time degrades to
+  // 'defer', and the unmapped-literal diagnostic explicitly tells operators
+  // to add real verdicts to the table — so requiring exact equality with
+  // the CURRENT table would invalidate legitimate historical envelopes
+  // every time the table evolves. 'defer' is therefore accepted for any
+  // raw verdict. This leniency is fail-safe: 'defer' carries no authority
+  // a consumer can act on, so admitting it can never upgrade what a
+  // decision allows. The dangerous direction — a verdict claiming more
+  // than the raw verdict produces, like verdict 'allow' over raw 'deny'
+  // — still rejects.
+  if (verdict !== normalizePolicyVerdict(rawVerdict) && verdict !== 'defer') return false;
   for (const field of ['reason', 'matched_rule_id', 'subject'] as const) {
     const v = fields.get(field);
     if (v !== undefined && typeof v !== 'string') return false;
@@ -921,8 +959,21 @@ export function policyDecisionFromAuditMetadata(
   const read = readOwnDataField(metadata, 'policy_decision');
   if (read.kind === 'absent') return undefined;
   if (read.kind === 'data' && read.value === undefined) return undefined;
-  if (read.kind === 'data' && isPolicyDecisionEnvelope(read.value)) {
-    return read.value;
+  if (read.kind === 'data') {
+    // Validate-and-project, mirroring the write side's design: consumers
+    // receive the inert plain-data copy, never the original object, so no
+    // active element of exotic in-memory input (a callable toJSON under an
+    // unknown key, an accessor-bearing future field) can reach what
+    // consumers later serialize. Persisted JSON input copies identically,
+    // and unknown forward-compatible keys survive as long as they are
+    // ordinary JSON data — exactly what future envelope versions will emit.
+    // Shapes copyJsonData rejects (functions, bigint, cycles, accessors,
+    // nonstandard prototypes) cannot exist in persisted JSON, so rejecting
+    // them here costs nothing legitimate.
+    const copy = copyJsonData(read.value);
+    if (copy !== undefined && isPolicyDecisionEnvelope(copy)) {
+      return copy as PolicyDecisionEnvelope;
+    }
   }
   warnOnce(
     'malformed-stored-envelope',

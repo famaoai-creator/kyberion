@@ -199,8 +199,9 @@ describe('subagent-capability-profiles (KD-05)', () => {
     expect(envelope.verdict).toBe('deny');
     expect(envelope.raw_verdict).toBe('deny');
     // The envelope keeps the evaluator's own rationale, distinct from the
-    // audit-level reservation override.
-    expect(envelope.reason ?? '').not.toContain('reserved for the main worker');
+    // audit-level reservation override — present, not vacuously absent.
+    expect(typeof envelope.reason).toBe('string');
+    expect(envelope.reason).not.toContain('reserved for the main worker');
   });
 
   it('throws for an unknown profile name passed to assertSubagentOpAllowed', () => {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pathResolver } from '../path-resolver.js';
+import { isPolicyDecisionEnvelope } from './policy-decision.js';
 import {
   safeExecResult,
   safeMkdir,
@@ -206,6 +207,13 @@ describe('audit-owned persistence under real production authority', () => {
     );
     expect(denied).toHaveLength(1);
     expect(denied[0].tenantSlug).toBe('audit-fixture-a');
+    // The safeWriteFile denial carries the shared policy-decision envelope —
+    // assert it on the persisted row so reverting the wiring fails here.
+    expect(isPolicyDecisionEnvelope(denied[0].metadata?.policy_decision)).toBe(true);
+    expect(denied[0].metadata.policy_decision).toMatchObject({
+      raw_verdict: 'deny',
+      verdict: 'deny',
+    });
     expect(report.master.map((row: { action: string }) => row.action)).toEqual([
       'policy_violation',
       'deferred-original',
