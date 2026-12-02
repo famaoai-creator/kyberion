@@ -270,7 +270,12 @@ function safeErrorDetail(error: unknown): string {
     if (
       typeof message === 'string' &&
       message.startsWith('[POLICY_DECISION_INVALID]') &&
-      message.length < 200
+      // The bound must cover the factory's own longest static message
+      // (currently ~201 chars) or legitimate validation failures degrade to
+      // the generic detail. The prefix check is what actually restricts
+      // echoing to factory-raised messages; warnOnce bounds log volume
+      // independently, so a slightly larger cap weakens nothing.
+      message.length < 256
     ) {
       return message;
     }

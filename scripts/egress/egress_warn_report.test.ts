@@ -91,21 +91,54 @@ describe('summarizeEgressRecords (SA-04/SA-05)', () => {
       subject: 'api2.example.com',
     });
     const hosts = summarizeEgressRecords([
+      // Discriminating rows: result literals that the legacy fallback would
+      // classify differently (or skip), so only envelope-driven
+      // classification produces these counts.
       line({
         action: 'egress_request',
         timestamp: '2026-07-10T00:00:00.000Z',
-        result: 'failed',
+        result: 'completed',
         metadata: { hostname: 'evil.example.net', policy_decision: envelope },
       }),
       line({
         action: 'egress_request',
         timestamp: '2026-07-10T00:00:01.000Z',
-        result: 'allowed',
+        result: 'completed',
         metadata: { hostname: 'api2.example.com', policy_decision: warnEnvelope },
       }),
     ]);
     expect(hosts.get('evil.example.net')).toMatchObject({ warned: 0, denied: 1 });
     expect(hosts.get('api2.example.com')).toMatchObject({ warned: 1, denied: 0 });
+  });
+
+  it('classifies legacy result: denied rows as denied', () => {
+    const hosts = summarizeEgressRecords([
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:00.000Z',
+        result: 'denied',
+        metadata: { hostname: 'evil.example.net' },
+      }),
+    ]);
+    expect(hosts.get('evil.example.net')).toMatchObject({ warned: 0, denied: 1 });
+  });
+
+  it('recommends enforce when observations exist but every fetch was allowlisted (outcome-only window)', () => {
+    safeMkdir(egressLoaderTestDir, { recursive: true });
+    safeWriteFile(
+      `${egressLoaderTestDir}/audit-2026-08-31.jsonl`,
+      `${line({
+        action: 'egress_request',
+        timestamp: '2026-08-31T00:00:00.000Z',
+        result: 'completed',
+        metadata: { hostname: 'cdn.example.com', mode: 'warn', allowed: true },
+      })}\n`
+    );
+    const report = buildEgressWarnReport(egressLoaderTestDir);
+    // Outcome-only traffic IS observation evidence: no warned hostnames
+    // means enforce is safe, not that nothing was observed.
+    expect(report.recommendation).toContain('Safe to set mode: enforce');
+    expect(report.recommendation).not.toContain('No egress observations');
   });
 
   it('does not read symlinked audit records', () => {

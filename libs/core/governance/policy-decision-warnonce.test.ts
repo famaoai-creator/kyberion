@@ -488,21 +488,33 @@ describe('input snapshotting regressions', () => {
 
   it('read-side validation does not emit unmapped-literal producer warnings', async () => {
     const mod = await freshModule();
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      // A historical defer-degraded envelope whose literal is unmapped even now:
-      // validation must not warn — the lenient-defer shape is legitimate data.
-      const historical = {
-        policy_id: 'p',
-        verdict: 'defer',
-        raw_verdict: 'never-before-seen-literal',
-        decided_at: new Date().toISOString(),
-      };
-      expect(mod.isPolicyDecisionEnvelope(historical)).toBe(true);
-      expect(warnSpy).not.toHaveBeenCalled();
-    } finally {
-      warnSpy.mockRestore();
-    }
+    // A historical defer-degraded envelope whose literal is unmapped even now:
+    // validation must not warn — the lenient-defer shape is legitimate data.
+    // Asserted against the module's actual logger channel: validation calling
+    // the warning normalization path would reach this spy.
+    const historical = {
+      policy_id: 'p',
+      verdict: 'defer',
+      raw_verdict: 'never-before-seen-literal',
+      decided_at: new Date().toISOString(),
+    };
+    expect(mod.isPolicyDecisionEnvelope(historical)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(debugSpy).not.toHaveBeenCalled();
+    // The discriminating quiet-path case: an INVALID envelope pairing an
+    // unmapped literal with a non-defer verdict — consistency is consulted
+    // (no defer short-circuit), yet no unmapped-literal warning may fire.
+    const invalid = {
+      ...historical,
+      verdict: 'allow',
+      raw_verdict: 'another-unmapped-literal',
+    };
+    expect(mod.isPolicyDecisionEnvelope(invalid)).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(debugSpy).not.toHaveBeenCalled();
+    // Sanity: construction with the same literal DOES warn (producer path).
+    mod.policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'another-unmapped-literal' });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
   it('overwrite warning fires for copy-dropped policy_decision forms via the secondary probe', async () => {
@@ -518,6 +530,28 @@ describe('input snapshotting regressions', () => {
     ).toBe(true);
     // The embedded envelope is the validated one, not the caller's function.
     expect(typeof (fields.metadata as Record<string, unknown>).policy_decision).toBe('object');
+    // The overwrite diagnostic actually fired — removing the secondary
+    // probe fails this assertion.
+    expect(
+      warnSpy.mock.calls.some((c) => String(c[0]).includes('overwritten by the envelope'))
+    ).toBe(true);
+  });
+
+  it('fallback strip diagnostic fires for copy-dropped policy_decision forms', async () => {
+    const mod = await freshModule();
+    // Invalid input enters the fallback; the caller metadata carries a
+    // function-valued policy_decision the copy drops — the strip warning
+    // must still fire via the secondary probe.
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny' },
+      { metadata: { policy_decision: () => ({}) } as never }
+    );
+    expect((fields.metadata as Record<string, unknown>).policy_decision).toBeUndefined();
+    expect(
+      warnSpy.mock.calls.some((c) =>
+        String(c[0]).includes('dropped caller-supplied metadata.policy_decision')
+      )
+    ).toBe(true);
   });
 
   it('enumerable symbol-keyed properties reject rather than silently vanish', async () => {

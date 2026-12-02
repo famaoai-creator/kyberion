@@ -98,7 +98,9 @@ function classifyEgressRow(record: EgressAuditRecord): 'denied' | 'warned' | 'ou
     if (envelope.raw_verdict === 'warn') return 'warned';
     return 'outcome';
   }
-  if (record.result === 'failed') return 'denied';
+  // 'failed' is what the wired writer uses; 'denied' is the natural audit
+  // literal for a policy denial and part of the accepted input contract.
+  if (record.result === 'failed' || record.result === 'denied') return 'denied';
   if (record.result === 'allowed') return 'warned';
   return 'outcome';
 }
@@ -181,16 +183,21 @@ export function buildEgressWarnReport(auditDir?: string): EgressWarnReport {
   );
   const mode = loadEgressPolicy().mode ?? 'warn';
   const warnedHosts = hosts.filter((host) => host.warned > 0);
+  // Observation evidence is every valid egress row — outcome rows included.
+  // hosts only carries decision rows (deny/warn), so an observation window
+  // of nothing but successful allowlisted fetches has observations yet no
+  // host entries; that is the ideal enforce-readiness case, not silence.
+  const observations = records.length;
 
   let recommendation: string;
   if (mode === 'enforce') {
     recommendation = 'Already enforcing.';
-  } else if (filesScanned === 0 || hosts.length === 0) {
+  } else if (filesScanned === 0 || observations === 0) {
     recommendation =
       'No egress observations recorded yet — keep warn mode and let the durable warn records accumulate before deciding.';
   } else if (warnedHosts.length === 0) {
     recommendation =
-      'No warned hostnames in the observation window — every egress hit the allowlist. Safe to set mode: enforce in egress-policy.json.';
+      'No warned hostnames in the observation window — every allowed egress hit the allowlist. Safe to set mode: enforce in egress-policy.json.';
   } else {
     recommendation =
       `${warnedHosts.length} hostname(s) still hit warn: ` +
