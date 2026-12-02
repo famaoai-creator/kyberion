@@ -2,6 +2,7 @@ import { t } from '../localization/t.js';
 import type { SupportedLocale } from '../foundation/locale-normalize.js';
 import {
   approvalDelegationCommand,
+  charterAcceptsDelegation,
   type ApprovalDelegationDemand,
 } from './approval-delegation-demand.js';
 import type { CharterScope } from '../foundation/charter-scope.js';
@@ -248,9 +249,13 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
         : { kind: 'propose_charter' }
     );
   }
-  // A standing charter exists and the same delegable approval keeps coming
-  // back. Not while halted or while a draft is already waiting for a signature.
-  if (mode === 'chartered' && !sources.pending_charter_proposal) {
+  // A personal charter that can be amended exists and the same delegable approval
+  // keeps coming back. Not while halted or while a draft is waiting for a signature.
+  if (
+    mode === 'chartered' &&
+    !sources.pending_charter_proposal &&
+    sources.charters.some(({ charter }) => charterAcceptsDelegation(charter))
+  ) {
     for (const demand of sources.delegation_demand ?? []) {
       next.push({
         kind: 'delegate_repeated_approval',

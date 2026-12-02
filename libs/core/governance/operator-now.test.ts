@@ -300,6 +300,14 @@ describe('repeated delegable approvals', () => {
       expect(summarizeApprovalDelegationDemand(records, covered, NOW)).toEqual([]);
     none(three, [grant]);
     none([...three, record('d', { status: 'rejected' })]);
+    none([...three, record('d', { revocation: { revokedAt: 'x' } })]);
+    none([...three.slice(0, 2), record('c', { status: 'cancelled' })]);
+    none(
+      three.map((r) => ({
+        ...r,
+        delegation_target: { operation_id: 'network:shell', cmd: 'echo a\nid' } as never,
+      }))
+    );
     none(three.slice(0, 2));
     none(three.map((r) => ({ ...r, requestedAt: '2026-10-01T00:00:00.000Z' })));
     none(three.map((r) => ({ ...r, scope: { tenant_slug: 'acme' } as unknown as typeof r.scope })));
@@ -319,6 +327,26 @@ describe('repeated delegable approvals', () => {
     const kinds = (overrides: Partial<OperatorNowSources>) =>
       buildOperatorNow(sources({ ...base, ...overrides })).next.map((n) => n.kind);
     expect(kinds({})).toEqual(['delegate_repeated_approval']);
+    const under = (c: Charter) =>
+      kinds({
+        charters: [
+          { charter: c, usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] } },
+        ],
+      });
+    const base_charter = charter();
+    expect(
+      under(charter({ appetite: { ...base_charter.appetite, reputational_class_max: 'A' } }))
+    ).not.toContain('delegate_repeated_approval');
+    expect(
+      under(
+        charter({
+          envelope: { ...base_charter.envelope, data_tier: { read: [], write: [] } },
+        })
+      )
+    ).not.toContain('delegate_repeated_approval');
+    expect(under(charter({ scope: { kind: 'organization', tenant_slug: 'acme' } }))).not.toContain(
+      'delegate_repeated_approval'
+    );
     expect(kinds({ operations_halted: true })).not.toContain('delegate_repeated_approval');
     expect(
       kinds({ pending_charter_proposal: { scope: 'person', proposed_at: 'x' } })
@@ -341,9 +369,19 @@ describe('repeated delegable approvals', () => {
       ).next[0];
       return action?.kind === 'delegate_repeated_approval' ? action.command : '';
     };
-    expect(command(pending)).toBe('pnpm kyberion approvals --delegate REQ-1');
+    expect(command(pending)).toBe("pnpm kyberion approvals --delegate 'REQ-1'");
     expect(command(three)).toContain(
-      "--grant vcs:pr_create --grant-field 'repository=https://github.com/acme/widgets'"
+      "--grant 'vcs:pr_create' --grant-field 'repository=https://github.com/acme/widgets'"
     );
+    expect(command(three)).toMatch(/ --out ('[^']+') && .* request --file \1$/u);
+    const quoted = three.map((r) => ({
+      ...r,
+      delegation_target: {
+        operation_id: 'vcs:push',
+        repository: 'https://github.com/acme/widgets',
+        branch: "x';id;'y",
+      } as const,
+    }));
+    expect(command(quoted)).toContain("'branch=x'\\'';id;'\\''y'");
   });
 });
