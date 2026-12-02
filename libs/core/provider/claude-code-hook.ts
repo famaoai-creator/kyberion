@@ -1,6 +1,6 @@
 import { auditChain } from '../governance/audit-chain.js';
 import {
-  policyDecisionEnvelope,
+  tryPolicyDecisionMetadata,
   type PolicyDecisionEnvelope,
 } from '../governance/policy-decision.js';
 import { metrics } from '../analysis/metrics.js';
@@ -225,16 +225,12 @@ export const PRE_TOOL_USE_DENIED_ACTION = 'claude_code_tool_denied';
 function shellPolicyEnvelope(
   decision: ShellCommandPolicyDecision
 ): PolicyDecisionEnvelope | undefined {
-  try {
-    return policyDecisionEnvelope({
-      policy_id: 'shell-command-policy',
-      raw_verdict: decision.verdict,
-      reason: decision.reason,
-      ...(decision.matchedRuleId ? { matched_rule_id: decision.matchedRuleId } : {}),
-    });
-  } catch {
-    return undefined;
-  }
+  return tryPolicyDecisionMetadata({
+    policy_id: 'shell-command-policy',
+    raw_verdict: decision.verdict,
+    reason: decision.reason,
+    ...(decision.matchedRuleId ? { matched_rule_id: decision.matchedRuleId } : {}),
+  })?.policy_decision;
 }
 
 /** Short reason category recorded with a PreToolUse deny — never the reason text. */

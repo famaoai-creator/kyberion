@@ -8,6 +8,7 @@ import {
   policyDecisionEnvelope,
   policyDecisionFromAuditMetadata,
   tryPolicyDecisionAuditFields,
+  tryPolicyDecisionMetadata,
 } from './policy-decision.js';
 
 describe('normalizePolicyVerdict', () => {
@@ -195,5 +196,65 @@ describe('envelope read-side helpers', () => {
     expect(isPolicyDecisionEnvelope(env)).toBe(true);
     expect(isPolicyDecisionEnvelope({ ...env, verdict: 'bogus' })).toBe(false);
     expect(isPolicyDecisionEnvelope({ ...env, decided_at: undefined })).toBe(false);
+  });
+});
+
+describe('round-2 review regressions', () => {
+  it('normalizePolicyVerdict treats prototype-chain names as unmapped literals', () => {
+    // 'constructor'/'toString'/'__proto__' are inherited Object.prototype
+    // members — a naive table lookup would "map" them to functions/objects
+    // instead of degrading to defer.
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const normalized = normalizePolicyVerdict(key);
+      expect(normalized).toBe('defer');
+      expect(NORMALIZED_POLICY_VERDICTS).toContain(normalized);
+    }
+  });
+
+  it('tryPolicyDecisionAuditFields fallback strips caller-supplied policy_decision', () => {
+    const fields = tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny', reason: 'kept rationale' },
+      {
+        action: 'policy_violation',
+        result: 'failed',
+        metadata: {
+          target_tier: 'public',
+          policy_decision: { policy_id: 'forged', verdict: 'allow' },
+        },
+      }
+    );
+    expect(fields.action).toBe('policy_violation');
+    expect(fields.result).toBe('failed');
+    expect(fields.reason).toBe('kept rationale');
+    expect(fields.metadata.target_tier).toBe('public');
+    expect('policy_decision' in fields.metadata).toBe(false);
+  });
+
+  it('isPolicyDecisionEnvelope mirrors factory invariants strictly', () => {
+    const valid = policyDecisionEnvelope({
+      policy_id: 'egress-policy',
+      raw_verdict: 'deny',
+      reason: 'blocked host',
+    });
+    expect(isPolicyDecisionEnvelope(valid)).toBe(true);
+    expect(isPolicyDecisionEnvelope({ ...valid, policy_id: '   ' })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, raw_verdict: '  ' })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, decided_at: 'not-a-date' })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, reason: 42 })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, subject: 7 })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, matched_rule_id: null })).toBe(false);
+    expect(isPolicyDecisionEnvelope({ ...valid, metadata: 'nope' })).toBe(false);
+  });
+
+  it('tryPolicyDecisionMetadata embeds valid input and degrades invalid input to undefined', () => {
+    const ok = tryPolicyDecisionMetadata({
+      policy_id: 'shell-command-policy',
+      raw_verdict: 'deny',
+      reason: 'rule matched',
+    });
+    expect(ok).toBeDefined();
+    expect(isPolicyDecisionEnvelope(ok?.policy_decision)).toBe(true);
+    expect(tryPolicyDecisionMetadata({ policy_id: '', raw_verdict: 'deny' })).toBeUndefined();
+    expect(tryPolicyDecisionMetadata({ policy_id: 'x', raw_verdict: '' })).toBeUndefined();
   });
 });

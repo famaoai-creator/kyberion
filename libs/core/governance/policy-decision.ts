@@ -147,7 +147,12 @@ export const VERDICT_NORMALIZATION: Readonly<Record<string, NormalizedPolicyVerd
 export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVerdict {
   if (typeof rawVerdict !== 'string') return 'defer';
   const key = rawVerdict.trim().toLowerCase();
-  const mapped = VERDICT_NORMALIZATION[key];
+  // Own-property lookup only — a plain-object table inherits Object.prototype,
+  // so 'constructor'/'toString'/'__proto__' would otherwise "map" to inherited
+  // members and escape the unmapped-literal degradation path entirely.
+  const mapped = Object.prototype.hasOwnProperty.call(VERDICT_NORMALIZATION, key)
+    ? VERDICT_NORMALIZATION[key]
+    : undefined;
   if (mapped === undefined && key !== '') {
     logger.warn(
       `[POLICY_DECISION] unmapped verdict literal ${JSON.stringify(rawVerdict)} — normalizing to 'defer'; add it to VERDICT_NORMALIZATION if it is a real gating verdict`
@@ -289,9 +294,13 @@ export interface PolicyDecisionAuditFields {
  * call. The caller merges `{ agentId, operation }` and chooses record vs
  * recordDeferrable.
  *
- * This is the only supported way to write `metadata.policy_decision` — a
- * hand-built envelope or a differently-keyed metadata produces entries the
- * read side treats as legacy/malformed.
+ * Supported write paths for `metadata.policy_decision`: this projection (or
+ * its non-throwing variant {@link tryPolicyDecisionAuditFields}) for sites
+ * that audit through action/result/reason, and {@link tryPolicyDecisionMetadata}
+ * for sites whose audit shape is fixed and only embed the envelope. Every
+ * supported path constructs through {@link policyDecisionEnvelope}; a payload
+ * written any other way is unvalidated data the read side can only
+ * shape-check, never trust (see isPolicyDecisionEnvelope).
  */
 export function policyDecisionAuditFields(
   envelope: PolicyDecisionEnvelope,
@@ -330,12 +339,43 @@ export function tryPolicyDecisionAuditFields(
     );
     const { metadata, ...rest } = options;
     const reason = rest.reason ?? input?.reason;
+    const safeMetadata: Record<string, unknown> = { ...(metadata ?? {}) };
+    if (Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision')) {
+      // The canonical key is reserved for factory-built envelopes. With no
+      // envelope constructed, a caller-supplied value is unverifiable and
+      // would be accepted by the read side as if it were real — strip it.
+      delete safeMetadata.policy_decision;
+      logger.warn(
+        '[POLICY_DECISION] dropped caller-supplied metadata.policy_decision in envelope-less fallback — the canonical key is reserved for validated envelopes'
+      );
+    }
     return {
       action: rest.action ?? 'policy_decision',
       result: rest.result ?? 'error',
       ...(reason !== undefined ? { reason } : {}),
-      metadata: { ...(metadata ?? {}) },
+      metadata: safeMetadata,
     };
+  }
+}
+
+/**
+ * Non-throwing metadata-only variant for sites whose audit record shape is
+ * already fixed (fixed action/result vocabulary, no top-level reason) and
+ * only need the canonical `policy_decision` metadata key. Returns
+ * `{ policy_decision }` on success, `undefined` — with the failure logged —
+ * when the input fails validation, so a malformed decision degrades to a
+ * legacy envelope-less record instead of suppressing the audit.
+ */
+export function tryPolicyDecisionMetadata(
+  input: PolicyDecisionEnvelopeInput
+): { policy_decision: PolicyDecisionEnvelope } | undefined {
+  try {
+    return { policy_decision: policyDecisionEnvelope(input) };
+  } catch (error) {
+    logger.warn(
+      `[POLICY_DECISION] envelope construction failed — metadata embedding skipped: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return undefined;
   }
 }
 
@@ -350,13 +390,21 @@ export function tryPolicyDecisionAuditFields(
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
   if (!isRecord(value)) return false;
-  return (
-    typeof value.policy_id === 'string' &&
-    value.policy_id.length > 0 &&
-    typeof value.raw_verdict === 'string' &&
-    typeof value.decided_at === 'string' &&
-    NORMALIZED_POLICY_VERDICTS.includes(value.verdict as NormalizedPolicyVerdict)
-  );
+  // Mirror the factory invariants: required fields are non-blank strings,
+  // decided_at parses as a timestamp, verdict is a normalized literal, and
+  // optional fields carry their declared types when present.
+  if (typeof value.policy_id !== 'string' || value.policy_id.trim() === '') return false;
+  if (typeof value.raw_verdict !== 'string' || value.raw_verdict.trim() === '') return false;
+  if (typeof value.decided_at !== 'string' || Number.isNaN(Date.parse(value.decided_at))) {
+    return false;
+  }
+  if (!NORMALIZED_POLICY_VERDICTS.includes(value.verdict as NormalizedPolicyVerdict)) return false;
+  if (value.reason !== undefined && typeof value.reason !== 'string') return false;
+  if (value.matched_rule_id !== undefined && typeof value.matched_rule_id !== 'string')
+    return false;
+  if (value.subject !== undefined && typeof value.subject !== 'string') return false;
+  if (value.metadata !== undefined && !isRecord(value.metadata)) return false;
+  return true;
 }
 
 /**
