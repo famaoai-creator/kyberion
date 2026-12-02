@@ -1,7 +1,7 @@
 ---
 title: Default-disabled HTTP MCP human request resource server
 tags: [architecture, mcp, authorization, identity, front-desk]
-last_updated: 2026-11-12
+last_updated: 2026-12-02
 ---
 
 # HTTP MCP human request resource server
@@ -24,10 +24,13 @@ exposes only `kyberion.request.receive`, `kyberion.request.status`, and
 `kyberion.request.result`. It cannot expose pipeline, actuator, approval, member
 management, or administrative tools through a generic catalog fallback.
 
-The installed SDK is the one pinned in `libs/shared-network/package.json`
-(1.32.1 on 2026-11-12), protocol 2025-11-25. Authorization design uses
-the 2026-07-28 MCP authorization guidance; this is **not** a claim of full
-2026-07-28 protocol support. No SDK upgrade is included.
+The installed SDK is the v2 line pinned in `libs/shared-network/package.json`
+(`@modelcontextprotocol/server` / `node` / `express` 2.x, 2026-12-02). The
+endpoint serves both protocol revisions 2025-11-25 and 2026-07-28 (see
+[Transport](#transport-and-durable-request-behavior)). Authorization follows the
+2026-07-28 authorization chapter for the resource-server side only; the
+authorization-server requirements (OAuth 2.1, CIMD, RFC 9207 `iss`) belong to the
+external AS.
 
 ## External authorization server; resource-server-only code
 
@@ -36,11 +39,11 @@ token for the exact canonical HTTPS resource URL. Kyberion validates it; it does
 not provide authorize, token, registration, revocation, or AS metadata endpoints.
 
 Protected-resource metadata is served at the path computed by the SDK's
-`getOAuthProtectedResourceMetadataUrl`, using its `metadataHandler`. It includes
-the resource, pinned authorization-server issuer, minimal initial read scope, and header
-bearer method. `mcpAuthRouter` is intentionally absent. Even the SDK's combined
-`mcpAuthMetadataRouter` republishes AS metadata, so this factory uses the narrower
-protected-resource handler instead.
+`getOAuthProtectedResourceMetadataUrl`, by a GET-only route of this factory. It
+includes the resource, pinned authorization-server issuer, minimal initial read
+scope, and header bearer method. No SDK auth router is mounted: the SDK's
+`mcpAuthMetadataRouter` and `buildOAuthProtectedResourceMetadata` both require and
+republish AS metadata, which this resource-server-only adapter never serves.
 
 Missing/invalid tokens return HTTP 401 with `WWW-Authenticate` and
 `resource_metadata`. Missing operation scopes return HTTP 403 with the required
@@ -111,13 +114,22 @@ transcript. Local diagnostic execution mappings cannot match canonical humans.
 ## Transport and durable request behavior
 
 The adapter authenticates each accepted MCP request independently and creates a
-stateless SDK server/transport per HTTP request. No process-global current user,
+stateless SDK server per HTTP request. After authentication and operation scope
+checks, the SDK's `isLegacyRequest` routes the request by protocol revision:
+2025-11-25 requests use the stateless JSON `NodeStreamableHTTPServerTransport`
+(unchanged wire behavior); 2026-07-28 requests (per-request `_meta` envelope,
+`server/discover` instead of `initialize`) use `createMcpHandler` with
+`legacy: 'reject'`. The 2026-07-28 `Mcp-Method` / `Mcp-Name` routing headers are
+allowed in CORS preflights, and the SDK rejects a header that disagrees with the
+authorized body (`-32020`) before any tool runs. `subscriptions/listen` is not
+admitted, so no long-lived stream exists in either revision. No process-global current user,
 cookie fallback, or reusable MCP session authority exists. It validates exact
 Host and allowlisted Origin without trusting forwarded headers, rejects query
 parameters/credentials and ambiguous Authorization headers, and bounds JSON.
 Malformed/oversized bodies and operation failures return sanitized errors.
 
-POST is the only protected transport method. Authenticated GET/DELETE return 405;
+POST is the only protected transport method. Authenticated GET/DELETE return 405
+with `Allow: POST` before the adapter parses any body;
 SSE resumption, durable transport sessions and server-initiated streams are not
 implemented. Allowlisted browser CORS preflights authorize no operation and
 permit only the specified POST headers; cookies are never credentials. Optional

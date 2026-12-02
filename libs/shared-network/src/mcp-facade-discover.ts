@@ -7,7 +7,7 @@
  * (registerGovernedTool) and injects it here — see
  * knowledge/product/architecture/mcp-facade-model.md for the band model.
  */
-import { ResourceTemplate, type McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ResourceTemplate, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { resolveScopeResolution } from '@agent/core/scope-context';
 import { formatWireError } from '@agent/core/contracts/wire-error';

@@ -3,17 +3,29 @@ import express, {
   type ErrorRequestHandler,
   type Request,
   type RequestHandler,
+  type Response,
   type Router,
 } from 'express';
 import { z } from 'zod';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
-import { getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
-import { InsufficientScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import {
+  McpServer,
+  OAuthError,
+  OAuthErrorCode,
+  createMcpHandler,
+  isLegacyRequest,
+  type AuthInfo,
+} from '@modelcontextprotocol/server';
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+  toWebRequest,
+} from '@modelcontextprotocol/node';
+import {
+  getOAuthProtectedResourceMetadataUrl,
+  requireBearerAuth,
+} from '@modelcontextprotocol/express';
 import { SUPPORTED_LOCALES } from '@agent/core/foundation/locale-normalize';
+import { logger } from '@agent/core/core';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import {
   HUMAN_REQUEST_READ_SCOPE,
@@ -64,6 +76,32 @@ const receiveSchema = z
   })
   .strict();
 const readSchema = z.object({ ...selection, requestId }).strict();
+
+const envelopeSchema = z
+  .object({
+    jsonrpc: z.literal('2.0'),
+    id: z.union([z.string(), z.number()]).optional(),
+    method: z.enum([
+      // 2025-11-25 handshake and liveness.
+      'initialize',
+      'notifications/initialized',
+      'ping',
+      // 2026-07-28 stateless discovery (replaces initialize).
+      'server/discover',
+      'tools/list',
+      'tools/call',
+    ]),
+    params: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+const toolCallSchema = z
+  .object({
+    name: z.string(),
+    arguments: z.unknown(),
+    // Protocol metadata is never passed to identity, narrowing or execution.
+    _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 
 export interface McpHttpResourceServerConfig {
   /** Only literal true creates any endpoint. This factory never opens a port. */
@@ -157,18 +195,29 @@ export function createMcpHttpResourceServer(
     }
     next();
   };
-  // SDK's combined metadata router also republishes AS metadata. Use only PRM.
-  router.use(
-    metadataPath,
-    gate,
-    metadataHandler({
-      resource: resource.href,
-      authorization_servers: [issuer],
-      // Minimal initial grant; receive is requested by an operation-specific challenge.
-      scopes_supported: [HUMAN_REQUEST_READ_SCOPE],
-      bearer_methods_supported: ['header'],
-    })
-  );
+  // RFC 9728 protected-resource metadata only. The SDK's metadata router and
+  // buildOAuthProtectedResourceMetadata also need/republish AS metadata, which
+  // this resource-server-only adapter deliberately never serves.
+  const protectedResourceMetadata = Object.freeze({
+    resource: resource.href,
+    authorization_servers: [issuer],
+    // Minimal initial grant; receive is requested by an operation-specific challenge.
+    scopes_supported: [HUMAN_REQUEST_READ_SCOPE],
+    bearer_methods_supported: ['header'],
+  });
+  router.all(metadataPath, gate, (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET');
+      res.status(204).end();
+      return;
+    }
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET, OPTIONS');
+      res.status(405).json({ error: 'method_not_allowed' });
+      return;
+    }
+    res.status(200).json(protectedResourceMetadata);
+  });
   const bearer = requireBearerAuth({
     resourceMetadataUrl: metadataUrl,
     verifier: {
@@ -184,7 +233,10 @@ export function createMcpHttpResourceServer(
             memberRegistry,
           });
         } catch {
-          throw new InsufficientScopeError('Active resource membership is required');
+          throw new OAuthError(
+            OAuthErrorCode.InsufficientScope,
+            'Active resource membership is required'
+          );
         }
         return {
           token,
@@ -199,7 +251,15 @@ export function createMcpHttpResourceServer(
   });
   router.options(resource.pathname, gate, (req, res) => {
     const requested = req.headers['access-control-request-headers'];
-    const headers = ['authorization', 'content-type', 'accept', 'mcp-protocol-version'];
+    const headers = [
+      'authorization',
+      'content-type',
+      'accept',
+      'mcp-protocol-version',
+      // 2026-07-28 (SEP-2243) routing headers; the SDK rejects a mismatch with the body.
+      'mcp-method',
+      'mcp-name',
+    ];
     if (
       req.headers['access-control-request-method'] !== 'POST' ||
       (requested !== undefined &&
@@ -213,6 +273,13 @@ export function createMcpHttpResourceServer(
     res.setHeader('Access-Control-Allow-Headers', headers.join(', '));
     res.status(204).end();
   });
+  const sendScopeChallenge = (res: Response, scope: string) => {
+    res.setHeader(
+      'WWW-Authenticate',
+      `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${metadataUrl}"`
+    );
+    res.status(403).json({ error: 'insufficient_scope' });
+  };
   router.all(
     resource.pathname,
     gate,
@@ -235,18 +302,10 @@ export function createMcpHttpResourceServer(
       next();
     },
     bearer,
-    express.json({ limit: '32kb', strict: true }),
-    async (req, res) => {
+    (req, res, next) => {
       const auth = (req as AuthenticatedRequest).auth!;
-      const challenge = (scope: string) => {
-        res.setHeader(
-          'WWW-Authenticate',
-          `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${metadataUrl}"`
-        );
-        res.status(403).json({ error: 'insufficient_scope' });
-      };
       if (!SCOPES.some((scope) => auth.scopes.includes(scope))) {
-        challenge(HUMAN_REQUEST_READ_SCOPE);
+        sendScopeChallenge(res, HUMAN_REQUEST_READ_SCOPE);
         return;
       }
       if (req.method !== 'POST') {
@@ -254,22 +313,14 @@ export function createMcpHttpResourceServer(
         res.status(405).json({ error: 'method_not_allowed' });
         return;
       }
+      next();
+    },
+    express.json({ limit: '32kb', strict: true }),
+    async (req, res) => {
+      const auth = (req as AuthenticatedRequest).auth!;
+      const challenge = (scope: string) => sendScopeChallenge(res, scope);
       const body = req.body as unknown;
-      const envelope = z
-        .object({
-          jsonrpc: z.literal('2.0'),
-          id: z.union([z.string(), z.number()]).optional(),
-          method: z.enum([
-            'initialize',
-            'notifications/initialized',
-            'ping',
-            'tools/list',
-            'tools/call',
-          ]),
-          params: z.record(z.string(), z.unknown()).optional(),
-        })
-        .strict()
-        .safeParse(body);
+      const envelope = envelopeSchema.safeParse(body);
       if (!envelope.success || req.headers['mcp-session-id'] !== undefined) {
         res.status(400).json({ error: 'invalid_mcp_request' });
         return;
@@ -283,15 +334,7 @@ export function createMcpHttpResourceServer(
       let parsedInput: z.infer<typeof receiveSchema> | z.infer<typeof readSchema> | undefined;
       let identity: VerifiedHumanRequestResolution | undefined;
       if (message.method === 'tools/call') {
-        const params = z
-          .object({
-            name: z.string(),
-            arguments: z.unknown(),
-            // Protocol metadata is never passed to identity, narrowing or execution.
-            _meta: z.record(z.string(), z.unknown()).optional(),
-          })
-          .strict()
-          .safeParse(message.params);
+        const params = toolCallSchema.safeParse(message.params);
         operation = params.success ? params.data.name : undefined;
         if (!operation || !Object.hasOwn(TOOL_SCOPES, operation)) {
           res.status(400).json({ error: 'unknown_request_operation' });
@@ -333,14 +376,6 @@ export function createMcpHttpResourceServer(
           return;
         }
       }
-      const server = new McpServer({ name: 'kyberion-human-requests', version: '1.0.0' });
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-        enableDnsRebindingProtection: true,
-        allowedHosts: [resource.host],
-        allowedOrigins: [...origins],
-      });
       const invoke = async (tool: string) => {
         if (operation !== tool || !parsedInput || !identity)
           throw new Error('request_context_required');
@@ -385,42 +420,81 @@ export function createMcpHttpResourceServer(
           };
         }
       };
-      server.registerTool(
-        MCP_REQUEST_TOOLS.receive,
-        {
-          description:
-            'Receive one scoped request. Reusing its ID never authorizes uncertain re-execution.',
-          inputSchema: receiveSchema,
-        },
-        () => safeInvoke(MCP_REQUEST_TOOLS.receive)
-      );
-      server.registerTool(
-        MCP_REQUEST_TOOLS.status,
-        {
-          description: 'Read current request status without executing or approving work.',
-          inputSchema: readSchema,
-        },
-        () => safeInvoke(MCP_REQUEST_TOOLS.status)
-      );
-      server.registerTool(
-        MCP_REQUEST_TOOLS.result,
-        {
-          description:
-            'Read a saved reply and separately verified work state. A reply is not work completion.',
-          inputSchema: readSchema,
-        },
-        () => safeInvoke(MCP_REQUEST_TOOLS.result)
-      );
-      res.on('close', () => {
-        void server.close();
-      });
+      // One fresh instance per HTTP request and era; tools close over this
+      // request's already-authenticated identity, never over shared state.
+      const buildServer = (): McpServer => {
+        const server = new McpServer({ name: 'kyberion-human-requests', version: '1.0.0' });
+        server.registerTool(
+          MCP_REQUEST_TOOLS.receive,
+          {
+            description:
+              'Receive one scoped request. Reusing its ID never authorizes uncertain re-execution.',
+            inputSchema: receiveSchema,
+          },
+          () => safeInvoke(MCP_REQUEST_TOOLS.receive)
+        );
+        server.registerTool(
+          MCP_REQUEST_TOOLS.status,
+          {
+            description: 'Read current request status without executing or approving work.',
+            inputSchema: readSchema,
+          },
+          () => safeInvoke(MCP_REQUEST_TOOLS.status)
+        );
+        server.registerTool(
+          MCP_REQUEST_TOOLS.result,
+          {
+            description:
+              'Read a saved reply and separately verified work state. A reply is not work completion.',
+            inputSchema: readSchema,
+          },
+          () => safeInvoke(MCP_REQUEST_TOOLS.result)
+        );
+        return server;
+      };
+      let legacy: boolean;
       try {
-        await server.connect(transport);
-        await transport.handleRequest(req, res, body);
+        legacy = await isLegacyRequest(await toWebRequest(req, body), body);
       } catch {
-        await server.close();
-        if (!res.headersSent) res.status(500).json({ error: 'request_transport_failed' });
+        res.status(400).json({ error: 'invalid_mcp_request' });
+        return;
       }
+      if (legacy) {
+        // 2025-11-25 clients: the pre-v2 stateless JSON transport, unchanged.
+        const server = buildServer();
+        const transport = new NodeStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+          enableDnsRebindingProtection: true,
+          allowedHosts: [resource.host],
+          allowedOrigins: [...origins],
+        });
+        res.on('close', () => {
+          void server.close();
+        });
+        try {
+          await server.connect(transport);
+          await transport.handleRequest(req, res, body);
+        } catch {
+          await server.close();
+          if (!res.headersSent) res.status(500).json({ error: 'request_transport_failed' });
+        }
+        return;
+      }
+      // 2026-07-28 clients: per-request envelope. subscriptions/listen is not
+      // admitted above and no tool emits mid-call notifications, so 'auto'
+      // answers with a single JSON body ('json' would warn on every request).
+      const handler = createMcpHandler(buildServer, { legacy: 'reject' });
+      res.on('close', () => {
+        void handler.close();
+      });
+      // The adapter itself answers a sanitized 500 after onerror; only observe here.
+      await toNodeHandler(handler, {
+        onerror: (error) =>
+          logger.warn(
+            `[MCP_HTTP] request transport failed — ${error.name} | next: inspect the HTTP MCP adapter; the client received a sanitized 500`
+          ),
+      })(req, res, body);
     }
   );
   const parseError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {

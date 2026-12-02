@@ -42,9 +42,9 @@
  *   - Every pipeline run goes through the existing run_pipeline.js script
  */
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { McpServer } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import * as nodePath from 'node:path';
 import { z } from 'zod';
 import {
@@ -1628,15 +1628,32 @@ export function createKyberionMcpServer(): McpServer {
 // ─── Transport helpers ────────────────────────────────────────────────────────
 
 /**
- * Connect the server to a stdio transport and begin listening.
+ * Serve stdio for both protocol eras (2025-11-25 `initialize` and 2026-07-28
+ * `server/discover`). `serveStdio` owns the era decision and may call the
+ * factory twice per connection (a discarded discover probe, then the pinned
+ * instance), so each call builds a fresh server. The first instance is built
+ * eagerly so a missing registration or catalog still fails at startup.
  * Called by scripts/mcp/mcp_server.ts.
  */
 export async function startMcpServerStdio(): Promise<void> {
-  const server = createKyberionMcpServer();
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
   // Same identity owner as every request context — see resolveMcpServerIdentity.
+  // Resolve it before reading stdin so an invalid binding fails at startup.
   const identity = resolveMcpServerIdentity();
+  let eager: McpServer | undefined = createKyberionMcpServer();
+  const connection = serveStdio(
+    () => {
+      const server = eager ?? createKyberionMcpServer();
+      eager = undefined;
+      return server;
+    },
+    {
+      // serveStdio reports transport start/wire failures here instead of rejecting.
+      onerror: (error) =>
+        logger.error(
+          `[MCP] stdio transport error — ${error.message} | next: restart the MCP server; check the client launch command`
+        ),
+    }
+  );
   const tenant = identity.lifecycle_tenant;
   const scope = normalizeEventScope(
     tenant
@@ -1655,7 +1672,7 @@ export async function startMcpServerStdio(): Promise<void> {
       requestedBy: principalId,
     });
   } catch (error) {
-    await transport.close();
+    await connection.close();
     throw error;
   }
   let stopping = false;
@@ -1675,7 +1692,7 @@ export async function startMcpServerStdio(): Promise<void> {
     } catch (error) {
       logger.error(`[MCP] stop lifecycle receipt unavailable: ${error}`);
     } finally {
-      await transport.close();
+      await connection.close();
     }
   };
   process.once('SIGINT', () => void shutdown());

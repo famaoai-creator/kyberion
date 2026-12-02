@@ -7,7 +7,7 @@
  * and injects it here — see
  * knowledge/product/architecture/mcp-facade-model.md for the band model.
  */
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { resolveMcpRequestContext } from './mcp-request-context.js';
 import { formatWireError } from '@agent/core/contracts/wire-error';
