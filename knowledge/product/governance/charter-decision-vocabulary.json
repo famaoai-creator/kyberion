@@ -212,6 +212,30 @@
       "reputational_class": "C",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "organization_prioritization",
+      "label": {
+        "ja": "組織の優先順位の決定",
+        "en": "Setting an organization's priorities"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "organization_review",
+      "label": {
+        "ja": "組織のレビュー結果の決定",
+        "en": "Settling an organization review"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "requires_delegation": true
     }
   ]
 }

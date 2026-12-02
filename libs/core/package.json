@@ -1912,6 +1912,10 @@
       "types": "./dist/governance/charter-call-site.d.ts",
       "default": "./dist/governance/charter-call-site.js"
     },
+    "./governance/delegated-decision-charter": {
+      "types": "./dist/governance/delegated-decision-charter.d.ts",
+      "default": "./dist/governance/delegated-decision-charter.js"
+    },
     "./governance/charter-decision-vocabulary": {
       "types": "./dist/governance/charter-decision-vocabulary.d.ts",
       "default": "./dist/governance/charter-decision-vocabulary.js"
@@ -4475,6 +4479,10 @@
     "./pipeline/adf-repair-agent": {
       "types": "./dist/pipeline/adf-repair-agent.d.ts",
       "default": "./dist/pipeline/adf-repair-agent.js"
+    },
+    "./pipeline/await-decision-charter": {
+      "types": "./dist/pipeline/await-decision-charter.d.ts",
+      "default": "./dist/pipeline/await-decision-charter.js"
     },
     "./pipeline/chronos-sovereign-schedules": {
       "types": "./dist/pipeline/chronos-sovereign-schedules.d.ts",

@@ -18,6 +18,13 @@ vi.mock('../governance/risky-op-registry.js', () => ({
   requireApprovalForOp: vi.fn(),
 }));
 
+const sandbox = vi.hoisted(() => ({ policy: undefined as Record<string, unknown> | undefined }));
+const audit = vi.hoisted(() => ({ records: [] as Array<Record<string, unknown>> }));
+vi.mock('../shell/sandbox-policy.js', () => ({ getActiveSandboxPolicy: () => sandbox.policy }));
+vi.mock('../governance/audit-chain.js', () => ({
+  auditChain: { record: (e: Record<string, unknown>) => audit.records.push(e) },
+}));
+
 vi.mock('../shell/shell-claude-cli-backend.js', () => ({
   buildClaudeCliOptionsFromEnv: vi.fn(() => ({ bin: 'claude', model: 'opus' })),
   probeShellClaudeCliAvailability: vi.fn(() => ({ available: true })),
@@ -26,6 +33,7 @@ vi.mock('../shell/shell-claude-cli-backend.js', () => ({
 
 import { requireApprovalForOp } from '../governance/risky-op-registry.js';
 import {
+  documentTaskIsContained,
   runApprovedClaudeBrowserTask,
   runApprovedClaudeDocumentTask,
 } from './claude-task-runner.js';
@@ -34,6 +42,8 @@ import { ShellClaudeCliBackend } from '../shell/shell-claude-cli-backend.js';
 describe('claude-task-runner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sandbox.policy = undefined;
+    audit.records = [];
     runBrowserAgentTask.mockResolvedValue('browser-ok');
     runDocumentAgentTask.mockResolvedValue('document-ok');
   });
@@ -89,5 +99,42 @@ describe('claude-task-runner', () => {
       context: 'use the latest notes',
       maxTurns: 7,
     });
+  });
+
+  it('generates a document without asking inside a contained sandbox, and records why', async () => {
+    const gate = vi.mocked(requireApprovalForOp);
+    sandbox.policy = { mode: 'workspace-write', networkAccess: false, enforcement: 'full' };
+
+    const result = await runApprovedClaudeDocumentTask(
+      { instruction: 'Generate the report' },
+      { agentId: 'mission_controller' }
+    );
+
+    expect(result).toBe('document-ok');
+    expect(gate).not.toHaveBeenCalled();
+    expect(audit.records).toEqual([
+      expect.objectContaining({
+        agentId: 'mission_controller',
+        action: 'agent.rationale',
+        operation: 'why:document_generation',
+      }),
+    ]);
+  });
+
+  it('keeps the approval when the agent is not contained', () => {
+    expect(documentTaskIsContained(undefined)).toBe(false);
+    for (const policy of [
+      { mode: 'danger-full-access', networkAccess: false, enforcement: 'full' },
+      { mode: 'workspace-write', networkAccess: true, enforcement: 'full' },
+      { mode: 'workspace-write', networkAccess: false, enforcement: 'partial' },
+    ])
+      expect(documentTaskIsContained(policy as never)).toBe(false);
+    expect(
+      documentTaskIsContained({
+        mode: 'read-only',
+        networkAccess: false,
+        enforcement: 'full',
+      } as never)
+    ).toBe(true);
   });
 });
