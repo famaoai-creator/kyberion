@@ -450,6 +450,59 @@ describe('mission ledger scope (D9)', () => {
     expect(getIntentExtractor).not.toHaveBeenCalled();
   }, 60_000);
 
+  it('records the agreed goal at start when the planned mission was created without one', async () => {
+    const { createMission, startMission } = await import('./mission-creation.js');
+    const { writeIntentGoalHandoff } = await import('../intent/intent-handoff.js');
+    const { loadState } = await import('./mission-state.js');
+    const { listSnapshots } = await import('../intent/intent-snapshot-store.js');
+    const id = `MSN-LEDGER-STARTGOAL-${suffix}`;
+    await createMission({ id, tier: 'public', rootDir: tmpRoot });
+    expect(loadState(id)?.intent).toBeUndefined();
+
+    const goal = 'Draft the harness design the owner can decide on';
+    const condition = 'The owner can decide what to build next';
+    const handoff = writeIntentGoalHandoff(id, {
+      source_text: goal,
+      goal: { summary: goal, success_condition: condition },
+    });
+    await startMission({ id, tier: 'public', rootDir: tmpRoot, intentGoal: handoff });
+
+    const state = loadState(id)!;
+    expect(state.status).toBe('active');
+    expect(state.intent).toMatchObject({ goal_summary: goal, success_condition: condition });
+    expect(state.outcome_contract?.requested_result).toBe(goal);
+    expect(state.outcome_contract?.success_criteria).toContain(condition);
+    expect(state.history.some((h) => h.event === 'INTENT_BASELINE')).toBe(true);
+    expect(fs.existsSync(handoff)).toBe(false);
+    expect(listSnapshots(id).some((s) => s.source === 'user_prompt')).toBe(true);
+  }, 60_000);
+
+  it('never overwrites an agreed goal from start', async () => {
+    const { createMission, startMission } = await import('./mission-creation.js');
+    const { writeIntentGoalHandoff } = await import('../intent/intent-handoff.js');
+    const { loadState } = await import('./mission-state.js');
+    const id = `MSN-LEDGER-KEEPGOAL-${suffix}`;
+    const agreed = 'Ship the quarterly report';
+    await createMission({
+      id,
+      tier: 'public',
+      rootDir: tmpRoot,
+      intentGoal: writeIntentGoalHandoff(id, { source_text: agreed, goal: { summary: agreed } }),
+    });
+    const other = 'Rewrite the billing system';
+    await startMission({
+      id,
+      tier: 'public',
+      rootDir: tmpRoot,
+      intentGoal: writeIntentGoalHandoff(id, { source_text: other, goal: { summary: other } }),
+    });
+
+    const state = loadState(id)!;
+    expect(state.status).toBe('active');
+    expect(state.intent?.goal_summary).toBe(agreed);
+    expect(state.outcome_contract?.requested_result).toBe(agreed);
+  }, 60_000);
+
   it('routes an archived tenant mission to its tenant; an unknown id stays a system record', async () => {
     const ledger = await import('../governance/ledger.js');
     ledger.record('LATE_EVENT', { mission_id: TENANT_MISSION, note: 'after archive' });
