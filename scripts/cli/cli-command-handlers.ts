@@ -201,6 +201,28 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       });
       return;
     },
+    why: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Appends one rationale to the audit chain; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runWhyCommand } = await import('./cli-account.js');
+      await runWhyCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    explain: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Read-only account over the audit chain and mission state (or --json).
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runExplainCommand } = await import('./cli-account.js');
+      await runExplainCommand(
+        firstArg === undefined ? restArgs : [firstArg, ...restArgs],
+        printText,
+        { locale: ctx.locale }
+      );
+      return;
+    },
     capture: async (ctx) => {
       const { firstArg, restArgs, normalizedArgs } = ctx;
       if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');

@@ -711,7 +711,11 @@
       "definition": "The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work.",
       "glossary_anchor": "result",
       "canonical_doc": "knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result",
-      "owner_modules": ["libs/core/task/outcome-result.ts", "libs/core/task/task-session.ts"],
+      "owner_modules": [
+        "libs/core/task/outcome-result.ts",
+        "libs/core/task/task-session.ts",
+        "libs/core/governance/operator-account.ts"
+      ],
       "not_to_confuse_with": ["outcome", "artifact", "delivery"]
     },
     {

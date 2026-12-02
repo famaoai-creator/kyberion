@@ -674,6 +674,27 @@
       "effect": "readiness"
     },
     {
+      "id": "operator-cli.why",
+      "command": "why",
+      "noun": "why",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_why",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.explain",
+      "command": "explain",
+      "noun": "explain",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_explain",
+      "group": "inspect",
+      "effect": "readiness"
+    },
+    {
       "id": "operator-cli.see",
       "command": "see",
       "noun": "see",
@@ -1527,6 +1548,8 @@
         "write",
         "diff",
         "now",
+        "why",
+        "explain",
         "see",
         "listen",
         "browser-bridge",

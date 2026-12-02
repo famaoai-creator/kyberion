@@ -1250,6 +1250,9 @@ const READ_ONLY_COMMANDS_WITHOUT_RUNTIME_BOOTSTRAP = new Set([
   'diff',
   // `now` reads identity, charter, halt and mission stores only.
   'now',
+  // `why` appends one audit record; `explain` reads the audit chain and missions.
+  'why',
+  'explain',
   // Perception commands bind only the bridges they need (OCR / STT / ffmpeg).
   'see',
   'listen',
