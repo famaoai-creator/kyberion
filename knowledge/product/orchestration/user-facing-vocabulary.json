@@ -11799,6 +11799,91 @@
         "en": "Proceed",
         "ja": "そのまま進める",
         "qps-ploc": "⟦Ṗřőƈėėḓ ŀőř⟧"
+      },
+      "cli_cmd_operator_cli_why": {
+        "en": "Record why you made a decision, in one line",
+        "ja": "判断した理由を1行で記録",
+        "qps-ploc": "⟦Řėƈőřḓ ẇħẏ ẏőů ɱȧḓė ȧ ḓėƈïşïőñ, ïñ őñė ŀïñė ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "cli_cmd_operator_cli_explain": {
+        "en": "Explain what was asked, decided and done in a period or mission",
+        "ja": "期間やミッションで、頼まれたこと・判断・やったことを説明",
+        "qps-ploc": "⟦Ėẋṗŀȧïñ ẇħȧŧ ẇȧş ȧşķėḓ, ḓėƈïḓėḓ ȧñḓ ḓőñė ïñ ȧ ṗėřïőḓ őř ɱïşşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "explain_title": {
+        "en": "What happened ({since} – {until} UTC)",
+        "ja": "何をしていたか（{since}〜{until} UTC）",
+        "qps-ploc": "⟦Ẇħȧŧ ħȧṗṗėñėḓ ({since} – {until} ŮŦƇ) ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "explain_requests_title": {
+        "en": "Asked:",
+        "ja": "頼まれたこと:",
+        "qps-ploc": "⟦Ȧşķėḓ: ŀőř⟧"
+      },
+      "explain_rationale_title": {
+        "en": "Decisions and why:",
+        "ja": "判断と理由:",
+        "qps-ploc": "⟦Ḓėƈïşïőñş ȧñḓ ẇħẏ: ŀőřėɱ⟧"
+      },
+      "explain_none": {
+        "en": "none",
+        "ja": "なし",
+        "qps-ploc": "⟦ñőñė ŀőř⟧"
+      },
+      "explain_activity_title": {
+        "en": "Done:",
+        "ja": "やったこと:",
+        "qps-ploc": "⟦Ḓőñė: ŀőř⟧"
+      },
+      "explain_activity_tools": {
+        "en": "{count} tool calls ({tools})",
+        "ja": "ツール操作 {count} 件（{tools}）",
+        "qps-ploc": "⟦{count} ŧőőŀ ƈȧŀŀş ({tools}) ŀőřėɱ ïṗş⟧"
+      },
+      "explain_activity_files": {
+        "en": "Files changed: {files}",
+        "ja": "変更したファイル: {files}",
+        "qps-ploc": "⟦Ƒïŀėş ƈħȧñɠėḓ: {files} ŀőřėɱ ï⟧"
+      },
+      "explain_more": {
+        "en": "and {count} more",
+        "ja": "ほか {count} 件",
+        "qps-ploc": "⟦ȧñḓ {count} ɱőřė ŀőřėɱ⟧"
+      },
+      "explain_mission_line": {
+        "en": "Mission {mission} ({status})",
+        "ja": "ミッション {mission}（{status}）",
+        "qps-ploc": "⟦Ɱïşşïőñ {mission} ({status}) ŀőřėɱ ïṗş⟧"
+      },
+      "explain_mission_goal": {
+        "en": "Goal: {goal}",
+        "ja": "ゴール: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ: {goal} ŀőř⟧"
+      },
+      "explain_remaining_title": {
+        "en": "Still open:",
+        "ja": "残っていること:",
+        "qps-ploc": "⟦Şŧïŀŀ őṗėñ: ŀőř⟧"
+      },
+      "explain_remaining_open_tasks": {
+        "en": "{mission}: {count} open tasks",
+        "ja": "{mission}: 未完了のタスク {count} 件",
+        "qps-ploc": "⟦{mission}: {count} őṗėñ ŧȧşķş ŀőřėɱ ïṗş⟧"
+      },
+      "explain_remaining_acceptance": {
+        "en": "{mission}: acceptance not confirmed by you",
+        "ja": "{mission}: 受け入れ条件があなたに確認されていない",
+        "qps-ploc": "⟦{mission}: ȧƈƈėṗŧȧñƈė ñőŧ ƈőñƒïřɱėḓ ƀẏ ẏőů ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "explain_remaining_no_rationale": {
+        "en": "No decision rationale was recorded — record them with kyberion why",
+        "ja": "判断の理由が記録されていない（kyberion why で残す）",
+        "qps-ploc": "⟦Ñő ḓėƈïşïőñ řȧŧïőñȧŀė ẇȧş řėƈőřḓėḓ — řėƈőřḓ ŧħėɱ ẇïŧħ ķẏƀėřïőñ ẇħẏ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "why_recorded": {
+        "en": "Recorded: {reason}",
+        "ja": "記録しました: {reason}",
+        "qps-ploc": "⟦Řėƈőřḓėḓ: {reason} ŀőřėɱ⟧"
       }
     },
     "recorder": {

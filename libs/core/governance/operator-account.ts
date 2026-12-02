@@ -1,0 +1,309 @@
+import { t } from '../localization/t.js';
+import type { SupportedLocale } from '../foundation/locale-normalize.js';
+
+/**
+ * `kyberion why` / `kyberion explain` — the explanation half of the harness
+ * accountability kernel (D1, D5: an extension of Result, not a new store).
+ *
+ * `why` records one decision rationale into the existing audit chain at the
+ * moment the decision is made. `explain` is a pure projection that joins what
+ * was asked, the rationale recorded, what was done and the state of the
+ * missions touched in a window into one account a human can read. Nothing
+ * here persists anything; the caller reads the stores and writes the record.
+ */
+
+export const RATIONALE_AUDIT_ACTION = 'agent.rationale';
+
+/** The subset of an audit entry this projection reads. */
+export interface ExplainAuditEntry {
+  timestamp: string;
+  agentId: string;
+  action: string;
+  operation: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ExplainMissionSource {
+  mission_id: string;
+  status: string;
+  goal: string | null;
+  acceptance: string[];
+  human_acceptance: boolean;
+  history: Array<{ ts: string; event: string; note?: string }>;
+  open_task_ids: string[];
+}
+
+export interface ExplainSources {
+  since: Date;
+  until: Date;
+  entries: ExplainAuditEntry[];
+  missions: ExplainMissionSource[];
+  /** Restrict the account to one mission (`explain <MISSION_ID>`). */
+  mission_id?: string;
+}
+
+export type ExplainRemaining =
+  | { kind: 'open_tasks'; mission_id: string; count: number }
+  | { kind: 'acceptance_unconfirmed'; mission_id: string }
+  | { kind: 'no_rationale' };
+
+export interface OperatorExplanation {
+  window: { since: string; until: string };
+  requests: Array<{ ts: string; text: string }>;
+  rationale: Array<{ ts: string; actor: string; mission_id: string | null; reason: string }>;
+  activity: { tool_calls: number; by_tool: Record<string, number>; files_changed: string[] };
+  missions: Array<{
+    mission_id: string;
+    status: string;
+    goal: string | null;
+    acceptance: string[];
+    human_acceptance: boolean;
+    events: Array<{ ts: string; event: string; note: string | null }>;
+    open_tasks: number;
+  }>;
+  remaining: ExplainRemaining[];
+}
+
+export interface RationaleRecordInput {
+  reason: string;
+  actor: string;
+  missionId?: string;
+}
+
+const REQUEST_ACTION = 'claude_code_user_prompt';
+const TOOL_ACTION = 'claude_code_tool';
+const MISSION_VERB_ACTION = 'mission.lifecycle_verb';
+const MAX_TEXT = 120;
+
+function clip(text: string): string {
+  const flat = text.replace(/\s+/gu, ' ').trim();
+  return flat.length > MAX_TEXT ? `${flat.slice(0, MAX_TEXT - 1)}…` : flat;
+}
+
+/** The audit record `kyberion why` appends. Validates the reason. */
+export function buildRationaleAuditRecord(input: RationaleRecordInput): {
+  agentId: string;
+  action: string;
+  operation: string;
+  result: 'completed';
+  metadata: Record<string, unknown>;
+} {
+  const reason = input.reason.replace(/\s+/gu, ' ').trim();
+  if (!reason) throw new Error('A rationale needs a reason.');
+  if (reason.length > 500)
+    throw new Error('Keep a rationale to one line (500 characters at most).');
+  return {
+    agentId: input.actor,
+    action: RATIONALE_AUDIT_ACTION,
+    operation: input.missionId ? `why:${input.missionId}` : 'why',
+    result: 'completed',
+    metadata: { reason, ...(input.missionId ? { mission_id: input.missionId } : {}) },
+  };
+}
+
+function inWindow(ts: string, since: Date, until: Date): boolean {
+  const time = Date.parse(ts);
+  return Number.isFinite(time) && time >= since.getTime() && time <= until.getTime();
+}
+
+function relativeFile(filePath: string, cwd: unknown): string {
+  if (typeof cwd === 'string' && cwd && filePath.startsWith(`${cwd}/`)) {
+    return filePath.slice(cwd.length + 1);
+  }
+  return filePath;
+}
+
+function missionOf(entry: ExplainAuditEntry): string | null {
+  const meta = entry.metadata ?? {};
+  const fromMeta = typeof meta.mission_id === 'string' ? meta.mission_id : meta.mission;
+  if (typeof fromMeta === 'string' && fromMeta) return fromMeta;
+  return null;
+}
+
+export function buildOperatorExplanation(sources: ExplainSources): OperatorExplanation {
+  const { since, until } = sources;
+  const entries = sources.entries
+    .filter((e) => inWindow(e.timestamp, since, until))
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  const rationale = entries
+    .filter((e) => e.action === RATIONALE_AUDIT_ACTION)
+    .map((e) => ({
+      ts: e.timestamp,
+      actor: e.agentId,
+      mission_id: missionOf(e),
+      reason: String(e.metadata?.reason ?? ''),
+    }))
+    .filter((r) => r.reason && (!sources.mission_id || r.mission_id === sources.mission_id));
+
+  const requests = sources.mission_id
+    ? []
+    : entries
+        .filter(
+          (e) => e.action === REQUEST_ACTION && typeof e.metadata?.prompt_summary === 'string'
+        )
+        .map((e) => ({ ts: e.timestamp, text: clip(String(e.metadata?.prompt_summary)) }))
+        .filter((r) => r.text && !r.text.startsWith('<'));
+
+  const byTool: Record<string, number> = {};
+  const files: string[] = [];
+  let toolCalls = 0;
+  if (!sources.mission_id) {
+    for (const e of entries) {
+      if (e.action !== TOOL_ACTION) continue;
+      toolCalls += 1;
+      const tool = String(e.metadata?.tool ?? e.operation ?? 'unknown');
+      byTool[tool] = (byTool[tool] ?? 0) + 1;
+      const filePath = e.metadata?.file_path;
+      if (typeof filePath === 'string' && filePath) {
+        const rel = relativeFile(filePath, e.metadata?.cwd);
+        const at = files.indexOf(rel);
+        if (at >= 0) files.splice(at, 1);
+        files.push(rel);
+      }
+    }
+  }
+
+  const touched = new Set(
+    entries
+      .filter((e) => e.action === MISSION_VERB_ACTION || e.action === RATIONALE_AUDIT_ACTION)
+      .map(missionOf)
+      .filter((id): id is string => Boolean(id))
+  );
+  const missions = sources.missions
+    .filter((m) =>
+      sources.mission_id
+        ? m.mission_id === sources.mission_id
+        : m.status === 'active' ||
+          touched.has(m.mission_id) ||
+          m.history.some((h) => inWindow(h.ts, since, until))
+    )
+    .sort((a, b) => a.mission_id.localeCompare(b.mission_id))
+    .map((m) => ({
+      mission_id: m.mission_id,
+      status: m.status,
+      goal: m.goal,
+      acceptance: m.acceptance,
+      human_acceptance: m.human_acceptance,
+      events: m.history
+        .filter((h) => inWindow(h.ts, since, until))
+        .map((h) => ({ ts: h.ts, event: h.event, note: h.note ?? null })),
+      open_tasks: m.open_task_ids.length,
+    }));
+
+  const remaining: ExplainRemaining[] = [];
+  for (const m of missions) {
+    if (m.open_tasks > 0)
+      remaining.push({ kind: 'open_tasks', mission_id: m.mission_id, count: m.open_tasks });
+    if (!m.human_acceptance)
+      remaining.push({ kind: 'acceptance_unconfirmed', mission_id: m.mission_id });
+  }
+  const worked = toolCalls > 0 || missions.some((m) => m.events.length > 0);
+  if (worked && rationale.length === 0) remaining.push({ kind: 'no_rationale' });
+
+  return {
+    window: { since: since.toISOString(), until: until.toISOString() },
+    requests,
+    rationale,
+    activity: { tool_calls: toolCalls, by_tool: byTool, files_changed: files },
+    missions,
+    remaining,
+  };
+}
+
+const MAX_FILES_SHOWN = 8;
+const MAX_EVENTS_SHOWN = 6;
+
+function hhmm(ts: string): string {
+  return ts.slice(11, 16);
+}
+
+function remainingLine(item: ExplainRemaining, locale: SupportedLocale): string {
+  switch (item.kind) {
+    case 'open_tasks':
+      return t(
+        'cli:explain_remaining_open_tasks',
+        { mission: item.mission_id, count: String(item.count) },
+        locale
+      );
+    case 'acceptance_unconfirmed':
+      return t('cli:explain_remaining_acceptance', { mission: item.mission_id }, locale);
+    case 'no_rationale':
+      return t('cli:explain_remaining_no_rationale', undefined, locale);
+  }
+}
+
+/** One plain-language account for the human who asked "what were you doing?". */
+export function renderOperatorExplanationText(
+  account: OperatorExplanation,
+  options: { locale?: SupportedLocale } = {}
+): string {
+  const locale = options.locale ?? 'en';
+  const window = account.window;
+  const lines: string[] = [
+    t(
+      'cli:explain_title',
+      {
+        since: window.since.slice(0, 16).replace('T', ' '),
+        until: window.until.slice(0, 16).replace('T', ' '),
+      },
+      locale
+    ),
+  ];
+
+  if (account.requests.length > 0) {
+    lines.push(t('cli:explain_requests_title', undefined, locale));
+    for (const r of account.requests) lines.push(`  - ${hhmm(r.ts)} ${r.text}`);
+  }
+
+  lines.push(t('cli:explain_rationale_title', undefined, locale));
+  if (account.rationale.length === 0) {
+    lines.push(`  - ${t('cli:explain_none', undefined, locale)}`);
+  }
+  for (const r of account.rationale) {
+    const tag = r.mission_id ? `[${r.mission_id}] ` : '';
+    lines.push(`  - ${hhmm(r.ts)} ${tag}${r.reason}`);
+  }
+
+  if (account.activity.tool_calls > 0) {
+    lines.push(t('cli:explain_activity_title', undefined, locale));
+    const tools = Object.entries(account.activity.by_tool)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tool, count]) => `${tool} ${count}`)
+      .join(', ');
+    lines.push(
+      `  - ${t('cli:explain_activity_tools', { count: String(account.activity.tool_calls), tools }, locale)}`
+    );
+    const files = account.activity.files_changed;
+    if (files.length > 0) {
+      const shown = files.slice(-MAX_FILES_SHOWN);
+      const more = files.length - shown.length;
+      lines.push(
+        `  - ${t('cli:explain_activity_files', { files: shown.join(', ') }, locale)}` +
+          (more > 0 ? ` ${t('cli:explain_more', { count: String(more) }, locale)}` : '')
+      );
+    }
+  }
+
+  for (const m of account.missions) {
+    lines.push(t('cli:explain_mission_line', { mission: m.mission_id, status: m.status }, locale));
+    if (m.goal) lines.push(`  ${t('cli:explain_mission_goal', { goal: m.goal }, locale)}`);
+    if (m.acceptance.length > 0) {
+      const key = m.human_acceptance
+        ? 'cli:now_acceptance_human'
+        : 'cli:now_acceptance_unconfirmed';
+      lines.push(t(key, { criteria: m.acceptance.join(' / ') }, locale));
+    }
+    const events = m.events.slice(-MAX_EVENTS_SHOWN);
+    for (const e of events) {
+      lines.push(`    ${hhmm(e.ts)} ${e.event}${e.note ? ` — ${clip(e.note)}` : ''}`);
+    }
+  }
+
+  lines.push(t('cli:explain_remaining_title', undefined, locale));
+  if (account.remaining.length === 0) {
+    lines.push(`  - ${t('cli:explain_none', undefined, locale)}`);
+  }
+  for (const item of account.remaining) lines.push(`  - ${remainingLine(item, locale)}`);
+  return lines.join('\n');
+}

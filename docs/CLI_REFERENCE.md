@@ -35,6 +35,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion email latest-draft`      |             | Show the latest email draft — **[readiness]** · Live ops need: trusted task binding (see `kyberion task`)                                              |
 | `pnpm kyberion email status`            |             | Show email connection and workflow status — **[readiness]** · Live ops need: trusted task binding (see `kyberion task`)                                |
 | `pnpm kyberion examples`                |             | Show runnable actuator examples                                                                                                                        |
+| `pnpm kyberion explain`                 |             | Explain what was asked, decided and done in a period or mission — **[readiness]**                                                                      |
 | `pnpm kyberion improvements`            |             | Review improvement candidates                                                                                                                          |
 | `pnpm kyberion inbox`                   |             | Review and accept deliverables in the inbox                                                                                                            |
 | `pnpm kyberion info`                    |             | Show details for one actuator                                                                                                                          |
@@ -58,6 +59,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion see`                     |             | Describe an image — Needs: local backend (see `kyberion tool setup`)                                                                                   |
 | `pnpm kyberion watch`                   |             | Summarize a video — Needs: local backend (see `kyberion tool setup`)                                                                                   |
 | `pnpm kyberion web-profiles`            |             | List or inspect shared web app profiles                                                                                                                |
+| `pnpm kyberion why`                     |             | Record why you made a decision, in one line                                                                                                            |
 
 ### Operate
 
