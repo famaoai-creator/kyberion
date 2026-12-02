@@ -129,7 +129,7 @@ $ pnpm kyberion now --json      # エージェント用。同じ事実を構造�
 
 ## 実装中に見つかった問題
 
-- `pnpm mission create` の後に `pnpm mission start <ID> --goal … --success-condition …` を実行すると、ゴールと成功条件がどこにも保存されない(`mission-state.json` の `outcome_contract` は既定の文言のまま)。キックオフの手順書はこの順序を正規の手順としている。`kyberion now` の受け入れ条件が「あなたの確認なし」と出るのはこのため。P3(`goal`)の前に直す。
+- (修正済み)`pnpm mission create` の後に `pnpm mission start <ID> --goal … --success-condition …` を実行すると、ゴールと成功条件がどこにも保存されなかった。`start` は、合意済みのゴールが無いミッションに限ってゴールを記録するようになった(履歴 `INTENT_BASELINE`)。合意済みのゴールは `start` からは上書きせず、警告して `scope-approve` を案内する。
 - 身元に `language: ja` を登録しても、ペルソナ(`KYBERION_BASE_ROLE`)が未設定だと個人ティアの読み取りが拒否され、既定の表示言語が英語になる。`--locale ja` を明示すれば日本語で出る。
 
 ## 撤退基準
