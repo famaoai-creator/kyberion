@@ -75,9 +75,12 @@ const receive = vi.fn();
 const read = vi.fn();
 const audit = vi.fn();
 interface HttpTestBody {
-  error?: string;
+  // Adapter rejections are a string; SDK (JSON-RPC) rejections are an object.
+  error?: string | { code: number; message?: string };
   result?: {
     protocolVersion?: string;
+    supportedVersions?: string[];
+    cacheScope?: string;
     tools?: Array<{ name: string }>;
     content?: Array<{ text: string }>;
     isError?: boolean;
@@ -342,6 +345,127 @@ describe('default-disabled MCP resource server', () => {
     expect((await send(call('kyberion.pipeline.run'))).status).toBe(400);
     expect(receive).not.toHaveBeenCalled();
   });
+  describe('2026-07-28 per-request envelope', () => {
+    const MODERN_META = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'modern-test', version: '1' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    const modernHeaders = (method: string, name?: string) => ({
+      'mcp-protocol-version': '2026-07-28',
+      'mcp-method': method,
+      ...(name ? { 'mcp-name': name } : {}),
+    });
+    const discover = {
+      jsonrpc: '2.0',
+      id: 'd1',
+      method: 'server/discover',
+      params: { _meta: MODERN_META },
+    };
+    function modernCall(name = MCP_REQUEST_TOOLS.receive as string) {
+      const legacy = call(name);
+      return { ...legacy, params: { ...legacy.params, _meta: MODERN_META } };
+    }
+
+    it('authenticates server/discover and offers the 2026-07-28 revision', async () => {
+      const send = await start();
+      const unauthenticated = await send(discover, {
+        bearer: null,
+        headers: modernHeaders('server/discover'),
+      });
+      expect(unauthenticated.status).toBe(401);
+      expect(String(unauthenticated.headers['www-authenticate'])).toContain('resource_metadata=');
+      const discovered = await send(discover, { headers: modernHeaders('server/discover') });
+      expect(discovered.status).toBe(200);
+      expect(discovered.body.result.supportedVersions).toEqual(['2026-07-28']);
+      // Results are per-principal: never cacheable across viewers.
+      expect(discovered.body.result.cacheScope).toBe('private');
+      expect(discovered.headers['mcp-session-id']).toBeUndefined();
+    });
+
+    it('lists only the three request tools and executes with per-request identity', async () => {
+      const send = await start();
+      const listed = await send(
+        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { _meta: MODERN_META } },
+        { headers: modernHeaders('tools/list') }
+      );
+      expect(listed.status).toBe(200);
+      expect(listed.body.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(
+        Object.values(MCP_REQUEST_TOOLS).sort()
+      );
+      const responses = await Promise.all([
+        send(modernCall(), { headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS.receive) }),
+        send(modernCall(), {
+          bearer: token('bob-sub'),
+          headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS.receive),
+        }),
+      ]);
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+      expect(responses.every((response) => response.body.result?.isError !== true)).toBe(true);
+      expect(
+        receive.mock.calls.map(([viewer]) => [viewer.principalId, viewer.tenantSlugs]).sort()
+      ).toEqual([
+        ['user:alice', ['alpha']],
+        ['user:bob', ['beta']],
+      ]);
+      expect(audit).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps operation scope challenges and denies envelope metadata as authority', async () => {
+      const send = await start();
+      const denied = await send(modernCall(), {
+        bearer: token('alice-sub', HUMAN_REQUEST_READ_SCOPE),
+        headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS.receive),
+      });
+      expect(denied.status).toBe(403);
+      expect(String(denied.headers['www-authenticate'])).toContain('error="insufficient_scope"');
+      const spoofed = modernCall();
+      spoofed.params._meta = { ...MODERN_META, member_id: 'bob', tenant: 'beta' } as never;
+      expect(
+        (await send(spoofed, { headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS.receive) }))
+          .status
+      ).toBe(200);
+      expect(receive.mock.calls.map(([viewer]) => viewer.principalId)).toEqual(['user:alice']);
+    });
+
+    it.each([
+      ['receive', 'status'],
+      ['status', 'receive'],
+    ] as const)(
+      'rejects a body for %s routed by an Mcp-Name header for %s',
+      async (bodyTool, headerTool) => {
+        const send = await start();
+        const mismatched = await send(modernCall(MCP_REQUEST_TOOLS[bodyTool]), {
+          headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS[headerTool]),
+        });
+        expect(mismatched.status).toBe(400);
+        expect(mismatched.body.error).toMatchObject({ code: -32020 });
+        expect(receive).not.toHaveBeenCalled();
+        expect(read).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
+      }
+    );
+
+    it('does not execute a 2026-07-28 header without the per-request envelope', async () => {
+      const send = await start();
+      const bare = await send(call(), {
+        headers: modernHeaders('tools/call', MCP_REQUEST_TOOLS.receive),
+      });
+      expect(bare.body.result?.isError === true || bare.body.error !== undefined).toBe(true);
+      expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('does not admit 2026-07-28 subscriptions', async () => {
+      const send = await start();
+      const listen = await send(
+        { jsonrpc: '2.0', id: 3, method: 'subscriptions/listen', params: { _meta: MODERN_META } },
+        { headers: modernHeaders('subscriptions/listen') }
+      );
+      expect(listen.status).toBe(400);
+      expect(listen.body.error).toBe('invalid_mcp_request');
+    });
+  });
+
   it('authenticates initialization and restricts catalog to three tools', async () => {
     const send = await start();
     const init = {

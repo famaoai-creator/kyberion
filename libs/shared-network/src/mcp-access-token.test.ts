@@ -1,12 +1,15 @@
 import { constants, createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
 import {
   createMcpAccessTokenVerifier,
   type McpAccessTokenAlgorithm,
   type McpAccessTokenVerifierConfig,
   type McpPublicJsonWebKey,
 } from './mcp-access-token.js';
+
+// v2 SDK has one OAuthError class; pin the code, not just the class.
+const INVALID_TOKEN = expect.objectContaining({ code: OAuthErrorCode.InvalidToken });
 
 // All keys and claims are synthetic; no provider, secret, filesystem, or network.
 const RSA = generateKeyPairSync('rsa', { modulusLength: 2_048 });
@@ -82,7 +85,7 @@ function token(
 
 function expectInvalid(value: unknown, config = configuration()): void {
   const verifier = createMcpAccessTokenVerifier(config);
-  expect(() => verifier.verify(value as string)).toThrow(InvalidTokenError);
+  expect(() => verifier.verify(value as string)).toThrow(INVALID_TOKEN);
   expect(() => verifier.verify(value as string)).toThrow('Invalid MCP access token');
 }
 
@@ -259,7 +262,7 @@ describe('MCP deployment-selected RFC 9068 access-token profile', () => {
     const bearer = token();
     expect(verifier.verify(bearer).expiresAt).toBe(NOW + 60);
     now = NOW + 60;
-    expect(() => verifier.verify(bearer)).toThrow(InvalidTokenError);
+    expect(() => verifier.verify(bearer)).toThrow(INVALID_TOKEN);
   });
 
   it('uses the real clock only when no trusted clock dependency is supplied', () => {
@@ -406,10 +409,10 @@ describe('MCP access-token JOSE trust boundary', () => {
     const bearer = token({ sub: 'sensitive-subject' }, { jku: 'https://attacker.example/key' });
     try {
       createMcpAccessTokenVerifier(configuration()).verify(bearer);
-      expect.fail('Expected InvalidTokenError');
+      expect.fail('Expected an invalid_token OAuthError');
     } catch (error) {
-      expect(error).toBeInstanceOf(InvalidTokenError);
-      expect((error as InvalidTokenError).toResponseObject()).toEqual({
+      expect(error).toBeInstanceOf(OAuthError);
+      expect((error as OAuthError).toResponseObject()).toEqual({
         error: 'invalid_token',
         error_description: 'Invalid MCP access token',
       });
@@ -463,7 +466,7 @@ describe('MCP access-token pinned verifier configuration', () => {
     const issuer = 'https://ISSUER.example:443/tenant';
     const verifier = createMcpAccessTokenVerifier(configuration({ issuer }));
     expect(verifier.verify(token({ iss: issuer })).issuer).toBe(issuer);
-    expect(() => verifier.verify(token({ iss: new URL(issuer).href }))).toThrow(InvalidTokenError);
+    expect(() => verifier.verify(token({ iss: new URL(issuer).href }))).toThrow(INVALID_TOKEN);
   });
 
   it('accepts canonical resource URLs while continuing to reject nonexact token audiences', () => {
@@ -471,7 +474,7 @@ describe('MCP access-token pinned verifier configuration', () => {
     const verifier = createMcpAccessTokenVerifier(configuration({ resource }));
     expect(verifier.verify(token({ aud: resource })).subject).toBe('subject-1');
     expect(() => verifier.verify(token({ aud: 'https://RESOURCE.example:8443/mcp/' }))).toThrow(
-      InvalidTokenError
+      INVALID_TOKEN
     );
   });
 
@@ -637,9 +640,9 @@ describe('MCP access-token pinned verifier configuration', () => {
     key.key_ops.push('sign');
     config.jwks.keys.length = 0;
     expect(verifier.verify(token()).subject).toBe('subject-1');
-    expect(() => verifier.verify(token({}, {}, OTHER_RSA.privateKey))).toThrow(InvalidTokenError);
+    expect(() => verifier.verify(token({}, {}, OTHER_RSA.privateKey))).toThrow(INVALID_TOKEN);
     expect(() => verifier.verify(token({ iss: config.issuer, aud: config.resource }))).toThrow(
-      InvalidTokenError
+      INVALID_TOKEN
     );
   });
 
@@ -650,7 +653,7 @@ describe('MCP access-token pinned verifier configuration', () => {
       configuration({ nowSeconds: 123 as unknown as () => number }),
     ]) {
       expect(() => createMcpAccessTokenVerifier(config)).toThrow('configuration');
-      expect(() => createMcpAccessTokenVerifier(config)).not.toThrow(InvalidTokenError);
+      expect(() => createMcpAccessTokenVerifier(config)).not.toThrow(INVALID_TOKEN);
     }
   });
 });

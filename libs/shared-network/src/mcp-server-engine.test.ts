@@ -157,7 +157,7 @@ vi.mock('@agent/core/service/service-engine', async () => {
 });
 
 // ── Mock MCP SDK (server side) ────────────────────────────────────────────────
-vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => {
+vi.mock('@modelcontextprotocol/server', () => {
   class ResourceTemplate {
     uriTemplate: string;
     list: unknown;
@@ -193,11 +193,13 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => {
   return { McpServer, ResourceTemplate };
 });
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => {
-  const StdioServerTransport = vi.fn(function (this: any) {
-    this.close = mockClose;
+vi.mock('@modelcontextprotocol/server/stdio', () => {
+  // serveStdio calls the factory when a connection opens; build one eagerly.
+  const serveStdio = vi.fn((factory: (ctx: { era: 'legacy' }) => unknown) => {
+    factory({ era: 'legacy' });
+    return { close: mockClose };
   });
-  return { StdioServerTransport };
+  return { serveStdio };
 });
 
 // ── Import after mocks ────────────────────────────────────────────────────────

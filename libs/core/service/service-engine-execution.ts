@@ -90,8 +90,8 @@ export async function executeMcp(
   const continuation = options
     ? { onApprovalRequired: options.onApprovalRequired, approvalWaitMs: options.approvalWaitMs }
     : undefined;
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const { Client } = await import('@modelcontextprotocol/client');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
 
   const transport = new StdioClientTransport({
     command: server.command,
@@ -99,6 +99,8 @@ export async function executeMcp(
     env: server.env,
     stderr: 'inherit',
   });
+  // Keep the SDK's default legacy negotiation on stdio: 'auto' would probe by
+  // spawning a second, unapproved copy of the approved server command.
   const client = new Client(
     { name: 'Kyberion-Service-Engine', version: '1.0.0' },
     { capabilities: {} }
@@ -142,18 +144,18 @@ export async function executeRemoteMcp(
   const continuation = options
     ? { onApprovalRequired: options.onApprovalRequired, approvalWaitMs: options.approvalWaitMs }
     : undefined;
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StreamableHTTPClientTransport } =
-    await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+  const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
 
   const transport = new StreamableHTTPClientTransport(new URL(server.url), {
     requestInit: {
       headers: server.headers,
     },
   });
+  // HTTP probes on the same connection: speak 2026-07-28 when the server offers
+  // it via server/discover, otherwise fall back to the 2025 initialize handshake.
   const client = new Client(
     { name: 'Kyberion-Service-Engine', version: '1.0.0' },
-    { capabilities: {} }
+    { capabilities: {}, versionNegotiation: { mode: 'auto' } }
   );
 
   try {

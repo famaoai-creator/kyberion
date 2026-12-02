@@ -18,7 +18,10 @@ import {
 } from '../governance/remote-mcp-interface.js';
 
 interface ConnectedMcpClient {
-  listTools(params?: { cursor?: string }): Promise<{ tools: RemoteMcpTool[]; nextCursor?: string }>;
+  listTools(
+    params?: { cursor?: string },
+    options?: { cacheMode?: 'use' | 'refresh' | 'bypass' }
+  ): Promise<{ tools: RemoteMcpTool[]; nextCursor?: string }>;
   callTool(request: { name: string; arguments: Record<string, unknown> }): Promise<unknown>;
 }
 /** Explicit recovery after a consumed stdio startup. Never set from action JSON
@@ -70,7 +73,10 @@ async function currentTools(client: ConnectedMcpClient): Promise<RemoteMcpTool[]
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await client.listTools(cursor ? { cursor } : undefined);
+    // Every governed observation is a live round trip: the v2 SDK otherwise
+    // serves a cached tools/list for the server's ttlMs, which would let the
+    // pre-commit recheck (even after an approval wait) reuse the first answer.
+    const page = await client.listTools(cursor ? { cursor } : undefined, { cacheMode: 'bypass' });
     tools.push(...page.tools);
     cursor = page.nextCursor;
     if (tools.length > 4096 || seen.size > 64 || (cursor && seen.has(cursor)))

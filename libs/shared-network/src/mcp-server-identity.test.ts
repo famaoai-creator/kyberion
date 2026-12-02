@@ -20,7 +20,7 @@ const {
   resolveSpy: vi.fn(),
 }));
 
-vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => {
+vi.mock('@modelcontextprotocol/server', () => {
   class ResourceTemplate {}
   const McpServer = vi.fn(function (this: any) {
     this.connect = vi.fn().mockResolvedValue(undefined);
@@ -34,9 +34,10 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => {
   return { McpServer, ResourceTemplate };
 });
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => ({
-  StdioServerTransport: vi.fn(function (this: any) {
-    this.close = vi.fn().mockResolvedValue(undefined);
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
+  serveStdio: vi.fn((factory: (ctx: { era: 'legacy' }) => unknown) => {
+    factory({ era: 'legacy' });
+    return { close: vi.fn().mockResolvedValue(undefined) };
   }),
 }));
 
@@ -76,6 +77,7 @@ vi.mock('./mcp-request-context.js', async () => {
 
 import { resolveMcpRequestContext } from './mcp-request-context.js';
 import { createKyberionMcpServer, startMcpServerStdio } from './mcp-server-engine.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 
 const IDENTITY_ENV = [
   'KYBERION_MCP_TENANT',
@@ -162,6 +164,23 @@ describe('MCP stdio lifecycle receipt identity', () => {
       kind: 'service',
       id: 'kyberion://agent/tenant-a/org-a/mcp-server',
     });
+  });
+
+  it('hands a fresh server to each era decision on one stdio connection', async () => {
+    stubIdentityEnv({});
+    const instances: unknown[] = [];
+    vi.mocked(serveStdio).mockImplementationOnce(((factory: (ctx: { era: string }) => unknown) => {
+      // A 2026-07-28 discover probe that is discarded, then the 2025 handshake.
+      instances.push(factory({ era: 'modern' }), factory({ era: 'legacy' }));
+      return { close: vi.fn().mockResolvedValue(undefined) };
+    }) as never);
+    await startMcpServerStdio();
+    expect(instances).toHaveLength(2);
+    expect(instances[0]).toBeTruthy();
+    expect(instances[1]).not.toBe(instances[0]);
+    expect(vi.mocked(serveStdio).mock.calls.at(-1)?.[1]).toEqual(
+      expect.objectContaining({ onerror: expect.any(Function) })
+    );
   });
 
   it('fails server start when KYBERION_MCP_TENANT is not a valid tenant slug', async () => {
