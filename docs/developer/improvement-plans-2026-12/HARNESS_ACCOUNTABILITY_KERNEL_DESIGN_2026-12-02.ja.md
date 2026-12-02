@@ -127,6 +127,85 @@ $ pnpm kyberion now --json      # エージェント用。同じ事実を構造�
 | P4   | 憲章を既定にする: AI が憲章案を作る流れ、個人スコープの憲章、憲章なし・身元未登録を安全モードに、エージェント向けの軽いオンボーディング、呼び出し側の語彙の拡大 | 憲章の範囲内の作業で承認依頼が出ない。範囲外は拡張案つきで届く。クラウドセッションが登録の手作業なしで安全モードから始められる(一部済み: 身元未登録でも public のミッションは安全モードで開始できる。初回のゴールは `goal --summary` で承認なしに記録できる。AI は `kyberion charter propose` で憲章案(個人スコープを含む)を作れる。Concierge で案をそのまま(外部操作の許可も含めて)確認して署名できる。個人スコープは個人ビューでインストール所有者だけが署名・停止できる。未着手: 軽いオンボーディング、呼び出し側の語彙の拡大) |
 | P5   | 退役: 呼び出し元の無くなった承認専用の経路を `retired/` へ移す                                                                                                  | governance 配下のファイル数と `CLAUDE.md` から辿る必読量が減る                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
+## 承認の棚卸しと行き先(2026-12-02 調査、合意待ち)
+
+いま承認を求めている箇所を全部洗い出し、それぞれの行き先を決める。行き先は 4 つ:
+
+- **憲章** — 範囲・上限を決めて事前に一度引き受けられるもの。憲章の範囲内なら承認なしで実行し、範囲外だけ人に回す。
+- **安全モード(承認不要)** — 取り消せる、または外部への作用がない作業。承認をやめて `why` の記録と `explain` で説明する。
+- **常に人** — 秘密・権限・方針・信頼の根、第三者コードの導入、合意済みゴールの変更など。憲章でも通さない(不変条件 3)。
+- **廃止・統合** — 別の仕組みと重複しているもの。
+
+### 調査で分かった現状
+
+- 承認ゲート(`approval-policy.json` の 15 ルール)のうち、憲章を見るのは 3 系統だけ: 業務判断(支出・契約のみ)、顧客宛送信、外部操作(29 種。`vcs:*`・ブラウザ遷移・Slack・メール・会議・音声・ネットワーク・カレンダー・デプロイ・メディア生成)。
+- 外部操作が憲章を使うのは、Kyberion の外部操作経路を通り、かつ AI の身元がオンボーディングで有効化されている(`agentActive`)ときだけ。`git` コマンドを直接使う作業や、身元未有効化の環境では憲章は効かない。
+- ゲートを通らず直接承認を作る箇所が約 50 ある。憲章を見るのはプロジェクト信頼(承認済みパイプラインに憲章を発行)、常駐 dot、AI の身元有効化、テナント統治だけ。
+- `autonomy-tier-policy.json` の `hotl_default`(異議がなければ 120 分後に実行、沈黙は同意)は、憲章と同じ「毎回聞かない」を別の仕組みで実現している。現在は無効(`active_profile` なし)。
+
+### 承認ゲートのルール(15)
+
+| ルール                                                                                      | 現状                     | 行き先(案)                                                                                        |
+| ------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `decision-rights-escalation`                                                                | 支出・契約のみ憲章       | 憲章(語彙を増やす。権限の根拠が要る種類は人)                                                      |
+| `customer-outbound-send`                                                                    | 憲章                     | 憲章(済)                                                                                          |
+| `vcs-publish`                                                                               | 外部操作経由なら憲章     | 憲章(済。身元有効化の軽量化は別項目)                                                              |
+| `service-mutation`                                                                          | 毎回承認                 | 憲章(済: 業務判断 `service_lifecycle` を名指しした憲章なら確認なし。サービス単位の名指しは未対応) |
+| `claude-browser-interactive`                                                                | 毎回承認                 | 憲章(済: `browser_interactive` を名指し。遷移先 origin の名指しは未対応)                          |
+| `browser-extension-execute`                                                                 | 毎回承認(意図的に未接続) | 憲章(高リスク操作の語彙を定義してから)                                                            |
+| `desktop-destructive-action`                                                                | 毎回承認                 | 憲章(済: `desktop_destructive_action` を名指し。取り消せないため憲章が名指ししたときだけ)         |
+| `claude-document-generation`                                                                | 毎回承認                 | 安全モード(手元に文書を作るだけなら取り消せる)。外部送信を伴う場合は外部操作として憲章            |
+| `ingress-expose`                                                                            | 毎回承認                 | 憲章(済: `ingress_expose` を名指し。評判クラス C のため憲章の上限が C 以上のときだけ)             |
+| `security-audit-deliver`                                                                    | 毎回承認                 | 憲章(宛先を名指し)                                                                                |
+| `feature-expansion-release`                                                                 | 毎回承認                 | 憲章(`deployment:deploy_release` と同じ扱い)                                                      |
+| `secret-grant-access`・`auth-grant-authority`・`config-policy-update`・`vault-direct-write` | 人(A3)                   | 常に人(変えない)                                                                                  |
+
+### ゲートを通らない承認(約 50 か所、まとめて)
+
+| 種類                                       | 主な場所                                                                                                                                                | 行き先(案)                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 秘密・資格情報の導入と保管                 | `secret-introduction`・`account-introduction`・`credential-custody-approval`                                                                            | 常に人                                                        |
+| 権限の付与                                 | `grant-store`・`personal-credential-grant`・`cli-grants`                                                                                                | 常に人                                                        |
+| 第三者コード・プロバイダの導入             | `plugin-managed-install`・`provider-managed-install-governance`                                                                                         | 常に人                                                        |
+| 信頼の根・身元・テナント                   | `project-trust`・`onboarding-authority`・`nhi-session-admission`・`tenant-activation-approval`・`tenant-governance`・`publication-role-migration`       | 常に人(身元有効化は「軽いオンボーディング」で手順を短くする)  |
+| Kyberion 自身の方針変更                    | `config_mission`                                                                                                                                        | 常に人                                                        |
+| 合意済みゴールの変更・合意                 | `mission-scope-approval`・`alignment-approval`                                                                                                          | 常に人(初回の記録は承認不要に済)                              |
+| ミッションの進行操作                       | `mission-gate-hold-approval`・`mission-task-supersede`・`surface-mission-steering`・`mission_admission_confirmation`                                    | 安全モード(取り消せる進行操作は `why` で記録)。保留の解除は人 |
+| 外部で済んだ作業の取り込み                 | `mission-work-reconciliation`                                                                                                                           | 常に人(完了ゲートの独立性を守るため)                          |
+| パイプラインの人の確認ステップ             | `pipeline-execution-part-*`・`accepted-pipeline-bindings`・`background-review-patch`                                                                    | 憲章(承認済みパイプラインの憲章を既定に)                      |
+| ブラウザ・デスクトップ・ショートカット操作 | `browser-control-service`・`browser-operator-delegation`・`system-desktop-ax`・`system-action-helpers`・`shortcut-bridge`・`plugin-view-actions`        | 憲章(対象を名指し)                                            |
+| 受信 MCP・ピア復旧                         | `mcp-server-engine`・`peer-runtime-recovery`                                                                                                            | 憲章(接続元を名指し)                                          |
+| 組織の判断・書き込み                       | `organization_decision_approval`・`organization_write_approval`                                                                                         | 憲章(業務判断の語彙に寄せる)。権限の根拠が要るものは人        |
+| 学習の昇格                                 | `scoped-learning-approval`・`ontology-evaluation`・`dot-signal-learning`                                                                                | 安全モード(取り消せる。ただし公開層への昇格は人)              |
+| 保守スクリプト(削除・隔離)                 | `storage_recover_compaction_copies`・`trigger_store_rotate`・`audit_mirror_reconcile`・`entity_governance_cleanup`                                      | 常に人(監査・保存の破壊的操作)                                |
+| 停止中の AI への応答・フック               | `agent-prompt-approval`・`lifecycle-hook-engine`・`held-effect-request`・`work-effect-release-request`・`worker-state-journal`                          | 中身の操作の行き先に従う(それ自体は承認の中継)                |
+| 報告・成果物の確認                         | `security-ledger`・`video-production-evidence`・`service-recording-review-approval`・`dot-executor-release`・`discussion-mission`・`personal-workbench` | 個別判断(次の段階で 1 件ずつ)                                 |
+
+### 承認ではなく方針で止める箇所(床)
+
+承認を作らず、方針で拒否する箇所。承認をなくす対象ではないが、AI が止まる理由の一部なので行き先を決めておく。
+
+| 床                                                   | 何を止めるか                                                                               | 開け方                                                                                                                                                  | 行き先(案)                                                                                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `training_use`(`provider-egress-gate`)               | 学習に使わないと証明されていない提供元へ、非公開データを送ること。出荷時はすべて `unknown` | 個人・システム: `pnpm onboarding llm attest … --request-approval`(人の承認)。テナント: 外部操作 `tenant:attest_provider`(`none` の証明だけ憲章で委任可) | **事実の証明として常に人**。AI は契約・プランの根拠を集めて証明の案を作るまで。テナントは、提供元とプランを名指しした憲章に人が署名した時点で証明とみなす(現状どおり) |
+| 外部接続先の許可(`egress-policy`)                    | 許可されていない宛先への通信                                                               | 方針ファイル(承認つきの変更)                                                                                                                            | 床のまま。必要な宛先は憲章の外部操作で名指しする                                                                                                                      |
+| データ階層の保護(tier-guard)                         | 上位の階層から下位への持ち出し、役割にない書き込み                                         | なし(役割と保存先の定義)                                                                                                                                | 床のまま。AI が書き込める場所と引き受けられない場所の区別にも使う(憲章の案は書けるが、憲章そのものは書けない)                                                         |
+| テナント境界                                         | 仲介なしのテナント越境                                                                     | 仲介(監査つき)                                                                                                                                          | 床のまま(不変条件 6)                                                                                                                                                  |
+| 実行時の下限(注入の疑い・strict・dual-key・職務分離) | 疑わしい入力による操作、一人で完結させてはいけない操作                                     | なし                                                                                                                                                    | 床のまま(不変条件 3)                                                                                                                                                  |
+| シェル方針                                           | 手書きの解析器など、決められた経路を通らない処理                                           | なし                                                                                                                                                    | 床のまま(決められた経路を使う)                                                                                                                                        |
+
+### 返事がなければ進む仕組み(`hotl_default`)
+
+- **廃止・統合(案)**: 「毎回聞かない」は憲章に一本化する。異議の期限(veto window)は、憲章の上限に近い・取り消せない操作を知らせるときだけに使う(3 つの主役の表の `veto` 行)。憲章の外で「沈黙は同意」として実行する経路はなくす。
+- 理由: 引き受けた人が分からないまま進むため、「人に責任をとってもらう」に反する。D3(沈黙は受け入れではない)とも向きが逆になる。
+
+### 進める順(合意後)
+
+1. 外部操作で憲章が効くための前提(AI の身元有効化)を軽くする — これが無いと既存の 29 種も効かない。(済: Concierge で個人の憲章に署名すると、用意済みの個人の身元も同じ署名で有効になる。署名文に身元を名指しする)
+2. 効き目の大きい順に憲章へつなぐ: サービス操作 → ブラウザ・デスクトップ → パイプラインの人の確認 → 組織の判断。
+3. 安全モードへ移す: 文書生成、ミッションの進行操作、学習の昇格(公開層を除く)。
+4. `hotl_default` を廃止・統合する。
+
 ## 実装中に見つかった問題
 
 - (修正済み)`pnpm mission create` の後に `pnpm mission start <ID> --goal … --success-condition …` を実行すると、ゴールと成功条件がどこにも保存されなかった。`start` は、合意済みのゴールが無いミッションに限ってゴールを記録するようになった(履歴 `INTENT_BASELINE`)。合意済みのゴールは `start` からは上書きせず、警告して `scope-approve` を案内する。

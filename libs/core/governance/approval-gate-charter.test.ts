@@ -233,7 +233,7 @@ describe('runCharterGate', () => {
     expect(gate(ACTION, true).kind).toBe('require_approval');
   });
 
-  it('near the budget edge → allow and notify', () => {
+  it('near the budget edge → allow and notify', async () => {
     evaluate.mockReturnValue({
       charter: CHARTER,
       decision: decision({
@@ -242,9 +242,12 @@ describe('runCharterGate', () => {
       }),
     });
     expect(run().kind).toBe('allow');
-    expect(notify).toHaveBeenCalledWith(
-      'decision_digest',
-      expect.objectContaining({ title: expect.stringContaining('near its limit') })
+    // The notice is fire-and-forget; the notifier loads on first use.
+    await vi.waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        'decision_digest',
+        expect.objectContaining({ title: expect.stringContaining('near its limit') })
+      )
     );
   });
 
@@ -333,7 +336,7 @@ describe('runCharterGate', () => {
     expect(evaluate.mock.calls[0][1]).not.toHaveProperty('information_flow');
   });
 
-  it('samples autonomous external egress for the operator without gating it', () => {
+  it('samples autonomous external egress for the operator without gating it', async () => {
     const sampled = Array.from({ length: 500 }, (_, i) => `sample-${i}`).find((id) =>
       shouldSampleCharterAudit(id)
     )!;
@@ -347,12 +350,14 @@ describe('runCharterGate', () => {
     });
     expect(out.kind).toBe('allow');
     expect(consume).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith(
-      'decision_digest',
-      expect.objectContaining({
-        title: expect.stringContaining('audit sample'),
-        correlation_id: `charter-sample:chr-acme-1:${sampled}`,
-      })
+    await vi.waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        'decision_digest',
+        expect.objectContaining({
+          title: expect.stringContaining('audit sample'),
+          correlation_id: `charter-sample:chr-acme-1:${sampled}`,
+        })
+      )
     );
   });
 });

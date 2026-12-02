@@ -9,7 +9,7 @@
   "rules": [
     {
       "id": "service-mutation",
-      "intent_ids": ["inspect-service"],
+      "intent_ids": ["inspect-service", "start-service", "stop-service", "restart-service"],
       "when": {
         "payload_field": "operation",
         "any_of": ["restart", "start", "stop"]
