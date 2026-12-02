@@ -166,3 +166,5 @@ tool の実行主体（principal）・caller role・tenant は、MCP サーバ�
 ### 8.4 MCP が作る承認の surface ラベルは `api`
 
 `ensureMcpApproval` が作る承認 request は `requestedByContext.surface: 'api'` で記録される。承認 store の surface 値に MCP 専用の値は無い。保存先（`mcp-approval` channel）と correlation id（`mcp:` で始まる）で MCP 由来と判別できる。
+
+Governed remote tool discovery bypasses the SDK list cache at admission and before dispatch. Each observation limits pagination to 64 pages and 4,096 tools.

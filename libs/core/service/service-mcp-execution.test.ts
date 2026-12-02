@@ -286,6 +286,21 @@ describe('real MCP adapter with same-client live schema commit checks', () => {
       expect(options).toEqual({ cacheMode: 'bypass' });
   });
 
+  it('rejects an oversized discovery page before buffering or dispatching it', async () => {
+    sdk.listTools.mockResolvedValueOnce({ tools: Array.from({ length: 150_000 }, () => tools[0]) });
+    await expect(invoke()).rejects.toThrow('MCP_INTERFACE_REQUIRED');
+    expect(sdk.listTools).toHaveBeenCalledOnce();
+    expect(sdk.callTool).not.toHaveBeenCalled();
+  });
+
+  it('bounds the number of discovery pages before asking for another page', async () => {
+    let page = 0;
+    sdk.listTools.mockImplementation(async () => ({ tools: [], nextCursor: String(++page) }));
+    await expect(invoke()).rejects.toThrow('MCP_INTERFACE_REQUIRED');
+    expect(sdk.listTools).toHaveBeenCalledTimes(64);
+    expect(sdk.callTool).not.toHaveBeenCalled();
+  });
+
   it('negotiates the protocol era on HTTP but never probes a governed stdio server', async () => {
     await invoke();
     expect(sdk.clientOptions).toHaveBeenLastCalledWith(

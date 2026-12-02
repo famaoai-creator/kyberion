@@ -73,14 +73,16 @@ async function currentTools(client: ConnectedMcpClient): Promise<RemoteMcpTool[]
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
+    if (seen.size >= 64)
+      throw new Error('[MCP_INTERFACE_REQUIRED] tools/list is incomplete or unbounded');
     // Every governed observation is a live round trip: the v2 SDK otherwise
     // serves a cached tools/list for the server's ttlMs, which would let the
     // pre-commit recheck (even after an approval wait) reuse the first answer.
     const page = await client.listTools(cursor ? { cursor } : undefined, { cacheMode: 'bypass' });
-    tools.push(...page.tools);
     cursor = page.nextCursor;
-    if (tools.length > 4096 || seen.size > 64 || (cursor && seen.has(cursor)))
+    if (tools.length + page.tools.length > 4096 || (cursor && seen.has(cursor)))
       throw new Error('[MCP_INTERFACE_REQUIRED] tools/list is incomplete or unbounded');
+    tools.push(...page.tools);
     if (cursor) seen.add(cursor);
   } while (cursor);
   return tools;

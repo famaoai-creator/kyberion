@@ -561,7 +561,14 @@ describe('default-disabled MCP resource server', () => {
     const send = await start();
     expect((await send(undefined, { method: 'GET', bearer: null })).status).toBe(401);
     expect((await send(undefined, { method: 'GET' })).status).toBe(405);
-    expect((await send(undefined, { method: 'DELETE' })).status).toBe(405);
+    const unsupported = await send(undefined, {
+      method: 'DELETE',
+      rawBody: '{malformed',
+      headers: { 'content-length': '10' },
+    });
+    expect(unsupported.status).toBe(405);
+    expect(unsupported.headers.allow).toBe('POST');
+    expect(unsupported.body).toEqual({ error: 'method_not_allowed' });
     expect((await send(call())).status).toBe(200);
     registry.members[0].status = 'suspended';
     expect((await send(call())).status).toBe(403);

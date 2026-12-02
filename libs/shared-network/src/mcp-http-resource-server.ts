@@ -3,6 +3,7 @@ import express, {
   type ErrorRequestHandler,
   type Request,
   type RequestHandler,
+  type Response,
   type Router,
 } from 'express';
 import { z } from 'zod';
@@ -75,6 +76,32 @@ const receiveSchema = z
   })
   .strict();
 const readSchema = z.object({ ...selection, requestId }).strict();
+
+const envelopeSchema = z
+  .object({
+    jsonrpc: z.literal('2.0'),
+    id: z.union([z.string(), z.number()]).optional(),
+    method: z.enum([
+      // 2025-11-25 handshake and liveness.
+      'initialize',
+      'notifications/initialized',
+      'ping',
+      // 2026-07-28 stateless discovery (replaces initialize).
+      'server/discover',
+      'tools/list',
+      'tools/call',
+    ]),
+    params: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+const toolCallSchema = z
+  .object({
+    name: z.string(),
+    arguments: z.unknown(),
+    // Protocol metadata is never passed to identity, narrowing or execution.
+    _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 
 export interface McpHttpResourceServerConfig {
   /** Only literal true creates any endpoint. This factory never opens a port. */
@@ -246,6 +273,13 @@ export function createMcpHttpResourceServer(
     res.setHeader('Access-Control-Allow-Headers', headers.join(', '));
     res.status(204).end();
   });
+  const sendScopeChallenge = (res: Response, scope: string) => {
+    res.setHeader(
+      'WWW-Authenticate',
+      `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${metadataUrl}"`
+    );
+    res.status(403).json({ error: 'insufficient_scope' });
+  };
   router.all(
     resource.pathname,
     gate,
@@ -268,18 +302,10 @@ export function createMcpHttpResourceServer(
       next();
     },
     bearer,
-    express.json({ limit: '32kb', strict: true }),
-    async (req, res) => {
+    (req, res, next) => {
       const auth = (req as AuthenticatedRequest).auth!;
-      const challenge = (scope: string) => {
-        res.setHeader(
-          'WWW-Authenticate',
-          `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${metadataUrl}"`
-        );
-        res.status(403).json({ error: 'insufficient_scope' });
-      };
       if (!SCOPES.some((scope) => auth.scopes.includes(scope))) {
-        challenge(HUMAN_REQUEST_READ_SCOPE);
+        sendScopeChallenge(res, HUMAN_REQUEST_READ_SCOPE);
         return;
       }
       if (req.method !== 'POST') {
@@ -287,25 +313,14 @@ export function createMcpHttpResourceServer(
         res.status(405).json({ error: 'method_not_allowed' });
         return;
       }
+      next();
+    },
+    express.json({ limit: '32kb', strict: true }),
+    async (req, res) => {
+      const auth = (req as AuthenticatedRequest).auth!;
+      const challenge = (scope: string) => sendScopeChallenge(res, scope);
       const body = req.body as unknown;
-      const envelope = z
-        .object({
-          jsonrpc: z.literal('2.0'),
-          id: z.union([z.string(), z.number()]).optional(),
-          method: z.enum([
-            // 2025-11-25 handshake and liveness.
-            'initialize',
-            'notifications/initialized',
-            'ping',
-            // 2026-07-28 stateless discovery (replaces initialize).
-            'server/discover',
-            'tools/list',
-            'tools/call',
-          ]),
-          params: z.record(z.string(), z.unknown()).optional(),
-        })
-        .strict()
-        .safeParse(body);
+      const envelope = envelopeSchema.safeParse(body);
       if (!envelope.success || req.headers['mcp-session-id'] !== undefined) {
         res.status(400).json({ error: 'invalid_mcp_request' });
         return;
@@ -319,15 +334,7 @@ export function createMcpHttpResourceServer(
       let parsedInput: z.infer<typeof receiveSchema> | z.infer<typeof readSchema> | undefined;
       let identity: VerifiedHumanRequestResolution | undefined;
       if (message.method === 'tools/call') {
-        const params = z
-          .object({
-            name: z.string(),
-            arguments: z.unknown(),
-            // Protocol metadata is never passed to identity, narrowing or execution.
-            _meta: z.record(z.string(), z.unknown()).optional(),
-          })
-          .strict()
-          .safeParse(message.params);
+        const params = toolCallSchema.safeParse(message.params);
         operation = params.success ? params.data.name : undefined;
         if (!operation || !Object.hasOwn(TOOL_SCOPES, operation)) {
           res.status(400).json({ error: 'unknown_request_operation' });

@@ -128,7 +128,8 @@ Host and allowlisted Origin without trusting forwarded headers, rejects query
 parameters/credentials and ambiguous Authorization headers, and bounds JSON.
 Malformed/oversized bodies and operation failures return sanitized errors.
 
-POST is the only protected transport method. Authenticated GET/DELETE return 405;
+POST is the only protected transport method. Authenticated GET/DELETE return 405
+with `Allow: POST` before the adapter parses any body;
 SSE resumption, durable transport sessions and server-initiated streams are not
 implemented. Allowlisted browser CORS preflights authorize no operation and
 permit only the specified POST headers; cookies are never credentials. Optional
