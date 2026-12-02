@@ -11659,6 +11659,146 @@
         "en": "Publish the generated weekly curation report as a chore(knowledge) PR via the governed pr create path",
         "ja": "生成済みの週次キュレーションレポートを governed pr create 経路で chore(knowledge) PR として公開",
         "qps-ploc": "⟦Ṗůƀŀïşħ ŧħė ɠėñėřȧŧėḓ ẇėėķŀẏ ƈůřȧŧïőñ řėṗőřŧ ȧş ȧ ƈħőřė(ķñőẇŀėḓɠė) ṖŘ ṽïȧ ŧħė ɠőṽėřñėḓ ṗř ƈřėȧŧė ṗȧŧħ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧ⟧"
+      },
+      "cli_cmd_operator_cli_now": {
+        "en": "Show who is responsible, what the agent may do now, and the current goal",
+        "ja": "責任者・いまできること・作業中のゴールを表示",
+        "qps-ploc": "⟦Şħőẇ ẇħő ïş řėşṗőñşïƀŀė, ẇħȧŧ ŧħė ȧɠėñŧ ɱȧẏ ḓő ñőẇ, ȧñḓ ŧħė ƈůřřėñŧ ɠőȧŀ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "now_title": {
+        "en": "Now ({time})",
+        "ja": "いまの状況（{time}）",
+        "qps-ploc": "⟦Ñőẇ ({time}) ŀőř⟧"
+      },
+      "now_responsible_charter": {
+        "en": "Responsible: {actor} — signed a charter",
+        "ja": "責任者: {actor}（憲章に署名済み）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: {actor} — şïɠñėḓ ȧ ƈħȧřŧėř ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_responsible_identity": {
+        "en": "Responsible: {name} — onboarded identity, no charter signed",
+        "ja": "責任者: {name}（登録された身元。憲章はまだありません）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: {name} — őñƀőȧřḓėḓ ïḓėñŧïŧẏ, ñő ƈħȧřŧėř şïɠñėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_responsible_none": {
+        "en": "Responsible: nobody yet — onboarding has not run",
+        "ja": "責任者: まだいません（オンボーディング未実施）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: ñőƀőḓẏ ẏėŧ — őñƀőȧřḓïñɠ ħȧş ñőŧ řůñ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "now_mode_chartered": {
+        "en": "Mode: chartered — work inside the charter runs without asking; anything outside it is escalated",
+        "ja": "モード: 憲章あり — 憲章の範囲内は確認なしで進め、範囲外は確認を求めます",
+        "qps-ploc": "⟦Ɱőḓė: ƈħȧřŧėřėḓ — ẇőřķ ïñşïḓė ŧħė ƈħȧřŧėř řůñş ẇïŧħőůŧ ȧşķïñɠ; ȧñẏŧħïñɠ őůŧşïḓė ïŧ ïş ėşƈȧŀȧŧėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "now_mode_safe": {
+        "en": "Mode: safe — reads and reversible changes only; external effects and spending need a decision",
+        "ja": "モード: 安全モード — 読み取りと取り消せる変更だけ進めます。外部への操作と支出は確認が必要です",
+        "qps-ploc": "⟦Ɱőḓė: şȧƒė — řėȧḓş ȧñḓ řėṽėřşïƀŀė ƈħȧñɠėş őñŀẏ; ėẋŧėřñȧŀ ėƒƒėƈŧş ȧñḓ şṗėñḓïñɠ ñėėḓ ȧ ḓėƈïşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "now_mode_halted_operations": {
+        "en": "Mode: halted — all operations are stopped; only reads are allowed",
+        "ja": "モード: 停止中 — 全体停止中のため、読み取りだけ行います",
+        "qps-ploc": "⟦Ɱőḓė: ħȧŀŧėḓ — ȧŀŀ őṗėřȧŧïőñş ȧřė şŧőṗṗėḓ; őñŀẏ řėȧḓş ȧřė ȧŀŀőẇėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "now_mode_halted_tripwire": {
+        "en": "Mode: halted — a charter tripwire fired; only the responsible human can clear it",
+        "ja": "モード: 停止中 — 憲章の停止条件に触れました。解除できるのは責任者だけです",
+        "qps-ploc": "⟦Ɱőḓė: ħȧŀŧėḓ — ȧ ƈħȧřŧėř ŧřïṗẇïřė ƒïřėḓ; őñŀẏ ŧħė řėşṗőñşïƀŀė ħůɱȧñ ƈȧñ ƈŀėȧř ïŧ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ⟧"
+      },
+      "now_charters_none": {
+        "en": "Charter: none",
+        "ja": "憲章: なし",
+        "qps-ploc": "⟦Ƈħȧřŧėř: ñőñė ŀőřė⟧"
+      },
+      "now_charter_line": {
+        "en": "Charter {charter} ({scope}, until {expires}): {remaining}/{per_day} {currency} left today; external: {effects}; irreversible: {irreversible}",
+        "ja": "憲章 {charter}（{scope}、{expires} まで）: 本日の残り {remaining}/{per_day} {currency}、外部操作 {effects}、取り消せない操作 {irreversible}",
+        "qps-ploc": "⟦Ƈħȧřŧėř {charter} ({scope}, ůñŧïŀ {expires}): {remaining}/{per_day} {currency} ŀėƒŧ ŧőḓȧẏ; ėẋŧėřñȧŀ: {effects}; ïřřėṽėřşïƀŀė: {irreversible} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñ⟧"
+      },
+      "now_charter_tripwires": {
+        "en": "  Stopped by: {items}",
+        "ja": "  停止条件: {items}",
+        "qps-ploc": "⟦  Şŧőṗṗėḓ ƀẏ: {items} ŀőřėɱ ⟧"
+      },
+      "now_scope_person": {
+        "en": "personal",
+        "ja": "個人",
+        "qps-ploc": "⟦ṗėřşőñȧŀ ŀőř⟧"
+      },
+      "now_scope_organization": {
+        "en": "organization {tenant}",
+        "ja": "組織 {tenant}",
+        "qps-ploc": "⟦őřɠȧñïẑȧŧïőñ {tenant} ŀőřėɱ ⟧"
+      },
+      "now_scope_run_manifest": {
+        "en": "pipeline approval in {tenant}",
+        "ja": "{tenant} のパイプライン承認",
+        "qps-ploc": "⟦ṗïṗėŀïñė ȧṗṗřőṽȧŀ ïñ {tenant} ŀőřėɱ ïṗş⟧"
+      },
+      "now_effects_none": {
+        "en": "none",
+        "ja": "なし",
+        "qps-ploc": "⟦ñőñė ŀőř⟧"
+      },
+      "now_work_none": {
+        "en": "Work: nothing in progress",
+        "ja": "作業中: なし",
+        "qps-ploc": "⟦Ẇőřķ: ñőŧħïñɠ ïñ ṗřőɠřėşş ŀőřėɱ ïṗ⟧"
+      },
+      "now_work_line": {
+        "en": "Work: {mission}",
+        "ja": "作業中: {mission}",
+        "qps-ploc": "⟦Ẇőřķ: {mission} ŀőřė⟧"
+      },
+      "now_work_goal": {
+        "en": "  Goal: {goal}",
+        "ja": "  ゴール: {goal}",
+        "qps-ploc": "⟦  Ɠőȧŀ: {goal} ŀőřė⟧"
+      },
+      "now_acceptance_human": {
+        "en": "  Acceptance (your words): {criteria}",
+        "ja": "  受け入れ条件（あなたの言葉）: {criteria}",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė (ẏőůř ẇőřḓş): {criteria} ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "now_acceptance_unconfirmed": {
+        "en": "  Acceptance (not confirmed by you): {criteria}",
+        "ja": "  受け入れ条件（あなたの確認なし）: {criteria}",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė (ñőŧ ƈőñƒïřɱėḓ ƀẏ ẏőů): {criteria} ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "now_acceptance_missing": {
+        "en": "  Acceptance: none yet",
+        "ja": "  受け入れ条件: まだありません",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė: ñőñė ẏėŧ ŀőřėɱ ï⟧"
+      },
+      "now_next_title": {
+        "en": "Next:",
+        "ja": "次にすること:",
+        "qps-ploc": "⟦Ñėẋŧ: ŀőř⟧"
+      },
+      "now_next_clear_halt": {
+        "en": "Ask the responsible human whether to resume",
+        "ja": "再開してよいか責任者に確認する",
+        "qps-ploc": "⟦Ȧşķ ŧħė řėşṗőñşïƀŀė ħůɱȧñ ẇħėŧħėř ŧő řėşůɱė ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "now_next_onboard": {
+        "en": "Run onboarding so someone is responsible",
+        "ja": "オンボーディングして責任者を決める",
+        "qps-ploc": "⟦Řůñ őñƀőȧřḓïñɠ şő şőɱėőñė ïş řėşṗőñşïƀŀė ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_next_propose_charter": {
+        "en": "Draft a charter for the human to sign; until then stay in safe mode",
+        "ja": "人に署名してもらう憲章の案を作る。それまでは安全モードで進める",
+        "qps-ploc": "⟦Ḓřȧƒŧ ȧ ƈħȧřŧėř ƒőř ŧħė ħůɱȧñ ŧő şïɠñ; ůñŧïŀ ŧħėñ şŧȧẏ ïñ şȧƒė ɱőḓė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "now_next_ask_acceptance": {
+        "en": "Ask for one acceptance condition for {mission} in the human's own words",
+        "ja": "{mission} の受け入れ条件を、人の言葉で1つ決めてもらう",
+        "qps-ploc": "⟦Ȧşķ ƒőř őñė ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ƒőř {mission} ïñ ŧħė ħůɱȧñ'ş őẇñ ẇőřḓş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "now_next_proceed": {
+        "en": "Proceed",
+        "ja": "そのまま進める",
+        "qps-ploc": "⟦Ṗřőƈėėḓ ŀőř⟧"
       }
     },
     "recorder": {

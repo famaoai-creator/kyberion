@@ -1,7 +1,7 @@
 ---
 title: ハーネスの重心移動 — Charter・Account・Acceptance
 kind: design
-status: planned
+status: partial
 last_updated: 2026-12-02
 tags: [design, harness, autonomy, accountability, charter, explanation, acceptance, hotl]
 ---
@@ -72,17 +72,25 @@ tags: [design, harness, autonomy, accountability, charter, explanation, acceptan
 
 人が打っても読める平文を既定にし、エージェントは `--json` で同じ内容を受け取る。
 
+実装済みの出力(P1。このセッションの実データ):
+
 ```text
-$ pnpm kyberion now
-責任者   あなた(個人の憲章 CH-person-01、12/31 まで)
-いまできること  読み取り・リポジトリ内の変更・PR 作成。支出と外部送信は確認が必要
-本日の残り      支出 0 / 0 円(支出は許可されていません)
-作業中   PR #1684 ハーネス設計の更新
-受け入れ条件    「設計書を読んで、次に何を作るか決められること」
-次にすること    P1 の型と kyberion now を作る
+$ pnpm kyberion now --locale ja
+いまの状況（2026-12-02 05:10）
+責任者: Sovereign（登録された身元。憲章はまだありません）
+モード: 安全モード — 読み取りと取り消せる変更だけ進めます。外部への操作と支出は確認が必要です
+憲章: なし
+作業中: MSN-HARNESS-ACCOUNTABILITY-KERNEL-20261202
+  ゴール: Deliver mission outcome aligned to company://default/vision
+  受け入れ条件（あなたの確認なし）: Mission lifecycle reaches completed with verification and distillation.
+次にすること:
+  - 人に署名してもらう憲章の案を作る。それまでは安全モードで進める
+  - MSN-HARNESS-ACCOUNTABILITY-KERNEL-20261202 の受け入れ条件を、人の言葉で1つ決めてもらう
 
 $ pnpm kyberion now --json      # エージェント用。同じ事実を構造で返す
 ```
+
+実装: `libs/core/governance/operator-now.ts`(純粋な組み立てと平文の描画)、`scripts/cli/cli-now.ts`(既存ストアの読み取り)。モードは「全体停止・tripwire → `halted`」「有効な憲章あり → `chartered`」「憲章なし・身元未登録 → `safe`」の順に決まる。
 
 | コマンド                                      | 意味                                         | 主な利用者   |
 | --------------------------------------------- | -------------------------------------------- | ------------ |
@@ -113,11 +121,16 @@ $ pnpm kyberion now --json      # エージェント用。同じ事実を構造�
 | 段階 | 内容                                                                                                                                                            | 完了条件                                                                                                                       |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | P0   | 設計の合意と用語の登録                                                                                                                                          | 決定記録 D1〜D5、`accountability-charter` の登録、GLOSSARY の Result・Outcome の拡張(済)                                       |
-| P1   | `kyberion now`(既存ストアの読み取り投影。挙動は変えない)                                                                                                        | 平文と `--json` で同じ事実を返す。不変条件のテストが通る                                                                       |
+| P1   | `kyberion now`(既存ストアの読み取り投影。挙動は変えない)                                                                                                        | 平文と `--json` で同じ事実を返す。不変条件のテストが通る(済。既存コードの挙動は変更なし)                                       |
 | P2   | 説明: `why` と `explain`(Result の拡張)                                                                                                                         | 実際の 1 日分の作業を、追加の保存先なしで一本の説明にできる                                                                    |
 | P3   | 受け入れ: `goal` と `done`、記憶ループへの接続                                                                                                                  | 2 週間、直接作業を含む納品で受け入れ結果が記録される                                                                           |
 | P4   | 憲章を既定にする: AI が憲章案を作る流れ、個人スコープの憲章、憲章なし・身元未登録を安全モードに、エージェント向けの軽いオンボーディング、呼び出し側の語彙の拡大 | 憲章の範囲内の作業で承認依頼が出ない。範囲外は拡張案つきで届く。クラウドセッションが登録の手作業なしで安全モードから始められる |
 | P5   | 退役: 呼び出し元の無くなった承認専用の経路を `retired/` へ移す                                                                                                  | governance 配下のファイル数と `CLAUDE.md` から辿る必読量が減る                                                                 |
+
+## 実装中に見つかった問題
+
+- `pnpm mission create` の後に `pnpm mission start <ID> --goal … --success-condition …` を実行すると、ゴールと成功条件がどこにも保存されない(`mission-state.json` の `outcome_contract` は既定の文言のまま)。キックオフの手順書はこの順序を正規の手順としている。`kyberion now` の受け入れ条件が「あなたの確認なし」と出るのはこのため。P3(`goal`)の前に直す。
+- 身元に `language: ja` を登録しても、ペルソナ(`KYBERION_BASE_ROLE`)が未設定だと個人ティアの読み取りが拒否され、既定の表示言語が英語になる。`--locale ja` を明示すれば日本語で出る。
 
 ## 撤退基準
 

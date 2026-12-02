@@ -1,0 +1,308 @@
+import { t } from '../localization/t.js';
+import type { SupportedLocale } from '../foundation/locale-normalize.js';
+import type { CharterScope } from '../foundation/charter-scope.js';
+import type {
+  Charter,
+  CharterUsage,
+  ExternalEffectClass,
+  ExternalEffectPolicy,
+  IrreversiblePolicy,
+} from './accountability-charter.js';
+
+/**
+ * `kyberion now` — the agent's single pre-work call (harness accountability
+ * kernel, D1/D2): who is responsible, what the agent may do right now, the
+ * work in progress and its acceptance condition, and the next thing to ask
+ * the human for. Pure builder + renderer over facts the caller reads from the
+ * existing stores; it never decides anything and never grants authority.
+ *
+ * Mode follows D2: a halt or a standing tripwire stops work; otherwise an
+ * in-force charter means `chartered`, and no charter or no onboarded identity
+ * means `safe` (reads, reversible changes, no external effects, zero spend).
+ */
+
+export type OperatorNowMode = 'chartered' | 'safe' | 'halted';
+
+export type OperatorNowModeReason =
+  'operations_halted' | 'tripwire' | 'charter_in_force' | 'no_charter' | 'not_onboarded';
+
+export type OperatorNowNextAction =
+  | { kind: 'clear_halt' }
+  | { kind: 'onboard' }
+  | { kind: 'propose_charter' }
+  | { kind: 'ask_acceptance_condition'; mission_id: string }
+  | { kind: 'proceed' };
+
+export interface OperatorNowCharterSource {
+  charter: Charter;
+  usage: CharterUsage;
+}
+
+export interface OperatorNowMissionSource {
+  mission_id: string;
+  requested_result?: string;
+  success_criteria: string[];
+  verification_method?: string;
+}
+
+export interface OperatorNowSources {
+  now: Date;
+  /** Onboarded identity display name; null when onboarding has not run. */
+  identity_name: string | null;
+  operations_halted: boolean;
+  charters: OperatorNowCharterSource[];
+  missions: OperatorNowMissionSource[];
+}
+
+export interface OperatorNowCharterView {
+  charter_id: string;
+  scope: CharterScope;
+  accountable: string;
+  expires_at: string;
+  money: {
+    currency: string;
+    per_action: number;
+    per_day: number;
+    spent_today: number;
+    remaining_today: number;
+  };
+  external_effects: Array<{ effect: ExternalEffectClass; policy: ExternalEffectPolicy }>;
+  irreversible: IrreversiblePolicy;
+  tripwires_hit: string[];
+}
+
+export interface OperatorNowWorkView {
+  mission_id: string;
+  goal: string | null;
+  acceptance: string[];
+  /** True only when the criteria are verified by the requester (`human_acceptance`). */
+  human_acceptance: boolean;
+}
+
+export interface OperatorNowSnapshot {
+  generated_at: string;
+  responsible: {
+    actor: string | null;
+    name: string | null;
+    basis: 'charter' | 'identity' | 'none';
+  };
+  mode: OperatorNowMode;
+  mode_reason: OperatorNowModeReason;
+  /** What the agent may always do without asking, given the mode. */
+  baseline: { reads: boolean; reversible_changes: boolean };
+  charters: OperatorNowCharterView[];
+  work: OperatorNowWorkView[];
+  next: OperatorNowNextAction[];
+}
+
+function charterView(source: OperatorNowCharterSource): OperatorNowCharterView {
+  const { charter, usage } = source;
+  const money = charter.envelope.money;
+  const effects = Object.entries(charter.envelope.external_effects ?? {})
+    .filter((entry): entry is [ExternalEffectClass, ExternalEffectPolicy] => {
+      const policy = entry[1];
+      return policy === 'allow' || policy === 'allow_with_review';
+    })
+    .map(([effect, policy]) => ({ effect, policy }))
+    .sort((a, b) => a.effect.localeCompare(b.effect));
+  return {
+    charter_id: charter.charter_id,
+    scope: charter.scope,
+    accountable: charter.accountable.actor,
+    expires_at: charter.accountable.expires_at,
+    money: {
+      currency: money.currency,
+      per_action: money.per_action,
+      per_day: money.per_day,
+      spent_today: usage.spent_today,
+      remaining_today: Math.max(0, money.per_day - usage.spent_today),
+    },
+    external_effects: effects,
+    irreversible: charter.envelope.irreversible,
+    tripwires_hit: [...usage.tripwires_hit].sort(),
+  };
+}
+
+function workView(source: OperatorNowMissionSource): OperatorNowWorkView {
+  const goal = source.requested_result?.trim() || null;
+  return {
+    mission_id: source.mission_id,
+    goal,
+    acceptance: source.success_criteria.map((c) => c.trim()).filter(Boolean),
+    human_acceptance: source.verification_method === 'human_acceptance',
+  };
+}
+
+export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapshot {
+  const charters = sources.charters.map(charterView).sort((a, b) =>
+    // Person scope first: it is the operator's own standing declaration.
+    a.scope.kind === b.scope.kind
+      ? a.charter_id.localeCompare(b.charter_id)
+      : a.scope.kind === 'person'
+        ? -1
+        : b.scope.kind === 'person'
+          ? 1
+          : a.scope.kind.localeCompare(b.scope.kind)
+  );
+  const work = sources.missions
+    .map(workView)
+    .sort((a, b) => a.mission_id.localeCompare(b.mission_id));
+
+  const tripwire = charters.some((c) => c.tripwires_hit.length > 0);
+  let mode: OperatorNowMode;
+  let modeReason: OperatorNowModeReason;
+  if (sources.operations_halted) {
+    mode = 'halted';
+    modeReason = 'operations_halted';
+  } else if (tripwire) {
+    mode = 'halted';
+    modeReason = 'tripwire';
+  } else if (charters.length > 0) {
+    mode = 'chartered';
+    modeReason = 'charter_in_force';
+  } else if (!sources.identity_name) {
+    mode = 'safe';
+    modeReason = 'not_onboarded';
+  } else {
+    mode = 'safe';
+    modeReason = 'no_charter';
+  }
+
+  const primary = charters[0];
+  const responsible: OperatorNowSnapshot['responsible'] = primary
+    ? { actor: primary.accountable, name: sources.identity_name, basis: 'charter' }
+    : sources.identity_name
+      ? { actor: null, name: sources.identity_name, basis: 'identity' }
+      : { actor: null, name: null, basis: 'none' };
+
+  const next: OperatorNowNextAction[] = [];
+  if (mode === 'halted') next.push({ kind: 'clear_halt' });
+  if (modeReason === 'not_onboarded') next.push({ kind: 'onboard' });
+  if (charters.length === 0) next.push({ kind: 'propose_charter' });
+  for (const item of work) {
+    if (!item.human_acceptance)
+      next.push({ kind: 'ask_acceptance_condition', mission_id: item.mission_id });
+  }
+  if (next.length === 0) next.push({ kind: 'proceed' });
+
+  return {
+    generated_at: sources.now.toISOString(),
+    responsible,
+    mode,
+    mode_reason: modeReason,
+    baseline: { reads: true, reversible_changes: mode !== 'halted' },
+    charters,
+    work,
+    next,
+  };
+}
+
+function scopeLabel(scope: CharterScope, locale: SupportedLocale): string {
+  switch (scope.kind) {
+    case 'person':
+      return t('cli:now_scope_person', undefined, locale);
+    case 'organization':
+      return t('cli:now_scope_organization', { tenant: scope.tenant_slug }, locale);
+    case 'run_manifest':
+      return t('cli:now_scope_run_manifest', { tenant: scope.tenant_slug }, locale);
+  }
+}
+
+function modeLine(snapshot: OperatorNowSnapshot, locale: SupportedLocale): string {
+  switch (snapshot.mode_reason) {
+    case 'operations_halted':
+      return t('cli:now_mode_halted_operations', undefined, locale);
+    case 'tripwire':
+      return t('cli:now_mode_halted_tripwire', undefined, locale);
+    case 'charter_in_force':
+      return t('cli:now_mode_chartered', undefined, locale);
+    case 'no_charter':
+    case 'not_onboarded':
+      return t('cli:now_mode_safe', undefined, locale);
+  }
+}
+
+function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): string {
+  switch (action.kind) {
+    case 'clear_halt':
+      return t('cli:now_next_clear_halt', undefined, locale);
+    case 'onboard':
+      return t('cli:now_next_onboard', undefined, locale);
+    case 'propose_charter':
+      return t('cli:now_next_propose_charter', undefined, locale);
+    case 'ask_acceptance_condition':
+      return t('cli:now_next_ask_acceptance', { mission: action.mission_id }, locale);
+    case 'proceed':
+      return t('cli:now_next_proceed', undefined, locale);
+  }
+}
+
+/** Short plain text for the human who typed `kyberion now` (D1). */
+export function renderOperatorNowText(
+  snapshot: OperatorNowSnapshot,
+  options: { locale?: SupportedLocale } = {}
+): string {
+  const locale = options.locale ?? 'en';
+  const lines: string[] = [
+    t('cli:now_title', { time: snapshot.generated_at.slice(0, 16).replace('T', ' ') }, locale),
+  ];
+
+  const who = snapshot.responsible;
+  lines.push(
+    who.basis === 'charter'
+      ? t('cli:now_responsible_charter', { actor: who.actor ?? '', name: who.name ?? '' }, locale)
+      : who.basis === 'identity'
+        ? t('cli:now_responsible_identity', { name: who.name ?? '' }, locale)
+        : t('cli:now_responsible_none', undefined, locale)
+  );
+  lines.push(modeLine(snapshot, locale));
+
+  if (snapshot.charters.length === 0) {
+    lines.push(t('cli:now_charters_none', undefined, locale));
+  }
+  for (const c of snapshot.charters) {
+    const effects =
+      c.external_effects.length > 0
+        ? c.external_effects.map((e) => e.effect).join(', ')
+        : t('cli:now_effects_none', undefined, locale);
+    lines.push(
+      t(
+        'cli:now_charter_line',
+        {
+          charter: c.charter_id,
+          scope: scopeLabel(c.scope, locale),
+          expires: c.expires_at.slice(0, 10),
+          remaining: String(c.money.remaining_today),
+          per_day: String(c.money.per_day),
+          currency: c.money.currency,
+          effects,
+          irreversible: c.irreversible,
+        },
+        locale
+      )
+    );
+    if (c.tripwires_hit.length > 0) {
+      lines.push(t('cli:now_charter_tripwires', { items: c.tripwires_hit.join(', ') }, locale));
+    }
+  }
+
+  if (snapshot.work.length === 0) {
+    lines.push(t('cli:now_work_none', undefined, locale));
+  }
+  for (const w of snapshot.work) {
+    lines.push(t('cli:now_work_line', { mission: w.mission_id }, locale));
+    if (w.goal) lines.push(t('cli:now_work_goal', { goal: w.goal }, locale));
+    if (w.acceptance.length === 0) {
+      lines.push(t('cli:now_acceptance_missing', undefined, locale));
+    } else {
+      const key = w.human_acceptance
+        ? 'cli:now_acceptance_human'
+        : 'cli:now_acceptance_unconfirmed';
+      lines.push(t(key, { criteria: w.acceptance.join(' / ') }, locale));
+    }
+  }
+
+  lines.push(t('cli:now_next_title', undefined, locale));
+  for (const action of snapshot.next) lines.push(`  - ${nextLine(action, locale)}`);
+  return lines.join('\n');
+}

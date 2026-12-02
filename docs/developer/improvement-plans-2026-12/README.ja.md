@@ -11,4 +11,4 @@ status: active
 
 ## ハーネスの重心
 
-- [ハーネスの重心移動 — Charter・Account・Acceptance](./HARNESS_ACCOUNTABILITY_KERNEL_DESIGN_2026-12-02.ja.md) — planned
+- [ハーネスの重心移動 — Charter・Account・Acceptance](./HARNESS_ACCOUNTABILITY_KERNEL_DESIGN_2026-12-02.ja.md) — partial

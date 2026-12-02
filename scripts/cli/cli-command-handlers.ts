@@ -191,6 +191,16 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       await runGrantsCommand(commandArgs, printText);
       return;
     },
+    now: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Read-only pre-work projection; stdout carries the summary (or --json).
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runNowCommand } = await import('./cli-now.js');
+      await runNowCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
     capture: async (ctx) => {
       const { firstArg, restArgs, normalizedArgs } = ctx;
       if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
