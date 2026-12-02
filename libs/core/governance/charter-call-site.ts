@@ -153,6 +153,20 @@ export function charterInputForServiceLifecycle(
   return charterInputForInternalDecision(SERVICE_LIFECYCLE_DECISION_TYPE, input, options, now);
 }
 
+/**
+ * A named delegable decision under the scope's active charter, or undefined.
+ * The vocabulary entry decides the action class, reversibility and
+ * reputational class; the charter must name the type for it to pass.
+ */
+export function charterInputForDelegatedDecision(
+  decisionType: string,
+  input: { scope: CharterScope; agentId?: string },
+  options: CharterPathOptions & { vocabulary?: CharterDecisionVocabulary } = {},
+  now: Date = new Date()
+): ApprovalGateCharterInput | undefined {
+  return charterInputForInternalDecision(decisionType, input, options, now);
+}
+
 /** A named internal decision under the scope's active charter, or undefined. */
 function charterInputForInternalDecision(
   decisionType: string,
