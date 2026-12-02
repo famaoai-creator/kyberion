@@ -567,7 +567,7 @@ function extractObjects(
       textRuns: textRuns.length > 0 ? textRuns : undefined,
       style,
       shapeType: prstGeom,
-      placeholderType: placeholderType as any,
+      placeholderType,
       name: isPageNum ? 'SLIDE_NUMBER' : undefined,
       autofit,
       textColumns,

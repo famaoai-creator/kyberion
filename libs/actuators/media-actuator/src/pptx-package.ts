@@ -437,6 +437,23 @@ function reachableParts(
 
 export type PptxPackageCheckLevel = 'error' | 'warn' | 'never';
 
+const PACKAGE_CHECK_LEVELS: readonly PptxPackageCheckLevel[] = ['error', 'warn', 'never'];
+
+/** A `package_check` param: absent reads as undefined (the writer default, error). */
+export function parsePackageCheckLevel(
+  label: string,
+  value: unknown
+): PptxPackageCheckLevel | undefined {
+  if (value === undefined || value === null) return undefined;
+  const level = PACKAGE_CHECK_LEVELS.find((candidate) => candidate === value);
+  if (!level) {
+    throw new Error(
+      `${label}: package_check '${String(value)}' is not supported — the write gate level is ambiguous | next: use error, warn or never | evidence: package_check=${String(value)}`
+    );
+  }
+  return level;
+}
+
 /**
  * Where a source part ends up after a write: its new name, or undefined when
  * the write removed or overwrote it. Defaults to identity (text patch writers).

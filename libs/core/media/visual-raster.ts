@@ -13,6 +13,7 @@ import {
   safeStat,
 } from '../secure-io.js';
 import { isValidTenantSlug } from '../entity-scope.js';
+import type { Browser, Route } from 'playwright';
 
 /**
  * MP-04: turn a rendered artifact into images a model can actually look at.
@@ -322,11 +323,11 @@ export function rasterizeDocument(input: RasterizeDocumentInput): RasterResult {
   args.push(pdfPath, pagePrefix);
   try {
     safeExec('pdftoppm', args, { timeoutMs: 180_000, cwd: pathResolver.rootDir() });
-  } catch (error: any) {
+  } catch (error) {
     return {
       available: false,
       images: [],
-      unavailable_reason: `pdftoppm could not rasterize ${pdfName}: ${error?.message || error}`,
+      unavailable_reason: `pdftoppm could not rasterize ${pdfName}: ${errorMessageOf(error) || error}`,
     };
   }
   return collectPageImages(workDir, pdfName);
@@ -404,11 +405,11 @@ export function convertDocumentToPdf(input: ConvertDocumentToPdfInput): ConvertD
       ],
       { timeoutMs: 180_000, cwd: pathResolver.rootDir() }
     );
-  } catch (error: any) {
+  } catch (error) {
     return {
       available: false,
       workDir,
-      unavailable_reason: `LibreOffice could not convert ${path.basename(sourcePath)}: ${error?.message || error}`,
+      unavailable_reason: `LibreOffice could not convert ${path.basename(sourcePath)}: ${errorMessageOf(error) || error}`,
     };
   }
 
@@ -497,14 +498,16 @@ export async function rasterizeHtml(input: RasterizeHtmlInput): Promise<RasterRe
   });
   const workDir = resolveWorkDir(input.label, scoped.workDir);
   const images: string[] = [];
-  let browser: any;
+  let browser: Browser | undefined;
   try {
     const { chromium } = await import('playwright');
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({
       viewport: { width: input.width ?? 1920, height: input.height ?? 1080 },
+      // Scenes are rendered as static documents: no page script runs.
+      javaScriptEnabled: false,
     });
-    await page.route('**/*', async (route: any) => {
+    await page.route('**/*', async (route: Route) => {
       const requestUrl = String(route.request().url());
       if (requestUrl.startsWith('data:') || requestUrl.startsWith('about:')) {
         return route.continue();
@@ -529,7 +532,6 @@ export async function rasterizeHtml(input: RasterizeHtmlInput): Promise<RasterRe
       }
       return route.abort();
     });
-    await page.setJavaScriptEnabled(false);
     for (const [index, resolved] of resolvedHtmlPaths.entries()) {
       if (!safeExistsSync(resolved)) continue;
       await page.goto(`file://${resolved}`, { waitUntil: 'load', timeout: 30_000 });
@@ -537,11 +539,11 @@ export async function rasterizeHtml(input: RasterizeHtmlInput): Promise<RasterRe
       await page.screenshot({ path: outPath });
       images.push(outPath);
     }
-  } catch (error: any) {
+  } catch (error) {
     return {
       available: false,
       images: [],
-      unavailable_reason: `HTML rasterization failed: ${error?.message || error}`,
+      unavailable_reason: `HTML rasterization failed: ${errorMessageOf(error) || error}`,
     };
   } finally {
     if (browser) {
@@ -604,11 +606,11 @@ export function rasterizePdfPages(input: RasterizePdfPagesInput): RasterizePdfPa
   args.push(pdfPath, pagePrefix);
   try {
     safeExec('pdftoppm', args, { timeoutMs: 180_000, cwd: pathResolver.rootDir() });
-  } catch (error: any) {
+  } catch (error) {
     return {
       available: false,
       images: [],
-      unavailable_reason: `pdftoppm could not rasterize ${path.basename(pdfPath)}: ${error?.message || error}`,
+      unavailable_reason: `pdftoppm could not rasterize ${path.basename(pdfPath)}: ${errorMessageOf(error) || error}`,
     };
   }
   const images = safeReaddir(outDir)
@@ -676,10 +678,10 @@ export function rasterizeVectorImage(input: {
       ],
       { timeoutMs: 120_000, cwd: pathResolver.rootDir() }
     );
-  } catch (error: any) {
+  } catch (error) {
     return {
       available: false,
-      unavailable_reason: `LibreOffice could not convert ${path.basename(sourcePath)}: ${error?.message || error}`,
+      unavailable_reason: `LibreOffice could not convert ${path.basename(sourcePath)}: ${errorMessageOf(error) || error}`,
     };
   }
   const pngPath = path.join(outDir, `${path.basename(sourcePath, extension)}.png`);
@@ -690,4 +692,11 @@ export function rasterizeVectorImage(input: {
     };
   }
   return { available: true, png_path: pngPath };
+}
+
+/** `error.message` of any thrown value that has one. */
+function errorMessageOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'message' in error
+    ? error.message
+    : undefined;
 }

@@ -78,7 +78,7 @@ design cascade supply theme and layout. Per-artifact guidance still lives in
 `diff` hides the format behind the `media:*_extract` distillers the same way
 `read` hides it behind `document_digest`: both files go through the same
 native extractor (docx/pptx/xlsx/pdf) and the designs are compared field-by-field,
-with volatile keys (`generatedAt`, extracted image paths) ignored. It is the
+with volatile keys (`generatedAt`, extracted image paths, document created / modified timestamps) ignored. It is the
 verification half of a reproduction run — extract → render via the
 `media-docx-roundtrip` template, then `pnpm kyberion diff <source> <output>`.
 

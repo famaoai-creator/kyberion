@@ -9,7 +9,11 @@ import {
   safeReadFile,
 } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
-import { loadTenantDesignOverrideIndex } from '@agent/core/organization/tenant-design-resolver';
+import {
+  loadTenantDesignOverrideIndex,
+  type TenantDesignOverrideIndex,
+} from '@agent/core/organization/tenant-design-resolver';
+import { isRecord } from '@agent/core/foundation';
 import { retry } from '@agent/core/async-utils';
 import {
   filterPptxSlides,
@@ -23,27 +27,81 @@ import {
 import {
   assertMediaProtocolLayoutReady,
   enforceMediaPptxTextFit,
+  recordedLayoutDiagnostics,
+  summarizeCompiledRender,
   summarizeMediaPptxLayout,
 } from './media-document-pipeline-helpers.js';
 import {
   readScopedArtifactIndex,
   scopedArtifactDir,
   SCOPED_ARTIFACT_INDEX_FILENAME,
+  isGovernedArtifactRole,
+  isRetentionArtifactClass,
   writeScopedArtifact,
-  type GovernedArtifactRole,
-  type RetentionArtifactClass,
   type ScopedArtifactScope,
 } from '@agent/core/workforce/artifact-store';
-import type { StorageDataTier } from '@agent/core/storage-layout';
+import {
+  optionalText,
+  isPathSegmentSlug,
+  optionalTextList,
+  parseDesignDefaults,
+  parseMediaOpParams,
+  parseParagraphReplacements,
+  parseSlideIndexList,
+  parseTextReplacementMap,
+  parseTierParam,
+  type MediaResolve,
+} from './media-op-params.js';
+import {
+  ctxString,
+  isDocxDesignLike,
+  isPdfRenderLike,
+  isPptxDesignLike,
+  type MediaPipelineContext,
+} from './media-pipeline-context.js';
+
+/** A subtitle shape selector: a shape name or a shape index. */
+function shapeSelector(op: string, value: unknown): string | number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  throw new Error(
+    `${op}: subtitle_shape is neither a shape name nor an index — the subtitle could not be matched | next: pass the shape name or its index | evidence: subtitle_shape=${typeof value}`
+  );
+}
+
+/** Replacement slides: replacePptxSlides rejects an empty or non-list value with its own evidence. */
+function slideList(value: unknown): ReplacementSlide[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** An object slot or field, or {} — for reading optional nested fields. */
+const rec = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
+
+/** tenant-override.json written by save_brand_to_confidential. */
+interface BrandTenantOverride {
+  _meta: string;
+  design_system_id: string;
+  matchers: string[];
+  theme: string;
+  layout_template_id?: string;
+  layout_template_catalog?: string;
+  extracted_theme?: { colors: unknown; fonts: unknown };
+  branding?: { brand_name: string; logo_url?: string; tone?: string };
+  theme_pack_path?: string;
+}
 import { registerPresentationPreferenceProfileOp } from './presentation-preference-ops.js';
 import {
   assertPptxPackageWrite,
+  parsePackageCheckLevel,
   slideRenamePartMap,
   writePptxParts,
-  type PptxPackageCheckLevel,
   type PptxPartMap,
 } from './pptx-package.js';
-import { replacePptxSlides, resolveReplaceSlidesTheme } from './pptx-replace-slides.js';
+import {
+  replacePptxSlides,
+  resolveReplaceSlidesTheme,
+  type ReplacementSlide,
+} from './pptx-replace-slides.js';
 import {
   warnLegacyMediaOp,
   buildUnifiedDocumentBrief,
@@ -90,7 +148,7 @@ function pptxPackageGuard(
     beforeWrite: (buffer: Buffer) =>
       void assertPptxPackageWrite(buffer, op, {
         baseline: baseline?.(),
-        level: (level ?? 'error') as PptxPackageCheckLevel,
+        level: parsePackageCheckLevel(op, level),
         partMap,
       }),
   };
@@ -158,15 +216,24 @@ function resolveMediaRepositoryPath(rootDir: string, value: unknown, resolve: Fu
   });
 }
 
-async function opApply(op: string, params: any, ctx: any, resolve: Function) {
+async function opApply(
+  op: string,
+  rawParams: unknown,
+  ctx: MediaPipelineContext,
+  resolve: MediaResolve
+): Promise<MediaPipelineContext> {
   const rootDir = pathResolver.rootDir();
-  if (PDF_PYPDF_OPS.has(op)) return opCapture(op, params, ctx, resolve);
-  const handlers: Record<string, () => Promise<any>> = {
+  if (PDF_PYPDF_OPS.has(op)) return opCapture(op, rawParams, ctx, resolve);
+  const params = parseMediaOpParams(op, rawParams);
+  const text = (field: string, value: unknown) => optionalText(op, field, resolve(value));
+  const handlers: Record<string, () => Promise<MediaPipelineContext>> = {
     register_presentation_preference_profile: async () => {
       const result = registerPresentationPreferenceProfileOp({
         profile: params.profile !== undefined ? resolve(params.profile) : undefined,
-        profile_path: params.profile_path ? resolve(params.profile_path) : undefined,
-        registry_path: params.registry_path ? resolve(params.registry_path) : undefined,
+        profile_path: params.profile_path ? text('profile_path', params.profile_path) : undefined,
+        registry_path: params.registry_path
+          ? text('registry_path', params.registry_path)
+          : undefined,
       });
       return {
         ...ctx,
@@ -188,7 +255,7 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       const activeTheme = resolveDiagramTheme(params, ctx);
       const mermaidConfig = buildMermaidConfig(
         activeTheme,
-        params.background_color ? resolve(params.background_color) : undefined
+        params.background_color ? text('background_color', params.background_color) : undefined
       );
       const configPath = path.join(tempDir, 'mermaid.config.json');
       safeWriteFile(configPath, JSON.stringify(mermaidConfig, null, 2));
@@ -252,13 +319,18 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       return ctx;
     },
     pptx_render: async () => {
-      const baseProtocol = ctx[params.design_from || 'last_pptx_design'];
+      const designKey = params.design_from || 'last_pptx_design';
+      const baseProtocol = ctx[designKey];
+      if (!isPptxDesignLike(baseProtocol)) {
+        throw new Error(
+          `pptx_render: no PptxDesignProtocol at ctx.${designKey} — there is no deck to render | next: run the step that builds the design (brief_to_design_protocol, pptx_extract, deck_from_html) or pass design_from | evidence: design_from=${designKey}`
+        );
+      }
       // LE-01: a pipeline can opt the protocol into the engine design cascade
       // (or override per-key defaults) without editing the protocol JSON.
+      const designDefaults = parseDesignDefaults(op, params.design_defaults);
       const protocol =
-        params.design_defaults !== undefined
-          ? { ...baseProtocol, designDefaults: params.design_defaults }
-          : baseProtocol;
+        designDefaults !== undefined ? { ...baseProtocol, designDefaults } : baseProtocol;
       assertMediaProtocolLayoutReady(protocol, {
         allowLayoutOverflow: params.allow_layout_overflow === true,
       });
@@ -293,7 +365,7 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       return {
         ...ctx,
         [params.export_as || 'media_render_diagnostics']: {
-          ...(protocol?.metadata?.layoutDiagnostics || summarizeMediaPptxLayout(protocol)),
+          ...(recordedLayoutDiagnostics(protocol) || summarizeMediaPptxLayout(protocol)),
           textFit,
         },
       };
@@ -301,8 +373,11 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
     pptx_patch: async () => {
       const sourcePath = resolveMediaRepositoryPath(rootDir, params.source, resolve);
       const outPath = resolveMediaRepositoryPath(rootDir, params.path, resolve);
-      const replacements =
-        params.replacements || ctx[params.replacements_from || 'last_replacements'] || {};
+      const replacements = parseTextReplacementMap(
+        op,
+        'replacements',
+        params.replacements || ctx[params.replacements_from || 'last_replacements'] || {}
+      );
 
       if (!safeExistsSync(path.dirname(outPath)))
         safeMkdir(path.dirname(outPath), { recursive: true });
@@ -321,8 +396,11 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
     pptx_filter_slides: async () => {
       const sourcePath = resolveMediaRepositoryPath(rootDir, params.source, resolve);
       const outPath = resolveMediaRepositoryPath(rootDir, params.path, resolve);
-      const keepIndices: number[] =
-        params.keep_indices || ctx[params.keep_indices_from || 'last_keep_indices'] || [];
+      const keepIndices = parseSlideIndexList(
+        op,
+        'keep_indices',
+        params.keep_indices || ctx[params.keep_indices_from || 'last_keep_indices'] || []
+      );
 
       if (!safeExistsSync(path.dirname(outPath)))
         safeMkdir(path.dirname(outPath), { recursive: true });
@@ -348,10 +426,13 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
     pptx_patch_paragraphs: async () => {
       const sourcePath = resolveMediaRepositoryPath(rootDir, params.source, resolve);
       const outPath = resolveMediaRepositoryPath(rootDir, params.path, resolve);
-      const replacements =
+      const replacements = parseParagraphReplacements(
+        op,
+        'paragraph_replacements',
         params.paragraph_replacements ||
-        ctx[params.replacements_from || 'last_paragraph_replacements'] ||
-        [];
+          ctx[params.replacements_from || 'last_paragraph_replacements'] ||
+          []
+      );
 
       if (!safeExistsSync(path.dirname(outPath)))
         safeMkdir(path.dirname(outPath), { recursive: true });
@@ -386,10 +467,12 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
         template_index:
           params.template_index !== undefined ? Number(resolve(params.template_index)) : undefined,
         subtitle_shape:
-          params.subtitle_shape !== undefined ? resolve(params.subtitle_shape) : undefined,
+          params.subtitle_shape !== undefined
+            ? shapeSelector(op, resolve(params.subtitle_shape))
+            : undefined,
         theme,
-        slides: resolve(params.slides),
-        package_check: resolve(params.package_check),
+        slides: slideList(resolve(params.slides)),
+        package_check: parsePackageCheckLevel(op, resolve(params.package_check)),
       });
       if (!safeExistsSync(path.dirname(outPath)))
         safeMkdir(path.dirname(outPath), { recursive: true });
@@ -424,7 +507,13 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       return ctx;
     },
     docx_render: async () => {
-      const docxProtocol = ctx[params.design_from || 'last_docx_design'];
+      const docxKey = params.design_from || 'last_docx_design';
+      const docxProtocol = ctx[docxKey];
+      if (!isDocxDesignLike(docxProtocol)) {
+        throw new Error(
+          `docx_render: no DocxDesignProtocol at ctx.${docxKey} — there is no document to render | next: run the step that builds the design or pass design_from | evidence: design_from=${docxKey}`
+        );
+      }
       const docxOutPath = resolveMediaRepositoryPath(
         rootDir,
         params.path || params.output_path,
@@ -438,7 +527,14 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       return ctx;
     },
     pdf_render: async () => {
-      const pdfProtocol = ctx[params.design_from || 'last_pdf_design'];
+      const pdfKey = params.design_from || 'last_pdf_design';
+      const pdfProtocol = ctx[pdfKey];
+      if (!isPdfRenderLike(pdfProtocol)) {
+        throw new Error(
+          `pdf_render: no PDF design at ctx.${pdfKey} — there is no document to render | next: run the step that builds the design or pass design_from | evidence: design_from=${pdfKey}`
+        );
+      }
+      const pdfOptions = isRecord(params.options) ? params.options : undefined;
       const pdfOutPath = resolveMediaRepositoryPath(
         rootDir,
         params.path || params.output_path,
@@ -447,7 +543,7 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       if (!safeExistsSync(path.dirname(pdfOutPath)))
         safeMkdir(path.dirname(pdfOutPath), { recursive: true });
       await retry(
-        async () => generateNativePdf(pdfProtocol, pdfOutPath, params.options),
+        async () => generateNativePdf(pdfProtocol, pdfOutPath, pdfOptions),
         buildRetryOptions()
       );
       const pdfStats = safeStat(pdfOutPath);
@@ -457,34 +553,60 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
     register_artifact: async () => {
       const sourcePath = resolveMediaRepositoryPath(
         rootDir,
-        resolve(params.path) || resolve(params.from) || '',
+        text('path', params.path) || text('from', params.from) || '',
         resolve
       );
       if (!safeExistsSync(sourcePath))
         throw new Error(`register_artifact: source file not found: ${sourcePath}`);
       const scope: ScopedArtifactScope = {};
       if (params.system === true) scope.system = true;
-      const tenantSlug = resolve(params.tenant_slug) || ctx.tenant_slug;
-      const organizationId = resolve(params.organization_id) || ctx.organization_id;
+      const tenantSlug = text('tenant_slug', params.tenant_slug) || ctxString(ctx, 'tenant_slug');
+      const organizationId =
+        text('organization_id', params.organization_id) || ctxString(ctx, 'organization_id');
       // Mission scope is explicit-only: pipeline context mission ids are often
       // ad-hoc labels, and writeScopedArtifact rejects unresolvable missions.
-      const missionId = resolve(params.mission_id);
+      const missionId = text('mission_id', params.mission_id);
+      const projectId = text('project_id', params.project_id);
+      const taskId = text('task_id', params.task_id);
+      const sessionId = text('session_id', params.session_id);
       if (tenantSlug) scope.tenant = tenantSlug;
       if (organizationId) scope.organization = organizationId;
-      if (resolve(params.project_id)) scope.project = resolve(params.project_id);
+      if (projectId) scope.project = projectId;
       if (missionId) scope.mission = missionId;
-      if (resolve(params.task_id)) scope.task = resolve(params.task_id);
-      if (resolve(params.session_id)) scope.session = resolve(params.session_id);
+      if (taskId) scope.task = taskId;
+      if (sessionId) scope.session = sessionId;
       if (!Object.keys(scope).length)
         throw new Error(
           'register_artifact: a scope is required (tenant_slug, organization_id, mission_id, project_id, task_id, session_id, or system:true)'
         );
-      const artifactClass = (resolve(params.artifact_class) || 'export') as RetentionArtifactClass;
-      const name = resolve(params.name) || path.basename(sourcePath);
+      const artifactClassInput = resolve(params.artifact_class) || 'export';
+      if (!isRetentionArtifactClass(artifactClassInput)) {
+        throw new Error(
+          `register_artifact: artifact_class '${String(artifactClassInput)}' is not a retention artifact class — it becomes a directory of the artifact path | next: use one of the storage-retention-catalog classes (e.g. export, report) | evidence: artifact_class=${String(artifactClassInput)}`
+        );
+      }
+      const artifactClass = artifactClassInput;
+      const name = text('name', params.name) || path.basename(sourcePath);
+      if (name.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
+        throw new Error(
+          `register_artifact: name '${name}' has an empty, . or .. path segment — it would address a file outside the artifact directory | next: pass a relative name such as report.pdf or sub/report.pdf | evidence: name=${name}`
+        );
+      }
       const bytes = safeReadFile(sourcePath, { encoding: null }) as Buffer;
-      const role = resolve(params.role) as GovernedArtifactRole | undefined;
-      const tier = (resolve(params.tier) || 'confidential') as StorageDataTier;
-      const ifExists = resolve(params.if_exists) || 'append';
+      const roleInput = resolve(params.role);
+      if (
+        roleInput !== undefined &&
+        roleInput !== null &&
+        roleInput !== '' &&
+        !isGovernedArtifactRole(roleInput)
+      ) {
+        throw new Error(
+          `register_artifact: role '${String(roleInput)}' is not a governed artifact writer role — the write would assume an undeclared authority | next: omit role or use a store-writer role | evidence: role=${String(roleInput)}`
+        );
+      }
+      const role = isGovernedArtifactRole(roleInput) ? roleInput : undefined;
+      const tier = parseTierParam(op, resolve(params.tier), 'confidential');
+      const ifExists = text('if_exists', params.if_exists) || 'append';
       if (ifExists === 'reuse') {
         const { dir, scope_kind } = scopedArtifactDir(scope, artifactClass, tier);
         const indexPath = path.join(dir, '..', SCOPED_ARTIFACT_INDEX_FILENAME);
@@ -525,7 +647,7 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
         name,
         content: bytes,
         format: 'buffer',
-        tier: resolve(params.tier) || 'confidential',
+        tier,
         ...(role ? { role } : {}),
       });
       let metaEntry: unknown;
@@ -536,7 +658,7 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
           artifact_class: 'report',
           name: `${name}.meta.json`,
           content: meta,
-          tier: resolve(params.tier) || 'confidential',
+          tier,
           ...(role ? { role } : {}),
         });
         metaEntry = {
@@ -562,14 +684,10 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       };
     },
     generate_document: async () => {
-      const fromKey = resolve(params.from) || 'last_json';
-      const inlineData = params.data && typeof params.data === 'object' ? params.data : {};
-      const source =
-        params.brief && typeof params.brief === 'object'
-          ? params.brief
-          : ctx[fromKey] && typeof ctx[fromKey] === 'object'
-            ? ctx[fromKey]
-            : {};
+      const fromKey = text('from', params.from) || 'last_json';
+      const inlineData = isRecord(params.data) ? params.data : {};
+      const fromValue = ctx[fromKey];
+      const source = isRecord(params.brief) ? params.brief : isRecord(fromValue) ? fromValue : {};
       const renderTarget = String(
         params.render_target || source.render_target || inlineData.render_target || ''
       ).trim();
@@ -592,26 +710,26 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
         params.path || params.output_path,
         resolve
       );
+      const packageCheck = parsePackageCheckLevel(op, resolve(params.package_check));
       await renderCompiledProtocol(compiled, outPath, {
-        ...(params.options || {}),
-        ...(params.package_check !== undefined
-          ? { package_check: resolve(params.package_check) }
-          : {}),
+        ...(isRecord(params.options) ? params.options : {}),
+        ...(packageCheck !== undefined ? { package_check: packageCheck } : {}),
       });
       const stats = safeStat(outPath);
       logger.info(`✅ [MEDIA] Unified document generated at: ${outPath} (${stats.size} bytes).`);
       return {
         ...ctx,
-        [params.export_as || 'media_render_diagnostics']:
-          compiled.protocol?.metadata?.layoutDiagnostics ||
-          summarizeMediaPptxLayout(compiled.protocol),
+        [params.export_as || 'media_render_diagnostics']: summarizeCompiledRender(compiled),
       };
     },
     write_file: async () => {
-      safeWriteFile(
-        resolveMediaRepositoryPath(rootDir, params.path, resolve),
-        ctx[params.from] || params.content
-      );
+      const content = (params.from ? ctx[params.from] : undefined) || params.content;
+      if (typeof content !== 'string' && !Buffer.isBuffer(content)) {
+        throw new Error(
+          `write_file: content is ${content === undefined ? 'missing' : 'not text'} — only text or bytes can be written | next: pass content as a string, or from = a context key holding one | evidence: content=${typeof content}`
+        );
+      }
+      safeWriteFile(resolveMediaRepositoryPath(rootDir, params.path, resolve), content);
       return ctx;
     },
     drawio_write: async () => {
@@ -629,35 +747,62 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
     save_brand_to_confidential: async () => {
       // Writes tenant-override.json + layout-templates.json to confidential tier,
       // then registers the tenant in knowledge/confidential/tenants/index.json.
-      const tenantSlug: string = resolve(params.tenant_slug) || ctx.tenant_slug;
-      const brandName: string = resolve(params.brand_name) || ctx.brand_name || tenantSlug;
-      const matchers: string[] = params.matchers
-        ? Array.isArray(params.matchers)
-          ? params.matchers
-          : [resolve(params.matchers)]
-        : [brandName.toLowerCase()];
-      const dsId: string =
-        resolve(params.design_system_id) || ctx.design_system_id || 'executive-standard';
-      const theme: any = ctx[resolve(params.theme_from) || 'active_theme'] || {};
-      const webTheme: any =
-        ctx[resolve(params.web_theme_from) || 'active_web_theme'] || ctx.active_web_theme || null;
-      const webSnapshot: any =
-        ctx[resolve(params.web_from) || 'web_snapshot'] || ctx.active_web_snapshot || null;
-      const layoutGeo: any = ctx[resolve(params.layout_from) || 'last_layout_geometry'] || {};
-      const pptxDesign: any =
-        ctx[resolve(params.pptx_from) || 'source_pptx_design'] || ctx.active_pptx_design || null;
-      const isWebPack = Boolean(webTheme);
-      const webHeritage = webTheme?.web
+      const tenantSlug = text('tenant_slug', params.tenant_slug) || ctxString(ctx, 'tenant_slug');
+      if (!tenantSlug) throw new Error('save_brand_to_confidential: tenant_slug is required');
+      // The slug becomes a path segment: `../public` would land the brand in the public tier.
+      if (!isPathSegmentSlug(tenantSlug)) {
+        throw new Error(
+          `save_brand_to_confidential: tenant_slug '${tenantSlug}' is not a tenant slug — it would address a path outside knowledge/confidential/<tenant>/ | next: pass the registered tenant slug (letters, digits, _ . -, no path separators) | evidence: tenant_slug=${tenantSlug}`
+        );
+      }
+      const brandName =
+        text('brand_name', params.brand_name) || ctxString(ctx, 'brand_name') || tenantSlug;
+      const matcherInput = params.matchers
+        ? optionalTextList(
+            op,
+            'matchers',
+            Array.isArray(params.matchers) ? params.matchers : resolve(params.matchers)
+          )
+        : undefined;
+      const matchers: string[] =
+        matcherInput === undefined
+          ? [brandName.toLowerCase()]
+          : Array.isArray(matcherInput)
+            ? matcherInput
+            : [matcherInput];
+      const dsId =
+        text('design_system_id', params.design_system_id) ||
+        ctxString(ctx, 'design_system_id') ||
+        'executive-standard';
+      const theme = rec(ctx[text('theme_from', params.theme_from) || 'active_theme']);
+      const webThemeValue =
+        ctx[text('web_theme_from', params.web_theme_from) || 'active_web_theme'] ||
+        ctx.active_web_theme ||
+        null;
+      const webTheme = rec(webThemeValue);
+      const webSnapshot =
+        ctx[text('web_from', params.web_from) || 'web_snapshot'] || ctx.active_web_snapshot || null;
+      const layoutGeo = rec(ctx[text('layout_from', params.layout_from) || 'last_layout_geometry']);
+      const pptxDesignValue =
+        ctx[text('pptx_from', params.pptx_from) || 'source_pptx_design'] ||
+        ctx.active_pptx_design ||
+        null;
+      const pptxDesign = rec(pptxDesignValue);
+      const isWebPack = Boolean(webThemeValue);
+      const webHeritageValue: unknown = webTheme.web
         ? cloneJsonValue(webTheme.web)
         : webSnapshot
           ? cloneJsonValue(webSnapshot)
           : null;
-      const webLayoutTemplates =
-        webTheme?.layout_templates || webHeritage?.layout_templates || null;
-      const extractedTemplate: any =
-        layoutGeo?.template || (pptxDesign ? deriveLayoutTemplateFromPptxDesign(pptxDesign) : null);
-
-      if (!tenantSlug) throw new Error('save_brand_to_confidential: tenant_slug is required');
+      const webHeritage = rec(webHeritageValue);
+      const webLayoutTemplatesValue =
+        webTheme.layout_templates || webHeritage.layout_templates || null;
+      const webLayoutTemplates = rec(webLayoutTemplatesValue);
+      const extractedTemplateValue: unknown =
+        layoutGeo.template ||
+        (pptxDesignValue ? deriveLayoutTemplateFromPptxDesign(pptxDesignValue) : null);
+      const extractedTemplate = rec(extractedTemplateValue);
+      const layoutGeometry = rec(layoutGeo.geometry);
 
       const confDir = resolveMediaRepositoryPath(
         rootDir,
@@ -669,34 +814,38 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       // 1. Build and write layout-templates.json
       const templateId = `${tenantSlug}-extracted`;
       const needsNewTemplate = isWebPack ? true : layoutGeo.needs_new_template !== false;
-      const webTemplate = webLayoutTemplates?.templates
-        ? webLayoutTemplates.templates?.[webLayoutTemplates.default] ||
-          webLayoutTemplates.templates?.[Object.keys(webLayoutTemplates.templates)[0]]
+      const webTemplates = rec(webLayoutTemplates.templates);
+      const webTemplate = webLayoutTemplates.templates
+        ? webTemplates[String(webLayoutTemplates.default)] ||
+          webTemplates[Object.keys(webTemplates)[0]]
         : null;
-      const templatePayload = isWebPack
-        ? webTemplate || {
-            chrome: {
-              viewport: webHeritage?.viewport || null,
-              background: webHeritage?.background || null,
-              container: webHeritage?.container || null,
-            },
-            hero: webHeritage?.hero || {},
-            body_zones: webHeritage?.body_zones || {},
-            web: webHeritage || {},
-          }
-        : extractedTemplate || {
-            chrome: layoutGeo.geometry?.chrome || {},
-            hero: {},
-            body_zones: {},
-          };
-      if (needsNewTemplate && (layoutGeo.geometry || extractedTemplate || isWebPack)) {
+      const templatePayload = rec(
+        isWebPack
+          ? webTemplate || {
+              chrome: {
+                viewport: webHeritage.viewport || null,
+                background: webHeritage.background || null,
+                container: webHeritage.container || null,
+              },
+              hero: webHeritage.hero || {},
+              body_zones: webHeritage.body_zones || {},
+              web: webHeritageValue || {},
+            }
+          : extractedTemplateValue || {
+              chrome: layoutGeometry.chrome || {},
+              hero: {},
+              body_zones: {},
+            }
+      );
+      if (needsNewTemplate && (layoutGeo.geometry || extractedTemplateValue || isWebPack)) {
         const pubCatalog = loadLayoutTemplateCatalog(rootDir);
-        const baseTemplate =
-          pubCatalog.templates?.[layoutGeo.recommended_template_id || 'corporate-standard'] || {};
+        const baseTemplate = rec(
+          pubCatalog.templates?.[String(layoutGeo.recommended_template_id || 'corporate-standard')]
+        );
         const newTemplate = {
-          chrome: { ...baseTemplate.chrome, ...(templatePayload.chrome || {}) },
-          hero: { ...baseTemplate.hero, ...(templatePayload.hero || {}) },
-          body_zones: { ...baseTemplate.body_zones, ...(templatePayload.body_zones || {}) },
+          chrome: { ...rec(baseTemplate.chrome), ...rec(templatePayload.chrome) },
+          hero: { ...rec(baseTemplate.hero), ...rec(templatePayload.hero) },
+          body_zones: { ...rec(baseTemplate.body_zones), ...rec(templatePayload.body_zones) },
           ...(templatePayload.web ? { web: cloneJsonValue(templatePayload.web) } : {}),
           _meta: isWebPack
             ? `Auto-extracted from Web heritage for ${brandName}. Review layout before production use.`
@@ -715,10 +864,11 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       }
 
       // 2. Build and write tenant-override.json
+      const matchedTemplateId = layoutGeo.matched_template_id;
       const usedTemplateId = needsNewTemplate
         ? templateId
-        : layoutGeo.matched_template_id || templateId;
-      const override: any = {
+        : (typeof matchedTemplateId === 'string' && matchedTemplateId) || templateId;
+      const override: BrandTenantOverride = {
         _meta: `Auto-imported brand profile for ${brandName}. Review before production use.`,
         design_system_id: dsId,
         matchers,
@@ -730,37 +880,39 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
       } else {
         override.layout_template_id = usedTemplateId;
       }
-      const extractedTheme = webTheme?.theme || theme?.theme || theme;
-      if (extractedTheme?.colors || extractedTheme?.fonts) {
+      const extractedTheme = rec(webTheme.theme || theme.theme || theme);
+      if (extractedTheme.colors || extractedTheme.fonts) {
         override.extracted_theme = { colors: extractedTheme.colors, fonts: extractedTheme.fonts };
       }
-      if (resolve(params.logo_url))
+      const logoUrl = text('logo_url', params.logo_url);
+      if (logoUrl)
         override.branding = {
           brand_name: brandName,
-          logo_url: resolve(params.logo_url),
+          logo_url: logoUrl,
           tone: 'professional-enterprise',
         };
       else override.branding = { brand_name: brandName };
-      if (pptxDesign || theme?.pptx || webTheme) {
+      if (pptxDesignValue || theme.pptx || webThemeValue) {
         override.theme_pack_path = `knowledge/confidential/${tenantSlug}/design/theme.json`;
       }
 
       safeWriteFile(path.join(confDir, 'tenant-override.json'), JSON.stringify(override, null, 2));
       logger.info(`[BRAND_IMPORT] Wrote confidential tenant-override.json for ${tenantSlug}`);
 
+      const webThemeTheme = rec(webTheme.theme);
       const packTheme = {
-        name: webTheme?.theme?.name || theme?.name || brandName,
-        colors: webTheme?.theme?.colors || theme?.colors || {},
-        fonts: webTheme?.theme?.fonts || theme?.fonts || {},
+        name: webThemeTheme.name || theme.name || brandName,
+        colors: webThemeTheme.colors || theme.colors || {},
+        fonts: webThemeTheme.fonts || theme.fonts || {},
         assets: {
           logo_url:
-            resolve(params.logo_url) ||
-            webTheme?.theme?.assets?.logo_url ||
-            theme?.assets?.logo_url ||
+            logoUrl ||
+            rec(webThemeTheme.assets).logo_url ||
+            rec(theme.assets).logo_url ||
             undefined,
         },
       };
-      const packHeritage = pptxDesign
+      const packHeritage = pptxDesignValue
         ? {
             canvas: cloneJsonValue(pptxDesign.canvas || null),
             master: cloneJsonValue(pptxDesign.master || null),
@@ -778,36 +930,34 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
               : [],
             rawParts: pptxDesign.rawParts || null,
           }
-        : theme?.pptx
+        : theme.pptx
           ? cloneJsonValue(theme.pptx)
           : null;
+      const geoTemplateId = String(
+        layoutGeo.matched_template_id || layoutGeo.recommended_template_id || templateId
+      );
       const packLayoutTemplates =
-        isWebPack && webLayoutTemplates
-          ? cloneJsonValue(webLayoutTemplates)
-          : needsNewTemplate && extractedTemplate
+        isWebPack && webLayoutTemplatesValue
+          ? cloneJsonValue(webLayoutTemplatesValue)
+          : needsNewTemplate && extractedTemplateValue
             ? {
                 version: '1.0.0',
                 default: templateId,
                 templates: {
                   [templateId]: {
-                    chrome: { ...(extractedTemplate.chrome || {}) },
-                    hero: { ...(extractedTemplate.hero || {}) },
-                    body_zones: { ...(extractedTemplate.body_zones || {}) },
+                    chrome: { ...rec(extractedTemplate.chrome) },
+                    hero: { ...rec(extractedTemplate.hero) },
+                    body_zones: { ...rec(extractedTemplate.body_zones) },
                     _meta: `Derived from PPTX heritage for ${brandName}.`,
                   },
                 },
               }
-            : extractedTemplate
+            : extractedTemplateValue
               ? {
                   version: '1.0.0',
-                  default:
-                    layoutGeo.matched_template_id ||
-                    layoutGeo.recommended_template_id ||
-                    templateId,
+                  default: geoTemplateId,
                   templates: {
-                    [layoutGeo.matched_template_id ||
-                    layoutGeo.recommended_template_id ||
-                    templateId]: cloneJsonValue(extractedTemplate),
+                    [geoTemplateId]: cloneJsonValue(extractedTemplateValue),
                   },
                 }
               : null;
@@ -819,12 +969,12 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
         tenant_slug: tenantSlug,
         design_system_id: dsId,
         theme: packTheme,
-        web: webHeritage,
+        web: webHeritageValue,
         pptx: packHeritage,
         layout_templates: packLayoutTemplates,
         layout_template_id: usedTemplateId,
         layout_template_catalog: override.layout_template_catalog || null,
-        source_theme_name: webTheme?.theme?.name || theme?.name || null,
+        source_theme_name: webThemeTheme.name || theme.name || null,
       };
       safeWriteFile(path.join(confDir, 'theme.json'), JSON.stringify(themePack, null, 2));
       logger.info(`[BRAND_IMPORT] Wrote confidential theme.json for ${tenantSlug}`);
@@ -835,14 +985,14 @@ async function opApply(op: string, params: any, ctx: any, resolve: Function) {
         'knowledge/confidential/tenants/index.json',
         resolve
       );
-      let registry: any = { tenants: [] };
+      let registry: TenantDesignOverrideIndex = { tenants: [] };
       try {
         registry = loadTenantDesignOverrideIndex(rootDir);
       } catch {
         /* create new */
       }
       const overridePath = `knowledge/confidential/${tenantSlug}/design/tenant-override.json`;
-      const existing = registry.tenants.findIndex((t: any) => t.id === tenantSlug);
+      const existing = registry.tenants.findIndex((t) => t.id === tenantSlug);
       if (existing >= 0)
         registry.tenants[existing] = { id: tenantSlug, override_path: overridePath };
       else registry.tenants.push({ id: tenantSlug, override_path: overridePath });

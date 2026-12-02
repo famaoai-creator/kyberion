@@ -339,6 +339,41 @@ describe('document-reader', () => {
     expect(result.markdown).toContain('| 0:32 | Stopped |');
   });
 
+  it('exports only the pictures shown in live DOCX text', async () => {
+    const zip = new AdmZip(docxFixture());
+    const picture = (id: string) => `<w:r><w:pict><v:imagedata r:id="${id}"/></w:pict></w:r>`;
+    zip.addFile(
+      'word/document.xml',
+      Buffer.from(
+        `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${REL}" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>` +
+          `<w:p>${picture('rLive')}<w:del>${picture('rDeleted')}</w:del></w:p></w:body></w:document>`
+      )
+    );
+    const imageRel = (id: string, target: string) =>
+      `<Relationship Id="${id}" Type="${REL}/image" Target="media/${target}"/>`;
+    zip.addFile(
+      'word/_rels/document.xml.rels',
+      Buffer.from(
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          imageRel('rLive', 'live.png') +
+          imageRel('rDeleted', 'deleted.png') +
+          '</Relationships>'
+      )
+    );
+    zip.addFile('word/media/live.png', Buffer.from('live'));
+    zip.addFile('word/media/deleted.png', Buffer.from('deleted'));
+
+    const result = await readDocument(zip.toBuffer(), 'docx', {
+      imagesDir: path.join(workDir, 'docx-images'),
+    });
+    expect(result.markdown).toContain('_[image: media/live.png]_');
+    expect(result.markdown).not.toContain('deleted.png');
+    expect(result.images).toHaveLength(1);
+    expect(result.warnings).toContain(
+      '1 picture(s) not OCR’d — pass --ocr to read text inside them'
+    );
+  });
+
   it('prefers OOXML File Properties title over the first docx heading', async () => {
     const zip = new AdmZip(docxFixture());
     zip.addFile(

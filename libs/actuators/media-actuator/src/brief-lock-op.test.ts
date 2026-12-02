@@ -5,7 +5,37 @@
  * the operator stated, what was inferred for them, and what the run is allowed
  * to do. A run-shape that downstream steps ignore would be decoration.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Hermetic: the op's contract (report, never throw, never read as clean) is
+// what these tests pin, not LibreOffice/Playwright. On a host with soffice
+// installed each real conversion cost seconds and timed out under full-suite
+// load, so the rasterizers are stubbed to the "binaries missing" outcome the
+// real module returns on hosts without them. Real conversion is covered by
+// libs/core visual-raster tests.
+vi.mock('@agent/core/visual-raster', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent/core/visual-raster')>();
+  const missing = ['soffice', 'pdftoppm', 'playwright'];
+  return {
+    ...actual,
+    detectRasterCapabilities: () => ({
+      hasSoffice: false,
+      hasPdfRaster: false,
+      hasHtmlRaster: false,
+      missing,
+    }),
+    rasterizeDocument: () => ({
+      available: false,
+      images: [],
+      unavailable_reason: `visual review cannot rasterize documents on this host: missing soffice, pdftoppm. Install ${actual.rasterInstallHint(['soffice', 'pdftoppm'])} to enable it.`,
+    }),
+    rasterizeHtml: async () => ({
+      available: false,
+      images: [],
+      unavailable_reason: `visual review cannot rasterize HTML on this host: missing playwright. Install ${actual.rasterInstallHint(['playwright'])} to enable it.`,
+    }),
+  };
+});
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeWriteFile } from '@agent/core/secure-io';
 import path from 'node:path';

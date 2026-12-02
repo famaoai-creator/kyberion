@@ -19,6 +19,7 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { decideFromObservation } from '@agent/core/semantic-decide';
 import { getRetryDefaults } from '@agent/core/async-utils';
 import { clamp, isRecord, nowIso } from '@agent/core/foundation';
+import type { AdfEngineContext } from '@agent/core/pipeline/adf-engine';
 import { browserRuntimeHelpers } from './browser-runtime-helpers.js';
 import { assertExternalOperationBatchResumable } from '@agent/core/governance/external-operation';
 import { withExternalOperationOccurrence } from '@agent/core/governance/external-operation-occurrence';
@@ -48,6 +49,7 @@ import {
   BROWSER_APPLY_OP_HANDLERS,
   BROWSER_CAPTURE_OP_HANDLERS,
   BROWSER_TRANSFORM_OP_HANDLERS,
+  parseBrowserTransformParams,
   type BrowserOpSupport,
 } from './browser-pipeline-op-handlers.js';
 
@@ -579,7 +581,13 @@ export async function opCapture(
   });
 }
 
-export async function opTransform(op: string, params: any, ctx: any, resolve: Function) {
+export async function opTransform(
+  op: string,
+  rawParams: unknown,
+  ctx: AdfEngineContext,
+  resolve: (value: unknown) => unknown
+): Promise<AdfEngineContext> {
+  const params = parseBrowserTransformParams(op, rawParams);
   const handler = Object.prototype.hasOwnProperty.call(BROWSER_TRANSFORM_OP_HANDLERS, op)
     ? BROWSER_TRANSFORM_OP_HANDLERS[op]
     : undefined;

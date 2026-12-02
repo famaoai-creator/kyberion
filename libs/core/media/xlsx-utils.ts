@@ -281,7 +281,7 @@ function extractFontFromXml(xml: string): XlsxFont {
   if (family) font.family = parseInt(getAttr(family, 'val') || '0');
 
   const scheme = getTagFull(xml, 'scheme') || getTagFull(xml, 'x:scheme');
-  if (scheme) font.scheme = getAttr(scheme, 'val') as any;
+  if (scheme) font.scheme = getAttr(scheme, 'val');
 
   return font;
 }
@@ -290,7 +290,7 @@ function extractFillFromXml(xml: string): XlsxFill {
   const fill: XlsxFill = {};
   const patternFill = getTagFull(xml, 'patternFill') || getTagFull(xml, 'x:patternFill');
   if (patternFill) {
-    fill.patternType = getAttr(patternFill, 'patternType') as any;
+    fill.patternType = getAttr(patternFill, 'patternType');
     const fg = getTagFull(patternFill, 'fgColor') || getTagFull(patternFill, 'x:fgColor');
     if (fg) fill.fgColor = extractColor(fg);
     const bg = getTagFull(patternFill, 'bgColor') || getTagFull(patternFill, 'x:bgColor');
@@ -304,7 +304,7 @@ function extractBorderEdge(xml: string, tag: string): XlsxBorderEdge | undefined
   if (!edgeXml) return undefined;
   const style = getAttr(edgeXml, 'style');
   if (!style || style === 'none') return undefined;
-  const edge: XlsxBorderEdge = { style: style as any };
+  const edge: XlsxBorderEdge = { style: style };
   const color = getTagFull(edgeXml, 'color') || getTagFull(edgeXml, 'x:color');
   if (color) edge.color = extractColor(color);
   return edge;
@@ -327,9 +327,9 @@ function extractAlignmentFromXml(xml: string): XlsxAlignment | undefined {
   if (!alignXml) return undefined;
   const a: XlsxAlignment = {};
   const h = getAttr(alignXml, 'horizontal');
-  if (h) a.horizontal = h as any;
+  if (h) a.horizontal = h;
   const v = getAttr(alignXml, 'vertical');
-  if (v) a.vertical = v as any;
+  if (v) a.vertical = v;
   if (getAttr(alignXml, 'wrapText') === '1') a.wrapText = true;
   if (getAttr(alignXml, 'shrinkToFit') === '1') a.shrinkToFit = true;
   const rot = getAttr(alignXml, 'textRotation');
@@ -609,7 +609,7 @@ async function extractWorksheet(
   for (const dv of dvSource) {
     ws.dataValidations.push({
       sqref: getAttr(dv, 'sqref') || '',
-      type: getAttr(dv, 'type') as any,
+      type: getAttr(dv, 'type'),
       rawXml: dv,
     });
   }
@@ -622,7 +622,7 @@ async function extractWorksheet(
     const rawParts = [pmTag, psTag].filter(Boolean).join('');
     ws.pageSetup = {
       paperSize: psTag ? parseInt(getAttr(psTag, 'paperSize') || '0') || undefined : undefined,
-      orientation: psTag ? (getAttr(psTag, 'orientation') as any) : undefined,
+      orientation: psTag ? getAttr(psTag, 'orientation') : undefined,
       rawXml: rawParts || undefined,
     };
     if (pmTag) {
@@ -800,7 +800,7 @@ function extractCell(xml: string, sharedStrings: string[], date1904 = false): Xl
 
   const cell: XlsxCell = { ref };
   const t = getAttr(xml, 't');
-  if (t) cell.type = t as any;
+  if (t) cell.type = t;
   const s = getAttr(xml, 's');
   if (s) cell.styleIndex = parseInt(s);
 
@@ -929,7 +929,7 @@ async function extractDrawing(zip: JSZip, sheetPath: string, rId: string): Promi
 }
 
 function extractDrawingElement(xml: string, anchorType: string): XlsxDrawingElement | null {
-  const anchor: XlsxDrawingAnchor = { type: anchorType as any };
+  const anchor: XlsxDrawingAnchor = { type: anchorType };
 
   // From position
   const fromTag = getTagFull(xml, 'xdr:from');
@@ -1229,7 +1229,7 @@ export async function distillXlsxDesign(source: string | Buffer): Promise<XlsxDe
       sharedStrings,
       wb.date1904
     );
-    if (sheet.state) ws.state = sheet.state as any;
+    if (sheet.state) ws.state = sheet.state;
 
     // Extract tables for this sheet
     ws.tables = await extractTables(zip, sheetPath);

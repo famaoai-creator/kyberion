@@ -4,7 +4,12 @@
  * Strips aesthetic/design details and preserves only content structure.
  */
 
-import type { PdfDesignProtocol, PdfPage, PdfLayoutElement } from '../contracts/pdf-protocol.js';
+import type {
+  PdfDesignProtocol,
+  PdfLayoutElement,
+  PdfOutlineItem,
+  PdfPage,
+} from '../contracts/pdf-protocol.js';
 import type {
   DocxDesignProtocol,
   DocxBlockContent,
@@ -13,6 +18,12 @@ import type {
   DocxTable,
   DocxTableRow,
 } from '../contracts/docx-protocol.js';
+import {
+  docxHyperlinkContent,
+  docxRowCells,
+  docxTableRows,
+  isDocxRemovedRevision,
+} from '../contracts/docx-protocol.js';
 import type {
   XlsxDesignProtocol,
   XlsxWorksheet,
@@ -20,18 +31,22 @@ import type {
   XlsxCellStyle,
 } from '../contracts/xlsx-protocol.js';
 import { formatXlsxNumber } from './xlsx-number-format.js';
-import { scrapeDiagramText, scrapeOmmlText } from './docx-xml.js';
+import {
+  scrapeDiagramText,
+  scrapeOmmlText,
+  scrapeVerbatimImageRIds,
+  scrapeVerbatimText,
+} from './docx-xml.js';
 import type { PptxDesignProtocol, PptxSlide, PptxElement } from '../contracts/pptx-protocol.js';
 
 // ─── Public API ──────────────────────────────────────────────
 
 /**
  * Convert any DesignProtocol to LLM-friendly Markdown.
- * Auto-detects the protocol type from its shape.
+ * Auto-detects the protocol type from its shape, so a value read back from a
+ * pipeline context can be passed as is; anything else reads as an unknown format.
  */
-export function protocolToMarkdown(
-  protocol: PdfDesignProtocol | DocxDesignProtocol | XlsxDesignProtocol | PptxDesignProtocol
-): string {
+export function protocolToMarkdown(protocol: unknown): string {
   if (isPdf(protocol)) return pdfToMarkdown(protocol);
   if (isDocx(protocol)) return docxToMarkdown(protocol);
   if (isXlsx(protocol)) return xlsxToMarkdown(protocol);
@@ -229,7 +244,7 @@ function isPptx(p: unknown): p is PptxDesignProtocol {
 // ─── PDF Helpers ────────────────────────────────────────────
 
 function renderOutline(
-  item: { title: string; children?: { title: string; children?: any[] }[] },
+  item: { title: string; children?: PdfOutlineItem[] },
   depth: number,
   lines: string[]
 ) {
@@ -314,24 +329,31 @@ function clusterByAxis(
 // ─── DOCX Helpers ───────────────────────────────────────────
 
 function renderDocxBlock(block: DocxBlockContent, lines: string[], protocol: DocxDesignProtocol) {
-  const b = block as any;
-  const renderers: Record<string, () => void> = {
-    paragraph: () => renderDocxParagraph(b.paragraph, lines, protocol),
-    table: () => renderDocxTable(b.table, lines, protocol),
-    sdt: () => {
-      for (const child of b.content) {
-        renderDocxBlock(child, lines, protocol);
-      }
-    },
-    rawXml: () => {
-      // Display OMML (`m:oMathPara`) — scrape visible math text.
-      if (/oMath/i.test(b.xml)) {
-        const math = scrapeOmmlText(b.xml);
-        if (math) lines.push(`$${math}$`, '');
-      }
-    },
-  };
-  renderers[block.type]?.();
+  switch (block.type) {
+    case 'paragraph':
+      renderDocxParagraph(block.paragraph, lines, protocol);
+      return;
+    case 'table':
+      renderDocxTable(block.table, lines, protocol);
+      return;
+    case 'sdt':
+    case 'customXml':
+    case 'ins':
+    case 'moveTo':
+      for (const child of block.content) renderDocxBlock(child, lines, protocol);
+      return;
+    case 'del':
+    case 'moveFrom':
+      // Deleted / moved-away blocks are not live text.
+      return;
+    case 'rawXml': {
+      // Display OMML (`m:oMathPara`) as math; other verbatim blocks
+      // (`mc:AlternateContent`, `w:altChunk`, …) as their pictures and live text.
+      const text = verbatimXmlText(block.xml, protocol);
+      if (text) lines.push(text, '');
+      return;
+    }
+  }
 }
 
 function renderDocxParagraph(para: DocxParagraph, lines: string[], protocol: DocxDesignProtocol) {
@@ -364,14 +386,21 @@ function renderDocxParagraph(para: DocxParagraph, lines: string[], protocol: Doc
 function extractDocxParagraphText(para: DocxParagraph, protocol?: DocxDesignProtocol): string {
   const parts: string[] = [];
   for (const item of para.content) {
-    if (item.type === 'run') {
+    if ('content' in item) {
+      // Wrapped runs (insertions, moves to, content controls, custom markup) are live
+      // text; deleted and moved-from runs are not.
+      if (!isDocxRemovedRevision(item.type))
+        parts.push(extractDocxParagraphText({ content: item.content }, protocol));
+    } else if (item.type === 'run') {
       parts.push(extractDocxRunText(item.run, protocol));
     } else if (item.type === 'hyperlink') {
-      const linkText = item.hyperlink.runs.map((r) => extractDocxRunText(r, protocol)).join('');
+      const linkText = extractDocxParagraphText(
+        { content: docxHyperlinkContent(item.hyperlink) },
+        protocol
+      );
       if (linkText) parts.push(linkText);
-    } else if (item.type === 'rawXml' && /oMath/i.test(item.xml)) {
-      const math = scrapeOmmlText(item.xml);
-      if (math) parts.push(`$${math}$`);
+    } else if (item.type === 'rawXml') {
+      parts.push(verbatimXmlText(item.xml, protocol));
     }
   }
   return parts.join('');
@@ -394,6 +423,21 @@ function collectDiagramMarkdown(protocol: DocxDesignProtocol): string[] {
  */
 export const DOCX_IMAGE_MARKER = /_\[image: ([^\]]+)\]_/g;
 
+/**
+ * Visible content of markup kept verbatim: OMML as `$math$`; otherwise picture
+ * markers for referenced images followed by the live text (textboxes, ruby base).
+ */
+function verbatimXmlText(xml: string, protocol?: DocxDesignProtocol): string {
+  if (/<m:oMath\b/.test(xml)) {
+    const math = scrapeOmmlText(xml);
+    return math ? `$${math}$` : '';
+  }
+  const markers = scrapeVerbatimImageRIds(xml).map((imageRId) =>
+    docxDrawingMarker({ imageRId }, protocol)
+  );
+  return [...markers, scrapeVerbatimText(xml)].filter(Boolean).join(' ');
+}
+
 function docxDrawingMarker(
   drawing: { imageRId?: string; name?: string },
   protocol?: DocxDesignProtocol
@@ -407,34 +451,57 @@ function docxDrawingMarker(
 function extractDocxRunText(run: DocxRun, protocol?: DocxDesignProtocol): string {
   const parts: string[] = [];
   for (const c of run.content) {
-    const cc = c as any;
-    const pushers: Record<string, () => void> = {
-      text: () => parts.push(cc.text),
-      tab: () => parts.push('\t'),
-      cr: () => parts.push('\n'),
-      softHyphen: () => parts.push('­'),
-      noBreakHyphen: () => parts.push('‑'),
-      sym: () => {
+    switch (c.type) {
+      case 'text':
+        parts.push(c.text);
+        break;
+      case 'tab':
+        parts.push('\t');
+        break;
+      case 'cr':
+        parts.push('\n');
+        break;
+      case 'softHyphen':
+        parts.push('­');
+        break;
+      case 'noBreakHyphen':
+        parts.push('‑');
+        break;
+      case 'sym':
         // Surface as a Unicode char when the code point is valid.
         try {
-          const cp = Number.parseInt(cc.char, 16);
+          const cp = Number.parseInt(c.char, 16);
           if (Number.isFinite(cp) && cp >= 0x20) parts.push(String.fromCodePoint(cp));
         } catch {
           /* ignore bad sym */
         }
-      },
-      break: () => {
+        break;
+      case 'break':
         // <w:br/> without a type is an ordinary line break (textWrapping is
         // the default per ECMA-376); page/column breaks carry no text.
-        if (!cc.breakType || cc.breakType === 'textWrapping') parts.push('\n');
-      },
-      drawing: () => {
-        if (cc.drawing?.imageRId || cc.drawing?.imageData) {
-          parts.push(docxDrawingMarker(cc.drawing, protocol));
+        if (!c.breakType || c.breakType === 'textWrapping') parts.push('\n');
+        break;
+      case 'drawing':
+        if (c.drawing?.imageRId || c.drawing?.imageData) {
+          parts.push(docxDrawingMarker(c.drawing, protocol));
         }
-      },
-    };
-    pushers[c.type]?.();
+        break;
+      case 'textbox':
+        // Text frames of a shape; fallback copies are not read twice.
+        for (const textbox of c.textboxes) {
+          if (textbox.fallback) continue;
+          const text = docxBlocksText(textbox.content, protocol, true).filter(Boolean).join(' ');
+          if (text) parts.push(text);
+        }
+        break;
+      case 'rawXml':
+        // VML / AlternateContent textboxes and pictures, ruby, OLE previews, …
+        parts.push(verbatimXmlText(c.xml, protocol));
+        break;
+      default:
+        // field codes and deleted text carry no live text
+        break;
+    }
   }
   let text = parts.join('');
   // Apply inline formatting
@@ -485,9 +552,10 @@ function findNumberingDef(
 }
 
 function renderDocxTable(table: DocxTable, lines: string[], protocol: DocxDesignProtocol) {
-  if (!table.rows.length) return;
+  const rows = docxTableRows(table.rows);
+  if (!rows.length) return;
 
-  const allRows = table.rows.map((row) => extractDocxTableRowCells(row, protocol));
+  const allRows = rows.map((row) => extractDocxTableRowCells(row, protocol));
   const maxCols = Math.max(...allRows.map((r) => r.length));
 
   for (let i = 0; i < allRows.length; i++) {
@@ -503,11 +571,36 @@ function renderDocxTable(table: DocxTable, lines: string[], protocol: DocxDesign
 }
 
 function extractDocxTableRowCells(row: DocxTableRow, protocol: DocxDesignProtocol): string[] {
-  return row.cells.map((cell) => {
-    const parts = cell.content
-      .filter((b): b is DocxBlockContent & { type: 'paragraph' } => b.type === 'paragraph')
-      .map((b) => extractDocxParagraphText(b.paragraph, protocol).trim());
-    return parts.join(' ');
+  return docxRowCells(row.cells).map((cell) =>
+    docxBlocksText(cell.content, protocol, false).join(' ')
+  );
+}
+
+/**
+ * Live text of blocks, one entry per paragraph or verbatim block (`w:altChunk`,
+ * `mc:AlternateContent`, …, read as in the body), descending into content
+ * controls, custom markup and inserted blocks; deleted blocks are skipped.
+ * Nested tables are read only when `tables` is set (a table cell keeps to its own text).
+ */
+function docxBlocksText(
+  blocks: DocxBlockContent[],
+  protocol: DocxDesignProtocol | undefined,
+  tables: boolean
+): string[] {
+  return blocks.flatMap((b) => {
+    switch (b.type) {
+      case 'paragraph':
+        return [extractDocxParagraphText(b.paragraph, protocol).trim()];
+      case 'rawXml':
+        return [verbatimXmlText(b.xml, protocol)];
+      case 'table':
+        if (!tables) return [];
+        return docxTableRows(b.table.rows).flatMap((row) =>
+          docxRowCells(row.cells).flatMap((cell) => docxBlocksText(cell.content, protocol, tables))
+        );
+      default:
+        return isDocxRemovedRevision(b.type) ? [] : docxBlocksText(b.content, protocol, tables);
+    }
   });
 }
 

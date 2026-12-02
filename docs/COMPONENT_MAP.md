@@ -434,6 +434,11 @@ This list is the major groups only — the full, generated catalog of all actuat
 
 Workspace packages shared across actuators and surfaces: `libs/shared-media` (media primitives), `libs/shared-nerve` (reflex engine and nerve-system helpers), `libs/shared-network` (network primitives), `libs/shared-vision` (vision helpers), `libs/shared-ui` (Kyberion UI kit: React components and A2UI renderer for the `kyberion-base` catalog, plus a vanilla renderer).
 
+The DOCX distiller in `libs/core/media/docx-utils.ts` builds the editable protocol.
+The native writer in `libs/shared-media/src/native-docx-engine/` rebuilds the DOCX
+package with preserved source parts. Text-only document reads use a smaller projection
+of the same protocol for body text, diagram labels, and image markers.
+
 ### Channel and service boundary
 
 Kyberion uses four separate concepts here:

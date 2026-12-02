@@ -31,6 +31,16 @@ describe('campaign landing page design tokens', () => {
   });
 });
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** `path` param of the first step of a plan entry's action input. */
+function firstStepPath(input: Record<string, unknown>): unknown {
+  const first: unknown = Array.isArray(input.steps) ? input.steps[0] : undefined;
+  return isRecord(first) && isRecord(first.params) ? first.params.path : undefined;
+}
+
 describe('buildCampaignPlan output paths (IP-09: canonical slugify)', () => {
   it('slugifies a title with spaces and punctuation the same way the pre-consolidation local slugifyTitle() did', () => {
     const plan = buildCampaignPlan(brief('Q3 Launch: Growth & Retention!'), {
@@ -38,10 +48,10 @@ describe('buildCampaignPlan output paths (IP-09: canonical slugify)', () => {
     });
     const deck = plan.entries.find((e) => e.kind === 'deck')!;
     const doc = plan.entries.find((e) => e.kind === 'doc')!;
-    expect((deck.action_input.steps as any[])[0].params.path).toBe(
+    expect(firstStepPath(deck.action_input)).toBe(
       'active/shared/tmp/campaign-suite-test/deck/q3-launch-growth-retention.pptx'
     );
-    expect((doc.action_input.steps as any[])[0].params.path).toBe(
+    expect(firstStepPath(doc.action_input)).toBe(
       'active/shared/tmp/campaign-suite-test/doc/q3-launch-growth-retention.docx'
     );
   });
@@ -51,7 +61,7 @@ describe('buildCampaignPlan output paths (IP-09: canonical slugify)', () => {
       outputRoot: 'active/shared/tmp/campaign-suite-test',
     });
     const deck = plan.entries.find((e) => e.kind === 'deck')!;
-    expect((deck.action_input.steps as any[])[0].params.path).toBe(
+    expect(firstStepPath(deck.action_input)).toBe(
       'active/shared/tmp/campaign-suite-test/deck/campaign.pptx'
     );
   });

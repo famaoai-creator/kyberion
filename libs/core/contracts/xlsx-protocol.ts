@@ -4,6 +4,12 @@
  * Based on ECMA-376 Part 1 SpreadsheetML (Chapter 18) and Open-XML-SDK schemas.
  */
 
+/**
+ * An enumeration read from SpreadsheetML: the known values autocomplete, and a value
+ * the model does not list (a newer schema, a vendor extension) is kept as written.
+ */
+export type XlsxOpenEnum<T extends string> = T | (string & {});
+
 // ─── Style Primitives ────────────────────────────────────────
 
 export interface XlsxColor {
@@ -23,12 +29,12 @@ export interface XlsxFont {
   strike?: boolean;
   color?: XlsxColor;
   family?: number;
-  scheme?: 'major' | 'minor' | 'none';
+  scheme?: XlsxOpenEnum<'major' | 'minor' | 'none'>;
   vertAlign?: 'superscript' | 'subscript';
 }
 
 export interface XlsxFill {
-  patternType?:
+  patternType?: XlsxOpenEnum<
     | 'none'
     | 'solid'
     | 'gray125'
@@ -46,7 +52,8 @@ export interface XlsxFill {
     | 'lightDown'
     | 'lightUp'
     | 'lightGrid'
-    | 'lightTrellis';
+    | 'lightTrellis'
+  >;
   fgColor?: XlsxColor;
   bgColor?: XlsxColor;
   gradient?: {
@@ -57,7 +64,7 @@ export interface XlsxFill {
 }
 
 export interface XlsxBorderEdge {
-  style?:
+  style?: XlsxOpenEnum<
     | 'thin'
     | 'medium'
     | 'thick'
@@ -71,7 +78,8 @@ export interface XlsxBorderEdge {
     | 'mediumDashDotDot'
     | 'slantDashDot'
     | 'hair'
-    | 'none';
+    | 'none'
+  >;
   color?: XlsxColor;
 }
 
@@ -86,7 +94,7 @@ export interface XlsxBorder {
 }
 
 export interface XlsxAlignment {
-  horizontal?:
+  horizontal?: XlsxOpenEnum<
     | 'general'
     | 'left'
     | 'center'
@@ -94,8 +102,9 @@ export interface XlsxAlignment {
     | 'fill'
     | 'justify'
     | 'centerContinuous'
-    | 'distributed';
-  vertical?: 'top' | 'center' | 'bottom' | 'justify' | 'distributed';
+    | 'distributed'
+  >;
+  vertical?: XlsxOpenEnum<'top' | 'center' | 'bottom' | 'justify' | 'distributed'>;
   wrapText?: boolean;
   shrinkToFit?: boolean;
   textRotation?: number; // 0-180 or 255 for vertical
@@ -177,7 +186,7 @@ export interface XlsxComment {
 
 export interface XlsxCell {
   ref: string; // e.g. "A1"
-  type?: 's' | 'n' | 'b' | 'e' | 'str' | 'inlineStr' | 'd';
+  type?: XlsxOpenEnum<'s' | 'n' | 'b' | 'e' | 'str' | 'inlineStr' | 'd'>;
   value?: string | number | boolean;
   formula?: string;
   richText?: XlsxTextRun[];
@@ -246,7 +255,7 @@ export interface XlsxConditionalFormat {
 
 export interface XlsxDataValidation {
   sqref: string;
-  type?: 'list' | 'whole' | 'decimal' | 'date' | 'time' | 'textLength' | 'custom';
+  type?: XlsxOpenEnum<'list' | 'whole' | 'decimal' | 'date' | 'time' | 'textLength' | 'custom'>;
   operator?: string;
   formula1?: string;
   formula2?: string;
@@ -260,7 +269,7 @@ export interface XlsxDataValidation {
 // ─── Drawing (Shapes, Charts, Images in worksheet) ──────────
 
 export interface XlsxDrawingAnchor {
-  type: 'twoCellAnchor' | 'oneCellAnchor' | 'absoluteAnchor';
+  type: XlsxOpenEnum<'twoCellAnchor' | 'oneCellAnchor' | 'absoluteAnchor'>;
   from?: { col: number; colOffset: number; row: number; rowOffset: number };
   to?: { col: number; colOffset: number; row: number; rowOffset: number };
   pos?: { x: number; y: number };
@@ -337,7 +346,7 @@ export interface XlsxSheetView {
 
 export interface XlsxPageSetup {
   paperSize?: number;
-  orientation?: 'portrait' | 'landscape';
+  orientation?: XlsxOpenEnum<'portrait' | 'landscape'>;
   scale?: number;
   fitToWidth?: number;
   fitToHeight?: number;
@@ -364,7 +373,7 @@ export interface XlsxAutoFilter {
 export interface XlsxWorksheet {
   id: string; // e.g. "sheet1"
   name: string; // Tab name
-  state?: 'visible' | 'hidden' | 'veryHidden';
+  state?: XlsxOpenEnum<'visible' | 'hidden' | 'veryHidden'>;
   dimension?: string; // Used range, e.g. "A1:Z100"
   sheetView?: XlsxSheetView;
   columns: XlsxColumn[];

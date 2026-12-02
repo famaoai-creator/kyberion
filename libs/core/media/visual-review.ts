@@ -186,12 +186,24 @@ export interface RunVisualReviewInput {
 
 import { KNOWLEDGE_TIER_RANK as TIER_ORDER } from '../foundation/knowledge-tier.js';
 
+/** `error.message` of any thrown value that has one. */
+function errorMessageOf(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'message' in error
+    ? error.message
+    : undefined;
+}
+
+/** A tier name the rank table knows (unknown names never raise the sensitivity). */
+function isRankedTier(tier: string): tier is StorageDataTier {
+  return Object.prototype.hasOwnProperty.call(TIER_ORDER, tier);
+}
+
 /** The most sensitive tier present decides how the payload must be treated. */
 function mostSensitiveTier(tiers: readonly string[]): StorageDataTier {
   let worst: StorageDataTier = 'public';
   for (const tier of tiers) {
-    if ((TIER_ORDER as any)[tier] > TIER_ORDER[worst]) {
-      worst = tier as typeof worst;
+    if (isRankedTier(tier) && TIER_ORDER[tier] > TIER_ORDER[worst]) {
+      worst = tier;
     }
   }
   return worst;
@@ -398,14 +410,14 @@ export async function runVisualReview(input: RunVisualReviewInput): Promise<Visu
       images_reviewed: input.images.length,
       backend: input.backendName,
     };
-  } catch (error: any) {
+  } catch (error) {
     return {
       status: 'failed',
       findings: [],
       error_count: 0,
       warning_count: 0,
       images_reviewed: input.images.length,
-      skipped_reason: `visual critique failed: ${error?.message || error}`,
+      skipped_reason: `visual critique failed: ${errorMessageOf(error) || error}`,
     };
   }
 }
