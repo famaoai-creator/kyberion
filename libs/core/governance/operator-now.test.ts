@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import type { Charter } from './accountability-charter.js';
+import {
+  buildOperatorNow,
+  renderOperatorNowText,
+  type OperatorNowSources,
+} from './operator-now.js';
+
+const NOW = new Date('2026-12-02T05:00:00.000Z');
+
+function charter(overrides: Partial<Charter> = {}): Charter {
+  return {
+    charter_id: 'ch-person-01',
+    scope: { kind: 'person' },
+    accountable: {
+      actor: 'user:owner',
+      authority_basis: { kind: 'self' } as Charter['accountable']['authority_basis'],
+      accepted_at: '2026-12-01T00:00:00.000Z',
+      expires_at: '2026-12-31T00:00:00.000Z',
+      statement_sha256: 'x'.repeat(64),
+      deputies: [],
+    },
+    envelope: {
+      money: { currency: 'JPY', per_action: 1000, per_day: 5000, per_month: 50000 },
+      data_tier: { read: ['public'], write: ['public'] },
+      external_effects: {
+        publish_public: 'allow',
+        payment: 'forbid',
+        send_message_external: 'allow_with_review',
+      },
+      irreversible: 'forbid',
+    },
+    appetite: {
+      max_loss_per_incident: 1000,
+      reputational_class_max: 'B',
+      blast_radius_max: { recipients: 1, systems: 1 },
+      tripwires: ['manual-stop'],
+    },
+    ...overrides,
+  } as Charter;
+}
+
+function sources(overrides: Partial<OperatorNowSources> = {}): OperatorNowSources {
+  return {
+    now: NOW,
+    identity_name: 'Owner',
+    operations_halted: false,
+    charters: [],
+    missions: [],
+    ...overrides,
+  };
+}
+
+describe('buildOperatorNow', () => {
+  it('is safe mode with the onboarded identity when no charter is in force (D2)', () => {
+    const snapshot = buildOperatorNow(sources());
+    expect(snapshot.mode).toBe('safe');
+    expect(snapshot.mode_reason).toBe('no_charter');
+    expect(snapshot.responsible).toEqual({ actor: null, name: 'Owner', basis: 'identity' });
+    expect(snapshot.baseline).toEqual({ reads: true, reversible_changes: true });
+    expect(snapshot.next).toEqual([{ kind: 'propose_charter' }]);
+  });
+
+  it('stays in safe mode instead of halting when onboarding has not run (D2)', () => {
+    const snapshot = buildOperatorNow(sources({ identity_name: null }));
+    expect(snapshot.mode).toBe('safe');
+    expect(snapshot.mode_reason).toBe('not_onboarded');
+    expect(snapshot.responsible.basis).toBe('none');
+    expect(snapshot.baseline.reversible_changes).toBe(true);
+    expect(snapshot.next.map((n) => n.kind)).toEqual(['onboard', 'propose_charter']);
+  });
+
+  it('is chartered and lists only allowed effects and remaining budget', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [
+          {
+            charter: charter(),
+            usage: { spent_today: 1200, spent_this_month: 1200, tripwires_hit: [] },
+          },
+        ],
+      })
+    );
+    expect(snapshot.mode).toBe('chartered');
+    expect(snapshot.responsible).toEqual({ actor: 'user:owner', name: 'Owner', basis: 'charter' });
+    expect(snapshot.charters[0].external_effects).toEqual([
+      { effect: 'publish_public', policy: 'allow' },
+      { effect: 'send_message_external', policy: 'allow_with_review' },
+    ]);
+    expect(snapshot.charters[0].money.remaining_today).toBe(3800);
+    expect(snapshot.next).toEqual([{ kind: 'proceed' }]);
+  });
+
+  it('never reports negative remaining budget', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [
+          {
+            charter: charter(),
+            usage: { spent_today: 9000, spent_this_month: 9000, tripwires_hit: [] },
+          },
+        ],
+      })
+    );
+    expect(snapshot.charters[0].money.remaining_today).toBe(0);
+  });
+
+  it('halts on a standing tripwire and forbids even reversible changes', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [
+          {
+            charter: charter(),
+            usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: ['manual-stop'] },
+          },
+        ],
+      })
+    );
+    expect(snapshot.mode).toBe('halted');
+    expect(snapshot.mode_reason).toBe('tripwire');
+    expect(snapshot.baseline).toEqual({ reads: true, reversible_changes: false });
+    expect(snapshot.next[0]).toEqual({ kind: 'clear_halt' });
+  });
+
+  it('puts an operations halt above any charter', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        operations_halted: true,
+        charters: [
+          { charter: charter(), usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] } },
+        ],
+      })
+    );
+    expect(snapshot.mode).toBe('halted');
+    expect(snapshot.mode_reason).toBe('operations_halted');
+  });
+
+  it('orders the personal charter first', () => {
+    const org = charter({
+      charter_id: 'aa-org',
+      scope: { kind: 'organization', tenant_slug: 'acme' },
+      accountable: { ...charter().accountable, actor: 'user:officer' },
+    });
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [
+          { charter: org, usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] } },
+          { charter: charter(), usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] } },
+        ],
+      })
+    );
+    expect(snapshot.charters.map((c) => c.charter_id)).toEqual(['ch-person-01', 'aa-org']);
+    expect(snapshot.responsible.actor).toBe('user:owner');
+  });
+
+  it('asks for an acceptance condition unless the requester verifies it (D3)', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        missions: [
+          {
+            mission_id: 'MSN-B',
+            requested_result: 'Ship the report',
+            success_criteria: ['Tests pass'],
+            verification_method: 'test',
+          },
+          {
+            mission_id: 'MSN-A',
+            requested_result: 'Draft the plan',
+            success_criteria: ['I can decide what to build next'],
+            verification_method: 'human_acceptance',
+          },
+        ],
+      })
+    );
+    expect(snapshot.work.map((w) => [w.mission_id, w.human_acceptance])).toEqual([
+      ['MSN-A', true],
+      ['MSN-B', false],
+    ]);
+    expect(snapshot.next).toEqual([
+      { kind: 'propose_charter' },
+      { kind: 'ask_acceptance_condition', mission_id: 'MSN-B' },
+    ]);
+  });
+});
+
+describe('renderOperatorNowText', () => {
+  it('renders plain language in both locales without leaking vocabulary keys', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [
+          {
+            charter: charter(),
+            usage: { spent_today: 1200, spent_this_month: 1200, tripwires_hit: [] },
+          },
+        ],
+        missions: [
+          {
+            mission_id: 'MSN-A',
+            requested_result: 'Draft the plan',
+            success_criteria: [],
+          },
+        ],
+      })
+    );
+    for (const locale of ['en', 'ja'] as const) {
+      const text = renderOperatorNowText(snapshot, { locale });
+      expect(text).not.toMatch(/cli:now_/u);
+      expect(text).toContain('ch-person-01');
+      expect(text).toContain('3800/5000 JPY');
+      expect(text).toContain('MSN-A');
+    }
+    expect(renderOperatorNowText(snapshot, { locale: 'ja' })).toContain('受け入れ条件');
+  });
+});

@@ -41,8 +41,8 @@ describe('kyberion home procedure inspection trust boundary', () => {
     try {
       await main(['--help'], (value) => output.push(value));
       // capture + record screen/audio/camera help lines (cf. draw verb bump),
-      // + permissions / permissions status / permissions warmup.
-      expect(output).toHaveLength(78);
+      // + permissions / permissions status / permissions warmup, + now.
+      expect(output).toHaveLength(79);
     } finally {
       if (previousRole === undefined) delete process.env.MISSION_ROLE;
       else process.env.MISSION_ROLE = previousRole;

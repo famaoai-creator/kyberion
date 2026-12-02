@@ -2008,6 +2008,10 @@
       "types": "./dist/governance/operations-halt.d.ts",
       "default": "./dist/governance/operations-halt.js"
     },
+    "./governance/operator-now": {
+      "types": "./dist/governance/operator-now.d.ts",
+      "default": "./dist/governance/operator-now.js"
+    },
     "./governance/org-budget-governor": {
       "types": "./dist/governance/org-budget-governor.d.ts",
       "default": "./dist/governance/org-budget-governor.js"

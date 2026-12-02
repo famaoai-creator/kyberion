@@ -1,0 +1,112 @@
+/**
+ * `pnpm kyberion now [--json] [--locale <ja|en>]`
+ *
+ * The agent's single pre-work call (harness accountability kernel, D1): who is
+ * responsible, what the agent may do right now, the work in progress and its
+ * acceptance condition, and what to ask the human for next. Plain text by
+ * default so a human can type it; `--json` returns the same facts for agents.
+ *
+ * Read-only projection over existing stores (onboarding identity, charter
+ * registry and ledger, operations halt, active missions). It changes nothing
+ * and grants nothing.
+ */
+import { withExecutionContext } from '@agent/core/authority';
+import type { SupportedLocale } from '@agent/core/locale';
+import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
+import { isOperationsHalted } from '@agent/core/governance/operations-halt';
+import {
+  listActiveCharters,
+  loadCharterUsage,
+} from '@agent/core/governance/accountability-charter-registry';
+import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
+import {
+  buildOperatorNow,
+  renderOperatorNowText,
+  type OperatorNowMissionSource,
+  type OperatorNowSnapshot,
+  type OperatorNowSources,
+} from '@agent/core/governance/operator-now';
+import { ScriptExitError } from '../lib/harness.js';
+
+export const NOW_USAGE = `Usage: pnpm kyberion now [--json] [--locale <ja|en>]
+
+Who is responsible, what the agent may do right now, the work in progress and
+its acceptance condition, and what to ask the human for next.
+  --json      Print the same facts as JSON (for agents)
+  --locale    Output language, ja or en (default: the operator's locale)
+  --verbose   Keep runtime logs`;
+
+interface NowArgs {
+  json: boolean;
+  help: boolean;
+}
+
+/** `--locale` is resolved and stripped by the CLI dispatcher before this runs. */
+function parseNowArgs(argv: string[]): NowArgs {
+  const args: NowArgs = { json: false, help: false };
+  for (const value of argv) {
+    if (value === undefined || value === '--verbose') continue;
+    if (value === '--json') args.json = true;
+    else if (value === '--help' || value === '-h') args.help = true;
+    else throw new ScriptExitError(1, `Unknown argument: ${value}\n\n${NOW_USAGE}`);
+  }
+  return args;
+}
+
+/** Reads every source; a store that cannot be read contributes nothing. */
+export function readOperatorNowSources(now: Date = new Date()): OperatorNowSources {
+  return withExecutionContext('mission_controller', () => {
+    const name = resolveOperatorDisplayName('');
+    const charters = (() => {
+      try {
+        return listActiveCharters(now).map((charter) => ({
+          charter,
+          usage: loadCharterUsage(charter, now),
+        }));
+      } catch {
+        return [];
+      }
+    })();
+    const missions: OperatorNowMissionSource[] = [];
+    try {
+      for (const { missionId } of listActiveMissions()) {
+        const state = loadState(missionId);
+        if (!state) continue;
+        missions.push({
+          mission_id: missionId,
+          requested_result: state.outcome_contract?.requested_result,
+          success_criteria: state.outcome_contract?.success_criteria ?? [],
+          verification_method: state.outcome_contract?.verification_method,
+        });
+      }
+    } catch {
+      // No readable mission store: report no work rather than fail the call.
+    }
+    return {
+      now,
+      identity_name: name || null,
+      operations_halted: isOperationsHalted(),
+      charters,
+      missions,
+    };
+  });
+}
+
+export async function runNowCommand(
+  argv: string[],
+  print: (text: string) => void,
+  deps: { locale?: SupportedLocale; readSources?: () => OperatorNowSources } = {}
+): Promise<OperatorNowSnapshot | undefined> {
+  const args = parseNowArgs(argv);
+  if (args.help) {
+    print(NOW_USAGE);
+    return undefined;
+  }
+  const snapshot = buildOperatorNow((deps.readSources ?? readOperatorNowSources)());
+  print(
+    args.json
+      ? JSON.stringify(snapshot, null, 2)
+      : renderOperatorNowText(snapshot, { locale: deps.locale ?? 'en' })
+  );
+  return snapshot;
+}

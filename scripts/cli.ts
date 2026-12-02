@@ -1248,6 +1248,8 @@ const READ_ONLY_COMMANDS_WITHOUT_RUNTIME_BOOTSTRAP = new Set([
   'write',
   // Design diff distills two documents from disk; same cost profile.
   'diff',
+  // `now` reads identity, charter, halt and mission stores only.
+  'now',
   // Perception commands bind only the bridges they need (OCR / STT / ffmpeg).
   'see',
   'listen',

@@ -663,6 +663,17 @@
       "group": "inspect"
     },
     {
+      "id": "operator-cli.now",
+      "command": "now",
+      "noun": "now",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_now",
+      "group": "inspect",
+      "effect": "readiness"
+    },
+    {
       "id": "operator-cli.see",
       "command": "see",
       "noun": "see",
@@ -1515,6 +1526,7 @@
         "read",
         "write",
         "diff",
+        "now",
         "see",
         "listen",
         "browser-bridge",
