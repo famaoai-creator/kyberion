@@ -543,17 +543,28 @@ function resolveLegacyReasoningRoute(
           ...rolePolicy.candidates.filter((candidate) => candidate !== selectedProfileRef),
         ]
       : roleUser?.candidates || rolePolicy.candidates;
+  const matchesRequestedMode = (profileRef: string) =>
+    (user.profiles?.[profileRef]?.mode || policy.profiles[profileRef]?.mode) ===
+    input.requestedMode;
   const candidates = input.requestedMode
-    ? configuredCandidates.filter(
-        (profileRef) =>
-          (user.profiles?.[profileRef]?.mode || policy.profiles[profileRef]?.mode) ===
-          input.requestedMode
-      )
+    ? configuredCandidates.filter(matchesRequestedMode)
     : configuredCandidates;
+  // A caller can explicitly choose a registered runtime outside the role's
+  // automatic defaults. Explicit profile and user candidate constraints still apply.
+  if (input.requestedMode && !candidates.length && !requestedProfileRef && !roleUser?.candidates) {
+    const registeredProfile = Object.keys(policy.profiles).find(matchesRequestedMode);
+    if (registeredProfile) candidates.push(registeredProfile);
+  }
   const required = Array.from(
     new Set([...(rolePolicy.requires || []), ...(input.requiredCapabilities || [])])
   );
   const rejectedCandidates: Array<{ profile: string; reason: string }> = [];
+  if (input.requestedMode && !candidates.length) {
+    rejectedCandidates.push({
+      profile: requestedProfileRef || input.requestedMode,
+      reason: `no eligible profile uses runtime '${input.requestedMode}'`,
+    });
+  }
   const provenance: Array<{ source: string; field: string }> = [
     { source: 'policy', field: `roles.${role}` },
   ];
