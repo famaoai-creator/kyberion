@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeRmSync, safeSymlinkSync, safeWriteFile } from '@agent/core/secure-io';
 import { buildEgressWarnReport, summarizeEgressRecords } from './egress_warn_report.js';
+import { policyDecisionEnvelope } from '@agent/core/governance/policy-decision';
 
 const egressLoaderTestDir = pathResolver.sharedTmp(`egress-warn-report-${process.pid}`);
 
@@ -44,6 +45,67 @@ describe('summarizeEgressRecords (SA-04/SA-05)', () => {
     expect(api?.first_seen).toBe('2026-07-10T00:00:00.000Z');
     expect(api?.last_seen).toBe('2026-07-11T00:00:00.000Z');
     expect(hosts.get('evil.example.net')).toMatchObject({ warned: 0, denied: 1 });
+  });
+
+  it('does not count successful-fetch outcome rows as warns (round-9 miscount fix)', () => {
+    const hosts = summarizeEgressRecords([
+      // Legacy warn decision row.
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:00.000Z',
+        result: 'allowed',
+        metadata: { hostname: 'api.example.com', verdict: 'warn' },
+      }),
+      // The completion row of the fetch that warn decision permitted —
+      // must count as neither warned nor denied.
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:01.000Z',
+        result: 'completed',
+        metadata: { hostname: 'api.example.com', mode: 'warn', allowed: true },
+      }),
+      // A plain successful allowlisted fetch — previously inflated warns.
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:02.000Z',
+        result: 'completed',
+        metadata: { hostname: 'cdn.example.com', mode: 'warn', allowed: true },
+      }),
+    ]);
+    expect(hosts.get('api.example.com')).toMatchObject({ warned: 1, denied: 0 });
+    // cdn.example.com produced only outcome rows — it is not a warned host.
+    expect(hosts.has('cdn.example.com')).toBe(false);
+  });
+
+  it('classifies envelope-carrying rows by the embedded decision, not the result literal', () => {
+    const envelope = policyDecisionEnvelope({
+      policy_id: 'egress-policy',
+      raw_verdict: 'deny',
+      reason: 'blocked host',
+      subject: 'evil.example.net',
+    });
+    const warnEnvelope = policyDecisionEnvelope({
+      policy_id: 'egress-policy',
+      raw_verdict: 'warn',
+      reason: 'unlisted host',
+      subject: 'api2.example.com',
+    });
+    const hosts = summarizeEgressRecords([
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:00.000Z',
+        result: 'failed',
+        metadata: { hostname: 'evil.example.net', policy_decision: envelope },
+      }),
+      line({
+        action: 'egress_request',
+        timestamp: '2026-07-10T00:00:01.000Z',
+        result: 'allowed',
+        metadata: { hostname: 'api2.example.com', policy_decision: warnEnvelope },
+      }),
+    ]);
+    expect(hosts.get('evil.example.net')).toMatchObject({ warned: 0, denied: 1 });
+    expect(hosts.get('api2.example.com')).toMatchObject({ warned: 1, denied: 0 });
   });
 
   it('does not read symlinked audit records', () => {

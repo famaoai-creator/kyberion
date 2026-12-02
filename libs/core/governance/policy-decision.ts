@@ -413,12 +413,29 @@ export const VERDICT_NORMALIZATION: Readonly<Partial<Record<string, NormalizedPo
  * post-cap occurrences at debug) so a typo'd or novel literal surfaces as a
  * mapping-table gap instead of silently degrading.
  */
-export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVerdict {
+/**
+ * The lookup half of normalization, without the producer-side diagnostic.
+ * Read-side validation uses this: merely scanning stored envelopes must not
+ * emit construction warnings or consume the bounded warn-once budget — the
+ * exact historical shape the lenient-defer rule preserves (unmapped at
+ * decision time) would otherwise warn on every read.
+ */
+function normalizeVerdictQuiet(rawVerdict: unknown): NormalizedPolicyVerdict {
   if (typeof rawVerdict !== 'string') return 'defer';
   const key = rawVerdict.trim().toLowerCase();
   // Own-property lookup only — a plain-object table inherits Object.prototype,
   // so 'constructor'/'toString'/'__proto__' would otherwise "map" to inherited
   // members and escape the unmapped-literal degradation path entirely.
+  const mapped = Object.prototype.hasOwnProperty.call(VERDICT_NORMALIZATION, key)
+    ? VERDICT_NORMALIZATION[key]
+    : undefined;
+  return mapped ?? 'defer';
+}
+
+export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVerdict {
+  const normalized = normalizeVerdictQuiet(rawVerdict);
+  if (typeof rawVerdict !== 'string') return normalized;
+  const key = rawVerdict.trim().toLowerCase();
   const mapped = Object.prototype.hasOwnProperty.call(VERDICT_NORMALIZATION, key)
     ? VERDICT_NORMALIZATION[key]
     : undefined;
@@ -429,7 +446,7 @@ export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVer
       `[POLICY_DECISION] unmapped verdict literal ${JSON.stringify(echo)} — normalizing to 'defer' | next: add it to VERDICT_NORMALIZATION if it is a real gating verdict`
     );
   }
-  return mapped ?? 'defer';
+  return normalized;
 }
 
 /**
@@ -672,16 +689,57 @@ export function policyDecisionAuditFields(
   envelope: PolicyDecisionEnvelope,
   options: PolicyDecisionAuditOptions = {}
 ): PolicyDecisionAuditFields {
-  const reason = options.reason ?? envelope.reason;
+  // Validate-and-copy the envelope itself: TypeScript structural typing
+  // means callers can hand-build a payload the factory never produced —
+  // inconsistent verdicts, active metadata — and the canonical slot must
+  // only carry what the read side accepts. Factory output passes trivially;
+  // anything else must prove itself. The embedded copy is inert regardless
+  // of what the caller handed in.
+  const envelopeCopy = copyJsonData(envelope);
+  if (envelopeCopy === undefined || !isPolicyDecisionEnvelope(envelopeCopy)) {
+    throw new Error(
+      '[POLICY_DECISION_INVALID] envelope fails read-side validation — construct through policyDecisionEnvelope'
+    );
+  }
+  if (
+    options.action !== undefined &&
+    (typeof options.action !== 'string' || options.action.trim() === '')
+  ) {
+    throw new Error('[POLICY_DECISION_INVALID] options.action must be a non-empty string');
+  }
+  if (options.reason !== undefined && typeof options.reason !== 'string') {
+    throw new Error('[POLICY_DECISION_INVALID] options.reason must be a string');
+  }
+  if (
+    options.result !== undefined &&
+    !['allowed', 'denied', 'error', 'completed', 'failed'].includes(options.result)
+  ) {
+    throw new Error('[POLICY_DECISION_INVALID] options.result must be a PolicyAuditResult literal');
+  }
+  const reason = options.reason ?? envelopeCopy.reason;
   // Copy first, probe second: presence is detected on the copied plain
   // object, never the original — probing exotic metadata (a revoked proxy
   // throws even for hasOwnProperty) must not cost a valid decision its
   // envelope in the non-throwing variant's catch path.
   const siteMetadata = copyAuditMetadata(options.metadata ?? {});
-  if (
+  let callerHadDecisionKey =
     siteMetadata !== undefined &&
-    Object.prototype.hasOwnProperty.call(siteMetadata, 'policy_decision')
-  ) {
+    Object.prototype.hasOwnProperty.call(siteMetadata, 'policy_decision');
+  if (!callerHadDecisionKey && options.metadata !== undefined) {
+    // Best-effort diagnostic probe on the original: forms the copy drops
+    // (function values, accessors, non-enumerable keys) still signal a
+    // confused caller. Strictly after the copy and inside try — this probe
+    // exists for the warning only and must never cost the envelope.
+    try {
+      callerHadDecisionKey = Object.prototype.hasOwnProperty.call(
+        options.metadata,
+        'policy_decision'
+      );
+    } catch {
+      // Diagnostic best-effort only — exotic metadata simply yields no warning.
+    }
+  }
+  if (callerHadDecisionKey) {
     warnOnce(
       'metadata-overwrite',
       '[POLICY_DECISION] caller metadata carried policy_decision — overwritten by the envelope | next: drop the key; the canonical slot is written by the projection only'
@@ -689,9 +747,9 @@ export function policyDecisionAuditFields(
   }
   return {
     action: options.action ?? 'policy_decision',
-    result: options.result ?? VERDICT_TO_AUDIT_RESULT[envelope.verdict],
+    result: options.result ?? VERDICT_TO_AUDIT_RESULT[envelopeCopy.verdict],
     ...(reason !== undefined ? { reason } : {}),
-    metadata: { ...(siteMetadata ?? {}), policy_decision: envelope },
+    metadata: { ...(siteMetadata ?? {}), policy_decision: envelopeCopy },
   };
 }
 
@@ -735,7 +793,21 @@ export function tryPolicyDecisionAuditFields(
     // could itself throw.
     const safeMetadata =
       copyAuditMetadata(safeIsRecord(snapOptions.metadata) ? snapOptions.metadata : {}) ?? {};
-    const hadDecisionKey = Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision');
+    let hadDecisionKey = Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision');
+    if (!hadDecisionKey && snapOptions.metadata !== undefined) {
+      // Best-effort diagnostic probe on the original — forms the copy drops
+      // (function values, accessors, non-enumerable keys) still signal a
+      // confused caller. Strictly after the copy, inside try: the probe is
+      // for the warning only and must never throw out of this fallback.
+      try {
+        hadDecisionKey = Object.prototype.hasOwnProperty.call(
+          snapOptions.metadata,
+          'policy_decision'
+        );
+      } catch {
+        // Diagnostic best-effort only.
+      }
+    }
     delete safeMetadata.policy_decision;
     if (hadDecisionKey) {
       warnOnce(
@@ -772,7 +844,22 @@ function snapshotOptionsData(options: unknown): PolicyDecisionAuditOptions {
       continue;
     }
     if (!descriptor || !('value' in descriptor)) continue;
-    out[field] = descriptor.value;
+    // Sanitize scalars at capture: the non-throwing variant exists to
+    // preserve the audit, so invalid-typed convenience options degrade to
+    // their defaults instead of throwing the envelope away inside the
+    // validated projection. metadata passes through as captured — the
+    // defensive copy downstream is what makes it safe.
+    const value = descriptor.value;
+    if (field === 'action' && (typeof value !== 'string' || value.trim() === '')) continue;
+    if (field === 'reason' && typeof value !== 'string') continue;
+    if (
+      field === 'result' &&
+      (typeof value !== 'string' ||
+        !['allowed', 'denied', 'error', 'completed', 'failed'].includes(value))
+    ) {
+      continue;
+    }
+    out[field] = value;
   }
   return out as PolicyDecisionAuditOptions;
 }
@@ -894,7 +981,7 @@ export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisio
   // decision allows. The dangerous direction — a verdict claiming more
   // than the raw verdict produces, like verdict 'allow' over raw 'deny'
   // — still rejects.
-  if (verdict !== normalizePolicyVerdict(rawVerdict) && verdict !== 'defer') return false;
+  if (verdict !== 'defer' && verdict !== normalizeVerdictQuiet(rawVerdict)) return false;
   for (const field of ['reason', 'matched_rule_id', 'subject'] as const) {
     const v = fields.get(field);
     if (v !== undefined && typeof v !== 'string') return false;

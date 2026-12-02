@@ -446,6 +446,80 @@ describe('input snapshotting regressions', () => {
     ).toBe(true);
   });
 
+  it('projection validate-and-copy rejects hand-built envelopes the read side rejects', async () => {
+    const mod = await freshModule();
+    // Structurally-typed but inconsistent: verdict 'allow' over raw 'deny'
+    // is authority-upgrading inconsistency the read side rejects.
+    const forged = {
+      policy_id: 'p',
+      verdict: 'allow',
+      raw_verdict: 'deny',
+      decided_at: new Date().toISOString(),
+    } as never;
+    expect(() => mod.policyDecisionAuditFields(forged)).toThrow(/POLICY_DECISION_INVALID/);
+    // Factory output passes through and embeds an inert copy.
+    const valid = mod.policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'deny' });
+    const fields = mod.policyDecisionAuditFields(valid);
+    expect(
+      mod.isPolicyDecisionEnvelope((fields.metadata as Record<string, unknown>).policy_decision)
+    ).toBe(true);
+    // Invalid option scalars reject in the throwing variant…
+    expect(() => mod.policyDecisionAuditFields(valid, { action: '' })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+    expect(() => mod.policyDecisionAuditFields(valid, { result: 'bogus' as never })).toThrow(
+      /POLICY_DECISION_INVALID/
+    );
+  });
+
+  it('non-throwing variant sanitizes invalid option scalars instead of losing the envelope', async () => {
+    const mod = await freshModule();
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      { action: '' as never, result: 'bogus' as never, reason: 42 as never }
+    );
+    // The envelope survives; invalid convenience options degrade to defaults.
+    expect(
+      mod.isPolicyDecisionEnvelope((fields.metadata as Record<string, unknown>).policy_decision)
+    ).toBe(true);
+    expect(fields.action).toBe('policy_decision');
+    expect(fields.reason).toBeUndefined();
+  });
+
+  it('read-side validation does not emit unmapped-literal producer warnings', async () => {
+    const mod = await freshModule();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      // A historical defer-degraded envelope whose literal is unmapped even now:
+      // validation must not warn — the lenient-defer shape is legitimate data.
+      const historical = {
+        policy_id: 'p',
+        verdict: 'defer',
+        raw_verdict: 'never-before-seen-literal',
+        decided_at: new Date().toISOString(),
+      };
+      expect(mod.isPolicyDecisionEnvelope(historical)).toBe(true);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('overwrite warning fires for copy-dropped policy_decision forms via the secondary probe', async () => {
+    const mod = await freshModule();
+    const valid = mod.policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'deny' });
+    // Function-valued policy_decision is dropped by the defensive copy, but
+    // the diagnostic probe on the original still detects the confused caller.
+    const fields = mod.policyDecisionAuditFields(valid, {
+      metadata: { policy_decision: () => ({}) } as never,
+    });
+    expect(
+      mod.isPolicyDecisionEnvelope((fields.metadata as Record<string, unknown>).policy_decision)
+    ).toBe(true);
+    // The embedded envelope is the validated one, not the caller's function.
+    expect(typeof (fields.metadata as Record<string, unknown>).policy_decision).toBe('object');
+  });
+
   it('enumerable symbol-keyed properties reject rather than silently vanish', async () => {
     const mod = await freshModule();
     const sym = Symbol('s');

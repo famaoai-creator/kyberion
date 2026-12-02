@@ -21,6 +21,7 @@ import {
   safeReaddir,
 } from '@agent/core/secure-io';
 import { isRecord, parseSafeJsonInput, readJsonLines } from '@agent/core/foundation';
+import { policyDecisionFromAuditMetadata } from '@agent/core/governance/policy-decision';
 import { createStandardYargs } from '@agent/core/cli-utils';
 
 export interface EgressHostSummary {
@@ -42,7 +43,7 @@ type EgressAuditRecord = {
   action: 'egress_request';
   timestamp: string;
   result: 'allowed' | 'denied' | 'error' | 'completed' | 'failed';
-  metadata: { hostname: string };
+  metadata: { hostname: string } & Record<string, unknown>;
 };
 
 function parseEgressAuditValue(value: unknown): EgressAuditRecord | undefined {
@@ -70,12 +71,36 @@ function parseEgressAuditValue(value: unknown): EgressAuditRecord | undefined {
   if (!isRecord(value.metadata) || typeof value.metadata.hostname !== 'string') return undefined;
   const hostname = value.metadata.hostname.trim();
   if (!hostname) return undefined;
+  // Carry the full metadata record — the policy-decision envelope embedded
+  // in decision rows is the classification evidence; stripping it here
+  // would force the legacy result-based fallback on every modern row.
   return {
     action: 'egress_request',
     timestamp: value.timestamp,
     result: value.result,
-    metadata: { hostname },
+    metadata: { ...(value.metadata as Record<string, unknown>), hostname },
   };
+}
+
+/**
+ * Classify one egress audit row by its decision evidence. Decision rows
+ * (deny/warn) carry the shared policy-decision envelope; rows without one
+ * are legacy — classified by the pre-envelope shape. Fetch-outcome rows
+ * (`completed`/`error`) are not decisions at all: counting them as warns
+ * both inflates the warn totals with every successful allowlisted fetch
+ * and double-counts warned hosts (a warn decision row plus the completion
+ * row of the fetch it permitted).
+ */
+function classifyEgressRow(record: EgressAuditRecord): 'denied' | 'warned' | 'outcome' {
+  const envelope = policyDecisionFromAuditMetadata(record.metadata);
+  if (envelope !== undefined) {
+    if (envelope.verdict === 'deny') return 'denied';
+    if (envelope.raw_verdict === 'warn') return 'warned';
+    return 'outcome';
+  }
+  if (record.result === 'failed') return 'denied';
+  if (record.result === 'allowed') return 'warned';
+  return 'outcome';
 }
 
 function parseEgressAuditRecord(line: string): EgressAuditRecord | undefined {
@@ -104,13 +129,15 @@ function summarizeParsedEgressRecords(
     if (record.action !== 'egress_request') continue;
     const hostname = record.metadata?.hostname;
     if (!hostname) continue;
+    const classification = classifyEgressRow(record);
+    if (classification === 'outcome') continue; // outcome rows are not decisions
     const at = String(record.timestamp || '');
     let entry = hosts.get(hostname);
     if (!entry) {
       entry = { hostname, warned: 0, denied: 0, first_seen: at, last_seen: at };
       hosts.set(hostname, entry);
     }
-    if (record.result === 'failed') entry.denied += 1;
+    if (classification === 'denied') entry.denied += 1;
     else entry.warned += 1;
     if (at < entry.first_seen) entry.first_seen = at;
     if (at > entry.last_seen) entry.last_seen = at;

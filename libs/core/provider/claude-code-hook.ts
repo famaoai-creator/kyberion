@@ -1,5 +1,7 @@
 import { auditChain } from '../governance/audit-chain.js';
 import {
+  copyJsonData,
+  isPolicyDecisionEnvelope,
   tryPolicyDecisionMetadata,
   type PolicyDecisionEnvelope,
 } from '../governance/policy-decision.js';
@@ -286,6 +288,15 @@ function repoRelativePublicPath(filePath: string, cwd: unknown): string | undefi
  * tool, a reason category and rule id — never the command text, file content,
  * or a protected-tier path.
  */
+function validatedHookDecision(decision: unknown): PolicyDecisionEnvelope | undefined {
+  if (decision === undefined) return undefined;
+  const copy = copyJsonData(decision);
+  if (copy !== undefined && isPolicyDecisionEnvelope(copy)) {
+    return copy as PolicyDecisionEnvelope;
+  }
+  return undefined;
+}
+
 export function recordPreToolUseDenial(
   input: PreToolUseInput,
   detail: PreToolUseDenialDetail
@@ -296,6 +307,7 @@ export function recordPreToolUseDenial(
       detail.filePath !== undefined
         ? repoRelativePublicPath(detail.filePath, input?.cwd)
         : undefined;
+    const decision = validatedHookDecision(detail.decision);
     auditChain.record({
       agentId: hookHostAgentId(),
       action: PRE_TOOL_USE_DENIED_ACTION,
@@ -306,7 +318,12 @@ export function recordPreToolUseDenial(
         reason_category: detail.category,
         ...(detail.ruleId ? { rule_id: detail.ruleId } : {}),
         ...(detail.tier ? { tier: detail.tier } : {}),
-        ...(detail.decision ? { policy_decision: detail.decision } : {}),
+        // Validate-and-copy externally supplied decisions: structural typing
+        // means detail.decision can be a hand-built payload the read side
+        // rejects, and the canonical slot must carry validated envelopes
+        // only. Invalid payloads degrade to an envelope-less record — the
+        // denial itself is never suppressed.
+        ...(decision !== undefined ? { policy_decision: decision } : {}),
         ...(relPath ? { file_path: relPath } : {}),
         ...(typeof input?.session_id === 'string' && input.session_id
           ? { session_id: input.session_id }
