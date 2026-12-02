@@ -19,6 +19,7 @@ import {
   loadCharterUsage,
 } from '@agent/core/governance/accountability-charter-registry';
 import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
+import { readPendingProposal } from '@agent/core/governance/charter-proposal';
 import {
   buildOperatorNow,
   renderOperatorNowText,
@@ -92,8 +93,16 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     } catch {
       // No readable mission store: report no work rather than fail the call.
     }
+    let pending: OperatorNowSources['pending_charter_proposal'] = null;
+    try {
+      const proposal = readPendingProposal('');
+      if (proposal) pending = { scope: 'person', proposed_at: proposal.proposed_at };
+    } catch {
+      pending = null;
+    }
     return {
       now,
+      pending_charter_proposal: pending,
       identity_name: name || null,
       operations_halted: isOperationsHalted(),
       charters,

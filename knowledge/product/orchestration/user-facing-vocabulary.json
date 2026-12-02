@@ -11979,6 +11979,36 @@
         "en": "Goal already recorded for {mission}: {goal}",
         "ja": "{mission} のゴールは記録済みです: {goal}",
         "qps-ploc": "⟦Ɠőȧŀ ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {goal} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "cli_cmd_operator_cli_charter": {
+        "en": "Draft the charter the agent needs, for the accountable human to sign once",
+        "ja": "AIが必要な憲章の案を作り、責任者に一度だけ署名してもらう",
+        "qps-ploc": "⟦Ḓřȧƒŧ ŧħė ƈħȧřŧėř ŧħė ȧɠėñŧ ñėėḓş, ƒőř ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ ŧő şïɠñ őñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "charter_proposal_title": {
+        "en": "Charter draft ({scope}) by {by} — it grants nothing until the accountable human signs",
+        "ja": "憲章の案（{scope}）作成: {by} — 責任者が署名するまで何も許可しません",
+        "qps-ploc": "⟦Ƈħȧřŧėř ḓřȧƒŧ ({scope}) ƀẏ {by} — ïŧ ɠřȧñŧş ñőŧħïñɠ ůñŧïŀ ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ şïɠñş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈő⟧"
+      },
+      "charter_proposal_why": {
+        "en": "Why: {why}",
+        "ja": "理由: {why}",
+        "qps-ploc": "⟦Ẇħẏ: {why} ŀőř⟧"
+      },
+      "charter_proposal_sign": {
+        "en": "To sign: Concierge › Settings › Organization and members › Accountability charter (load the pending draft, review the statement, agree).",
+        "ja": "署名: Concierge › 設定 › 組織とメンバー › 責任者憲章 で案を読み込み、文面を確認して同意してください。",
+        "qps-ploc": "⟦Ŧő şïɠñ: Ƈőñƈïėřɠė › Şėŧŧïñɠş › Őřɠȧñïẑȧŧïőñ ȧñḓ ɱėɱƀėřş › Ȧƈƈőůñŧȧƀïŀïŧẏ ƈħȧřŧėř (ŀőȧḓ ŧħė ṗėñḓïñɠ ḓřȧƒŧ, řėṽïėẇ ŧħė şŧȧŧėɱėñŧ, ȧɠřėė). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈï⟧"
+      },
+      "charter_proposal_none": {
+        "en": "No charter draft is waiting.",
+        "ja": "署名待ちの憲章の案はありません。",
+        "qps-ploc": "⟦Ñő ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ. ŀőřėɱ ïṗş⟧"
+      },
+      "now_next_await_charter": {
+        "en": "A {scope} charter draft is waiting for the human's signature; stay in safe mode until then",
+        "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
+        "qps-ploc": "⟦Ȧ {scope} ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ ƒőř ŧħė ħůɱȧñ'ş şïɠñȧŧůřė; şŧȧẏ ïñ şȧƒė ɱőḓė ůñŧïŀ ŧħėñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       }
     },
     "recorder": {

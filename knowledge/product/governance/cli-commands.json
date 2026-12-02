@@ -715,6 +715,16 @@
       "group": "inspect"
     },
     {
+      "id": "operator-cli.charter",
+      "command": "charter",
+      "noun": "charter",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_charter",
+      "group": "inspect"
+    },
+    {
       "id": "operator-cli.see",
       "command": "see",
       "noun": "see",
@@ -1572,6 +1582,7 @@
         "explain",
         "goal",
         "done",
+        "charter",
         "see",
         "listen",
         "browser-bridge",

@@ -30,6 +30,7 @@ export type OperatorNowNextAction =
   | { kind: 'clear_halt' }
   | { kind: 'onboard' }
   | { kind: 'propose_charter' }
+  | { kind: 'await_charter_signature'; scope: string }
   | { kind: 'ask_acceptance_condition'; mission_id: string }
   | { kind: 'ask_verdict'; mission_id: string }
   | { kind: 'proceed' };
@@ -92,6 +93,8 @@ export interface OperatorNowSources {
   operations_halted: boolean;
   charters: OperatorNowCharterSource[];
   missions: OperatorNowMissionSource[];
+  /** A charter draft waiting for the accountable human (`kyberion charter propose`). */
+  pending_charter_proposal?: { scope: string; proposed_at: string } | null;
 }
 
 export interface OperatorNowCharterView {
@@ -223,7 +226,13 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
   const next: OperatorNowNextAction[] = [];
   if (mode === 'halted') next.push({ kind: 'clear_halt' });
   if (modeReason === 'not_onboarded') next.push({ kind: 'onboard' });
-  if (charters.length === 0) next.push({ kind: 'propose_charter' });
+  if (charters.length === 0) {
+    next.push(
+      sources.pending_charter_proposal
+        ? { kind: 'await_charter_signature', scope: sources.pending_charter_proposal.scope }
+        : { kind: 'propose_charter' }
+    );
+  }
   for (const item of work) {
     if (!item.human_acceptance)
       next.push({ kind: 'ask_acceptance_condition', mission_id: item.mission_id });
@@ -277,6 +286,8 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
       return t('cli:now_next_onboard', undefined, locale);
     case 'propose_charter':
       return t('cli:now_next_propose_charter', undefined, locale);
+    case 'await_charter_signature':
+      return t('cli:now_next_await_charter', { scope: action.scope }, locale);
     case 'ask_acceptance_condition':
       return t('cli:now_next_ask_acceptance', { mission: action.mission_id }, locale);
     case 'ask_verdict':

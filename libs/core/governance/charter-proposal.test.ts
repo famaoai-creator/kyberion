@@ -81,4 +81,23 @@ describe('charter proposals', () => {
     expect(clearCharterProposal('clear-me', 'dismissed', 'user:ow', { rootDir })).toBe(false);
     expect(readPendingProposal('clear-me', { rootDir })).toBeNull();
   });
+  it('stores an agent draft for the personal scope in the personal tier', () => {
+    const result = submitCharterProposal(
+      {
+        form: { ...form, scope_kind: 'person', tenant_slug: '' },
+        proposedBy: 'claude-code',
+        proposedByName: 'claude-code',
+        proposedByKind: 'agent',
+        note: 'Needs no money; only to stop asking for reversible repo work',
+      },
+      { rootDir }
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal).toMatchObject({ tenant_slug: '', proposed_by_kind: 'agent' });
+    expect(readPendingProposal('', { rootDir })?.proposed_by).toBe('claude-code');
+    expect(readPendingProposal('acme', { rootDir })?.proposed_by).not.toBe('claude-code');
+    expect(clearCharterProposal('', 'dismissed', 'user:owner', { rootDir })).toBe(true);
+    expect(readPendingProposal('', { rootDir })).toBeNull();
+  });
 });

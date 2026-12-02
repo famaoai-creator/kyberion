@@ -243,6 +243,18 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       });
       return;
     },
+    charter: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Drafts or shows the charter proposal; acceptance stays on signed-in surfaces.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runCharterCommand } = await import('./cli-charter.js');
+      await runCharterCommand(
+        firstArg === undefined ? restArgs : [firstArg, ...restArgs],
+        printText,
+        { locale: ctx.locale }
+      );
+      return;
+    },
     capture: async (ctx) => {
       const { firstArg, restArgs, normalizedArgs } = ctx;
       if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');

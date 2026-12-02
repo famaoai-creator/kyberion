@@ -31,20 +31,33 @@ export interface CharterProposalPathOptions {
 }
 
 export interface CharterProposal {
+  /** Empty for a personal-scope proposal (`form.scope_kind === 'person'`). */
   tenant_slug: string;
   form: CharterForm;
-  /** `user:<member_id>` of the approver who drafted it (server-resolved). */
+  /** `user:<member_id>` of the approver, or the agent id, that drafted it. */
   proposed_by: string;
   proposed_by_name: string;
+  /**
+   * Harness accountability kernel P4: an agent may draft the charter it needs
+   * (`kyberion charter propose`). Like an approver's draft it carries no
+   * authority; only the accountable human's acceptance does. Absent = member.
+   */
+  proposed_by_kind?: 'member' | 'agent';
   proposed_at: string;
   note: string;
 }
 
 const MAX_NOTE = 400;
 
+/**
+ * Proposal key: a tenant slug, or '' for the personal scope. Personal drafts
+ * live in the personal tier, organization drafts in the tenant's confidential
+ * tier — a draft never leaves the scope it would govern.
+ */
 function dir(tenantSlug: string, options: CharterProposalPathOptions): string {
-  if (!isValidTenantSlug(tenantSlug)) throw new Error('[charter-proposal] invalid tenant');
   const root = options.rootDir ?? pathResolver.rootDir();
+  if (tenantSlug === '') return path.join(root, 'knowledge', 'personal', 'charter-proposals');
+  if (!isValidTenantSlug(tenantSlug)) throw new Error('[charter-proposal] invalid tenant');
   return path.join(root, 'knowledge', 'confidential', tenantSlug, 'charter-proposals');
 }
 
@@ -83,12 +96,16 @@ export function readPendingProposal(
 export type SubmitProposalResult =
   { ok: true; proposal: CharterProposal } | { ok: false; error: string };
 
-/** The caller has already established that `proposer` is an approver (not owner) of the tenant. */
+/**
+ * The caller has already established that `proposer` is an approver (not
+ * owner) of the tenant, or — with `proposedByKind: 'agent'` — the acting agent.
+ */
 export function submitCharterProposal(
   input: {
     form: unknown;
     proposedBy: string;
     proposedByName: string;
+    proposedByKind?: 'member' | 'agent';
     note?: unknown;
     now?: Date;
   },
@@ -99,10 +116,11 @@ export function submitCharterProposal(
   const note = typeof input.note === 'string' ? input.note.trim().slice(0, MAX_NOTE) : '';
   const now = input.now ?? new Date();
   const proposal: CharterProposal = {
-    tenant_slug: parsed.form.tenant_slug,
+    tenant_slug: parsed.form.scope_kind === 'person' ? '' : parsed.form.tenant_slug,
     form: parsed.form,
     proposed_by: input.proposedBy,
     proposed_by_name: input.proposedByName,
+    ...(input.proposedByKind === 'agent' ? { proposed_by_kind: 'agent' as const } : {}),
     proposed_at: now.toISOString(),
     note,
   };

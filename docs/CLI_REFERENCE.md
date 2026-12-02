@@ -30,6 +30,7 @@ Every governed `kyberion` command and `pnpm` script, generated from the command 
 | `pnpm kyberion calendar freebusy`       |             | Show free/busy slots — **[connection check]** · Needs: trusted task binding (see `kyberion task`), task credentials (see `kyberion service setup`)     |
 | `pnpm kyberion calendar list-calendars` |             | List available calendars — **[connection check]** · Needs: trusted task binding (see `kyberion task`), task credentials (see `kyberion service setup`) |
 | `pnpm kyberion calendar status`         |             | Show calendar connection status — **[readiness]** · Live ops need: trusted task binding (see `kyberion task`)                                          |
+| `pnpm kyberion charter`                 |             | Draft the charter the agent needs, for the accountable human to sign once                                                                              |
 | `pnpm kyberion deals`                   |             | List deals and inspect captured requirements                                                                                                           |
 | `pnpm kyberion diff`                    |             | Compare the design of two documents                                                                                                                    |
 | `pnpm kyberion done`                    |             | Record the requester's verdict on what was delivered                                                                                                   |
