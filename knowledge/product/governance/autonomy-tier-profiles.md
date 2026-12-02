@@ -1,7 +1,7 @@
 ---
 title: 'Autonomy Tier Profiles — HOTL gate configuration (auto / notify / approve)'
 tags: [governance, autonomy, hotl, approval, tier-profiles, configuration]
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 runtime_stages: [execution]
 ---
 
@@ -70,12 +70,23 @@ payload-hash binding always apply **after** the profile.
 
 - **`baseline`** — no overrides; reproduces the pre-profile (HITL) behavior.
   Pin it to restore blocking approvals or to run legacy-verdict tests.
-- **`hotl_default`** (default) — the autonomous-first profile: listed intent
-  rules resolve `notify` (bounded veto), `dependency_major` /
-  `external_publish` leave never_auto, and score/axis_max/high_risk_path/budget
-  escalations cap at `notify`. `decision-rights-escalation` (spend, contracts,
-  hiring, pricing…) stays `approve` — business commitments are human-decided
-  by default.
+- **`charter_first`** (default since 2026-12-02) — "don't ask every time"
+  comes only from a signed accountability charter: an intent the active
+  charter covers runs without a per-action approval, and outside a charter the
+  base approval policy applies. No intent rule is demoted to `notify`, so
+  silence never consents. Keeps `hotl_default`'s autonomous-ops adjustments
+  (`dependency_major` / `external_publish` leave never_auto; score/axis_max/
+  high_risk_path/budget escalations cap at `notify`). Rationale: a veto window
+  executes without anyone having taken responsibility for the action, which
+  contradicts the harness accountability kernel
+  ([decision](../architecture/decisions/2026-12-02-harness-accountability-kernel.md)).
+- **`hotl_default`** (opt-in only) — the autonomous-first profile: listed
+  intent rules resolve `notify` (bounded veto, silence = consent),
+  `dependency_major` / `external_publish` leave never_auto, and
+  score/axis_max/high_risk_path/budget escalations cap at `notify`.
+  `decision-rights-escalation` (spend, contracts, hiring, pricing…) stays
+  `approve`. Select it deliberately with `KYBERION_AUTONOMY_PROFILE=hotl_default`
+  or a `tenant_profiles` entry.
 - **`financial_services`** — regulated preset: every enumerated rule and every
   escalation stays `approve`; never_auto restored in full. For a production
   release or customer-facing financial action, keep it gated — that is the
