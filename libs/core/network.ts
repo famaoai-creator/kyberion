@@ -249,6 +249,11 @@ export async function secureFetch<T = unknown>(options: SecureFetchOptions): Pro
         hostname,
         mode: egressDecision.mode,
         allowed: true,
+        // The decision verdict this completion depended on: outcome rows
+        // are positive evidence in their own right, so a warn-permitted
+        // fetch is visible in the warn report even if the separate
+        // warn-decision row is lost.
+        verdict: egressDecision.verdict,
       },
     });
     return response.data;

@@ -37,6 +37,15 @@ export interface EgressWarnReport {
   files_scanned: number;
   hosts: EgressHostSummary[];
   recommendation: string;
+  /** Every valid egress row observed — decision rows AND outcome rows. */
+  observations: number;
+  /**
+   * Lines in scanned audit files that failed JSON parsing — evidence
+   * integrity failures. Positive evidence of corruption suppresses any
+   * safe-to-enforce recommendation: incomplete evidence cannot prove a
+   * clean window.
+   */
+  malformed_rows: number;
 }
 
 type EgressAuditRecord = {
@@ -102,6 +111,14 @@ function classifyEgressRow(record: EgressAuditRecord): 'denied' | 'warned' | 'ou
   // literal for a policy denial and part of the accepted input contract.
   if (record.result === 'failed' || record.result === 'denied') return 'denied';
   if (record.result === 'allowed') return 'warned';
+  // Outcome rows annotated with the decision verdict are positive evidence
+  // in their own right: even when the separate warn-decision row is lost
+  // (torn append, persistence failure), a completion row carrying
+  // verdict 'warn' still proves the host was NOT allowlisted. Counts may
+  // then include both the decision row and the outcome row of one event —
+  // the warn→enforce decision turns on the warned-host set, for which
+  // double evidence is harmless, and positive evidence beats inference.
+  if (record.metadata.verdict === 'warn') return 'warned';
   return 'outcome';
 }
 
@@ -148,11 +165,15 @@ function summarizeParsedEgressRecords(
 }
 
 export function buildEgressWarnReport(auditDir?: string): EgressWarnReport {
-  const dir = assertSafeRepositoryPath(auditDir ?? pathResolver.active('audit'), {
+  // The audit chain writes daily records to active/shared/logs/audit —
+  // scanning any other root silently reports an empty observation window
+  // regardless of real egress traffic.
+  const dir = assertSafeRepositoryPath(auditDir ?? pathResolver.shared('logs/audit'), {
     allowMissingLeaf: true,
   });
   const records: EgressAuditRecord[] = [];
   let filesScanned = 0;
+  let malformedRows = 0;
   if (safeExistsSync(dir) && safeLstat(dir).isDirectory()) {
     for (const entry of safeReaddir(dir)) {
       if (!/^audit-\d{4}-\d{2}-\d{2}\.jsonl$/.test(entry)) continue;
@@ -166,16 +187,15 @@ export function buildEgressWarnReport(auditDir?: string): EgressWarnReport {
         continue;
       }
       filesScanned += 1;
-      records.push(
-        ...readJsonLines<EgressAuditRecord>(filePath, {
-          onMalformed: 'skip',
-          map(value) {
-            const record = parseEgressAuditValue(value);
-            if (!record) throw new Error('malformed egress audit record');
-            return record;
-          },
-        })
-      );
+      const values = readJsonLines<unknown>(filePath, {
+        onMalformed: () => {
+          malformedRows += 1;
+        },
+      });
+      for (const value of values) {
+        const record = parseEgressAuditValue(value);
+        if (record) records.push(record);
+      }
     }
   }
   const hosts = [...summarizeParsedEgressRecords(records).values()].sort(
@@ -195,6 +215,14 @@ export function buildEgressWarnReport(auditDir?: string): EgressWarnReport {
   } else if (filesScanned === 0 || observations === 0) {
     recommendation =
       'No egress observations recorded yet — keep warn mode and let the durable warn records accumulate before deciding.';
+  } else if (warnedHosts.length === 0 && malformedRows > 0) {
+    // Fail-closed: a clean window is only proven when the evidence is
+    // complete. Corrupted lines could have been warn-decision rows, so an
+    // apparently clean window with integrity failures is inconclusive —
+    // never the basis for flipping to enforce.
+    recommendation =
+      `${malformedRows} corrupted audit line(s) in the observation window — evidence is incomplete, ` +
+      'so the absence of warned hostnames is not conclusive. Investigate audit integrity before deciding on enforce.';
   } else if (warnedHosts.length === 0) {
     recommendation =
       'No warned hostnames in the observation window — every allowed egress hit the allowlist. Safe to set mode: enforce in egress-policy.json.';
@@ -209,7 +237,14 @@ export function buildEgressWarnReport(auditDir?: string): EgressWarnReport {
         )}. Allowlist the legitimate ones (manual_allowed_domains), then flip to enforce.`;
   }
 
-  return { mode, files_scanned: filesScanned, hosts, recommendation };
+  return {
+    mode,
+    files_scanned: filesScanned,
+    hosts,
+    recommendation,
+    observations,
+    malformed_rows: malformedRows,
+  };
 }
 
 export function formatEgressWarnReport(report: EgressWarnReport): string[] {
@@ -221,7 +256,13 @@ export function formatEgressWarnReport(report: EgressWarnReport): string[] {
       `  ${host.hostname}: warned=${host.warned} denied=${host.denied} last=${host.last_seen}`
     );
   }
-  if (report.hosts.length === 0) lines.push('  (no egress records)');
+  if (report.hosts.length === 0) {
+    lines.push(
+      report.observations > 0
+        ? `  (no warned or denied egress decisions across ${report.observations} observed egress row(s))`
+        : '  (no egress records)'
+    );
+  }
   lines.push(`[egress-report] ${report.recommendation}`);
   return lines;
 }
