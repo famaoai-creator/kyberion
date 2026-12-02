@@ -8,6 +8,10 @@ import {
   resolveManagedToolPythonBin,
 } from '@agent/core/tool/tool-runtime-registry';
 import { resolveToolRuntimeDownloadCacheDir } from '@agent/core/tool/tool-runtime-policy';
+import {
+  readinessSeverityFromPreflightStatus,
+  type OperatorReadinessSeverity,
+} from '@agent/core/contracts/readiness-report';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExecResult, safeExistsSync, safeMkdir } from '@agent/core/secure-io';
 import { getRegisteredEnvText } from '@agent/core/foundation';
@@ -351,6 +355,7 @@ export const runVoiceSetupScript = defineScript({
     if (context.json) {
       context.print({
         status,
+        readiness: voiceSetupReadiness(rows),
         apply,
         ...(installCommand ? { install_command: installCommand } : {}),
         verify_command: 'pnpm pipeline voice-health-check',
@@ -366,6 +371,38 @@ export const runVoiceSetupScript = defineScript({
     return rows;
   },
 });
+
+/**
+ * VOICE-03: voice-setup statuses on the shared readiness scale. A runtime that
+ * is not installed yet is an operator gate (warn), and one this host cannot use
+ * is not applicable (ok) — neither is a failure of the surface by itself.
+ */
+const VOICE_SETUP_PREFLIGHT_STATUS: Record<VoiceSetupRow['status'], string> = {
+  ready: 'ok',
+  needs_install: 'operator_action_required',
+  unsupported: 'ok',
+};
+
+export function voiceSetupRowSeverity(status: VoiceSetupRow['status']): OperatorReadinessSeverity {
+  return readinessSeverityFromPreflightStatus(VOICE_SETUP_PREFLIGHT_STATUS[status]);
+}
+
+/** Overall setup verdict: no ready runtime is `fail` (matches voice doctor); otherwise the worst row. */
+export function voiceSetupReadiness(rows: readonly Pick<VoiceSetupRow, 'toolId' | 'status'>[]): {
+  status: OperatorReadinessSeverity;
+  rows: Array<{ toolId: string; severity: OperatorReadinessSeverity }>;
+} {
+  const perRow = rows.map(({ toolId, status }) => ({
+    toolId,
+    severity: voiceSetupRowSeverity(status),
+  }));
+  const status: OperatorReadinessSeverity = !rows.some((row) => row.status === 'ready')
+    ? 'fail'
+    : perRow.some((row) => row.severity === 'warn')
+      ? 'warn'
+      : 'ok';
+  return { status, rows: perRow };
+}
 
 export function summarizeVoiceSetupStatus(rows: readonly Pick<VoiceSetupRow, 'status'>[]) {
   if (rows.some((row) => row.status === 'needs_install')) return 'needs_install';

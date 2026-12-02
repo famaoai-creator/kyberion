@@ -603,6 +603,31 @@ describe('credential_capture', () => {
     });
     expect(loadBrowserBridgeRequest(queued.request_id)?.status).toBe('completed');
   });
+
+  it('binds the sealed card to the capture job and refuses a malformed job id (BR-P3-05)', () => {
+    const jobId = 'BOD-11111111-1111-4111-8111-111111111111';
+    expect(() =>
+      requestBrowserBridgeCredentialCapture({
+        origin: 'https://www.satofull.jp',
+        job_id: 'not-a-job',
+        requested_by: { actor_id: 'agent:test' },
+      })
+    ).toThrow(/BOD-/);
+    const queued = requestBrowserBridgeCredentialCapture({
+      origin: 'https://www.satofull.jp',
+      job_id: jobId,
+      requested_by: { actor_id: 'agent:test' },
+    });
+    const sealed = registerBrowserBridgeCredentialCapture({
+      request_id: queued.request_id,
+      username: 'donor@example.com',
+      password: 'not-for-chat',
+      created_by: 'extension:sidepanel',
+      now: at(1000),
+    });
+    expect(sealed.credential.bound_job_id).toBe(jobId);
+    expect(sealed.request.response?.result).toMatchObject({ job_id: jobId });
+  });
 });
 
 describe('awaitBrowserBridgeResponse', () => {
@@ -629,6 +654,37 @@ describe('awaitBrowserBridgeResponse', () => {
       sleep: async () => undefined,
     });
     expect(done.status).toBe('declined');
+  });
+});
+
+describe('listPendingApprovalsForBridge — gate kind (APPR-04)', () => {
+  it('marks a browser-operator confirm approval by its channel, not its title', () => {
+    const record = (id: string, channel: string, title: string) =>
+      ({
+        id,
+        kind: 'channel-approval',
+        storageChannel: channel,
+        channel,
+        threadTs: 't',
+        correlationId: 'c',
+        requestedBy: 'agent:x',
+        summary: 's',
+        title,
+        severity: 'medium',
+        status: 'pending',
+        requestedAt: '2026-10-31T00:00:00.000Z',
+      }) as unknown as ApprovalRequestRecord;
+    const summaries = listPendingApprovalsForBridge({
+      now: at(60_000),
+      list: () => [
+        record('c1', 'browser-operator-confirm', 'Submit the form'),
+        record('p1', 'cli', 'browser-operator-confirm: looks like a confirm'),
+      ],
+    });
+    expect(summaries.find((s) => s.request_id === 'c1')?.gate_kind).toBe(
+      'browser_operator_confirm'
+    );
+    expect(summaries.find((s) => s.request_id === 'p1')).not.toHaveProperty('gate_kind');
   });
 });
 

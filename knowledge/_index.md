@@ -508,6 +508,7 @@
 - [Mission Types & Categories](./product/orchestration/mission-types.md) (public | Ecosystem Architect)
 - [Mission finish と TaskCredentialBinding — CREDENTIAL_BINDING_REQUIRED の読み方と対処](./product/orchestration/mission-finish-credential-binding.md) (public | Unknown)
 - [Multi-branch audit delivery lessons](./product/orchestration/multi-branch-audit-delivery-lessons.md) (public | Unknown)
+- [Muse-operator phases roadmap (post browser 1A)](./product/orchestration/muse-operator-phases-roadmap.md) (public | Unknown)
 - [Narrated Video Production Playbook](./product/orchestration/narrated-video-production-playbook.md) (public | ecosystem_architect)
 - [Native operation selection ladder](./product/orchestration/native-op-ladder.md) (public | Unknown)
 - [Negotiation Mission Protocol](./product/orchestration/negotiation-protocol.md) (public | Ecosystem Architect)

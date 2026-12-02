@@ -21,6 +21,7 @@ import {
 } from '../meeting/meeting_readiness_check.js';
 import { runKnowledgeHygieneProbe } from '@agent/core/knowledge/knowledge-hygiene-probe';
 import { runOpsHealthProbe } from '@agent/core/ops-health-probe';
+import { runScheduledBrowserRechecks } from '../browser/browser_recheck_scheduled.js';
 import { collectUiUxGovernanceReport } from '../check/check_ui_ux_governance.js';
 import { runTenantDriftWatch } from '../watch/watch_tenant_drift.js';
 import { runDecisionDigest } from '../approval/approval_inbox.js';
@@ -429,6 +430,21 @@ export async function runInlineMeetingReadinessCheck(
       : {}),
   });
   return exportValue(params, step, report, ctx);
+}
+
+/** BR-P5-09: scheduled wake path for `browser delegate recheck --automatic`. */
+export async function runInlineBrowserOperatorRecheck(
+  step: PipelineAdfStep,
+  params: Record<string, unknown>,
+  ctx: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const targets = resolveVars(params.targets, ctx);
+  const tenant = resolveVars(params.tenant_slug, ctx);
+  const report = await runScheduledBrowserRechecks({
+    targets: targets ?? [],
+    ...(typeof tenant === 'string' && tenant.trim() ? { tenant_slug: tenant.trim() } : {}),
+  });
+  return exportValue(params, step, report as unknown as Record<string, unknown>, ctx);
 }
 
 export function runInlineKnowledgeHygieneProbe(

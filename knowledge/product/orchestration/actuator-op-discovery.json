@@ -33668,6 +33668,12 @@
               "text": {
                 "type": "string"
               },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
+                "type": "string"
+              },
               "duration_sec": {
                 "type": "number"
               },
@@ -33917,6 +33923,12 @@
               "text": {
                 "type": "string"
               },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
+                "type": "string"
+              },
               "duration_sec": {
                 "type": "number"
               },
@@ -34136,6 +34148,12 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
                 "type": "string"
               },
               "duration_sec": {
@@ -34416,6 +34434,12 @@
               "text": {
                 "type": "string"
               },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
+                "type": "string"
+              },
               "duration_sec": {
                 "type": "number"
               },
@@ -34635,6 +34659,12 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
                 "type": "string"
               },
               "duration_sec": {
@@ -34858,6 +34888,12 @@
               "text": {
                 "type": "string"
               },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
+                "type": "string"
+              },
               "duration_sec": {
                 "type": "number"
               },
@@ -35077,6 +35113,12 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
                 "type": "string"
               },
               "duration_sec": {
@@ -35300,6 +35342,12 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
                 "type": "string"
               },
               "duration_sec": {
@@ -35605,6 +35653,12 @@
               "text": {
                 "type": "string"
               },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
+                "type": "string"
+              },
               "mission_id": {
                 "type": "string"
               },
@@ -35685,6 +35739,12 @@
                 "type": "string"
               },
               "text": {
+                "type": "string"
+              },
+              "speak_lease_id": {
+                "type": "string"
+              },
+              "speaker_role": {
                 "type": "string"
               },
               "duration_sec": {
@@ -41282,11 +41342,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41375,11 +41444,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41462,11 +41540,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41554,11 +41641,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41641,11 +41737,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41734,11 +41839,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41826,11 +41940,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -41846,6 +41969,10 @@
             {
               "sessionId": "terminal-1",
               "data": "echo ready\n"
+            },
+            {
+              "sessionId": "terminal-1",
+              "secret_channel_id": "SCH-00000000-0000-0000-0000-000000000000"
             }
           ]
         },
@@ -41919,11 +42046,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -42013,11 +42149,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -42032,6 +42177,108 @@
           "examples": [
             {
               "sessionId": "terminal-1"
+            }
+          ]
+        },
+        {
+          "op": "resume",
+          "kind": "apply",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cmd": {
+                "type": "string"
+              },
+              "cols": {
+                "type": "number"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string"
+              },
+              "degraded_threshold": {
+                "type": "number"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "export_as": {
+                "type": "string"
+              },
+              "goal": {
+                "type": "string"
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "limit": {
+                "type": "number"
+              },
+              "observation": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "number"
+              },
+              "on_degraded": {
+                "type": "string",
+                "enum": ["continue", "fail"]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "persona": {
+                "type": "string"
+              },
+              "rows": {
+                "type": "number"
+              },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "shell": {
+                "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": ["sessionId"]
+          },
+          "examples": [
+            {
+              "sessionId": "terminal-1",
+              "observation": "build finished\n$ "
             }
           ]
         },
@@ -42105,11 +42352,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -42197,11 +42453,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -42290,11 +42555,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"
@@ -42382,11 +42656,20 @@
               "rows": {
                 "type": "number"
               },
+              "secret_channel_id": {
+                "type": "string"
+              },
+              "secret_handle_id": {
+                "type": "string"
+              },
               "sessionId": {
                 "type": "string"
               },
               "shell": {
                 "type": "string"
+              },
+              "submit": {
+                "type": "boolean"
               },
               "text": {
                 "type": "string"

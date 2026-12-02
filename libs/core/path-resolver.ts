@@ -343,6 +343,15 @@ const VITEST_LIVE_SUBTREES = [
   'shared/runtime/service-bindings/',
   'shared/runtime/health/',
   'shared/runtime/state/',
+  // Browser-operator / sealed-material runtime state: several suites create and
+  // wipe these roots, so they must be per-pool or concurrent files delete each
+  // other's sessions, jobs and cards (and leak into the operator's tree).
+  'shared/runtime/browser-control/',
+  'shared/runtime/sealed-material/',
+  'shared/runtime/secret-side-channel/',
+  // Cross-surface Concierge gate ledger (operator-gate-store.ts): consent /
+  // TCC / lobby / terminal pauses record here from many suites.
+  'shared/runtime/operator-gates/',
   'shared/runtime/reasoning-failover-events.jsonl',
   // Learned intent→contract outcomes; task-session completion and intent
   // reconciliation record into it from many suites.

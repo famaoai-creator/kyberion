@@ -31,7 +31,8 @@ import { logger } from '@agent/core/core';
 import { isLinux, isMacOS } from '@agent/core/platform';
 import { pathResolver } from '@agent/core/path-resolver';
 import { runtimeSupervisor } from '@agent/core/tool/runtime-supervisor';
-import { safeCloseFd, safeOpenAppendFile } from '@agent/core/secure-io';
+import { safeCloseFd, safeExistsSync, safeOpenAppendFile, safeStat } from '@agent/core/secure-io';
+import { readDaemonHeartbeat } from '@agent/core/daemon-heartbeat';
 import { buildSystemRoleLaunchEnv } from '@agent/core/authority';
 import { spawnManagedProcess } from '@agent/core/managed-process';
 import {
@@ -50,7 +51,28 @@ import { getRegisteredEnvText } from '@agent/core/foundation/env';
 import { nowIso } from '@agent/core/foundation/time';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { t } from '@agent/core/t';
-import { defineScript, isDirectScript, stripSharedScriptFlags } from '../lib/harness.js';
+import { readinessExitCode } from '@agent/core/contracts/readiness-report';
+import { describeIMessageBridgeHealth } from '@agent/core/imessage-bridge';
+import {
+  describeSurfaceAllowlistConfiguration,
+  evaluateSurfaceActorAccess,
+} from '@agent/core/surface/surface-access-policy';
+import {
+  buildSurfaceReadinessReport,
+  buildSurfacesDoctorReport,
+  formatSurfacesDoctorReport,
+  MESSAGING_SURFACE_RUNTIME_IDS,
+  type MessagingSurface,
+  type SurfaceActivityFacts,
+  type SurfaceBindingFacts,
+  type SurfaceReadinessFacts,
+} from './surface-readiness.js';
+import {
+  defineScript,
+  isDirectScript,
+  setProcessExitCode,
+  stripSharedScriptFlags,
+} from '../lib/harness.js';
 
 type SurfaceAction =
   | 'reconcile'
@@ -59,6 +81,7 @@ type SurfaceAction =
   | 'status'
   | 'list-units'
   | 'setup'
+  | 'doctor'
   | 'repair'
   | 'enable'
   | 'disable'
@@ -876,6 +899,137 @@ function formatSurfaceSetupReport(report: Awaited<ReturnType<typeof setupSurface
   return lines.join('\n');
 }
 
+/**
+ * MSG-01/02: gather the facts for one messaging surface's readiness report.
+ * Read-only — probes health and reads env/manifest/state, never starts or
+ * repairs anything.
+ */
+/**
+ * MSG-03b: heartbeat age (daemon-heartbeat store) and last surface-log write for
+ * one runtime id. Read-only; a missing store contributes nothing.
+ */
+export function collectSurfaceActivityFacts(
+  runtimeId: string,
+  options: { logPath?: string; heartbeatRoot?: string; now?: Date } = {}
+): SurfaceActivityFacts {
+  const now = options.now ?? new Date();
+  const activity: SurfaceActivityFacts = {};
+  const beat = readDaemonHeartbeat(runtimeId, {
+    now,
+    ...(options.heartbeatRoot ? { rootDir: options.heartbeatRoot } : {}),
+  });
+  if (beat.status !== 'missing') {
+    activity.heartbeat = {
+      status: beat.status,
+      ...(beat.age_ms !== undefined ? { age_ms: Math.max(0, beat.age_ms) } : {}),
+      ...(beat.heartbeat?.timestamp ? { at: beat.heartbeat.timestamp } : {}),
+    };
+  }
+  const logPath = options.logPath ?? surfaceLogPath(runtimeId);
+  if (safeExistsSync(logPath)) {
+    const mtimeMs = safeStat(logPath).mtimeMs;
+    activity.last_activity_at = new Date(mtimeMs).toISOString();
+    activity.last_activity_age_ms = Math.max(0, Math.round(now.getTime() - mtimeMs));
+  }
+  return activity;
+}
+
+export async function collectSurfaceReadinessFacts(
+  surface: MessagingSurface,
+  manifestPath = surfaceManifestPath()
+): Promise<SurfaceReadinessFacts> {
+  const runtimeId = MESSAGING_SURFACE_RUNTIME_IDS[surface];
+  const definition = loadSurfaceManifest(manifestPath).surfaces.find(({ id }) => id === runtimeId);
+  const normalized = definition ? normalizeSurfaceDefinition(definition) : undefined;
+  const record = loadSurfaceState().surfaces[runtimeId];
+  const running = Boolean(record && isRunning(record));
+  const health = normalized
+    ? await probeSurfaceHealth(normalized)
+    : { status: 'unknown' as const, detail: 'not_registered' };
+
+  let binding: SurfaceBindingFacts;
+  if (surface === 'slack') {
+    const auth =
+      definition && (definition as { preset_path?: string }).preset_path
+        ? inspectServiceAuth(
+            (definition as { service_id?: string }).service_id || runtimeId,
+            (definition as { preset_path?: string }).preset_path
+          )
+        : null;
+    binding = {
+      kind: 'service_auth',
+      valid: auth?.valid ?? false,
+      missing_secrets: auth?.missingSecrets ?? [],
+      ...(auth?.setupHint ? { setup_hint: auth.setupHint } : {}),
+    };
+  } else {
+    const adapter = describeIMessageBridgeHealth();
+    const bluebubblesReady = adapter.bluebubbles.configured && adapter.bluebubbles.valid;
+    binding = {
+      kind: 'local_adapter',
+      ready: adapter.ready || bluebubblesReady,
+      adapter: adapter.ready ? 'imsg' : bluebubblesReady ? 'bluebubbles' : 'none',
+      detail: adapter.ready
+        ? adapter.detail
+        : bluebubblesReady
+          ? 'bluebubbles_configured'
+          : adapter.detail,
+    };
+  }
+
+  // Whether (and from where) an allowlist is configured comes from the shared
+  // policy's own description (MSG-03); probing "*" then asks it whether everyone
+  // is admitted.
+  const allowlistConfiguration = describeSurfaceAllowlistConfiguration(surface);
+  const probe = evaluateSurfaceActorAccess(surface, '*', { defaultAllow: true });
+  const activity = collectSurfaceActivityFacts(runtimeId);
+  return {
+    surface,
+    runtime_id: runtimeId,
+    manifest: {
+      registered: Boolean(definition),
+      enabled: normalized?.enabled !== false && Boolean(definition),
+    },
+    binding,
+    connection: {
+      running,
+      ...(record && running ? { pid: record.pid } : {}),
+      health: health.status,
+      detail: health.detail,
+    },
+    allowlist: {
+      configured: allowlistConfiguration.configured,
+      source: allowlistConfiguration.source,
+      wildcard:
+        allowlistConfiguration.configured && probe.allowed && probe.reason === 'allowlisted',
+    },
+    ...(Object.keys(activity).length ? { activity } : {}),
+  };
+}
+
+/** MSG-02: `pnpm surfaces doctor [--surface slack|imessage]`. */
+export async function doctorSurfaces(only?: string) {
+  const all = Object.keys(MESSAGING_SURFACE_RUNTIME_IDS) as MessagingSurface[];
+  const requested = only
+    ? all.filter((surface) => surface === only || MESSAGING_SURFACE_RUNTIME_IDS[surface] === only)
+    : all;
+  if (requested.length === 0) {
+    throw new Error(`doctor supports: ${all.join(', ')} (got "${only}")`);
+  }
+  const reports = Object.fromEntries(
+    await Promise.all(
+      requested.map(
+        async (surface) =>
+          [
+            surface,
+            buildSurfaceReadinessReport(await collectSurfaceReadinessFacts(surface)),
+          ] as const
+      )
+    )
+  );
+  return buildSurfacesDoctorReport(reports);
+}
+
 async function repairSurfaceById(surfaceId: string, manifestPath: string, verifyRecovery = false) {
   const manifest = loadSurfaceManifest(manifestPath);
   const definition = manifest.surfaces.find((entry) => entry.id === surfaceId);
@@ -1152,6 +1306,7 @@ const SURFACE_ACTIONS = new Set<SurfaceAction>([
   'status',
   'list-units',
   'setup',
+  'doctor',
   'repair',
   'enable',
   'disable',
@@ -1197,6 +1352,7 @@ const main = async (args: string[] = [], options: { dryRun?: boolean; check?: bo
         'status',
         'list-units',
         'setup',
+        'doctor',
         'repair',
         'enable',
         'disable',
@@ -1250,6 +1406,9 @@ const main = async (args: string[] = [], options: { dryRun?: boolean; check?: bo
       break;
     case 'setup':
       result = await setupSurfaces();
+      break;
+    case 'doctor':
+      result = await doctorSurfaces(argv.surface ? String(argv.surface) : undefined);
       break;
     case 'repair': {
       const surfaceId = argv.surface;
@@ -1328,6 +1487,18 @@ export const runSurfaceRuntime = defineScript({
   run: async ({ argv, json, dryRun, check, print }) => {
     const result = await main(argv, { dryRun, check });
     if (result === undefined) return result;
+    if (
+      typeof result === 'object' &&
+      result !== null &&
+      'next_steps' in result &&
+      'surfaces' in result &&
+      'status' in result
+    ) {
+      const doctor = result as Awaited<ReturnType<typeof doctorSurfaces>>;
+      setProcessExitCode(readinessExitCode(doctor.status));
+      print(json ? doctor : formatSurfacesDoctorReport(doctor));
+      return result;
+    }
     if (!json && typeof result === 'object' && result !== null && 'units' in result)
       print(formatListUnits(result as Awaited<ReturnType<typeof listUnits>>));
     else if (!json && typeof result === 'object' && result !== null && 'rows' in result)

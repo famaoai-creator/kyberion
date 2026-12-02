@@ -16,10 +16,6 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
     "./a2a-bridge": {
       "types": "./dist/mesh/a2a-bridge.d.ts",
       "default": "./dist/mesh/a2a-bridge.js"
@@ -932,6 +928,10 @@
       "types": "./dist/contracts/guided-coordination-brief.d.ts",
       "default": "./dist/contracts/guided-coordination-brief.js"
     },
+    "./contracts/human-actuation": {
+      "types": "./dist/contracts/human-actuation.d.ts",
+      "default": "./dist/contracts/human-actuation.js"
+    },
     "./contracts/image-generation-adf": {
       "types": "./dist/contracts/image-generation-adf.d.ts",
       "default": "./dist/contracts/image-generation-adf.js"
@@ -1011,6 +1011,10 @@
     "./contracts/proposal-storyline-adf": {
       "types": "./dist/contracts/proposal-storyline-adf.d.ts",
       "default": "./dist/contracts/proposal-storyline-adf.js"
+    },
+    "./contracts/readiness-report": {
+      "types": "./dist/contracts/readiness-report.d.ts",
+      "default": "./dist/contracts/readiness-report.js"
     },
     "./contracts/rejection-reason": {
       "types": "./dist/contracts/rejection-reason.d.ts",
@@ -1576,13 +1580,13 @@
       "types": "./dist/foundation/authorization-registry.d.ts",
       "default": "./dist/foundation/authorization-registry.js"
     },
-    "./foundation/command-credential-policy": {
-      "types": "./dist/foundation/command-credential-policy.d.ts",
-      "default": "./dist/foundation/command-credential-policy.js"
-    },
     "./foundation/canonical-json": {
       "types": "./dist/foundation/canonical-json.d.ts",
       "default": "./dist/foundation/canonical-json.js"
+    },
+    "./foundation/command-credential-policy": {
+      "types": "./dist/foundation/command-credential-policy.d.ts",
+      "default": "./dist/foundation/command-credential-policy.js"
     },
     "./foundation/config": {
       "types": "./dist/foundation/config.d.ts",
@@ -1596,14 +1600,6 @@
       "types": "./dist/foundation/credential-binding.d.ts",
       "default": "./dist/foundation/credential-binding.js"
     },
-    "./foundation/fs-tree": {
-      "types": "./dist/foundation/fs-tree.d.ts",
-      "default": "./dist/foundation/fs-tree.js"
-    },
-    "./foundation/id": {
-      "types": "./dist/foundation/id.d.ts",
-      "default": "./dist/foundation/id.js"
-    },
     "./foundation/env": {
       "types": "./dist/foundation/env.d.ts",
       "default": "./dist/foundation/env.js"
@@ -1611,6 +1607,10 @@
     "./foundation/env-dotenv": {
       "types": "./dist/foundation/env-dotenv.d.ts",
       "default": "./dist/foundation/env-dotenv.js"
+    },
+    "./foundation/fs-tree": {
+      "types": "./dist/foundation/fs-tree.d.ts",
+      "default": "./dist/foundation/fs-tree.js"
     },
     "./foundation/governed-catalog": {
       "types": "./dist/foundation/governed-catalog.d.ts",
@@ -1623,6 +1623,10 @@
     "./foundation/html-sanitize": {
       "types": "./dist/foundation/html-sanitize.d.ts",
       "default": "./dist/foundation/html-sanitize.js"
+    },
+    "./foundation/id": {
+      "types": "./dist/foundation/id.d.ts",
+      "default": "./dist/foundation/id.js"
     },
     "./foundation/inflight-limit": {
       "types": "./dist/foundation/inflight-limit.d.ts",
@@ -2940,6 +2944,10 @@
       "types": "./dist/meeting/meeting-attendees.d.ts",
       "default": "./dist/meeting/meeting-attendees.js"
     },
+    "./meeting/meeting-consent-pause": {
+      "types": "./dist/meeting/meeting-consent-pause.d.ts",
+      "default": "./dist/meeting/meeting-consent-pause.js"
+    },
     "./meeting/meeting-driver-module-loader": {
       "types": "./dist/meeting/meeting-driver-module-loader.d.ts",
       "default": "./dist/meeting/meeting-driver-module-loader.js"
@@ -3436,6 +3444,10 @@
       "types": "./dist/mission/mission-development-proof.d.ts",
       "default": "./dist/mission/mission-development-proof.js"
     },
+    "./mission/mission-development-revert": {
+      "types": "./dist/mission/mission-development-revert.d.ts",
+      "default": "./dist/mission/mission-development-revert.js"
+    },
     "./mission/mission-dispatch-io": {
       "types": "./dist/mission/mission-dispatch-io.d.ts",
       "default": "./dist/mission/mission-dispatch-io.js"
@@ -3463,6 +3475,10 @@
     "./mission/mission-gate-engine": {
       "types": "./dist/mission/mission-gate-engine.d.ts",
       "default": "./dist/mission/mission-gate-engine.js"
+    },
+    "./mission/mission-gate-hold-approval": {
+      "types": "./dist/mission/mission-gate-hold-approval.d.ts",
+      "default": "./dist/mission/mission-gate-hold-approval.js"
     },
     "./mission/mission-git": {
       "types": "./dist/mission/mission-git.d.ts",
@@ -3692,10 +3708,6 @@
       "types": "./dist/mission/mission-state.d.ts",
       "default": "./dist/mission/mission-state.js"
     },
-    "./mission/mission-development-revert": {
-      "types": "./dist/mission/mission-development-revert.d.ts",
-      "default": "./dist/mission/mission-development-revert.js"
-    },
     "./mission/mission-state-reader": {
       "types": "./dist/mission/mission-state-reader.d.ts",
       "default": "./dist/mission/mission-state-reader.js"
@@ -3731,10 +3743,6 @@
     "./mission/mission-task-supersede-proof": {
       "types": "./dist/mission/mission-task-supersede-proof.d.ts",
       "default": "./dist/mission/mission-task-supersede-proof.js"
-    },
-    "./mission/mission-gate-hold-approval": {
-      "types": "./dist/mission/mission-gate-hold-approval.d.ts",
-      "default": "./dist/mission/mission-gate-hold-approval.js"
     },
     "./mission/mission-team-binding": {
       "types": "./dist/mission/mission-team-binding.d.ts",
@@ -5828,6 +5836,10 @@
       "types": "./dist/secret/provider-registry.d.ts",
       "default": "./dist/secret/provider-registry.js"
     },
+    "./secret/sealed-material": {
+      "types": "./dist/secret/sealed-material.d.ts",
+      "default": "./dist/secret/sealed-material.js"
+    },
     "./secret/secret-bridge": {
       "types": "./dist/secret/secret-bridge.d.ts",
       "default": "./dist/secret/secret-bridge.js"
@@ -5855,6 +5867,10 @@
     "./secret/secret-resolver": {
       "types": "./dist/secret/secret-resolver.d.ts",
       "default": "./dist/secret/secret-resolver.js"
+    },
+    "./secret/secret-side-channel": {
+      "types": "./dist/secret/secret-side-channel.d.ts",
+      "default": "./dist/secret/secret-side-channel.js"
     },
     "./secret/secret-types": {
       "types": "./dist/secret/secret-types.d.ts",
@@ -6588,6 +6604,10 @@
       "types": "./dist/surface/front-desk-request-service.d.ts",
       "default": "./dist/surface/front-desk-request-service.js"
     },
+    "./surface/gate-notice": {
+      "types": "./dist/surface/gate-notice.d.ts",
+      "default": "./dist/surface/gate-notice.js"
+    },
     "./surface/hearing": {
       "types": "./dist/surface/hearing.d.ts",
       "default": "./dist/surface/hearing.js"
@@ -6663,6 +6683,14 @@
     "./surface/oidc-login-settings": {
       "types": "./dist/surface/oidc-login-settings.d.ts",
       "default": "./dist/surface/oidc-login-settings.js"
+    },
+    "./surface/operator-gate-record": {
+      "types": "./dist/surface/operator-gate-record.d.ts",
+      "default": "./dist/surface/operator-gate-record.js"
+    },
+    "./surface/operator-gate-store": {
+      "types": "./dist/surface/operator-gate-store.d.ts",
+      "default": "./dist/surface/operator-gate-store.js"
     },
     "./surface/operator-home-summary": {
       "types": "./dist/surface/operator-home-summary.d.ts",
@@ -7895,6 +7923,10 @@
     "./workspace-sweep": {
       "types": "./dist/workforce/workspace-sweep.d.ts",
       "default": "./dist/workforce/workspace-sweep.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "dependencies": {

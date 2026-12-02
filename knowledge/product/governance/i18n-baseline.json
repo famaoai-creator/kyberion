@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/i18n-baseline.schema.json",
   "version": 1,
-  "generated_at": "2026-12-01T04:14:19.604Z",
+  "generated_at": "2026-12-01T15:11:30.071Z",
   "scan_roots": [
     "libs/core",
     "libs/shared-ui",
@@ -75,8 +75,8 @@
     "presence/sensors/voice-hub"
   ],
   "files": {
-    "scripts/cli/cli-browser-delegate.ts": 3,
-    "libs/shared-vision/src/browser-operator-drive.ts": 6,
+    "scripts/cli/cli-browser-delegate.ts": 1,
+    "libs/shared-vision/src/browser-operator-drive.ts": 12,
     "satellites/voice-hub/reply-text.ts": 1,
     "presence/displays/a2ui-host/src/app/strings.ts": 35
   },
@@ -93,7 +93,7 @@
       "libs/core/surface/surface-runtime-conversation-data.ts": 2,
       "libs/core/task/task-session.ts": 3,
       "libs/core/virtual/virtual-device-inventory-bridge.ts": 1,
-      "libs/shared-vision/src/browser-operator-drive.ts": 7,
+      "libs/shared-vision/src/browser-operator-drive.ts": 8,
       "libs/actuators/browser-actuator/src/browser-pipeline-helpers.ts": 1,
       "libs/actuators/ingest-actuator/src/meeting-digest-format.ts": 2,
       "libs/actuators/media-actuator/src/media-pdf-helpers.ts": 3,

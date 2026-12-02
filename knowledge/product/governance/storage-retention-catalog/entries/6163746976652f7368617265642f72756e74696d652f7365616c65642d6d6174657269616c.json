@@ -1,0 +1,6 @@
+{
+  "path": "active/shared/runtime/sealed-material",
+  "artifact_class": "state",
+  "action": "review_required",
+  "note": "Generic sealed-handle cards (libs/core/secret/sealed-material.ts): SMAT-* AES-256-GCM envelopes under cards/ plus the checkout-local .seal-key. Plaintext is opened only inside withSealedMaterial (audited, masked); cards may carry expires_at. Never age-delete: the .seal-key is written once, so a TTL sweep would remove it and orphan every live handle (BCRD site logins, PTY / desktop passwords). Retire a handle with `pnpm kyberion secret handles revoke <SMAT-id>` or through explicit retention review."
+}

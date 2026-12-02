@@ -7,6 +7,9 @@ import * as pathResolver from '@agent/core/path-resolver';
 
 import { retry, getRetryDefaults } from '@agent/core/async-utils';
 import { resolveShellAdapter } from '@agent/core/platform-command-adapters';
+import { HUMAN_ACTUATION_STATUS } from '@agent/core/contracts/human-actuation';
+import { TerminalSecretPromptTracker } from './terminal-secret-prompt.js';
+import { hasSealedPtyWriteSource, writeSealedToPty } from './terminal-secret-write.js';
 import { runOpPreflight } from '@agent/core/pipeline/op-preflight';
 import { ensureDefaultOpPreflight } from '@agent/core/pipeline/op-preflight-defaults';
 import { assertSafeRepositoryPath } from '@agent/core/secure-io';
@@ -24,7 +27,16 @@ const TERMINAL_MANIFEST_PATH = pathResolver.rootResolve(
 const DEFAULT_TERMINAL_RETRY = getRetryDefaults('terminal-actuator:defaults');
 
 export interface TerminalAction {
-  action: 'spawn' | 'poll' | 'write' | 'kill' | 'list' | 'resize' | 'llm_decide' | 'shell_command';
+  action:
+    | 'spawn'
+    | 'poll'
+    | 'write'
+    | 'kill'
+    | 'list'
+    | 'resize'
+    | 'resume'
+    | 'llm_decide'
+    | 'shell_command';
   params: {
     sessionId?: string;
     threadId?: string;
@@ -37,6 +49,12 @@ export interface TerminalAction {
     env?: Record<string, string>;
     data?: string;
     keys?: string[];
+    /** PTY-02: take-once side-channel entry holding the value to type (never inline). */
+    secret_channel_id?: string;
+    /** PTY-02: sealed-material handle (SMAT-…) holding the value to type. */
+    secret_handle_id?: string;
+    /** PTY-02: press Enter after a sealed write (default true). */
+    submit?: boolean;
     cols?: number;
     rows?: number;
     offset?: number;
@@ -88,6 +106,9 @@ export interface ComputerInteractionAction {
     thread_id?: string;
     text?: string;
     key?: string;
+    secret_channel_id?: string;
+    secret_handle_id?: string;
+    submit?: boolean;
     /** Ordered key sequence for write_terminal; takes precedence over `key`. */
     keys?: string[];
     timeout_ms?: number;
@@ -99,6 +120,17 @@ const { buildRetryOptions: buildRetryOptions } = defineActuatorPipelineBase({
   retryDefaults: DEFAULT_TERMINAL_RETRY,
   retryFallbackCategories: ['network', 'rate_limit', 'timeout', 'resource_unavailable'],
 });
+
+/** PTY-01: sessions currently paused at a password-class prompt (per process). */
+const secretPrompts = new TerminalSecretPromptTracker();
+
+/** PTY-03: how much of the live buffer a `resume` peek inspects for a lingering prompt. */
+const RESUME_BUFFER_TAIL_CHARS = 2000;
+
+/** Test hook: forget remembered secret-prompt pauses. */
+export function resetTerminalSecretPromptsForTests(): void {
+  secretPrompts.clear();
+}
 
 function resolveTerminalCwd(rootDir: string, cwd: string | undefined): string {
   if (!cwd) return rootDir;
@@ -175,11 +207,75 @@ export async function handleAction(input: TerminalAction): Promise<TerminalResul
         messages = ptyEngine.popMessages(params.threadId, params.persona);
       }
       const session = ptyEngine.get(params.sessionId);
+      const sessionStatus = session?.status || 'unknown';
+      // PTY-01: a password-class prompt is a human gate, not a failure. The
+      // session stays alive; the poll reports the pause until it is answered.
+      const secretPause = secretPrompts.observe(params.sessionId, result.output ?? '', {
+        sessionRunning: sessionStatus === 'running',
+      });
+      if (secretPause) {
+        return {
+          ...result,
+          status: secretPause.status,
+          pause_kind: secretPause.pause_kind,
+          pause: secretPause.pause,
+          prompt: secretPause.prompt,
+          session_status: sessionStatus,
+          messages,
+          exitCode: session?.exitCode,
+        };
+      }
       return {
-        status: session?.status || 'unknown',
+        status: sessionStatus,
         ...result,
         messages,
         exitCode: session?.exitCode,
+      };
+    },
+
+    resume: async () => {
+      // PTY-03: explicit resume of a secret_prompt pause. Verifies the prompt
+      // is gone (observation or live buffer tail) before clearing; otherwise
+      // the pause stays and the caller is told why.
+      if (!params.sessionId) throw new Error('sessionId is required for resume action');
+      const session = ptyEngine.get(params.sessionId);
+      if (!session) {
+        return {
+          status: 'failed',
+          error: `Terminal session ${params.sessionId} does not exist; list sessions or spawn a new terminal.`,
+        };
+      }
+      const peek =
+        params.observation === undefined
+          ? ptyEngine.poll(params.sessionId, 0).output.slice(-RESUME_BUFFER_TAIL_CHARS)
+          : undefined;
+      const outcome = secretPrompts.resume(params.sessionId, {
+        observation: params.observation,
+        bufferTail: peek,
+        sessionRunning: session.status === 'running',
+      });
+      if (outcome.resumed || !outcome.was_paused) {
+        return {
+          status: session.status === 'running' ? 'running' : session.status,
+          resumed: outcome.resumed,
+          reason: outcome.reason,
+          ...(outcome.source ? { source: outcome.source } : {}),
+          session_status: session.status,
+        };
+      }
+      return {
+        status: HUMAN_ACTUATION_STATUS,
+        pause_kind: 'secret_prompt',
+        resumed: false,
+        reason: outcome.reason,
+        source: outcome.source,
+        pause: outcome.pause?.pause,
+        prompt: outcome.pause?.prompt,
+        session_status: session.status,
+        hint:
+          outcome.reason === 'no_evidence'
+            ? 'No new output to verify; re-run with --observation "<what the terminal shows now>" or answer the prompt via a sealed write.'
+            : 'The terminal still shows a password-class prompt; answer it (pnpm terminal secret-stage → write) before resuming.',
       };
     },
 
@@ -221,6 +317,34 @@ export async function handleAction(input: TerminalAction): Promise<TerminalResul
 
     write: async () => {
       if (!params.sessionId) throw new Error('sessionId is required for write action');
+
+      // PTY-02: sealed write — the value rides a take-once side-channel or a
+      // sealed handle, never params/data/keys, and is absent from the result.
+      if (hasSealedPtyWriteSource(params)) {
+        if (params.data !== undefined || params.keys) {
+          throw new Error(
+            'sealed write (secret_channel_id/secret_handle_id) cannot be combined with data or keys'
+          );
+        }
+        const sessionId = params.sessionId;
+        const sealed = writeSealedToPty(
+          {
+            sessionId,
+            secret_channel_id: params.secret_channel_id,
+            secret_handle_id: params.secret_handle_id,
+            submit: params.submit,
+          },
+          {
+            isWritable: (id) => ptyEngine.get(id)?.status === 'running',
+            write: (id, data) => ptyEngine.write(id, data),
+            // Pipe-fallback sessions have no tty line discipline: CR would never submit.
+            submitSequence: (id) =>
+              ptyEngine.get(id)?.adapter?.supportsResize === false ? '\n' : '\r',
+          }
+        );
+        if (sealed.success) secretPrompts.resolve(sessionId);
+        return sealed;
+      }
 
       let dataToWrite = '';
       if (params.keys) {
@@ -336,6 +460,9 @@ async function handleComputerInteraction(
           sessionId,
           data: a.text,
           keys: a.keys?.length ? a.keys : a.key ? [a.key] : undefined,
+          secret_channel_id: a.secret_channel_id,
+          secret_handle_id: a.secret_handle_id,
+          submit: a.submit,
         },
       } as TerminalAction).then((result) => {
         emitComputerSurfacePatch({
@@ -343,7 +470,11 @@ async function handleComputerInteraction(
           executor: 'terminal',
           status: result.success ? 'running' : 'error',
           latestAction: action.type,
-          detail: a.text || a.keys?.join(' ') || a.key || '',
+          // Sealed writes must not leak anything value-shaped into the surface patch.
+          detail:
+            a.secret_channel_id || a.secret_handle_id
+              ? '[sealed]'
+              : a.text || a.keys?.join(' ') || a.key || '',
         });
         return result;
       });

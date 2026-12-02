@@ -33,6 +33,7 @@ import type { SurfaceAsyncChannel } from '@agent/core/surface/channel-surface-ty
 import { listDesktopObservationSources } from '@agent/core/virtual/desktop-recording';
 import { probeDesktopObservationReadiness } from '@agent/core/virtual/desktop-observation-readiness';
 import { buildNextAction, formatNextAction } from '@agent/core/next-action';
+import type { OperatorReadinessReport } from '@agent/core/contracts/readiness-report';
 import { formatEnvValidationReport, validateEnv } from '@agent/core/env-validator';
 import { evaluateDegradation, loadHealthThresholds } from '@agent/core/health-degradation';
 import { discoverProviders } from '@agent/core/provider/provider-discovery';
@@ -85,7 +86,9 @@ const MISSION_MANIFESTS = [
 const RUNTIME_PRESETS: Record<string, string[]> = {
   meeting: ['meeting-participation-runtime'],
   voice: ['meeting-participation-runtime'],
-  browser: ['meeting-participation-runtime'],
+  // meet ≠ bridge: the browser runtime reports Browser Bridge readiness
+  // (heartbeat / host), not the meeting participation manifest.
+  browser: [],
   baseline: DEFAULT_MANIFESTS,
 };
 const JANITOR_MAINTENANCE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -109,6 +112,8 @@ export interface DoctorRunReport {
   /** vcs-host provider selection (offline; auth only with --vcs-auth). Never counts as missing. */
   vcsHostLines?: string[];
   appPreflight?: AppPreflightReport;
+  /** `--runtime browser`: Browser Bridge ok|warn|fail readiness (shared XC-02 shape). */
+  browserBridge?: OperatorReadinessReport;
 }
 
 /**
@@ -563,6 +568,16 @@ export async function collectDoctorReport(argv: {
     totalMissing += summary.counts.must + summary.counts.should;
   }
 
+  // Browser Bridge is its own product (native-messaging mailbox); load it only
+  // for `--runtime browser` so the meeting doctor path never touches it.
+  let browserBridge: OperatorReadinessReport | undefined;
+  if (argv.runtime === 'browser') {
+    const { diagnoseBrowserBridgeReadiness } =
+      await import('@agent/shared-vision/browser-bridge-readiness');
+    browserBridge = { ...diagnoseBrowserBridgeReadiness() };
+    totalMissing += browserBridge.checks.filter((check) => check.severity === 'fail').length;
+  }
+
   const governance = getGovernanceControlSummary();
   const envReport = validateEnv();
   const governanceLines = [
@@ -588,7 +603,18 @@ export async function collectDoctorReport(argv: {
     desktopObservationLines: await collectDesktopObservationDoctorLines(),
     vcsHostLines: await collectVcsHostDoctorLines({ probeAuth: argv.vcsAuth === true }),
     ...(appPreflight ? { appPreflight } : {}),
+    ...(browserBridge ? { browserBridge } : {}),
   };
+}
+
+export function formatBrowserBridgeDoctorLines(report: OperatorReadinessReport): string[] {
+  return [
+    `Browser Bridge readiness: ${report.status}`,
+    ...report.checks.map(
+      (check) =>
+        `  [${check.severity}] ${check.id}: ${check.summary}${check.next ? ` → ${check.next}` : ''}`
+    ),
+  ];
 }
 
 /**
@@ -715,7 +741,29 @@ export function formatDoctorReport(report: DoctorRunReport, argv: DoctorArgument
   if (report.appPreflight) {
     lines.push(...formatAppPreflightReport(report.appPreflight).split('\n'));
   }
+  if (report.browserBridge) {
+    lines.push(...formatBrowserBridgeDoctorLines(report.browserBridge));
+  }
   lines.push('');
+
+  if (report.browserBridge) {
+    if (report.totalMissing === 0) {
+      lines.push(
+        report.browserBridge.status === 'warn'
+          ? 'Browser Bridge is usable with warnings.'
+          : 'Browser Bridge readiness is satisfied.'
+      );
+      for (const step of report.browserBridge.next_steps) lines.push(`Next step: ${step}`);
+    } else {
+      const steps = report.browserBridge.next_steps;
+      lines.push(
+        steps.length > 0
+          ? `Next step: ${steps[0]}`
+          : 'Next step: resolve the Browser Bridge items above, then rerun `pnpm kyberion doctor -- --runtime browser`.'
+      );
+    }
+    return lines.join('\n');
+  }
 
   if (report.appPreflight) {
     if (report.totalMissing === 0) {

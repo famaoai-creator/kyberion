@@ -60,6 +60,7 @@ import {
   buildRetryOptions,
   loadPlaywright,
   trySelectors,
+  observeLobbyWait,
   waitForAnyVisibleSelector,
 } from './meeting-browser-driver-helpers.js';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -448,13 +449,22 @@ class BrowserMeetingJoinDriver implements MeetingJoinDriver {
         }
         throw new Error(`[browser-driver] no join button matched (${platform})`);
       }
-      state.status = 'in_meeting';
-      state.joined_at = nowIso();
+      // MEET-03: "Ask to join" parks the guest in the lobby until a host
+      // admits it. Report that as a pending admission, not as in_meeting.
+      const lobbySignal = await observeLobbyWait(page, { pollMs: 500 });
+      if (lobbySignal) {
+        state.status = 'connecting';
+        state.lobby_pending = true;
+      } else {
+        state.status = 'in_meeting';
+        state.joined_at = nowIso();
+      }
 
       // Best effort: switch live captions on so transcriptInput has
       // something to scrape. A missing toggle never fails the session —
-      // the coordinator falls back to partial_state.
-      if (this.opts.enable_captions !== false) {
+      // the coordinator falls back to partial_state. Captions only exist
+      // once admitted, so a lobby wait skips the toggle.
+      if (this.opts.enable_captions !== false && !state.lobby_pending) {
         try {
           await clickFirstVisible(page, inMeetingSelectors.captions_toggle, 5_000);
         } catch (err: any) {

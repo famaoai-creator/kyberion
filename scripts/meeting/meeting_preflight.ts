@@ -23,6 +23,11 @@ import {
   type GrantReadinessReport,
 } from '@agent/core/governance/grant-readiness';
 import { getRegisteredEnvText, setRegisteredEnv } from '@agent/core/foundation';
+import {
+  buildReadinessReport,
+  readinessSeverityFromPreflightStatus,
+  type OperatorReadinessReport,
+} from '@agent/core/contracts/readiness-report';
 import { defineScript, isDirectScript } from '../lib/harness.js';
 
 type Print = (value: unknown) => void;
@@ -42,6 +47,23 @@ export interface MeetingPreflightItem {
 export interface MeetingPreflightReport {
   items: MeetingPreflightItem[];
   ready: boolean;
+  /** Shared ok|warn|fail projection (operator_action_required → warn). */
+  readiness: OperatorReadinessReport;
+}
+
+/** Project preflight items onto the shared readiness report (XC-02 / VOICE-03). */
+export function meetingPreflightReadiness(
+  items: readonly MeetingPreflightItem[]
+): OperatorReadinessReport {
+  return buildReadinessReport(
+    items.map((entry) => ({
+      id: entry.id,
+      severity: readinessSeverityFromPreflightStatus(entry.status),
+      summary: entry.detail,
+      ...(entry.fix && entry.fix !== 'none' ? { next: entry.fix } : {}),
+      ...(entry.reason_code ? { evidence: { reason_code: entry.reason_code } } : {}),
+    }))
+  );
 }
 
 function formatCommand(command?: string, args?: readonly string[]): string {
@@ -377,6 +399,20 @@ function probeVoiceConsent(): MeetingPreflightItem {
   if (consent.allowed) {
     return item('voice.consent', 'pass', 'voice consent is granted for the active mission', 'none');
   }
+  if (consent.pause) {
+    // Not granted yet is an operator gate (pause), not a failure (VOICE-01).
+    return item(
+      'voice.consent',
+      'operator_action_required',
+      consent.reason || 'voice consent is not granted',
+      consent.pause.resume_command ??
+        'pnpm meeting:consent grant --mission <MISSION_ID> --operator <handle>',
+      {
+        reasonCode: 'VOICE_CONSENT_REQUIRED',
+        data: { human_actuation: consent.pause },
+      }
+    );
+  }
   return item(
     'voice.consent',
     'fail',
@@ -499,6 +535,7 @@ export async function runMeetingPreflight(
     ready: items.every(
       (entry) => entry.status !== 'fail' && entry.status !== 'operator_action_required'
     ),
+    readiness: meetingPreflightReadiness(items),
   };
 }
 

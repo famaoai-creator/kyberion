@@ -74,6 +74,12 @@ const RULES: Rule[] = [
 const OUT_OF_SCOPE_FILES: Record<string, string> = {
   'libs/core/browser/browser-extension-bridge.ts':
     'browser extension session lease (pairing token lifetime), not a D2 resource lease',
+  'libs/actuators/meeting-actuator/src/meeting-speak-lease.ts':
+    'meeting-speak role lease (authority token lifetime), not a D2 resource lease',
+  'libs/actuators/system-actuator/src/desktop-login-lease.ts':
+    'desktop login role lease (authority token lifetime), not a D2 resource lease',
+  'libs/shared-vision/src/browser-operator-delegation.ts':
+    'browser-operator confirm TTL / role switches; D2 resource leases stay in path/device adapters',
 };
 
 function normalize(relPath: string): string {

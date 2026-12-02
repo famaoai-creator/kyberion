@@ -25,13 +25,20 @@ import {
   emptyFinderTrash,
   revealFinderPath,
   openFinderPath,
+  keystrokeText,
+  pasteText,
 } from '@agent/core/virtual/os-automation';
+import { fillFocusedInputFromSealedHandle } from './desktop-sealed-fill.js';
 import { emitComputerSurfacePatch } from '@agent/core/virtual/computer-surface';
 import { systemFocusHelpers } from './system-focus-helpers.js';
 import { executePipeline } from './system-pipeline-helpers.js';
 import { resolveSystemClickCoordinate } from './system-mark-target.js';
 import { executeComputerAssist } from './computer-assist.js';
-import { applyInteractionOutcome, stampInteractionError } from './system-computer-outcome.js';
+import {
+  applyInteractionOutcome,
+  stampInteractionError,
+  tccPauseFromError,
+} from './system-computer-outcome.js';
 import { handleAxInteraction, isAxInteraction } from './system-desktop-ax.js';
 
 /** Separation of duties: an unusable approval is treated as missing (refusal audited). */
@@ -224,6 +231,10 @@ export interface ComputerInteractionAction {
     approval_request_id?: string;
     focus_target_id?: string;
     input_strategy?: 'keystroke' | 'paste';
+    /** DESK-03: sealed-material handle typed into the focused input (exclusive with `text`). */
+    sealed_handle?: string;
+    /** DESK-04: live desktop login role lease (`DLL-…`); required for handles sealed with role `login`. */
+    login_lease_id?: string;
     timeout_ms?: number;
     qualified_ref?: string;
     native_id?: string;
@@ -356,6 +367,9 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
   }
 
   if (interaction.type === 'type_into_focused_input') {
+    if (interaction.sealed_handle && interaction.text) {
+      throw new Error('invalid_sealed_fill_text_and_handle');
+    }
     if (application) {
       activateApplication(application);
     }
@@ -366,6 +380,12 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
     );
     if (!focusedInput.editable) {
       throw new Error(`Focused element is not editable (${focusedInput.role || 'unknown'})`);
+    }
+    if (interaction.sealed_handle) {
+      return fillFocusedInputFromSealedHandle(interaction, focusedInput, {
+        keystroke: keystrokeText,
+        paste: pasteText,
+      });
     }
     return executePipeline(
       [
@@ -1125,6 +1145,9 @@ export async function handleSystemAction(
       });
       return applyInteractionOutcome(result, interaction.action.type);
     } catch (error) {
+      // DESK-01: a TCC denial is a human gate — return the pause, don't throw.
+      const paused = tccPauseFromError(error, interaction.action.type);
+      if (paused) return paused;
       throw stampInteractionError(error, interaction.action.type);
     }
   }

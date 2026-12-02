@@ -11,6 +11,7 @@ import { groupConnections, type ConnectionViewItem } from '../../../lib/connecti
 import { OperatorServiceRegistrationPanel } from './OperatorServiceRegistrationPanel';
 import { AccountIntroductionPanel } from './AccountIntroductionPanel';
 import { ServiceCatalogPane } from './ServiceCatalogPane';
+import { SurfacesReadinessPane } from './SurfacesReadinessPane';
 import { FormScope, type SettingsTranslate } from './form-scope';
 
 /** Service selections are metadata. Token registration and authentication are separate actions. */
@@ -151,6 +152,7 @@ export function ServicesSection({
         oauthError={oauthError}
       />
       <OperatorServiceRegistrationPanel t={t} />
+      <SurfacesReadinessPane t={t} />
     </div>
   );
 }

@@ -97,6 +97,83 @@
     );
   }
 
+  // APPR-04 — the gate kinds the Side Panel banner covers. Every kind comes
+  // from a structured field (request_kind, notify level, approval gate_kind);
+  // no title or body text is ever matched. Mirrors GateNoticeKind in
+  // libs/core/surface/gate-notice.ts (classic script — cannot import).
+  const GATE_KINDS = Object.freeze([
+    'browser_operator_confirm',
+    'credential_capture',
+    'handoff_pending',
+    'approval_pending',
+  ]);
+  const GATE_KIND_LABELS = {
+    browser_operator_confirm: 'ブラウザ操作の確認待ち',
+    credential_capture: 'サイト認証情報の入力待ち',
+    handoff_pending: '人手対応待ち',
+    approval_pending: '承認待ち',
+  };
+
+  /** Gate kind of one mailbox request; `null` when it is not an approval-class gate. */
+  function gateKindOf(item) {
+    if (!item) return null;
+    if (item.request_kind === 'credential_capture') return 'credential_capture';
+    if (item.request_kind !== 'notify') return null;
+    const level = item.payload?.level;
+    if (level === 'handoff_pending') return 'handoff_pending';
+    // A notify cannot say whether its approval is a browser-operator confirm;
+    // `openGates` refines it from the approval summary it points at.
+    return level === 'approval_pending' ? 'approval_pending' : null;
+  }
+
+  /** Gate kind of a read-only approval summary (the confirm approval carries `gate_kind`). */
+  function gateKindOfApproval(approval) {
+    return approval?.gate_kind === 'browser_operator_confirm'
+      ? 'browser_operator_confirm'
+      : 'approval_pending';
+  }
+
+  /**
+   * Open gates for the live banner: unexpired actionable requests plus pending
+   * approvals, counted by structured kind, in a fixed order. An approval that a
+   * notify request already announces (same `approval_request_id`) counts once.
+   */
+  function openGates(requests, approvals, now = Date.now()) {
+    const counts = {};
+    const announced = new Set();
+    const approvalById = new Map(
+      (approvals || []).map((approval) => [String(approval?.request_id || ''), approval])
+    );
+    for (const item of requests || []) {
+      if (!isActionable(item) || isExpired(item, now)) continue;
+      let kind = gateKindOf(item);
+      if (!kind) continue;
+      const approvalId = item.payload?.approval_request_id;
+      if (approvalId) {
+        announced.add(String(approvalId));
+        const approval = approvalById.get(String(approvalId));
+        if (kind === 'approval_pending' && approval) kind = gateKindOfApproval(approval);
+      }
+      counts[kind] = (counts[kind] || 0) + 1;
+    }
+    for (const approval of approvals || []) {
+      if (announced.has(String(approval?.request_id || ''))) continue;
+      const kind = gateKindOfApproval(approval);
+      counts[kind] = (counts[kind] || 0) + 1;
+    }
+    return GATE_KINDS.filter((kind) => counts[kind] > 0).map((kind) => ({
+      kind,
+      label: GATE_KIND_LABELS[kind],
+      count: counts[kind],
+    }));
+  }
+
+  /** One line for the live banner, e.g. `受信で対応待ち: 承認待ち 2 件 / 人手対応待ち 1 件`. */
+  function gateBannerText(gates) {
+    if (!gates || gates.length === 0) return '';
+    return `受信で対応待ち: ${gates.map((gate) => `${gate.label} ${gate.count} 件`).join(' / ')}`;
+  }
+
   function badgeCount(requests) {
     return (requests || []).filter(isActionable).length;
   }
@@ -225,6 +302,7 @@
     return {
       request_id: String(approval?.request_id || ''),
       title: String(approval?.title || ''),
+      gateKind: gateKindOfApproval(approval),
       riskLabel: RISK_LABELS[approval?.risk] || `リスク: ${String(approval?.risk || '不明')}`,
       command:
         typeof approval?.approve_command === 'string' &&
@@ -435,6 +513,11 @@
     isExpired,
     isValidRequestId,
     isActionable,
+    GATE_KINDS,
+    gateKindOf,
+    gateKindOfApproval,
+    openGates,
+    gateBannerText,
     badgeCount,
     shouldAutoRespond,
     approveCommand,

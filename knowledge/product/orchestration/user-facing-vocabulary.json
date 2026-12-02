@@ -9445,10 +9445,25 @@
         "ja": "マイク・カメラ・画面収録の許可状態を表示",
         "qps-ploc": "⟦Şħőẇ ɱïƈřőṗħőñė, ƈȧɱėřȧ ȧñḓ şƈřėėñ řėƈőřḓïñɠ ṗėřɱïşşïőñ şŧȧŧė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
       },
+      "cli_cmd_operator_cli_permissions_doctor": {
+        "en": "Check desktop-control and capture permissions (exits 1 on a denied grant)",
+        "ja": "デスクトップ操作・キャプチャの許可を診断(拒否があれば終了コード 1)",
+        "qps-ploc": "⟦Ƈħėƈķ ḓėşķŧőṗ-ƈőñŧřőŀ ȧñḓ ƈȧṗŧůřė ṗėřɱïşşïőñş (ėẋïŧş 1 őñ ȧ ḓėñïėḓ ɠřȧñŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
       "cli_cmd_operator_cli_permissions_warmup": {
         "en": "Request undetermined OS permissions (microphone by default)",
         "ja": "未決定の OS 許可を要求(既定はマイク)",
         "qps-ploc": "⟦Řėɋůėşŧ ůñḓėŧėřɱïñėḓ ŐŞ ṗėřɱïşşïőñş (ɱïƈřőṗħőñė ƀẏ ḓėƒȧůŀŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "cli_cmd_operator_cli_permissions_login_lease": {
+        "en": "Spawn or release a desktop login role lease (authority only, no secret)",
+        "ja": "デスクトップのログイン役リースを発行・解除(権限のみで秘密は含まない)",
+        "qps-ploc": "⟦Şṗȧẇñ őř řėŀėȧşė ȧ ḓėşķŧőṗ ŀőɠïñ řőŀė ŀėȧşė (ȧůŧħőřïŧẏ őñŀẏ, ñő şėƈřėŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "cli_cmd_operator_cli_permissions_speak_lease": {
+        "en": "Spawn or release the meeting speak lease for a mission",
+        "ja": "ミッションの会議発話リースを発行・解除",
+        "qps-ploc": "⟦Şṗȧẇñ őř řėŀėȧşė ŧħė ɱėėŧïñɠ şṗėȧķ ŀėȧşė ƒőř ȧ ɱïşşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
       },
       "cli_cmd_operator_cli_watch": {
         "en": "Summarize a video",
@@ -10135,6 +10150,16 @@
         "ja": "非表示入力でシークレットを登録",
         "qps-ploc": "⟦Ïñŧřőḓůƈė ȧ şėƈřėŧ ŧħřőůɠħ ȧ ħïḓḓėñ ṗřőɱṗŧ ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
+      "cli_cmd_script_secret_handles_list": {
+        "en": "List sealed-material handles (no values)",
+        "ja": "封印済みマテリアルのハンドルを一覧表示(値は表示しない)",
+        "qps-ploc": "⟦Ŀïşŧ şėȧŀėḓ-ɱȧŧėřïȧŀ ħȧñḓŀėş (ñő ṽȧŀůėş) ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "cli_cmd_script_secret_handles_revoke": {
+        "en": "Revoke a sealed-material handle",
+        "ja": "封印済みマテリアルのハンドルを失効",
+        "qps-ploc": "⟦Řėṽőķė ȧ şėȧŀėḓ-ɱȧŧėřïȧŀ ħȧñḓŀė ŀőřėɱ ïṗşů⟧"
+      },
       "cli_cmd_script_secret_status": {
         "en": "Show secret status",
         "ja": "シークレットの状態を表示",
@@ -10560,6 +10585,11 @@
         "ja": "ランタイムサーフェスを管理",
         "qps-ploc": "⟦Ɱȧñȧɠė řůñŧïɱė şůřƒȧƈėş ŀőřėɱ ï⟧"
       },
+      "cli_cmd_script_surfaces_doctor": {
+        "en": "Check Slack / iMessage surface readiness (binding, connection, allowlist)",
+        "ja": "Slack / iMessage サーフェスの準備状況を確認（バインド・接続・許可リスト）",
+        "qps-ploc": "⟦Ƈħėƈķ Şŀȧƈķ / ïⱮėşşȧɠė şůřƒȧƈė řėȧḓïñėşş (ƀïñḓïñɠ, ƈőññėƈŧïőñ, ȧŀŀőẇŀïşŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
       "cli_cmd_script_config_mission": {
         "en": "Run a configuration mission",
         "ja": "設定ミッションを実行",
@@ -10655,6 +10685,11 @@
         "ja": "未配信アラートを確認",
         "qps-ploc": "⟦Ŧřïȧɠė ůñḓėŀïṽėřėḓ ȧŀėřŧş ŀőřėɱ ïṗ⟧"
       },
+      "cli_cmd_script_voice_doctor": {
+        "en": "Check voice readiness (runtime, profile, microphone, consent)",
+        "ja": "音声の準備状況を確認（ランタイム・プロファイル・マイク・同意）",
+        "qps-ploc": "⟦Ƈħėƈķ ṽőïƈė řėȧḓïñėşş (řůñŧïɱė, ṗřőƒïŀė, ɱïƈřőṗħőñė, ƈőñşėñŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
       "cli_cmd_script_voice_conversation_turn": {
         "en": "Run one realtime voice conversation turn",
         "ja": "リアルタイム音声会話を 1 ターン実行",
@@ -10734,6 +10769,21 @@
         "en": "Drive persistent PTY sessions through the terminal daemon",
         "ja": "永続 PTY セッションをターミナルデーモン経由で操作",
         "qps-ploc": "⟦Ḓřïṽė ṗėřşïşŧėñŧ ṖŦẎ şėşşïőñş ŧħřőůɠħ ŧħė ŧėřɱïñȧŀ ḓȧėɱőñ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
+      "cli_cmd_script_terminal_doctor": {
+        "en": "Check terminal daemon readiness (pidfile, socket, ping)",
+        "ja": "ターミナルデーモンの準備状況を確認（pidfile・ソケット・ping）",
+        "qps-ploc": "⟦Ƈħėƈķ ŧėřɱïñȧŀ ḓȧėɱőñ řėȧḓïñėşş (ṗïḓƒïŀė, şőƈķėŧ, ṗïñɠ) ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "cli_cmd_script_terminal_resume": {
+        "en": "Clear a terminal secret-prompt pause after the prompt is gone",
+        "ja": "パスワードプロンプトが消えたら端末の一時停止を解除する",
+        "qps-ploc": "⟦Ƈŀėȧř ȧ ŧėřɱïñȧŀ şėƈřėŧ-ṗřőɱṗŧ ṗȧůşė ȧƒŧėř ŧħė ṗřőɱṗŧ ïş ɠőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "cli_cmd_script_terminal_secret_stage": {
+        "en": "Stage a one-time PTY secret into the sealed side-channel",
+        "ja": "PTY 用の秘密を密封サイドチャネルに一度だけ投入する",
+        "qps-ploc": "⟦Şŧȧɠė ȧ őñė-ŧïɱė ṖŦẎ şėƈřėŧ ïñŧő ŧħė şėȧŀėḓ şïḓė-ƈħȧññėŀ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
       },
       "cli_cmd_script_chronos_dev": {
         "en": "Run the dev server of the Chronos redirect app (the operations console is Concierge /ops)",
@@ -19273,6 +19323,36 @@
         "ja": "進める",
         "qps-ploc": "⟦Ɠő ŧő ïŧ ŀőř⟧"
       },
+      "setup.surfaces_ready_title": {
+        "en": "Messaging surfaces",
+        "ja": "メッセージングサーフェス",
+        "qps-ploc": "⟦Ɱėşşȧɠïñɠ şůřƒȧƈėş ŀőřėɱ⟧"
+      },
+      "setup.surfaces_ready_description": {
+        "en": "Slack and iMessage readiness from `pnpm surfaces doctor`. Next steps stay as copyable commands.",
+        "ja": "`pnpm surfaces doctor` による Slack / iMessage の準備状況です。次の一手はコピーできるコマンドのまま出します。",
+        "qps-ploc": "⟦Şŀȧƈķ ȧñḓ ïⱮėşşȧɠė řėȧḓïñėşş ƒřőɱ `ṗñṗɱ şůřƒȧƈėş ḓőƈŧőř`. Ñėẋŧ şŧėṗş şŧȧẏ ȧş ƈőṗẏȧƀŀė ƈőɱɱȧñḓş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "setup.surfaces_ready_next": {
+        "en": "Next steps",
+        "ja": "次の一手",
+        "qps-ploc": "⟦Ñėẋŧ şŧėṗş ŀőř⟧"
+      },
+      "setup.surfaces_ready_overall": {
+        "en": "Overall",
+        "ja": "全体",
+        "qps-ploc": "⟦Őṽėřȧŀŀ ŀőř⟧"
+      },
+      "setup.surfaces_ready_unreachable": {
+        "en": "Surfaces doctor could not be read here. Run the CLI instead.",
+        "ja": "ここでは surfaces doctor を読めませんでした。CLI で確認してください。",
+        "qps-ploc": "⟦Şůřƒȧƈėş ḓőƈŧőř ƈőůŀḓ ñőŧ ƀė řėȧḓ ħėřė. Řůñ ŧħė ƇĿÏ ïñşŧėȧḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "gate_notice_command_copied": {
+        "en": "Copied resume command",
+        "ja": "再開コマンドをコピーしました",
+        "qps-ploc": "⟦Ƈőṗïėḓ řėşůɱė ƈőɱɱȧñḓ ŀőřėɱ ⟧"
+      },
       "home.files_show": {
         "en": "Download files",
         "ja": "ファイルをダウンロード",
@@ -21412,6 +21492,46 @@
         "en": "Decide in Needs you",
         "ja": "あなた待ちで判断する",
         "qps-ploc": "⟦Ḓėƈïḓė ïñ Ñėėḓş ẏőů ŀőřėɱ ⟧"
+      },
+      "gate_notice_region_label": {
+        "en": "Notices waiting for you",
+        "ja": "あなたを待っているお知らせ",
+        "qps-ploc": "⟦Ñőŧïƈėş ẇȧïŧïñɠ ƒőř ẏőů ŀőřėɱ ï⟧"
+      },
+      "gate_notice_onboarding_title": {
+        "en": "Setup is not finished yet",
+        "ja": "セットアップがまだ完了していません",
+        "qps-ploc": "⟦Şėŧůṗ ïş ñőŧ ƒïñïşħėḓ ẏėŧ ŀőřėɱ ïṗ⟧"
+      },
+      "gate_notice_onboarding_body": {
+        "en": "You can keep working here. Finish setup whenever you are ready.",
+        "ja": "この画面での作業はそのまま続けられます。準備ができたときに設定を完了してください。",
+        "qps-ploc": "⟦Ẏőů ƈȧñ ķėėṗ ẇőřķïñɠ ħėřė. Ƒïñïşħ şėŧůṗ ẇħėñėṽėř ẏőů ȧřė řėȧḓẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "gate_notice_onboarding_cta": {
+        "en": "Continue setup",
+        "ja": "セットアップを続ける",
+        "qps-ploc": "⟦Ƈőñŧïñůė şėŧůṗ ŀőřė⟧"
+      },
+      "gate_notice_browser_confirm_title": {
+        "en": "{count} browser action waiting for your confirmation",
+        "ja": "ブラウザ操作の確認が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ȧƈŧïőñ ẇȧïŧïñɠ ƒőř ẏőůř ƈőñƒïřɱȧŧïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "gate_notice_credential_capture_title": {
+        "en": "{count} browser sign-in waiting for you",
+        "ja": "ブラウザのサインイン入力が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř şïɠñ-ïñ ẇȧïŧïñɠ ƒőř ẏőů ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "gate_notice_handoff_title": {
+        "en": "{count} browser task waiting for you to step in",
+        "ja": "ブラウザ作業の人手対応が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ŧȧşķ ẇȧïŧïñɠ ƒőř ẏőů ŧő şŧėṗ ïñ ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "gate_notice_browser_question_title": {
+        "en": "{count} browser task has a question for you",
+        "ja": "ブラウザ作業からの質問が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ŧȧşķ ħȧş ȧ ɋůėşŧïőñ ƒőř ẏőů ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
       "ia_inbox_elsewhere_lead": {
         "en": "Decisions are made in one place, Needs you. This view only browses.",

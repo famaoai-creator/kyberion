@@ -521,6 +521,16 @@
           "type": "string",
           "enum": ["keystroke", "paste"]
         },
+        "sealed_handle": {
+          "type": "string",
+          "pattern": "^SMAT-[0-9a-f-]{36}$",
+          "description": "type_into_focused_input only (DESK-03): sealed-material handle opened inside the actuator sink and typed into the focused input. Mutually exclusive with text; the value never appears in the request, result or logs. The handle's scope.target must equal desktop:<focused application>. Defaults to keystroke so the value does not touch the clipboard."
+        },
+        "login_lease_id": {
+          "type": "string",
+          "pattern": "^DLL-[0-9a-f-]{36}$",
+          "description": "type_into_focused_input with sealed_handle only (DESK-04): live desktop login role lease for the focused application. Required when the handle was sealed with role login; the open is then pinned to that role. Carries no secret."
+        },
         "shell": {
           "type": "string"
         },
@@ -602,11 +612,35 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["ok", "error", "blocked"]
+          "enum": ["ok", "error", "blocked", "awaiting_human_actuation"],
+          "description": "awaiting_human_actuation is a human gate (e.g. a macOS TCC denial), not a failure: see human_actuation for the pause and its resume check."
         },
         "code": {
           "type": "string",
-          "description": "Machine-readable result or error code (e.g. STALE_REF, AMBIGUOUS_TARGET, SNAPSHOT_NOT_FOUND, ELEMENT_NOT_FOUND)."
+          "description": "Machine-readable result or error code (e.g. STALE_REF, AMBIGUOUS_TARGET, SNAPSHOT_NOT_FOUND, ELEMENT_NOT_FOUND, TCC_ACCESSIBILITY_DENIED, TCC_SCREEN_RECORDING_DENIED, TCC_AUTOMATION_DENIED)."
+        },
+        "pause_kind": {
+          "type": "string",
+          "description": "Mirror of human_actuation.kind when status is awaiting_human_actuation (tcc_accessibility | tcc_screen_recording | tcc_automation for desktop control)."
+        },
+        "human_actuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "reason", "resume_check", "requested_at"],
+          "properties": {
+            "kind": { "type": "string" },
+            "reason": { "type": "string" },
+            "resume_check": {
+              "type": "string",
+              "description": "Machine-checkable condition that clears the pause, e.g. macos_permission:accessibility=granted (re-probed by the actuator, never prompts)."
+            },
+            "resume_command": { "type": "string" },
+            "requested_at": { "type": "string" },
+            "expires_at": { "type": "string" },
+            "resumed_at": { "type": "string" },
+            "observation": { "type": "string" }
+          },
+          "description": "Shared HumanActuationPause (libs/core/contracts/human-actuation.ts)."
         },
         "disposition": {
           "type": "object",

@@ -152,6 +152,37 @@ export const WORK_COORDINATION_ROOT_PATH = 'active/shared/runtime/work-coordinat
  */
 export const BROWSER_CONTROL_ROOT_PATH = 'active/shared/runtime/browser-control';
 
+/**
+ * Generic sealed-handle cards (libs/core/secret/sealed-material.ts): SMAT-*
+ * envelopes under cards/ plus the checkout-local .seal-key.
+ */
+export const SEALED_MATERIAL_ROOT_PATH = 'active/shared/runtime/sealed-material';
+
+/**
+ * Desktop login role leases (libs/actuators/system-actuator/src/desktop-login-lease.ts):
+ * authority-only DLL-* records. They sit beside the cards they gate, so the
+ * `sealed-material` retention entry covers them; they hold no secret.
+ */
+export const DESKTOP_LOGIN_LEASE_ROOT_PATH = `${SEALED_MATERIAL_ROOT_PATH}/desktop-login-leases`;
+
+/**
+ * Write-once / take-once secret side-channel (libs/core/secret/secret-side-channel.ts):
+ * SCH-* JSON used for fill_ref / PTY sealed write / desktop fill.
+ */
+export const SECRET_SIDE_CHANNEL_ROOT_PATH = 'active/shared/runtime/secret-side-channel';
+
+/**
+ * Cross-surface human-actuation GateNotice ledger for Concierge projection
+ * (libs/core/surface/operator-gate-store.ts).
+ */
+export const OPERATOR_GATE_ROOT_PATH = 'active/shared/runtime/operator-gates';
+
+/**
+ * Meeting-speak role leases (libs/actuators/meeting-actuator/src/meeting-speak-lease.ts):
+ * authority-only MSL-* records, retained under the `runtime/meeting` review_required entry.
+ */
+export const MEETING_SPEAK_LEASE_ROOT_PATH = 'active/shared/runtime/meeting/speak-leases';
+
 /** Logical names preserve existing layouts; registration never grants access. */
 export const RUNTIME_STATE_PATHS = {
   'pipeline.scheduleRegistry': 'active/shared/runtime/pipeline-schedules.json',

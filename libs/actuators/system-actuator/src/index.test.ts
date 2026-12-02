@@ -222,6 +222,21 @@ const pasteText = vi.fn((text: string) =>
     `set the clipboard to "${text}"\ntell application "System Events" to keystroke "v" using command down`,
   ])
 );
+const withSealedMaterial = vi.fn(
+  (
+    handle: string,
+    scope: { target: string },
+    sink: (plaintext: string, view: Record<string, unknown>) => unknown
+  ) => {
+    if (handle === 'SMAT-00000000-0000-0000-0000-000000000000') {
+      throw new Error(
+        `[SEALED_MATERIAL_SCOPE] handle ${handle} is for target desktop:Mail, not ${scope.target}`
+      );
+    }
+    return sink('s3cret-value', { handle_id: handle });
+  }
+);
+type SystemActionInput = Parameters<typeof import('./index').handleAction>[0];
 const pressKey = vi.fn((key: string) => {
   const normalizedKey = key.trim().toLowerCase();
   if (normalizedKey === 'enter' || normalizedKey === 'return') {
@@ -1134,6 +1149,10 @@ vi.mock('@agent/core/foundation', async (importOriginal) => {
   };
 });
 
+vi.mock('@agent/core/secret/sealed-material', () => ({
+  withSealedMaterial,
+  loadSealedMaterialPublic: vi.fn(() => null),
+}));
 vi.mock('@agent/core/virtual/os-automation', () => ({
   launchApplication,
   activateApplication,
@@ -1696,6 +1715,95 @@ describe('system-actuator computer_interaction adapter', () => {
       'osascript',
       expect.arrayContaining(['-e', expect.stringContaining('keystroke "v" using command down')])
     );
+  });
+
+  it('types a sealed handle via keystroke without echoing the value (DESK-03)', async () => {
+    const { handleAction } = await import('./index');
+    const core = testCore;
+    vi.mocked(core.safeExec).mockReturnValueOnce(
+      'LoginWindow\nSign in\nAXSecureTextField\nPassword\ntrue'
+    );
+    const handle = 'SMAT-11111111-1111-1111-1111-111111111111';
+
+    const result = await handleAction({
+      version: '0.1',
+      kind: 'computer_interaction',
+      action: { type: 'type_into_focused_input', sealed_handle: handle },
+    } as unknown as SystemActionInput);
+
+    expect(result.status).toBe('succeeded');
+    expect(withSealedMaterial).toHaveBeenCalledWith(
+      handle,
+      { target: 'desktop:LoginWindow' },
+      expect.any(Function)
+    );
+    expect(keystrokeText).toHaveBeenCalledWith('s3cret-value');
+    expect(pasteText).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain('s3cret-value');
+    expect(result.context.sealed_fill).toMatchObject({
+      handle_id: handle,
+      target: 'desktop:LoginWindow',
+      input_strategy: 'keystroke',
+    });
+  });
+
+  it('refuses text together with a sealed handle before touching the app (DESK-03)', async () => {
+    const { handleAction } = await import('./index');
+    await expect(
+      handleAction({
+        version: '0.1',
+        kind: 'computer_interaction',
+        action: {
+          type: 'type_into_focused_input',
+          text: 'plain',
+          sealed_handle: 'SMAT-11111111-1111-1111-1111-111111111111',
+        },
+      } as unknown as SystemActionInput)
+    ).rejects.toMatchObject({ code: 'INVALID_ARGS' });
+    expect(keystrokeText).not.toHaveBeenCalled();
+  });
+
+  it('classifies an out-of-scope sealed handle as not delivered (DESK-03)', async () => {
+    const { handleAction } = await import('./index');
+    const core = testCore;
+    vi.mocked(core.safeExec).mockReturnValueOnce('Notes\nBody\nAXTextArea\nNote\ntrue');
+
+    await expect(
+      handleAction({
+        version: '0.1',
+        kind: 'computer_interaction',
+        action: {
+          type: 'type_into_focused_input',
+          sealed_handle: 'SMAT-00000000-0000-0000-0000-000000000000',
+        },
+      } as unknown as SystemActionInput)
+    ).rejects.toMatchObject({
+      code: 'POLICY_DENIED',
+      disposition: { delivery: 'not_delivered', retry: 'safe' },
+    });
+    expect(keystrokeText).not.toHaveBeenCalled();
+  });
+
+  it('returns a TCC denial as awaiting_human_actuation instead of throwing (DESK-01)', async () => {
+    const { handleAction } = await import('./index');
+    performMouseOperation.mockImplementationOnce(() => {
+      throw new Error('macos_accessibility_denied');
+    });
+
+    const result = await handleAction({
+      version: '0.1',
+      kind: 'computer_interaction',
+      action: { type: 'left_click', coordinate: { x: 10, y: 20 } },
+    } as unknown as SystemActionInput);
+
+    expect(result).toMatchObject({
+      status: 'awaiting_human_actuation',
+      pause_kind: 'tcc_accessibility',
+      code: 'TCC_ACCESSIBILITY_DENIED',
+      disposition: { delivery: 'not_delivered', retry: 'safe' },
+      human_actuation: { kind: 'tcc_accessibility' },
+    });
+    expect(result.human_actuation.resume_check).toBe('macos_permission:accessibility=granted');
   });
 
   it('guards against focus target drift before typing', async () => {

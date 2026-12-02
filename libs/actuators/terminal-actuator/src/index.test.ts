@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
     return { [exportAs]: { decision: 'retry' }, [`${exportAs}_degraded`]: null };
   }),
   ensureDefaultOpPreflight: vi.fn(),
+  writeSealedToPty: vi.fn((params: { secret_channel_id?: string }) => ({
+    success: true,
+    sealed: true,
+    secret_source: { kind: 'side_channel', id: params.secret_channel_id },
+  })),
   runOpPreflight: vi.fn(async ({ params }: any) => ({
     decision: 'allow',
     input: params,
@@ -118,6 +123,10 @@ vi.mock('@agent/core/pipeline/op-preflight', () => ({
 }));
 vi.mock('@agent/core/pipeline/op-preflight-defaults', () => ({
   ensureDefaultOpPreflight: mocks.ensureDefaultOpPreflight,
+}));
+vi.mock('./terminal-secret-write', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./terminal-secret-write')>()),
+  writeSealedToPty: mocks.writeSealedToPty,
 }));
 
 describe('terminal-actuator computer_interaction adapter', () => {
@@ -573,5 +582,154 @@ describe('terminal llm_decide op (AR-07 rollout)', () => {
     await expect(
       handleAction({ action: 'llm_decide', params: { goal: 'pick something' } } as any)
     ).rejects.toThrow('requires params.observation');
+  });
+});
+
+describe('terminal secret prompt pause + sealed write (PTY-01 / PTY-02)', () => {
+  beforeEach(() => {
+    ptyState.sessions.clear();
+    mocks.writeSealedToPty.mockClear();
+  });
+
+  type Params = import('./terminal-actuator-helpers').TerminalAction['params'];
+  type Interaction = import('./terminal-actuator-helpers').ComputerInteractionAction;
+
+  async function spawnSession() {
+    const { handleAction } = await import('./index');
+    const spawned = await handleAction({ action: 'spawn', params: {} });
+    const act = (action: 'poll' | 'write', params: Params) => handleAction({ action, params });
+    const interact = (input: Interaction) => handleAction(input);
+    return { act, interact, sessionId: spawned.sessionId as string };
+  }
+
+  it('reports awaiting_human_actuation / secret_prompt and keeps the session alive', async () => {
+    const { act, sessionId } = await spawnSession();
+    const { ptyEngine } = await import('@agent/core/shell/pty-engine');
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({
+      output: '[sudo] password for alice: ',
+      nextOffset: 0,
+      total: 0,
+    });
+
+    const paused = await act('poll', { sessionId });
+    expect(paused.status).toBe('awaiting_human_actuation');
+    expect(paused.pause_kind).toBe('secret_prompt');
+    expect(paused.pause).toMatchObject({ kind: 'secret_prompt' });
+    expect(paused.session_status).toBe('running');
+    expect(ptyEngine.kill).not.toHaveBeenCalled();
+
+    // Drain-mode poll consumed the prompt; the pause persists.
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({ output: '', nextOffset: 0, total: 0 });
+    const still = await act('poll', { sessionId });
+    expect(still.status).toBe('awaiting_human_actuation');
+
+    // Output moves on once the prompt is answered.
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({ output: 'done\n', nextOffset: 0, total: 0 });
+    const resumed = await act('poll', { sessionId });
+    expect(resumed.status).toBe('running');
+    expect(resumed.pause_kind).toBeUndefined();
+  });
+
+  it('routes a sealed write to the side-channel path and clears the pause', async () => {
+    const { act, sessionId } = await spawnSession();
+    const { ptyEngine } = await import('@agent/core/shell/pty-engine');
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({
+      output: 'Password: ',
+      nextOffset: 0,
+      total: 0,
+    });
+    await act('poll', { sessionId });
+
+    const written = vi.mocked(ptyEngine.write).mock.calls.length;
+    const result = await act('write', {
+      sessionId,
+      secret_channel_id: 'SCH-00000000-0000-0000-0000-000000000000',
+    });
+    expect(result).toMatchObject({ success: true, sealed: true });
+    expect(mocks.writeSealedToPty).toHaveBeenCalledTimes(1);
+    // The actuator itself never typed anything: the sealed module owns the value.
+    expect(vi.mocked(ptyEngine.write).mock.calls.length).toBe(written);
+
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({ output: '', nextOffset: 0, total: 0 });
+    const after = await act('poll', { sessionId });
+    expect(after.status).toBe('running');
+  });
+
+  it('refuses to mix sealed sources with inline data', async () => {
+    const { act, sessionId } = await spawnSession();
+    await expect(
+      act('write', {
+        sessionId,
+        data: 'x',
+        secret_channel_id: 'SCH-00000000-0000-0000-0000-000000000000',
+      })
+    ).rejects.toThrow(/cannot be combined/);
+  });
+
+  it('write_terminal passes sealed ids through and never echoes text into the surface patch', async () => {
+    const { interact, sessionId } = await spawnSession();
+    const { emitComputerSurfacePatch } = await import('@agent/core/virtual/computer-surface');
+    await interact({
+      version: '0.1',
+      kind: 'computer_interaction',
+      session_id: sessionId,
+      action: {
+        type: 'write_terminal',
+        secret_channel_id: 'SCH-00000000-0000-0000-0000-000000000000',
+      },
+    });
+    expect(mocks.writeSealedToPty).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(emitComputerSurfacePatch).mock.calls.at(-1)?.[0]).toMatchObject({
+      detail: '[sealed]',
+    });
+  });
+
+  it('resume (PTY-03) refuses while the prompt persists, then clears on an accepted observation', async () => {
+    const { handleAction } = await import('./index');
+    const { act, sessionId } = await spawnSession();
+    const { ptyEngine } = await import('@agent/core/shell/pty-engine');
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({
+      output: 'Password: ',
+      nextOffset: 0,
+      total: 0,
+    });
+    await act('poll', { sessionId });
+
+    const refused = await handleAction({
+      action: 'resume',
+      params: { sessionId, observation: 'Sorry, try again.\nPassword: ' },
+    });
+    expect(refused).toMatchObject({
+      status: 'awaiting_human_actuation',
+      pause_kind: 'secret_prompt',
+      resumed: false,
+      reason: 'prompt_still_present',
+    });
+
+    // Drained buffer + no observation proves nothing: stay paused.
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({ output: '', nextOffset: 0, total: 0 });
+    const unverified = await handleAction({ action: 'resume', params: { sessionId } });
+    expect(unverified).toMatchObject({ status: 'awaiting_human_actuation', reason: 'no_evidence' });
+
+    const accepted = await handleAction({
+      action: 'resume',
+      params: { sessionId, observation: 'Reading package lists...\n$ ' },
+    });
+    expect(accepted).toMatchObject({ status: 'running', resumed: true, reason: 'prompt_gone' });
+
+    vi.mocked(ptyEngine.poll).mockReturnValueOnce({ output: '', nextOffset: 0, total: 0 });
+    const after = await act('poll', { sessionId });
+    expect(after.status).toBe('running');
+    expect(ptyEngine.kill).not.toHaveBeenCalled();
+  });
+
+  it('resume (PTY-03) reports a missing session and requires sessionId', async () => {
+    const { handleAction } = await import('./index');
+    expect(await handleAction({ action: 'resume', params: { sessionId: 'nope' } })).toMatchObject({
+      status: 'failed',
+    });
+    await expect(handleAction({ action: 'resume', params: {} })).rejects.toThrow(
+      'sessionId is required'
+    );
   });
 });

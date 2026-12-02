@@ -37,6 +37,7 @@ import {
 import { EnergyVad, type EnergyVadOptions } from '../voice/voice-activity-detector.js';
 import type { AudioChunk } from './meeting-session-types.js';
 import { resolveLocale } from '../localization/locale.js';
+import { MeetingHumanActuationRequired } from './meeting-consent-pause.js';
 
 export interface InRoomMinutesOptions {
   missionId: string;
@@ -165,11 +166,13 @@ export async function startInRoomMinutesSession(
     ...(options.meeting ? { meeting: options.meeting } : {}),
   });
   if (!consent.allowed) {
-    throw new Error(
+    const message =
       `[in-room-minutes] recording consent missing: ${consent.reason || 'not granted'}. ` +
-        `Grant it with: pnpm meeting:consent grant --mission ${missionId}` +
-        (consent.remedy ? `, or ahead of time: ${consent.remedy}` : '')
-    );
+      `Grant it with: pnpm meeting:consent grant --mission ${missionId}` +
+      (consent.remedy ? `, or ahead of time: ${consent.remedy}` : '');
+    // Not granted yet is a pause the operator can clear; anything else is a denial.
+    if (consent.pause) throw new MeetingHumanActuationRequired(consent.pause, message);
+    throw new Error(message);
   }
 
   // The follow-up reasoning needs a WorkItem scoped to a tenant. Settle it
