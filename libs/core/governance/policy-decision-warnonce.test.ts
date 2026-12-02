@@ -309,7 +309,9 @@ describe('input snapshotting regressions', () => {
       { policy_id: 'p', raw_verdict: 'deny' },
       revokedOptions.proxy as never
     );
-    expect(fields3.metadata).toBeDefined();
+    expect(
+      mod.isPolicyDecisionEnvelope((fields3.metadata as Record<string, unknown>).policy_decision)
+    ).toBe(true);
   });
 
   it('sparse arrays preserve their length — trailing holes serialize as null like the original', async () => {
@@ -323,6 +325,54 @@ describe('input snapshotting regressions', () => {
     // The copy matches the original's serialized shape exactly.
     const original = [1, , 3] as unknown[]; // eslint-disable-line no-sparse-arrays
     expect(JSON.stringify(mod.copyJsonData(original))).toBe(JSON.stringify(original));
+  });
+
+  it('read side never throws on accessor-backed or revoked-proxy metadata', async () => {
+    const mod = await freshModule();
+    const hostile: Record<string, unknown> = {};
+    Object.defineProperty(hostile, 'policy_decision', {
+      enumerable: true,
+      get() {
+        throw new Error('boom');
+      },
+    });
+    expect(() => mod.policyDecisionFromAuditMetadata(hostile)).not.toThrow();
+    expect(mod.policyDecisionFromAuditMetadata(hostile)).toBeUndefined();
+
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    expect(() => mod.policyDecisionFromAuditMetadata(revoked.proxy)).not.toThrow();
+    expect(mod.policyDecisionFromAuditMetadata(revoked.proxy)).toBeUndefined();
+    expect(mod.isPolicyDecisionEnvelope(revoked.proxy)).toBe(false);
+  });
+
+  it('validator rejects inherited fields, verdict inconsistency, non-factory metadata, and undefined-valued keys', async () => {
+    const mod = await freshModule();
+    const valid = mod.policyDecisionEnvelope({ policy_id: 'p', raw_verdict: 'deny' });
+    // Inherited-everything: serializes to {}, so not a serializable envelope.
+    expect(mod.isPolicyDecisionEnvelope(Object.create(valid))).toBe(false);
+    // verdict/raw_verdict combinations the factory never produces.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, verdict: 'allow' })).toBe(false);
+    // Metadata the factory would reject is not factory output.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, metadata: { n: 1n } })).toBe(false);
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, metadata: { f: () => 1 } as never })).toBe(
+      false
+    );
+    // Own keys explicitly present as undefined are never factory output.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, reason: undefined })).toBe(false);
+    // Accessor-backed known fields reject rather than being invoked.
+    const accessorBacked = { ...valid };
+    Object.defineProperty(accessorBacked, 'verdict', {
+      enumerable: true,
+      get() {
+        return 'deny';
+      },
+    });
+    expect(mod.isPolicyDecisionEnvelope(accessorBacked)).toBe(false);
+    // A JSON round-trip of real factory output still validates.
+    expect(mod.isPolicyDecisionEnvelope(JSON.parse(JSON.stringify(valid)))).toBe(true);
+    // Unknown extra keys are tolerated for forward-compatibility.
+    expect(mod.isPolicyDecisionEnvelope({ ...valid, future_field: 'x' })).toBe(true);
   });
 
   it('enumerable symbol-keyed properties reject rather than silently vanish', async () => {

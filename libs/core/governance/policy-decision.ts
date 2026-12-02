@@ -100,23 +100,26 @@ export function isJsonSerializableData(value: unknown): boolean {
  * original can influence what the audit chain later persists, and caller-side
  * mutation of the original after construction cannot reach the copy either.
  *
- * Rules: null, strings, booleans, finite numbers pass through. `undefined`
- * object values and array elements are tolerated (stringify drops/nulls
- * those positions). Plain objects (Object/null prototype) and plain arrays
- * (Array/null prototype) are copied; anything else — class instances,
- * bigint/symbol/function values at any depth of the copied projection,
- * non-finite numbers, cycles — is rejected. The projection is the enumerable
- * own string-keyed surface (plus array indices): non-enumerable properties
- * are neither copied nor inspected, matching what stringify would emit, so
- * a non-enumerable function-valued property is harmless — it never reaches
- * the copy or the serialized record. Accessor properties are never invoked: they are rejected, since
- * copying a computed value would freeze a lie of a different kind. Array
- * indices are read through descriptors only; enumerable non-index array
- * properties are rejected because stringify would silently drop them —
- * losing caller data in audit evidence is a defect, not a projection.
- * Shared references that do not form a cycle copy as duplicates, matching
- * their serialized form. Never throws for exotic input — inspection
- * failures are simply invalid data.
+ * Exact projection semantics: the copied surface is the enumerable own
+ * string-keyed data of plain objects plus array indices. Within that
+ * surface — at any depth — class instances, bigint/symbol/function values,
+ * non-finite numbers, cycles, accessor properties, enumerable symbol keys,
+ * and enumerable non-index array properties are rejected (the last three
+ * because stringify would silently drop them, and losing caller data in
+ * audit evidence is a defect, not a projection). Non-enumerable properties
+ * are neither copied nor inspected — they are outside the serialized
+ * projection — so a non-enumerable function-valued property (even one
+ * named `toJSON`) is harmless and ignored rather than rejected. Note the
+ * copy is deliberately SAFER than the source serialization, not identical
+ * to it: raw stringify would invoke even an inherited or non-enumerable
+ * callable `toJSON`, while no source `toJSON` is ever carried into or
+ * invoked through the copy. `undefined` object values and array elements
+ * are tolerated (stringify drops/nulls those positions). Array indices
+ * are read through descriptors only, and accessors are never invoked —
+ * they reject, since copying a computed value would freeze a lie of a
+ * different kind. Shared references that do not form a cycle copy as
+ * duplicates, matching their serialized form. Never throws for exotic
+ * input — inspection failures are simply invalid data.
  */
 export function copyJsonData(value: unknown): unknown | undefined {
   try {
@@ -478,10 +481,13 @@ export interface PolicyDecisionEnvelopeInput {
   subject?: string;
   /**
    * Evaluator-specific detail traveling with the decision. Must be
-   * audit-serializable JSON data per {@link isJsonSerializableData} —
-   * construction rejects cycles, bigint/functions, non-finite numbers,
-   * accessors, own `toJSON`, and nonstandard prototypes. Serializability is
-   * not sensitivity: like `reason`, values must already be safe to record —
+   * audit-serializable JSON data per {@link copyJsonData} — construction
+   * rejects cycles, bigint/function values, non-finite numbers, accessor
+   * properties, enumerable symbol keys, named array properties, class
+   * instances, and nonstandard prototypes; a function-valued enumerable
+   * `toJSON` rejects as a function value, while a data-valued `toJSON`
+   * key copies as ordinary inert data. Serializability is not
+   * sensitivity: like `reason`, values must already be safe to record —
    * never secrets, command text, file contents, or protected-tier paths.
    */
   metadata?: Record<string, unknown>;
@@ -530,7 +536,7 @@ export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): Poli
     metadataCopy = copyJsonData(snap.metadata);
     if (metadataCopy === undefined) {
       throw new Error(
-        '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, accessors, class instances, or named array properties)'
+        '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, accessors, class instances, enumerable symbol keys, or named array properties)'
       );
     }
   }
@@ -810,34 +816,92 @@ function isCanonicalIsoTimestamp(value: string): boolean {
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
   if (!safeIsRecord(value)) return false;
+  // Snapshot the known fields through own-data descriptors — never `.`
+  // access. Direct reads could throw out of this documented-non-throwing
+  // validator on exotic input (accessor or proxy traps), and inherited
+  // values are never factory output: Object.create(valid) carries every
+  // field through its prototype yet serializes to {}, so accepting it
+  // would validate something that is not a serializable envelope at all.
+  // Accessor-backed, non-enumerable, or uninspectable known fields reject
+  // as malformed — the factory emits only enumerable own data properties.
+  // Unknown extra keys are tolerated for forward-compatibility: a consumer
+  // on an older build must still accept envelopes written by a newer one.
+  const fields = new Map<string, unknown>();
+  for (const field of ENVELOPE_FIELDS) {
+    const read = readOwnDataField(value, field);
+    if (read.kind === 'exotic') return false;
+    if (read.kind === 'data') {
+      // The factory omits absent optionals rather than emitting undefined,
+      // and JSON cannot encode undefined either — an own key explicitly
+      // present as undefined is never factory output.
+      if (read.value === undefined) return false;
+      fields.set(field, read.value);
+    }
+  }
   // Mirror the factory invariants for scalar fields: required fields are
   // non-blank strings in their canonical stored form (the factory trims
   // policy_id), decided_at is a canonical ISO-8601 timestamp — verified by
-  // round-trip rather than implementation-lenient Date.parse — verdict is a
-  // normalized literal, and optional fields carry their declared types when
-  // present. Two deliberate asymmetries: raw_verdict is preserved verbatim
-  // by the factory (whitespace included), so only non-blankness is checked;
-  // and metadata is shape-checked only as a record — anything that survived
-  // JSON persistence is already data-controlled, so deep revalidation would
-  // only reject envelopes the write side never produced.
-  if (
-    typeof value.policy_id !== 'string' ||
-    value.policy_id.trim() === '' ||
-    value.policy_id !== value.policy_id.trim()
-  ) {
+  // round-trip rather than implementation-lenient Date.parse — verdict is
+  // the exact normalization of raw_verdict (the factory derives it, so any
+  // other combination is not factory output), and optional fields carry
+  // their declared types when present. raw_verdict is preserved verbatim
+  // by the factory (whitespace included), so only non-blankness is checked.
+  const policyId = fields.get('policy_id');
+  if (typeof policyId !== 'string' || policyId.trim() === '' || policyId !== policyId.trim()) {
     return false;
   }
-  if (typeof value.raw_verdict !== 'string' || value.raw_verdict.trim() === '') return false;
-  if (typeof value.decided_at !== 'string' || !isCanonicalIsoTimestamp(value.decided_at)) {
-    return false;
+  const rawVerdict = fields.get('raw_verdict');
+  if (typeof rawVerdict !== 'string' || rawVerdict.trim() === '') return false;
+  const decidedAt = fields.get('decided_at');
+  if (typeof decidedAt !== 'string' || !isCanonicalIsoTimestamp(decidedAt)) return false;
+  const verdict = fields.get('verdict');
+  if (!NORMALIZED_POLICY_VERDICTS.includes(verdict as NormalizedPolicyVerdict)) return false;
+  if (verdict !== normalizePolicyVerdict(rawVerdict)) return false;
+  for (const field of ['reason', 'matched_rule_id', 'subject'] as const) {
+    const v = fields.get(field);
+    if (v !== undefined && typeof v !== 'string') return false;
   }
-  if (!NORMALIZED_POLICY_VERDICTS.includes(value.verdict as NormalizedPolicyVerdict)) return false;
-  if (value.reason !== undefined && typeof value.reason !== 'string') return false;
-  if (value.matched_rule_id !== undefined && typeof value.matched_rule_id !== 'string')
-    return false;
-  if (value.subject !== undefined && typeof value.subject !== 'string') return false;
-  if (value.metadata !== undefined && !safeIsRecord(value.metadata)) return false;
+  const metadata = fields.get('metadata');
+  if (metadata !== undefined) {
+    if (!safeIsRecord(metadata)) return false;
+    // Deep parity with the write side: the factory embeds only the
+    // validate-and-copy projection, so anything copyJsonData rejects —
+    // bigint, functions, cycles, accessors, class instances, enumerable
+    // symbol keys, named array properties — is not factory output either.
+    if (copyJsonData(metadata) === undefined) return false;
+  }
   return true;
+}
+
+const ENVELOPE_FIELDS = [
+  'policy_id',
+  'verdict',
+  'raw_verdict',
+  'reason',
+  'matched_rule_id',
+  'subject',
+  'decided_at',
+  'metadata',
+] as const;
+
+type OwnDataFieldRead = { kind: 'absent' } | { kind: 'exotic' } | { kind: 'data'; value: unknown };
+
+/**
+ * Read one field exactly once through its own-property descriptor. Reports
+ * 'exotic' when the field is accessor-backed, non-enumerable, or cannot
+ * even be inspected (revoked proxy) — none of those are plain serialized
+ * data, so callers treat them as malformed rather than invoking anything.
+ */
+function readOwnDataField(value: object, field: string): OwnDataFieldRead {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(value, field);
+  } catch {
+    return { kind: 'exotic' };
+  }
+  if (!descriptor) return { kind: 'absent' };
+  if (!('value' in descriptor) || !descriptor.enumerable) return { kind: 'exotic' };
+  return { kind: 'data', value: descriptor.value };
 }
 
 /**
@@ -849,13 +913,17 @@ export function policyDecisionFromAuditMetadata(
   metadata: unknown
 ): PolicyDecisionEnvelope | undefined {
   if (!safeIsRecord(metadata)) return undefined;
-  // Own keys only — an in-memory object could inherit a policy_decision from
-  // its prototype; persisted JSON cannot encode that, so the prototype-chain
-  // value is never a real recorded envelope.
-  if (!Object.prototype.hasOwnProperty.call(metadata, 'policy_decision')) return undefined;
-  const candidate = metadata.policy_decision;
-  if (candidate === undefined) return undefined;
-  if (isPolicyDecisionEnvelope(candidate)) return candidate;
+  // Own data only — an in-memory object could inherit a policy_decision
+  // from its prototype or produce one through an accessor; persisted JSON
+  // cannot encode either, so neither is a real recorded envelope. The
+  // descriptor read also keeps accessor/proxy traps from throwing out of
+  // this documented-non-throwing reader.
+  const read = readOwnDataField(metadata, 'policy_decision');
+  if (read.kind === 'absent') return undefined;
+  if (read.kind === 'data' && read.value === undefined) return undefined;
+  if (read.kind === 'data' && isPolicyDecisionEnvelope(read.value)) {
+    return read.value;
+  }
   warnOnce(
     'malformed-stored-envelope',
     '[POLICY_DECISION] metadata.policy_decision present but malformed — entry predates or bypasses policyDecisionEnvelope | next: inspect the entry producer; repeated occurrences logged at debug level'
