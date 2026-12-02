@@ -319,6 +319,10 @@ Artifacts and evidence support acceptance. Delivery hands over the accepted resu
 A durable, governed resource, such as a repository, service, dataset or knowledge collection.
 See the [information asset scope model](./developer/improvement-plans-2026-11/INFORMATION_ASSET_SCOPE_MODEL_DESIGN_2026-11-05.ja.md) for custody, disclosure and processing.
 
+### Information Class
+
+What a piece of information is — an invoice, meeting minutes, customer personal data — with its default importance (1–4), tier ceiling, personal-data presence and whether it may be ingested. Product base classes live in `knowledge/product/orchestration/information-classes.json`; a tenant narrows them in its organization information-asset catalog with a `broader` link. Importance is an input to risk judgement and prioritization, never to authorization. An information asset type (`customer.request`, ...) is different: it names the business recipe run on a class. See [information asset classification](./developer/improvement-plans-2026-12/INFORMATION_ASSET_CLASSIFICATION_LOCATION_PLAN_2026-12-02.ja.md).
+
 ### Outcome
 
 The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion. At least one criterion is stated in the requester's own words and verified with the `human_acceptance` method ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)).

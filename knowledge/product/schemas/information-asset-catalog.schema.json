@@ -4,21 +4,57 @@
   "additionalProperties": false,
   "required": ["version", "scope", "locations"],
   "properties": {
-    "version": { "type": "integer", "minimum": 0 },
-    "scope": { "$ref": "#/definitions/scope" },
-    "locations": { "type": "array", "items": { "$ref": "#/definitions/location" } },
-    "assets": { "type": "array", "items": { "$ref": "#/definitions/asset" } }
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "scope": {
+      "$ref": "#/definitions/scope"
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/location"
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/asset"
+      }
+    },
+    "classes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/tenant_class"
+      }
+    },
+    "inventory": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/inventory_entry"
+      }
+    }
   },
   "definitions": {
-    "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+    },
     "scope": {
       "type": "object",
       "additionalProperties": false,
       "required": ["tenant_slug", "organization_id"],
       "properties": {
-        "tenant_slug": { "$ref": "#/definitions/id" },
-        "organization_id": { "$ref": "#/definitions/id" },
-        "project_id": { "$ref": "#/definitions/id" }
+        "tenant_slug": {
+          "$ref": "#/definitions/id"
+        },
+        "organization_id": {
+          "$ref": "#/definitions/id"
+        },
+        "project_id": {
+          "$ref": "#/definitions/id"
+        }
       }
     },
     "asset": {
@@ -26,10 +62,19 @@
       "additionalProperties": false,
       "required": ["asset_id", "kind", "name", "resource_refs"],
       "properties": {
-        "asset_id": { "$ref": "#/definitions/id" },
-        "kind": { "enum": ["repository", "service", "dataset", "knowledge_collection"] },
-        "name": { "type": "string", "minLength": 1 },
-        "parent_asset_id": { "$ref": "#/definitions/id" },
+        "asset_id": {
+          "$ref": "#/definitions/id"
+        },
+        "kind": {
+          "enum": ["repository", "service", "dataset", "knowledge_collection"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_asset_id": {
+          "$ref": "#/definitions/id"
+        },
         "deliveries": {
           "type": "array",
           "items": {
@@ -45,16 +90,30 @@
               "delivered_at"
             ],
             "properties": {
-              "project_id": { "$ref": "#/definitions/id" },
-              "deliverable_id": { "$ref": "#/definitions/id" },
-              "delivery_receipt_id": { "$ref": "#/definitions/id" },
-              "acceptance_receipt_id": { "$ref": "#/definitions/id" },
-              "artifact_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "project_id": {
+                "$ref": "#/definitions/id"
+              },
+              "deliverable_id": {
+                "$ref": "#/definitions/id"
+              },
+              "delivery_receipt_id": {
+                "$ref": "#/definitions/id"
+              },
+              "acceptance_receipt_id": {
+                "$ref": "#/definitions/id"
+              },
+              "artifact_digest": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
               "artifact_refs": {
                 "type": "array",
                 "uniqueItems": true,
                 "minItems": 1,
-                "items": { "type": "string", "minLength": 1 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               },
               "artifact_versions": {
                 "type": "array",
@@ -64,18 +123,33 @@
                   "additionalProperties": false,
                   "required": ["artifact_ref", "record_sha256"],
                   "properties": {
-                    "artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
-                    "record_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-                    "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+                    "artifact_ref": {
+                      "type": "string",
+                      "pattern": "^artifact:[A-Za-z0-9_-]+$"
+                    },
+                    "record_sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "content_sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
                   }
                 }
               },
-              "dataset_artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
+              "dataset_artifact_ref": {
+                "type": "string",
+                "pattern": "^artifact:[A-Za-z0-9_-]+$"
+              },
               "additional_dataset_artifact_refs": {
                 "type": "array",
                 "minItems": 1,
                 "uniqueItems": true,
-                "items": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" }
+                "items": {
+                  "type": "string",
+                  "pattern": "^artifact:[A-Za-z0-9_-]+$"
+                }
               },
               "repository_proofs": {
                 "type": "array",
@@ -84,19 +158,49 @@
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["repository_id", "artifact_ref", "repository_path", "branch", "commit", "blob"],
+                  "required": [
+                    "repository_id",
+                    "artifact_ref",
+                    "repository_path",
+                    "branch",
+                    "commit",
+                    "blob"
+                  ],
                   "properties": {
-                    "repository_id": { "$ref": "#/definitions/id" },
-                    "artifact_ref": { "type": "string", "pattern": "^artifact:[A-Za-z0-9_-]+$" },
-                    "repository_path": { "type": "string", "minLength": 1 },
-                    "branch": { "type": "string", "minLength": 1 },
-                    "commit": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
-                    "remote_url": { "type": "string", "pattern": "^https://" },
-                  "blob": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" }
+                    "repository_id": {
+                      "$ref": "#/definitions/id"
+                    },
+                    "artifact_ref": {
+                      "type": "string",
+                      "pattern": "^artifact:[A-Za-z0-9_-]+$"
+                    },
+                    "repository_path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "branch": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "commit": {
+                      "type": "string",
+                      "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+                    },
+                    "remote_url": {
+                      "type": "string",
+                      "pattern": "^https://"
+                    },
+                    "blob": {
+                      "type": "string",
+                      "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+                    }
                   }
                 }
               },
-              "delivered_at": { "type": "string", "minLength": 1 }
+              "delivered_at": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         },
@@ -107,20 +211,47 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "ref"],
-            "if": { "properties": { "kind": { "const": "repository" } } },
-            "else": { "not": { "required": ["repository"] } },
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "repository"
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "required": ["repository"]
+              }
+            },
             "properties": {
-              "kind": { "enum": ["repository", "service_binding", "vault"] },
-              "ref": { "type": "string", "minLength": 1 },
+              "kind": {
+                "enum": ["repository", "service_binding", "vault"]
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              },
               "repository": {
                 "type": "object",
                 "required": ["kind"],
                 "additionalProperties": false,
                 "properties": {
-                  "kind": { "type": "string", "minLength": 1 },
-                  "root_path": { "type": "string", "minLength": 1 },
-                  "default_branch": { "type": "string", "minLength": 1 },
-                  "remote_url": { "type": "string", "pattern": "^https://" }
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "root_path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "default_branch": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "remote_url": {
+                    "type": "string",
+                    "pattern": "^https://"
+                  }
                 }
               }
             }
@@ -147,19 +278,232 @@
         "updated_at"
       ],
       "properties": {
-        "location_id": { "$ref": "#/definitions/id" },
-        "asset_type": { "type": "string", "minLength": 1 },
-        "scope": { "$ref": "#/definitions/scope" },
-        "binding_id": { "$ref": "#/definitions/id" },
-        "service_id": { "$ref": "#/definitions/id" },
-        "collector_id": { "$ref": "#/definitions/id" },
-        "selectors": { "type": "object" },
-        "tier": { "enum": ["confidential", "personal"] },
-        "authoritative": { "type": "boolean" },
-        "freshness_seconds": { "type": "integer", "minimum": 1 },
-        "enabled": { "type": "boolean" },
-        "version": { "type": "integer", "minimum": 1 },
-        "updated_at": { "type": "string", "format": "date-time" }
+        "location_id": {
+          "$ref": "#/definitions/id"
+        },
+        "asset_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "binding_id": {
+          "$ref": "#/definitions/id"
+        },
+        "service_id": {
+          "$ref": "#/definitions/id"
+        },
+        "collector_id": {
+          "$ref": "#/definitions/id"
+        },
+        "selectors": {
+          "type": "object"
+        },
+        "tier": {
+          "enum": ["confidential", "personal"]
+        },
+        "authoritative": {
+          "type": "boolean"
+        },
+        "freshness_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "information_classes": {
+          "$ref": "#/definitions/class_refs"
+        },
+        "asset_ref": {
+          "$ref": "#/definitions/asset_ref"
+        },
+        "importance": {
+          "$ref": "#/definitions/importance"
+        }
+      }
+    },
+    "class_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)*$"
+    },
+    "class_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/class_id"
+      }
+    },
+    "importance": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "description": "Risk and priority input (1 low .. 4 critical). Never an authorization input."
+    },
+    "asset_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": {
+          "enum": ["asset", "organization_service"]
+        },
+        "id": {
+          "$ref": "#/definitions/id"
+        }
+      }
+    },
+    "container": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "mailbox_query",
+            "calendar",
+            "storage_folder",
+            "wiki_space",
+            "issue_project",
+            "repository",
+            "filesystem_path",
+            "database",
+            "other"
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      }
+    },
+    "tenant_class": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class_id", "title", "aliases", "broader"],
+      "properties": {
+        "class_id": {
+          "$ref": "#/definitions/class_id"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "broader": {
+          "$ref": "#/definitions/class_id"
+        },
+        "default_importance": {
+          "$ref": "#/definitions/importance"
+        },
+        "contains_personal_data": {
+          "enum": ["none", "possible", "always"]
+        },
+        "ingest": {
+          "enum": ["allowed", "forbidden"]
+        }
+      }
+    },
+    "inventory_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inventory_id",
+        "scope",
+        "title",
+        "information_classes",
+        "container",
+        "tier",
+        "authoritative",
+        "reviewed_at",
+        "review_interval_seconds",
+        "enabled",
+        "version",
+        "updated_at"
+      ],
+      "properties": {
+        "inventory_id": {
+          "$ref": "#/definitions/id"
+        },
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "information_classes": {
+          "$ref": "#/definitions/class_refs"
+        },
+        "container": {
+          "$ref": "#/definitions/container"
+        },
+        "asset_ref": {
+          "$ref": "#/definitions/asset_ref"
+        },
+        "importance": {
+          "$ref": "#/definitions/importance"
+        },
+        "tier": {
+          "enum": ["confidential"]
+        },
+        "authoritative": {
+          "type": "boolean"
+        },
+        "location_id": {
+          "$ref": "#/definitions/id"
+        },
+        "reviewed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "review_interval_seconds": {
+          "type": "integer",
+          "minimum": 86400
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     }
   }

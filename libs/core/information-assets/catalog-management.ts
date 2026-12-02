@@ -1,7 +1,10 @@
 import * as path from 'node:path';
 import { safeMkdir } from '../secure-io.js';
 import { writeJson } from '../foundation/json.js';
-import { fail, type SurfaceManagementAuthorization } from '../surface/surface-management-contract.js';
+import {
+  fail,
+  type SurfaceManagementAuthorization,
+} from '../surface/surface-management-contract.js';
 import {
   verifyOrganizationPeople,
   withOrganizationPeopleMutation,
@@ -23,9 +26,16 @@ import {
   validateInformationAssetCatalog as validate,
   assertAssetHierarchy,
 } from './catalog-persistence.js';
-import type { InformationAssetCatalog, InformationAssetScope, ManagedAssetDelivery } from './types.js';
+import type {
+  InformationAssetCatalog,
+  InformationAssetScope,
+  ManagedAssetDelivery,
+} from './types.js';
 
-export function parentResources(scope: InformationAssetScope, options: InformationAssetOptions): string[] {
+export function parentResources(
+  scope: InformationAssetScope,
+  options: InformationAssetOptions
+): string[] {
   return [
     organizationOperationalStatePath(
       scope.organization_id,
@@ -42,7 +52,15 @@ export function visible(
   auth?: SurfaceManagementAuthorization,
   assetIds?: readonly string[]
 ): InformationAssetCatalog {
-  const { assets, ...locations } = catalog;
+  const { assets, inventory, ...locations } = catalog;
+  const inScope = (entryScope: InformationAssetScope) =>
+    scope.project_id
+      ? entryScope.project_id === scope.project_id
+      : !auth ||
+        !entryScope.project_id ||
+        auth.allowedProjectIds === 'all' ||
+        auth.allowedProjectIds.includes(entryScope.project_id);
+  const visibleInventory = inventory?.filter((entry) => inScope(entry.scope));
   const visibleAssets = (
     scope.project_id
       ? assets?.filter((asset) => assetIds?.includes(asset.asset_id))
@@ -67,15 +85,9 @@ export function visible(
   return {
     ...locations,
     ...(visibleAssets?.length ? { assets: visibleAssets } : {}),
+    ...(visibleInventory?.length ? { inventory: visibleInventory } : {}),
     scope: { ...scope },
-    locations: catalog.locations.filter((loc) =>
-      scope.project_id
-        ? loc.scope.project_id === scope.project_id
-        : !auth ||
-          !loc.scope.project_id ||
-          auth.allowedProjectIds === 'all' ||
-          auth.allowedProjectIds.includes(loc.scope.project_id)
-    ),
+    locations: catalog.locations.filter((loc) => inScope(loc.scope)),
   };
 }
 export async function mutate(

@@ -4,6 +4,7 @@
     "title": "Customer requests",
     "description": "Customer messages requiring triage and completion tracking.",
     "aliases": ["mail", "email", "customer_request"],
+    "information_class": "communication.request",
     "default_freshness_seconds": 3600
   },
   {
@@ -11,6 +12,7 @@
     "title": "Code review requests",
     "description": "Repository review requests requiring reviewer action.",
     "aliases": ["review", "github_review"],
+    "information_class": "source.code",
     "default_freshness_seconds": 900
   },
   {
@@ -18,6 +20,7 @@
     "title": "Workflow approval requests",
     "description": "Workflow tickets awaiting an authorized approval decision.",
     "aliases": ["approval", "jira_approval"],
+    "information_class": "workflow.approval",
     "default_freshness_seconds": 900
   },
   {
@@ -25,6 +28,7 @@
     "title": "Calendar meetings",
     "description": "Meetings with people: prepared before they start and followed up after they end.",
     "aliases": ["calendar", "meeting", "google_calendar"],
+    "information_class": "meeting.schedule",
     "default_freshness_seconds": 1800
   }
 ]

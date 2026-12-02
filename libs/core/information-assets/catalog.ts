@@ -8,6 +8,16 @@ import {
   validateInformationAssetCatalog as validate,
 } from './catalog-persistence.js';
 export { informationAssetCatalogPath } from './catalog-persistence.js';
+export {
+  buildInformationClassIndex,
+  buildInformationClassReport,
+  findInformationClass,
+  informationClassLineage,
+  loadProductInformationClasses,
+  renderInformationClassReport,
+  type EffectiveInformationClass,
+  type InformationClassReport,
+} from './information-classes.js';
 import {
   readProjectAssetDelivery,
   scopedDeliveryReceiptPath,
@@ -36,12 +46,23 @@ import {
 } from './access.js';
 import type {
   InformationAssetCatalog,
+  InformationAssetInventoryEntry,
   InformationAssetLocation,
   InformationAssetScope,
   InformationAssetDefinition,
   InformationAssetCoverage,
   ManagedInformationAsset,
+  TenantInformationClass,
 } from './types.js';
+import {
+  assertInformationClassReferences,
+  assertInventoryEntryText,
+  buildInformationClassIndex,
+  buildInformationClassReport,
+  loadProductInformationClasses,
+  type InformationClassReferenceOptions,
+  type InformationClassReport,
+} from './information-classes.js';
 import { loadProjectRecord, projectRecordPath } from '../project/project-registry.js';
 
 import {
@@ -451,7 +472,7 @@ export async function saveManagedInformationAssetLocation(
     input.scope,
     input.expectedVersion,
     options,
-    (catalog) => {
+    (catalog, resolved) => {
       const loc = input.location;
       if (loc.tier !== 'confidential')
         fail(
@@ -484,8 +505,14 @@ export async function saveManagedInformationAssetLocation(
       catalog.locations = catalog.locations
         .filter((item) => item.location_id !== loc.location_id)
         .concat(next);
+      // Classification is optional on connected locations; only classified ones load the class catalog.
+      if (loc.information_classes?.length || loc.asset_ref)
+        assertCatalogClassReferences(catalog, {
+          focus: { locationIds: new Set([loc.location_id]) },
+          assetIdsInScope: assetIdsInScope(input.scope, resolved, options),
+        });
     },
-    [serviceBindingRecordPath(input.location.binding_id)]
+    [serviceBindingRecordPath(input.location.binding_id), ...projectReads(input.scope, options)]
   );
 }
 export async function removeManagedInformationAssetLocation(
@@ -497,8 +524,217 @@ export async function removeManagedInformationAssetLocation(
     const prior = catalog.locations.find((loc) => loc.location_id === input.location_id);
     if (!prior || (prior.scope.project_id ?? undefined) !== input.scope.project_id)
       fail('not_found', 404, 'Location not found in requested scope.');
+    const linked = catalog.inventory?.filter((entry) => entry.location_id === input.location_id);
+    if (linked?.length)
+      fail(
+        'conflict',
+        409,
+        `Inventory entries link this location (${linked.map((entry) => entry.inventory_id).join(', ')}); unlink them first.`
+      );
     catalog.locations = catalog.locations.filter((loc) => loc.location_id !== input.location_id);
   });
+}
+
+function assertCatalogClassReferences(
+  catalog: InformationAssetCatalog,
+  options: InformationClassReferenceOptions = {}
+): void {
+  assertInformationClassReferences(
+    catalog,
+    buildInformationClassIndex(loadProductInformationClasses(), catalog.classes ?? []),
+    options
+  );
+}
+
+/** Assets a scoped writer may reference: its Project's assets, or all for organization-wide access. */
+function assetIdsInScope(
+  scope: InformationAssetScope,
+  auth: SurfaceManagementAuthorization,
+  options: InformationAssetOptions
+): readonly string[] | undefined {
+  if (scope.project_id) return loadProjectRecord(scope.project_id, options)?.asset_ids ?? [];
+  return auth.allowedProjectIds === 'all' ? undefined : [];
+}
+const projectReads = (scope: InformationAssetScope, options: InformationAssetOptions) =>
+  scope.project_id ? [projectRecordPath(scope.project_id, options.rootDir)] : [];
+
+/** Effective classes (product + tenant) visible in the organization catalog. */
+export async function listManagedInformationClasses(
+  auth: SurfaceManagementAuthorization,
+  scope: InformationAssetScope,
+  options: InformationAssetOptions = {}
+) {
+  const catalog = await listManagedInformationAssetLocations(auth, scope, options);
+  return {
+    version: catalog.version,
+    scope: catalog.scope,
+    classes: [
+      ...buildInformationClassIndex(
+        loadProductInformationClasses(),
+        catalog.classes ?? []
+      ).values(),
+    ],
+  };
+}
+
+/** Per-class report of connected locations and inventoried places. */
+export async function reportManagedInformationClasses(
+  auth: SurfaceManagementAuthorization,
+  scope: InformationAssetScope,
+  input: { now?: string; classTerm?: string; includeEmpty?: boolean } = {},
+  options: InformationAssetOptions = {}
+): Promise<InformationClassReport> {
+  const catalog = await listManagedInformationAssetLocations(auth, scope, options);
+  const index = buildInformationClassIndex(loadProductInformationClasses(), catalog.classes ?? []);
+  return buildInformationClassReport(catalog, index, input);
+}
+
+/** Register or update a place known to hold information without a collecting binding. */
+export async function saveManagedInformationAssetInventory(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    entry: Omit<InformationAssetInventoryEntry, 'version' | 'updated_at'> &
+      Partial<Pick<InformationAssetInventoryEntry, 'version' | 'updated_at'>>;
+    expectedVersion: number;
+    dryRun?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  const draft: InformationAssetInventoryEntry = {
+    ...input.entry,
+    version: input.entry.version ?? 1,
+    updated_at: input.entry.updated_at ?? new Date().toISOString(),
+  };
+  validate({
+    version: 0,
+    scope: { tenant_slug: input.scope.tenant_slug, organization_id: input.scope.organization_id },
+    locations: [],
+    inventory: [draft],
+  });
+  if (
+    draft.scope.tenant_slug !== input.scope.tenant_slug ||
+    draft.scope.organization_id !== input.scope.organization_id ||
+    draft.scope.project_id !== input.scope.project_id
+  )
+    fail('invalid_scope', 400, 'Inventory scope must equal requested scope.');
+  assertInventoryEntryText(draft);
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      const prior = catalog.inventory?.find((item) => item.inventory_id === draft.inventory_id);
+      if (prior && prior.scope.project_id !== input.scope.project_id)
+        fail('forbidden', 403, 'Inventory entry belongs to another project scope.');
+      const next = {
+        ...draft,
+        version: (prior?.version ?? 0) + 1,
+        updated_at: new Date().toISOString(),
+      };
+      catalog.inventory = (catalog.inventory ?? [])
+        .filter((item) => item.inventory_id !== draft.inventory_id)
+        .concat(next);
+      assertCatalogClassReferences(catalog, {
+        focus: { inventoryIds: new Set([draft.inventory_id]) },
+        assetIdsInScope: assetIdsInScope(input.scope, resolved, options),
+      });
+    },
+    projectReads(input.scope, options),
+    input.dryRun
+  );
+}
+
+export async function removeManagedInformationAssetInventory(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    inventory_id: string;
+    expectedVersion: number;
+    dryRun?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog) => {
+      const prior = catalog.inventory?.find((entry) => entry.inventory_id === input.inventory_id);
+      if (!prior || (prior.scope.project_id ?? undefined) !== input.scope.project_id)
+        fail('not_found', 404, 'Inventory entry not found in requested scope.');
+      catalog.inventory = catalog.inventory!.filter(
+        (entry) => entry.inventory_id !== input.inventory_id
+      );
+    },
+    [],
+    input.dryRun
+  );
+}
+
+/** Add or update a tenant class that narrows a product class. Organization-wide only. */
+export async function saveManagedInformationClass(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    information_class: TenantInformationClass;
+    expectedVersion: number;
+    dryRun?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  if (input.scope.project_id)
+    fail('invalid_scope', 400, 'Information classes require organization scope.');
+  validate({ version: 0, scope: input.scope, locations: [], classes: [input.information_class] });
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      if (resolved.allowedProjectIds !== 'all')
+        fail('forbidden', 403, 'Information class management requires organization-wide access.');
+      catalog.classes = (catalog.classes ?? [])
+        .filter((item) => item.class_id !== input.information_class.class_id)
+        .concat(input.information_class);
+      assertCatalogClassReferences(catalog);
+    },
+    [],
+    input.dryRun
+  );
+}
+
+export async function removeManagedInformationClass(
+  auth: SurfaceManagementAuthorization,
+  input: {
+    scope: InformationAssetScope;
+    class_id: string;
+    expectedVersion: number;
+    dryRun?: boolean;
+  },
+  options: InformationAssetOptions = {}
+) {
+  if (input.scope.project_id)
+    fail('invalid_scope', 400, 'Information classes require organization scope.');
+  return mutate(
+    auth,
+    input.scope,
+    input.expectedVersion,
+    options,
+    (catalog, resolved) => {
+      if (resolved.allowedProjectIds !== 'all')
+        fail('forbidden', 403, 'Information class management requires organization-wide access.');
+      if (!catalog.classes?.some((item) => item.class_id === input.class_id))
+        fail('not_found', 404, 'Tenant information class not found.');
+      catalog.classes = catalog.classes.filter((item) => item.class_id !== input.class_id);
+      // Fails when a location, inventory entry or narrower class still uses it.
+      assertCatalogClassReferences(catalog);
+    },
+    [],
+    input.dryRun
+  );
 }
 
 export function loadInformationAssetDefinitions(): InformationAssetDefinition[] {

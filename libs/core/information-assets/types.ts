@@ -15,7 +15,75 @@ export interface InformationAssetDefinition {
   description: string;
   aliases: string[];
   schema_ref?: string;
+  /** The Information Class this business recipe acts on. */
+  information_class?: string;
   default_freshness_seconds: number;
+}
+/** Risk and priority input (1 low .. 4 critical). Never an authorization input. */
+export type InformationImportance = 1 | 2 | 3 | 4;
+export type PersonalDataPresence = 'none' | 'possible' | 'always';
+/** Product base class: what a piece of information is (knowledge/product/orchestration/information-classes.json). */
+export interface InformationClassDefinition {
+  class_id: string;
+  title: string;
+  description: string;
+  aliases: string[];
+  broader?: string;
+  default_importance: InformationImportance;
+  tier_ceiling: StorageDataTier;
+  contains_personal_data: PersonalDataPresence;
+  ingest: 'allowed' | 'forbidden';
+  retention_hint?: string;
+  legal_basis?: string[];
+}
+/** Tenant narrowing of a product class, stored in the organization catalog. */
+export interface TenantInformationClass {
+  class_id: string;
+  title: string;
+  description?: string;
+  aliases: string[];
+  broader: string;
+  default_importance?: InformationImportance;
+  contains_personal_data?: PersonalDataPresence;
+  ingest?: 'allowed' | 'forbidden';
+}
+export interface InformationAssetRef {
+  kind: 'asset' | 'organization_service';
+  id: string;
+}
+export interface InformationContainerRef {
+  kind:
+    | 'mailbox_query'
+    | 'calendar'
+    | 'storage_folder'
+    | 'wiki_space'
+    | 'issue_project'
+    | 'repository'
+    | 'filesystem_path'
+    | 'database'
+    | 'other';
+  provider?: string;
+  ref: string;
+}
+/** A place known to hold information but not (yet) collected through a binding. */
+export interface InformationAssetInventoryEntry {
+  inventory_id: string;
+  scope: InformationAssetScope;
+  title: string;
+  information_classes: string[];
+  container: InformationContainerRef;
+  asset_ref?: InformationAssetRef;
+  importance?: InformationImportance;
+  tier: 'confidential';
+  authoritative: boolean;
+  /** Connected location that now collects this place, when one exists. */
+  location_id?: string;
+  reviewed_at: string;
+  review_interval_seconds: number;
+  notes?: string;
+  enabled: boolean;
+  version: number;
+  updated_at: string;
 }
 export interface InformationAssetLocation {
   location_id: string;
@@ -31,6 +99,9 @@ export interface InformationAssetLocation {
   enabled: boolean;
   version: number;
   updated_at: string;
+  information_classes?: string[];
+  asset_ref?: InformationAssetRef;
+  importance?: InformationImportance;
 }
 export interface RepositoryAssetProof {
   repository_id: string;
@@ -69,7 +140,12 @@ export interface ManagedInformationAsset {
     | {
         kind: 'repository';
         ref: string;
-        repository?: { kind: string; root_path?: string; default_branch?: string; remote_url?: string };
+        repository?: {
+          kind: string;
+          root_path?: string;
+          default_branch?: string;
+          remote_url?: string;
+        };
       }
     | { kind: 'service_binding' | 'vault'; ref: string }
   >;
@@ -80,6 +156,8 @@ export interface InformationAssetCatalog {
   scope: InformationAssetScope;
   locations: InformationAssetLocation[];
   assets?: ManagedInformationAsset[];
+  classes?: TenantInformationClass[];
+  inventory?: InformationAssetInventoryEntry[];
 }
 export interface InformationAssetObservation {
   event_id: string;
