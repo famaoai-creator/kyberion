@@ -225,13 +225,15 @@ export const PRE_TOOL_USE_DENIED_ACTION = 'claude_code_tool_denied';
 function shellPolicyEnvelope(
   decision: ShellCommandPolicyDecision
 ): PolicyDecisionEnvelope | undefined {
-  // No reason and no subject: this module's metadata contract keeps the
-  // reason *text* — like command text — out of the audit record. When a rule
-  // matched, its id identifies the decision; default outcomes (no allowlist
-  // match, oversized/unscannable input) carry no rule id, so their envelope
-  // records only the verdict — distinguishing those further would need a
-  // machine-readable basis from shell-command-policy itself, which is out of
-  // scope here. Today's static shell-policy reasons add no fact beyond it.
+  // No reason and no subject: deliberate audit minimization. The reasons
+  // are policy-authored static strings — not command text — but this
+  // module's metadata contract records categories, not free text, and the
+  // minimization costs little: when a rule matched, its id identifies the
+  // decision. The real cost is on default outcomes (no allowlist match,
+  // oversized/unscannable input), which carry no rule id — their envelope
+  // records only the verdict and cannot distinguish those subcauses.
+  // Closing that gap needs a machine-readable basis from
+  // shell-command-policy itself, which is out of scope here.
   return tryPolicyDecisionMetadata({
     policy_id: 'shell-command-policy',
     raw_verdict: decision.verdict,

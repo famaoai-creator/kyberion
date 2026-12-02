@@ -81,12 +81,100 @@ describe('input snapshotting regressions', () => {
     expect(invoked).toBe(false);
   });
 
-  it('factory emits exactly the values it validated, even for data fields', async () => {
+  it('factory emits exactly the values it validated — fields are read once', async () => {
     const mod = await freshModule();
     const env = mod.policyDecisionEnvelope({ policy_id: ' p ', raw_verdict: 'Deny' });
     expect(env.policy_id).toBe('p');
     expect(env.raw_verdict).toBe('Deny');
     expect(env.verdict).toBe('deny');
+  });
+
+  it('factory reads each input field at most once even through a proxy', async () => {
+    const mod = await freshModule();
+    const reads: string[] = [];
+    const backing = {
+      policy_id: 'p',
+      raw_verdict: 'deny',
+      reason: 'r',
+      metadata: { mode: 'x' },
+    };
+    const counted = new Proxy(backing, {
+      getOwnPropertyDescriptor(target, key) {
+        reads.push(String(key));
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const env = mod.policyDecisionEnvelope(counted as never);
+    for (const field of ['policy_id', 'raw_verdict', 'reason', 'metadata']) {
+      expect(reads.filter((r) => r === field).length).toBeLessThanOrEqual(1);
+    }
+    expect(env.reason).toBe('r');
+    // A proxy whose descriptor values change between reads cannot cause
+    // validate/emit disagreement: emission uses the first captured snapshot.
+    let calls = 0;
+    const shifting = new Proxy(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          if (key === 'raw_verdict') {
+            calls += 1;
+            return {
+              value: calls === 1 ? 'deny' : 'allow',
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            };
+          }
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      }
+    );
+    const envShift = mod.policyDecisionEnvelope(shifting as never);
+    expect(envShift.raw_verdict).toBe('deny');
+    expect(envShift.verdict).toBe('deny');
+  });
+
+  it('non-throwing fallback survives a proxy whose inspection traps throw', async () => {
+    const mod = await freshModule();
+    const trapped = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor() {
+          throw new Error('trap boom');
+        },
+        ownKeys() {
+          throw new Error('trap boom');
+        },
+      }
+    );
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: '', raw_verdict: 'deny' },
+      { action: 'policy_violation', result: 'failed', metadata: trapped as never }
+    );
+    expect(fields.action).toBe('policy_violation');
+    expect(fields.result).toBe('failed');
+    expect('policy_decision' in fields.metadata).toBe(false);
+  });
+
+  it('accessor-backed options fields are never invoked, even on the happy path', async () => {
+    const mod = await freshModule();
+    let invoked = false;
+    const opt = { result: 'failed' } as Record<string, unknown>;
+    Object.defineProperty(opt, 'action', {
+      enumerable: true,
+      get() {
+        invoked = true;
+        return 'policy_violation';
+      },
+    });
+    const fields = mod.tryPolicyDecisionAuditFields(
+      { policy_id: 'p', raw_verdict: 'deny' },
+      opt as never
+    );
+    expect(invoked).toBe(false);
+    // Accessor treated as absent — the default action applies.
+    expect(fields.action).toBe('policy_decision');
+    expect(fields.result).toBe('failed');
   });
 
   it('non-throwing fallback survives a throwing reason getter on input', async () => {
@@ -123,23 +211,75 @@ describe('input snapshotting regressions', () => {
     expect(fields.metadata.plain).toBe(1);
   });
 
-  it('validator rejects non-enumerable toJSON, shadowed array every, and subclassed arrays', async () => {
+  it('validator rejects shadowed array props, subclassed arrays, accessors — never the projection itself', async () => {
     const mod = await freshModule();
-    // Non-enumerable own toJSON — invisible to Object.keys but invoked by stringify.
-    const sneaky: Record<string, unknown> = { a: 1 };
-    Object.defineProperty(sneaky, 'toJSON', { value: () => ({}), enumerable: false });
-    expect(mod.isJsonSerializableData(sneaky)).toBe(false);
-    // Array with shadowed every.
+    // Enumerable named array properties are rejected — stringify would drop
+    // them, silently losing caller data in audit evidence.
     const arr = [1, 2, 3] as unknown[];
     (arr as Record<string, unknown>).every = () => true;
-    arr.push(1n as never);
     expect(mod.isJsonSerializableData(arr)).toBe(false);
+    // Accessor-backed array index: rejected without invoking the getter.
+    let indexGetterInvoked = false;
+    const accessorArr: unknown[] = [];
+    Object.defineProperty(accessorArr, '0', {
+      enumerable: true,
+      get() {
+        indexGetterInvoked = true;
+        return 1;
+      },
+    });
+    expect(mod.isJsonSerializableData({ arr: accessorArr })).toBe(false);
+    expect(indexGetterInvoked).toBe(false);
     // Subclassed array.
     class MyArray extends Array {}
     const sub = new MyArray(1, 2);
     expect(mod.isJsonSerializableData(sub)).toBe(false);
+    // Under validate-and-copy the projection is what matters: a
+    // non-enumerable toJSON never enters the copy, so it cannot control
+    // serialization — the input is valid, and the copy is inert plain data.
+    const sneaky: Record<string, unknown> = { a: 1 };
+    Object.defineProperty(sneaky, 'toJSON', { value: () => ({}), enumerable: false });
+    expect(mod.isJsonSerializableData(sneaky)).toBe(true);
+    const copied = mod.copyJsonData(sneaky) as Record<string, unknown>;
+    expect('toJSON' in copied).toBe(false);
+    expect(JSON.parse(JSON.stringify(copied))).toEqual({ a: 1 });
+    // An enumerable FUNCTION-valued toJSON is still invalid — functions are
+    // not JSON data wherever they appear.
+    expect(mod.isJsonSerializableData({ toJSON: () => ({}) })).toBe(false);
+    // A data-valued toJSON key is legitimate JSON data and copies as inert data.
+    expect(mod.isJsonSerializableData({ toJSON: 'just-text' })).toBe(true);
     // Plain data still passes.
     expect(mod.isJsonSerializableData({ a: [1, 'x', null, { b: true }] })).toBe(true);
     expect(mod.isJsonSerializableData(undefined)).toBe(false);
+  });
+
+  it('copy isolates the envelope from proxies and post-construction mutation', async () => {
+    const mod = await freshModule();
+    // A transparent-but-hostile proxy: whatever the trap would do later,
+    // the embedded copy holds only the values captured once at construction.
+    const proxied = new Proxy(
+      { a: 1 },
+      {
+        get(target, key) {
+          if (key === 'a') throw new Error('late trap');
+          return Reflect.get(target, key);
+        },
+      }
+    );
+    const env = mod.policyDecisionEnvelope({
+      policy_id: 'p',
+      raw_verdict: 'deny',
+      metadata: { nested: proxied },
+    });
+    expect(() => JSON.stringify(env)).not.toThrow();
+    // Mutation of the original after construction cannot reach the copy.
+    const original = { mode: 'enforce' };
+    const env2 = mod.policyDecisionEnvelope({
+      policy_id: 'p',
+      raw_verdict: 'deny',
+      metadata: original,
+    });
+    original.mode = 'permissive';
+    expect((env2.metadata as Record<string, unknown>).mode).toBe('enforce');
   });
 });

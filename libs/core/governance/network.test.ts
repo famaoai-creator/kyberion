@@ -113,16 +113,61 @@ describe('secureFetch', () => {
     ).rejects.toThrow('Egress host is not allowlisted');
 
     expect(mocks.axios).not.toHaveBeenCalled();
+
+    const { auditChain } = await import('../governance/audit-chain.js');
+    const { isPolicyDecisionEnvelope } = await import('../governance/policy-decision.js');
+    const auditSpy = vi.spyOn(auditChain, 'record');
+    try {
+      await expect(
+        secureFetch({
+          url: 'https://notgithub.com/api',
+          params: { apiKey: 'secret-token' },
+          authenticateRequest: true,
+        })
+      ).rejects.toThrow('Egress host is not allowlisted');
+      const denial = auditSpy.mock.calls
+        .map((c) => c[0])
+        .find((e) => e.action === 'egress_request' && e.result === 'failed');
+      expect(denial).toBeDefined();
+      const envelope = denial.metadata?.policy_decision;
+      expect(isPolicyDecisionEnvelope(envelope)).toBe(true);
+      expect(envelope).toMatchObject({
+        policy_id: 'egress-policy',
+        raw_verdict: 'deny',
+        verdict: 'deny',
+        subject: 'notgithub.com',
+      });
+    } finally {
+      auditSpy.mockRestore();
+    }
   });
 
   it('allows non-allowlisted hosts when egress policy is warn', async () => {
     mocks.axios.mockResolvedValue({ data: { ok: true } });
     const { secureFetch } = await import('../network.js');
 
-    await secureFetch({
-      url: 'https://unknown.example.com/test',
-      data: { payload: 'ok' },
-    });
+    const { auditChain } = await import('../governance/audit-chain.js');
+    const { isPolicyDecisionEnvelope } = await import('../governance/policy-decision.js');
+    const auditSpy = vi.spyOn(auditChain, 'record');
+    try {
+      await secureFetch({
+        url: 'https://unknown.example.com/test',
+        data: { payload: 'ok' },
+      });
+      const warning = auditSpy.mock.calls
+        .map((c) => c[0])
+        .find((e) => e.action === 'egress_request' && e.result === 'allowed');
+      expect(warning).toBeDefined();
+      const envelope = warning.metadata?.policy_decision;
+      expect(isPolicyDecisionEnvelope(envelope)).toBe(true);
+      expect(envelope).toMatchObject({
+        policy_id: 'egress-policy',
+        raw_verdict: 'warn',
+        verdict: 'inform',
+      });
+    } finally {
+      auditSpy.mockRestore();
+    }
 
     expect(mocks.axios).toHaveBeenCalled();
     expect(mocks.warn).toHaveBeenCalled();

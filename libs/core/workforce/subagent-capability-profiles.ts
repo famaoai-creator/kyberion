@@ -1,6 +1,7 @@
 import { auditChain } from '../governance/audit-chain.js';
 import { recordGovernanceAction } from '../governance/governance-action-recorder.js';
 import { policyEngine, type PolicyDecision } from '../governance/policy-engine.js';
+import { tryPolicyDecisionAuditFields } from '../governance/policy-decision.js';
 import { getDefaultWorkerEventStream } from './worker-event-stream.js';
 
 /**
@@ -347,15 +348,27 @@ export function assertSubagentOpAllowed(input: SubagentOpCheckInput): PolicyDeci
     recordGovernanceAction(agentId, input.opId, `subagent_tier_denied:${profile.name}`, true);
     auditChain.record({
       agentId,
-      action: 'policy_violation',
       operation: input.opId,
-      result: 'failed',
-      reason,
-      metadata: {
-        matched_policy: decision.matchedPolicy || '',
-        subagent_profile: profile.name,
-        ...(input.delegationId ? { delegation_id: input.delegationId } : {}),
-      },
+      ...tryPolicyDecisionAuditFields(
+        {
+          policy_id: decision.matchedPolicy ?? 'subagent-capability-profiles',
+          raw_verdict: decision.action,
+          // The evaluator's own rationale only — the audit-level reason is
+          // the computed one below (reserved-goal ops carry no evaluator
+          // message), projected through the options override.
+          ...(decision.message ? { reason: decision.message } : {}),
+        },
+        {
+          action: 'policy_violation',
+          result: 'failed',
+          reason,
+          metadata: {
+            matched_policy: decision.matchedPolicy || '',
+            subagent_profile: profile.name,
+            ...(input.delegationId ? { delegation_id: input.delegationId } : {}),
+          },
+        }
+      ),
     });
     try {
       getDefaultWorkerEventStream().emit('governance_action', {

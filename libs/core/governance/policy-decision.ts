@@ -61,61 +61,106 @@ function warnOnce(key: string, message: string): void {
 }
 
 /**
- * True when `value` is audit-serializable JSON data whose serialized form is
- * data-controlled: null, finite numbers, strings, booleans, plain
- * arrays/objects, no cycles, no bigint/symbol/function at any depth.
- * Stricter than "JSON.stringify will not throw": own `toJSON` keys (any
- * enumerability — stringify invokes them regardless), accessor properties,
- * and nonstandard prototypes are all rejected because they make the
- * persisted form the result of running code rather than copying data.
- * Shared references that do not form a cycle are fine (they serialize as
- * duplicates). `undefined` in object values and array elements is tolerated
- * because stringify drops/nulls those positions; top-level `undefined` is
- * not JSON text and returns false. Exotic inputs (proxies, throwing
- * getters) yield false — the predicate itself never throws.
+ * True when `value` can be faithfully projected to audit-serializable JSON
+ * data. Implemented as validate-and-copy ({@link copyJsonData}) rather than
+ * a pure predicate, because a predicate cannot deliver the data-controlled
+ * guarantee: proxies are undetectable and accessor/index reads are
+ * time-of-check/time-of-use vulnerable, so "validates now" proves nothing
+ * about what `JSON.stringify` would read later. The copy is the contract —
+ * see copyJsonData for the exact rules. Top-level `undefined` is not JSON
+ * text and returns false. Never throws.
  */
 export function isJsonSerializableData(value: unknown): boolean {
   if (value === undefined) return false;
+  return copyJsonData(value) !== undefined;
+}
+
+/**
+ * Validate `value` as audit-serializable JSON data AND return a plain-data
+ * deep copy in a single pass; undefined when invalid. The copy is the point:
+ * it contains only fresh plain objects/arrays and primitives captured once
+ * through own data descriptors, so its serialized form is data-controlled
+ * by construction — no proxy trap, accessor, `toJSON`, or mutation of the
+ * original can influence what the audit chain later persists, and caller-side
+ * mutation of the original after construction cannot reach the copy either.
+ *
+ * Rules: null, strings, booleans, finite numbers pass through. `undefined`
+ * object values and array elements are tolerated (stringify drops/nulls
+ * those positions). Plain objects (Object/null prototype) and plain arrays
+ * (Array/null prototype) are copied; anything else — class instances,
+ * bigint/symbol/function at any depth, non-finite numbers, cycles — is
+ * rejected. Accessor properties are never invoked: they are rejected, since
+ * copying a computed value would freeze a lie of a different kind. Array
+ * indices are read through descriptors only; enumerable non-index array
+ * properties are rejected because stringify would silently drop them —
+ * losing caller data in audit evidence is a defect, not a projection.
+ * Shared references that do not form a cycle copy as duplicates, matching
+ * their serialized form. Never throws for exotic input — inspection
+ * failures are simply invalid data.
+ */
+export function copyJsonData(value: unknown): unknown | undefined {
   try {
-    return isJsonDataInner(value, new Set());
+    return copyJsonDataInner(value, new Set());
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-function isJsonDataInner(value: unknown, seen: Set<unknown>): boolean {
-  if (value === null || value === undefined) return true;
+/** Internal control-flow marker — never crosses the module boundary. */
+class NotJsonData extends Error {}
+
+function isCanonicalArrayIndex(key: string): boolean {
+  if (!/^(0|[1-9]\d*)$/.test(key)) return false;
+  const n = Number(key);
+  return Number.isInteger(n) && n >= 0 && n < 4294967295;
+}
+
+function copyJsonDataInner(value: unknown, seen: Set<unknown>): unknown {
+  if (value === null || value === undefined) return value;
   const t = typeof value;
-  if (t === 'string' || t === 'boolean') return true;
-  if (t === 'number') return Number.isFinite(value as number);
-  if (t !== 'object') return false;
-  if (seen.has(value)) return false;
+  if (t === 'string' || t === 'boolean') return value;
+  if (t === 'number') {
+    if (!Number.isFinite(value as number)) throw new NotJsonData();
+    return value;
+  }
+  if (t !== 'object') throw new NotJsonData();
+  if (seen.has(value)) throw new NotJsonData();
   seen.add(value);
   try {
-    // An own toJSON — enumerable or not — makes serialization code-controlled.
-    if (Object.getOwnPropertyNames(value).includes('toJSON')) return false;
     if (Array.isArray(value)) {
       const proto = Object.getPrototypeOf(value);
-      if (proto !== Array.prototype && proto !== null) return false;
-      // Manual indexing: arr.every could be shadowed, and holes read as
-      // undefined, matching their serialized form (null).
+      if (proto !== Array.prototype && proto !== null) throw new NotJsonData();
       const arr = value as unknown[];
-      for (let i = 0; i < arr.length; i += 1) {
-        if (!isJsonDataInner(arr[i], seen)) return false;
+      // Enumerable non-index keys would be silently dropped by stringify —
+      // reject rather than lose caller data in audit evidence.
+      for (const key of Object.keys(arr)) {
+        if (!isCanonicalArrayIndex(key)) throw new NotJsonData();
       }
-      return true;
+      const copy: unknown[] = [];
+      for (let i = 0; i < arr.length; i += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(arr, String(i));
+        if (!descriptor) continue; // hole — serializes as null either way
+        if (!('value' in descriptor)) throw new NotJsonData();
+        copy[i] = copyJsonDataInner(descriptor.value, seen);
+      }
+      return copy;
     }
     const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return false;
+    if (proto !== Object.prototype && proto !== null) throw new NotJsonData();
+    const copy: Record<string, unknown> = {};
     for (const key of Object.keys(value as Record<string, unknown>)) {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor) continue;
-      // Accessor values are computed, not data — even a pure getter makes the
-      // serialized form depend on code at stringify time.
-      if (!('value' in descriptor)) return false;
-      if (!isJsonDataInner(descriptor.value, seen)) return false;
+      if (!('value' in descriptor)) throw new NotJsonData();
+      // defineProperty, not assignment — '__proto__' must copy as data.
+      Object.defineProperty(copy, key, {
+        value: copyJsonDataInner(descriptor.value, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
-    return true;
+    return copy;
   } finally {
     seen.delete(value);
   }
@@ -399,8 +444,10 @@ export interface PolicyDecisionEnvelopeInput {
 /**
  * Build the canonical envelope for one decision. Throws when `policy_id` or
  * `raw_verdict` is missing/blank, when an optional field carries the wrong
- * type, or when `metadata` fails the audit-serializability contract — those
- * are programmer errors, not runtime data.
+ * type, when a declared input field is accessor-backed or cannot be
+ * inspected (input is a plain-data contract), or when `metadata` fails the
+ * audit-serializability contract — those are programmer errors, not runtime
+ * data.
  * Callers on a non-throwable path (audit inside a deny branch) should use
  * {@link tryPolicyDecisionAuditFields}, which degrades to an envelope-less
  * record instead of suppressing the audit.
@@ -426,13 +473,18 @@ export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): Poli
       throw new Error(`[POLICY_DECISION_INVALID] ${field} must be a string when present`);
     }
   }
+  let metadataCopy: unknown;
   if (snap.metadata !== undefined) {
     if (!isRecord(snap.metadata)) {
       throw new Error('[POLICY_DECISION_INVALID] metadata must be a plain object when present');
     }
-    if (!isJsonSerializableData(snap.metadata)) {
+    // Validate-and-copy: the envelope embeds the plain-data projection, so
+    // neither exotic input nor post-construction caller mutation can reach
+    // what the audit chain persists.
+    metadataCopy = copyJsonData(snap.metadata);
+    if (metadataCopy === undefined) {
       throw new Error(
-        '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, or class instances)'
+        '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, accessors, class instances, or named array properties)'
       );
     }
   }
@@ -446,7 +498,7 @@ export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): Poli
       : {}),
     ...(snap.subject !== undefined ? { subject: snap.subject as string } : {}),
     decided_at: new Date().toISOString(),
-    ...(snap.metadata !== undefined ? { metadata: snap.metadata as Record<string, unknown> } : {}),
+    ...(metadataCopy !== undefined ? { metadata: metadataCopy as Record<string, unknown> } : {}),
   };
 }
 
@@ -462,8 +514,12 @@ const INPUT_FIELDS = [
 /**
  * Capture the declared input fields exactly once each. Accessor-backed
  * fields are never invoked — input is a data contract, so accessors fail
- * construction — and unknown extra fields are ignored. A non-object input
- * yields an empty snapshot, which then fails validation in the factory.
+ * construction — and unknown extra fields are ignored. Inspection failure
+ * fails closed: a field that cannot even be inspected means the input is
+ * not known to be plain data, and silently dropping it would hide that
+ * programmer error behind a valid-looking partial envelope. A non-object
+ * input yields an empty snapshot, which then fails validation in the
+ * factory.
  */
 function snapshotInputData(input: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -473,7 +529,9 @@ function snapshotInputData(input: unknown): Record<string, unknown> {
     try {
       descriptor = Object.getOwnPropertyDescriptor(input, field);
     } catch {
-      continue;
+      throw new Error(
+        `[POLICY_DECISION_INVALID] input must be inspectable plain data — field '${field}' cannot be inspected`
+      );
     }
     if (!descriptor) continue;
     if (!('value' in descriptor)) {
@@ -592,24 +650,32 @@ export function tryPolicyDecisionAuditFields(
   input: PolicyDecisionEnvelopeInput,
   options: PolicyDecisionAuditOptions = {}
 ): PolicyDecisionAuditFields {
+  // Snapshot the declared option fields exactly once, up front. Both the
+  // happy path and the fallback consume only the snapshot, so exotic options
+  // (accessor-backed fields, proxies with throwing traps) cannot throw out
+  // of the fallback — the contract this variant exists for. Accessor-backed
+  // scalar options are treated as absent: the fallback must not fail, and
+  // options are conveniences, not evidence.
+  const snapOptions = snapshotOptionsData(options);
   try {
-    return policyDecisionAuditFields(policyDecisionEnvelope(input), options);
+    return policyDecisionAuditFields(policyDecisionEnvelope(input), snapOptions);
   } catch (error) {
     warnOnce(
       'construction-failed-audit',
       `[POLICY_DECISION] envelope construction failed — auditing without envelope | evidence: ${safeErrorDetail(error)}`
     );
-    const { metadata, ...rest } = options;
-    const reason = rest.reason ?? safeInputReason(input);
+    const reason = snapOptions.reason ?? safeInputReason(input);
     // Defensive copy: accessors are never invoked and function values are
     // dropped, so a hostile or exotic metadata object cannot throw out of
     // this fallback or control the serialized record. The canonical key is
     // reserved for factory-built envelopes — a caller-supplied value in a
     // record with no validated envelope would be shape-accepted by the read
-    // side as if real, so it never survives the copy.
-    const hadDecisionKey =
-      isRecord(metadata) && Object.prototype.hasOwnProperty.call(metadata, 'policy_decision');
-    const safeMetadata = copyAuditMetadata(metadata ?? {}) ?? {};
+    // side as if real, so it never survives the copy. Presence is detected
+    // on the copied plain object — probing the original exotic metadata
+    // could itself throw.
+    const safeMetadata =
+      copyAuditMetadata(isRecord(snapOptions.metadata) ? snapOptions.metadata : {}) ?? {};
+    const hadDecisionKey = Object.prototype.hasOwnProperty.call(safeMetadata, 'policy_decision');
     delete safeMetadata.policy_decision;
     if (hadDecisionKey) {
       warnOnce(
@@ -618,12 +684,37 @@ export function tryPolicyDecisionAuditFields(
       );
     }
     return {
-      action: rest.action ?? 'policy_decision',
-      result: rest.result ?? 'error',
+      action: snapOptions.action ?? 'policy_decision',
+      result: snapOptions.result ?? 'error',
       ...(reason !== undefined ? { reason } : {}),
       metadata: safeMetadata,
     };
   }
+}
+
+const OPTION_FIELDS = ['action', 'result', 'reason', 'metadata'] as const;
+
+/**
+ * Capture the declared audit-option fields exactly once through own-data
+ * descriptors. Accessor-backed fields are treated as absent rather than
+ * invoked — unlike envelope input, options carry no evidence, and the
+ * non-throwing fallback contract outranks strictness here. Fields that
+ * cannot even be inspected are likewise treated as absent.
+ */
+function snapshotOptionsData(options: unknown): PolicyDecisionAuditOptions {
+  const out: Record<string, unknown> = {};
+  if (!isRecord(options)) return out;
+  for (const field of OPTION_FIELDS) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(options, field);
+    } catch {
+      continue;
+    }
+    if (!descriptor || !('value' in descriptor)) continue;
+    out[field] = descriptor.value;
+  }
+  return out as PolicyDecisionAuditOptions;
 }
 
 /**

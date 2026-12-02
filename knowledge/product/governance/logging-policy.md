@@ -118,3 +118,11 @@ Rules:
 3. For warn/error, use `formatDiagnostic` or match its field order.
 4. If the same call site can fire repeatedly in one process (factories,
    loops), it belongs at `debug` — do not rely on dedup as a crutch.
+   Narrow exception: an _explicitly bounded_ warn-once diagnostic may fire
+   its first occurrence per distinct key at `warn` when the anomaly is
+   recoverable but operator-visible (e.g. a configuration/data typo that
+   degrades safely), provided repeats demote to `debug` and the distinct-key
+   cardinality is capped in-process. The bounding must live in application
+   code (a keyed once-set with a hard cap), never in hope — see
+   `libs/core/governance/policy-decision.ts` `warnOnce` for the reference
+   implementation.

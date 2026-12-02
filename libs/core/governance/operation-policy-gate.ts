@@ -3,6 +3,7 @@ import { getRegisteredEnvText } from '../foundation/env.js';
 import { executionAgentId } from './execution-agent-id.js';
 import { recordGovernanceAction } from './governance-action-recorder.js';
 import { policyEngine, type PolicyDecision } from './policy-engine.js';
+import { tryPolicyDecisionAuditFields } from './policy-decision.js';
 import {
   consumeTenantBudget,
   TenantRateLimitExceededError,
@@ -50,14 +51,22 @@ export function assertOperationPolicy(input: {
     recordGovernanceAction(agentId, input.operation, 'denied', true);
     auditChain.record({
       agentId,
-      action: 'policy_violation',
       operation: input.operation,
-      result: 'failed',
-      reason: decision.message || 'policy violation',
-      metadata: {
-        matched_policy: decision.matchedPolicy || '',
-        ...(decision.rateLimited ? { rate_limited: true } : {}),
-      },
+      ...tryPolicyDecisionAuditFields(
+        {
+          policy_id: decision.matchedPolicy ?? 'agent-policies',
+          raw_verdict: decision.action,
+          reason: decision.message || 'policy violation',
+        },
+        {
+          action: 'policy_violation',
+          result: 'failed',
+          metadata: {
+            matched_policy: decision.matchedPolicy || '',
+            ...(decision.rateLimited ? { rate_limited: true } : {}),
+          },
+        }
+      ),
     });
     throw new Error(
       `[POLICY_BLOCKED] ${input.operation} denied: ${decision.message || 'policy violation'}`
