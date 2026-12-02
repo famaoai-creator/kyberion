@@ -19,10 +19,12 @@ import {
   loadCharterUsage,
 } from '@agent/core/governance/accountability-charter-registry';
 import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
+import { listApprovalRequests } from '@agent/core/governance/approval-store-reader';
 import { readPendingProposal } from '@agent/core/governance/charter-proposal';
 import {
   buildOperatorNow,
   renderOperatorNowText,
+  summarizeApprovalDelegationDemand,
   type OperatorNowMissionSource,
   type OperatorNowSnapshot,
   type OperatorNowSources,
@@ -100,9 +102,22 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     } catch {
       pending = null;
     }
+    let demand: OperatorNowSources['delegation_demand'] = [];
+    try {
+      demand = summarizeApprovalDelegationDemand(
+        listApprovalRequests({ storageChannels: ['external-operation'] }),
+        charters.flatMap(({ charter }) =>
+          charter.scope.kind === 'person' ? (charter.envelope.external_operations ?? []) : []
+        ),
+        now
+      );
+    } catch {
+      demand = [];
+    }
     return {
       now,
       pending_charter_proposal: pending,
+      delegation_demand: demand,
       identity_name: name || null,
       operations_halted: isOperationsHalted(),
       charters,

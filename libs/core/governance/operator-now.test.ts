@@ -4,6 +4,7 @@ import {
   buildOperatorNow,
   deriveVerdictState,
   renderOperatorNowText,
+  summarizeApprovalDelegationDemand,
   type OperatorNowSources,
 } from './operator-now.js';
 
@@ -268,5 +269,81 @@ describe('deriveVerdictState (D3: silence is not acceptance)', () => {
     const text = renderOperatorNowText(snapshot, { locale: 'en' });
     expect(text).toContain('Verdict: delivered, waiting for your verdict');
     expect(text).toContain('Verdict (relayed): accepted');
+  });
+});
+
+describe('repeated delegable approvals', () => {
+  const grant = {
+    operation_id: 'vcs:pr_create',
+    repository: 'https://github.com/acme/widgets',
+  } as const;
+  const record = (
+    id: string,
+    overrides: Record<string, unknown> = {}
+  ): Parameters<typeof summarizeApprovalDelegationDemand>[0][number] => ({
+    id,
+    status: 'approved',
+    requestedAt: '2026-12-01T00:00:00.000Z',
+    delegation_target: grant,
+    ...overrides,
+  });
+  const three = [record('a'), record('b'), record('c')];
+
+  it('reports a target asked for three times and not covered by a charter', () => {
+    expect(summarizeApprovalDelegationDemand(three, [], NOW)).toEqual([
+      { grant, requests: 3, pending_request_id: null },
+    ]);
+  });
+
+  it('ignores covered, rejected, rare, old, tenant-scoped and undelegable requests', () => {
+    const none = (records: typeof three, covered: (typeof grant)[] = []) =>
+      expect(summarizeApprovalDelegationDemand(records, covered, NOW)).toEqual([]);
+    none(three, [grant]);
+    none([...three, record('d', { status: 'rejected' })]);
+    none(three.slice(0, 2));
+    none(three.map((r) => ({ ...r, requestedAt: '2026-10-01T00:00:00.000Z' })));
+    none(three.map((r) => ({ ...r, scope: { tenant_slug: 'acme' } as unknown as typeof r.scope })));
+    none(three.map((r) => ({ ...r, delegation_target: undefined })));
+  });
+
+  it('suggests delegating only under a charter, with no draft waiting and no halt', () => {
+    const base = {
+      charters: [
+        {
+          charter: charter(),
+          usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] as string[] },
+        },
+      ],
+      delegation_demand: summarizeApprovalDelegationDemand(three, [], NOW),
+    };
+    const kinds = (overrides: Partial<OperatorNowSources>) =>
+      buildOperatorNow(sources({ ...base, ...overrides })).next.map((n) => n.kind);
+    expect(kinds({})).toEqual(['delegate_repeated_approval']);
+    expect(kinds({ operations_halted: true })).not.toContain('delegate_repeated_approval');
+    expect(
+      kinds({ pending_charter_proposal: { scope: 'person', proposed_at: 'x' } })
+    ).not.toContain('delegate_repeated_approval');
+  });
+
+  it('names the pending request when there is one, else the exact preview command', () => {
+    const pending = [...three, record('REQ-1', { status: 'pending' })];
+    const command = (records: typeof three) => {
+      const action = buildOperatorNow(
+        sources({
+          charters: [
+            {
+              charter: charter(),
+              usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] },
+            },
+          ],
+          delegation_demand: summarizeApprovalDelegationDemand(records, [], NOW),
+        })
+      ).next[0];
+      return action?.kind === 'delegate_repeated_approval' ? action.command : '';
+    };
+    expect(command(pending)).toBe('pnpm kyberion approvals --delegate REQ-1');
+    expect(command(three)).toContain(
+      "--grant vcs:pr_create --grant-field 'repository=https://github.com/acme/widgets'"
+    );
   });
 });

@@ -63,6 +63,24 @@ describe('runCharterCommand', () => {
     expect(JSON.parse(shown[0]).proposal.proposed_by).toBe('claude-code');
   });
 
+  it('drafts the reputational class the named operations need, and no more', async () => {
+    const draft = async (...args: string[]) =>
+      (await runCharterCommand(['propose', ...args], () => {}, { now: NOW, rootDir }))?.form
+        .reputational_class_max;
+    const repository = 'https://github.com/acme/widgets';
+    expect(await draft()).toBe('A');
+    expect(
+      await draft(
+        '--operation',
+        JSON.stringify({ operation_id: 'vcs:pr_merge', repository, branch: 'main' })
+      )
+    ).toBe('A');
+    expect(
+      await draft('--operation', JSON.stringify({ operation_id: 'vcs:pr_create', repository }))
+    ).toBe('B');
+    expect(await draft('--decision', 'ingress_expose')).toBe('C');
+  });
+
   it('refuses an invalid widening instead of drafting it', async () => {
     await expect(
       runCharterCommand(['propose', '--per-action', '9000', '--per-day', '100'], () => {}, {

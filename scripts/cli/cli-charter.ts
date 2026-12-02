@@ -21,7 +21,10 @@ import {
   submitCharterProposal,
   type CharterProposal,
 } from '@agent/core/governance/charter-proposal';
-import { renderAcceptanceStatement } from '@agent/core/governance/charter-service';
+import {
+  renderAcceptanceStatement,
+  requiredReputationalClass,
+} from '@agent/core/governance/charter-service';
 import { ScriptExitError } from '../lib/harness.js';
 
 export const CHARTER_USAGE = `Usage:
@@ -87,6 +90,11 @@ function wholeNumber(parsed: Parsed, flag: string, fallback: number): number {
   return Number(raw);
 }
 
+function operationId(grant: unknown): string {
+  const id = grant && typeof grant === 'object' ? Reflect.get(grant, 'operation_id') : undefined;
+  return typeof id === 'string' ? id : '';
+}
+
 /** The raw form a proposal is built from; `parseCharterForm` validates it. */
 export function buildProposedCharterForm(parsed: Parsed): Record<string, unknown> {
   const perDay = wholeNumber(parsed, '--per-day', 0);
@@ -109,7 +117,11 @@ export function buildProposedCharterForm(parsed: Parsed): Record<string, unknown
     delegated_decisions: parsed.lists.get('--decision') ?? [],
     external_operations: operations,
     expires_in_days: wholeNumber(parsed, '--days', 30),
-    reputational_class_max: 'A',
+    reputational_class_max: requiredReputationalClass({
+      operation_ids: operations.map((grant) => operationId(grant)),
+      delegated_decisions: parsed.lists.get('--decision') ?? [],
+      allow_customer_outbound: parsed.flags.has('--allow-outbound'),
+    }),
     deputies: [],
   };
 }

@@ -12005,6 +12005,11 @@
         "ja": "署名待ちの憲章の案はありません。",
         "qps-ploc": "⟦Ñő ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ. ŀőřėɱ ïṗş⟧"
       },
+      "now_next_delegate_repeated": {
+        "en": "{operation} asked for approval {requests} times in 30 days — draft a delegation the human signs once: {command}",
+        "ja": "{operation} の承認が30日で{requests}回求められています。人が一度だけ署名する委任の案を作る: {command}",
+        "qps-ploc": "⟦{operation} ȧşķėḓ ƒőř ȧṗṗřőṽȧŀ {requests} ŧïɱėş ïñ 30 ḓȧẏş — ḓřȧƒŧ ȧ ḓėŀėɠȧŧïőñ ŧħė ħůɱȧñ şïɠñş őñƈė: {command} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
+      },
       "now_next_await_charter": {
         "en": "A {scope} charter draft is waiting for the human's signature; stay in safe mode until then",
         "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
