@@ -226,9 +226,12 @@ function shellPolicyEnvelope(
   decision: ShellCommandPolicyDecision
 ): PolicyDecisionEnvelope | undefined {
   // No reason and no subject: this module's metadata contract keeps the
-  // reason *text* — like command text — out of the audit record. The matched
-  // rule id already identifies the decision, and today's static shell-policy
-  // reasons add no fact beyond it.
+  // reason *text* — like command text — out of the audit record. When a rule
+  // matched, its id identifies the decision; default outcomes (no allowlist
+  // match, oversized/unscannable input) carry no rule id, so their envelope
+  // records only the verdict — distinguishing those further would need a
+  // machine-readable basis from shell-command-policy itself, which is out of
+  // scope here. Today's static shell-policy reasons add no fact beyond it.
   return tryPolicyDecisionMetadata({
     policy_id: 'shell-command-policy',
     raw_verdict: decision.verdict,

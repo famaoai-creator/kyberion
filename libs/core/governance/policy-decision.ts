@@ -61,16 +61,29 @@ function warnOnce(key: string, message: string): void {
 }
 
 /**
- * True when `value` is audit-serializable JSON data: null, finite numbers,
- * strings, booleans, plain arrays/objects, no cycles, no
- * bigint/symbol/function at any depth. Shared references that do not form a
- * cycle are fine (they serialize as duplicates). `undefined` object values
- * and array elements are tolerated because JSON.stringify drops/nulls them —
- * lossy but never a serialization failure. Non-plain objects (class
- * instances with a prototype-chain `toJSON`) are rejected: their serialized
- * form is code-controlled rather than data-controlled.
+ * True when `value` is audit-serializable JSON data whose serialized form is
+ * data-controlled: null, finite numbers, strings, booleans, plain
+ * arrays/objects, no cycles, no bigint/symbol/function at any depth.
+ * Stricter than "JSON.stringify will not throw": own `toJSON` keys (any
+ * enumerability — stringify invokes them regardless), accessor properties,
+ * and nonstandard prototypes are all rejected because they make the
+ * persisted form the result of running code rather than copying data.
+ * Shared references that do not form a cycle are fine (they serialize as
+ * duplicates). `undefined` in object values and array elements is tolerated
+ * because stringify drops/nulls those positions; top-level `undefined` is
+ * not JSON text and returns false. Exotic inputs (proxies, throwing
+ * getters) yield false — the predicate itself never throws.
  */
-export function isJsonSerializableData(value: unknown, seen: Set<unknown> = new Set()): boolean {
+export function isJsonSerializableData(value: unknown): boolean {
+  if (value === undefined) return false;
+  try {
+    return isJsonDataInner(value, new Set());
+  } catch {
+    return false;
+  }
+}
+
+function isJsonDataInner(value: unknown, seen: Set<unknown>): boolean {
   if (value === null || value === undefined) return true;
   const t = typeof value;
   if (t === 'string' || t === 'boolean') return true;
@@ -79,14 +92,30 @@ export function isJsonSerializableData(value: unknown, seen: Set<unknown> = new 
   if (seen.has(value)) return false;
   seen.add(value);
   try {
+    // An own toJSON — enumerable or not — makes serialization code-controlled.
+    if (Object.getOwnPropertyNames(value).includes('toJSON')) return false;
     if (Array.isArray(value)) {
-      return (value as unknown[]).every((item) => isJsonSerializableData(item, seen));
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Array.prototype && proto !== null) return false;
+      // Manual indexing: arr.every could be shadowed, and holes read as
+      // undefined, matching their serialized form (null).
+      const arr = value as unknown[];
+      for (let i = 0; i < arr.length; i += 1) {
+        if (!isJsonDataInner(arr[i], seen)) return false;
+      }
+      return true;
     }
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return false;
-    return Object.keys(value as Record<string, unknown>).every((key) =>
-      isJsonSerializableData((value as Record<string, unknown>)[key], seen)
-    );
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor) continue;
+      // Accessor values are computed, not data — even a pure getter makes the
+      // serialized form depend on code at stringify time.
+      if (!('value' in descriptor)) return false;
+      if (!isJsonDataInner(descriptor.value, seen)) return false;
+    }
+    return true;
   } finally {
     seen.delete(value);
   }
@@ -109,7 +138,16 @@ function copyAuditMetadata(source: Record<string, unknown>): Record<string, unkn
       const descriptor = Object.getOwnPropertyDescriptor(source, key);
       if (!descriptor || !('value' in descriptor)) continue;
       if (typeof descriptor.value === 'function') continue;
-      out[key] = descriptor.value;
+      // defineProperty, not assignment: plain assignment to '__proto__' would
+      // invoke the inherited setter and either drop a legitimate data key or
+      // mutate the copy's prototype — after which later keys could hit
+      // inherited accessors, breaking the never-invoke-accessors guarantee.
+      Object.defineProperty(out, key, {
+        value: descriptor.value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return out;
   } catch {
@@ -124,14 +162,45 @@ function copyAuditMetadata(source: Record<string, unknown>): Record<string, unkn
  * caller-controlled text, so they must not land in logs verbatim.
  */
 function safeErrorDetail(error: unknown): string {
-  if (
-    error instanceof Error &&
-    error.message.startsWith('[POLICY_DECISION_INVALID]') &&
-    error.message.length < 200
-  ) {
-    return error.message;
+  // Total by construction: even reading .message off an exotic error object
+  // can throw, and this helper exists precisely for hostile-input paths.
+  // The prefix whitelist is not a security boundary — a deliberate caller
+  // can write anything to their own audit log — it exists so *accidental*
+  // interpolation of sensitive payloads into thrown messages never reaches
+  // the log through this module.
+  try {
+    if (!(error instanceof Error)) return 'input validation failed';
+    // Capture once: even .message can be an accessor on an Error subclass,
+    // and re-reading it could throw or return different text mid-check.
+    const message = error.message;
+    if (
+      typeof message === 'string' &&
+      message.startsWith('[POLICY_DECISION_INVALID]') &&
+      message.length < 200
+    ) {
+      return message;
+    }
+  } catch {
+    // fall through to the generic detail
   }
   return 'input validation failed';
+}
+
+/**
+ * Descriptor-safe read of a reason string off input that may be exotic:
+ * accessor properties are never invoked (this runs on paths that exist
+ * because plain validation already failed — re-invoking a throwing getter
+ * here would break the non-throwing contract the fallback exists for).
+ */
+function safeInputReason(input: unknown): string | undefined {
+  try {
+    if (!isRecord(input)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(input, 'reason');
+    if (!descriptor || !('value' in descriptor)) return undefined;
+    return typeof descriptor.value === 'string' ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -245,9 +314,10 @@ export const VERDICT_NORMALIZATION: Readonly<Partial<Record<string, NormalizedPo
 
 /**
  * Normalize a domain-specific verdict literal. Matching is exact after
- * lowercase+trim; anything unmapped returns `defer` and logs a warning so a
- * typo'd or novel literal surfaces as a mapping-table gap instead of
- * silently degrading.
+ * lowercase+trim; anything unmapped returns `defer` and raises a bounded
+ * warn-once diagnostic (first occurrence per distinct literal; repeats and
+ * post-cap occurrences at debug) so a typo'd or novel literal surfaces as a
+ * mapping-table gap instead of silently degrading.
  */
 export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVerdict {
   if (typeof rawVerdict !== 'string') return 'defer';
@@ -270,7 +340,9 @@ export function normalizePolicyVerdict(rawVerdict: unknown): NormalizedPolicyVer
 
 /**
  * The canonical shape every policy evaluator's decision is reported as.
- * Pure data — constructing one performs no I/O and writes nothing.
+ * Pure data — constructing one writes nothing to any store; the only
+ * observable side effect is a bounded warn-once diagnostic when the raw
+ * verdict literal is unmapped (see normalizePolicyVerdict).
  */
 export interface PolicyDecisionEnvelope {
   /** Identifier of the policy that produced the decision (e.g. 'egress-policy'). */
@@ -313,51 +385,105 @@ export interface PolicyDecisionEnvelopeInput {
    * verbatim in audit metadata.
    */
   subject?: string;
+  /**
+   * Evaluator-specific detail traveling with the decision. Must be
+   * audit-serializable JSON data per {@link isJsonSerializableData} —
+   * construction rejects cycles, bigint/functions, non-finite numbers,
+   * accessors, own `toJSON`, and nonstandard prototypes. Serializability is
+   * not sensitivity: like `reason`, values must already be safe to record —
+   * never secrets, command text, file contents, or protected-tier paths.
+   */
   metadata?: Record<string, unknown>;
 }
 
 /**
  * Build the canonical envelope for one decision. Throws when `policy_id` or
- * `raw_verdict` is missing — those are programmer errors, not runtime data.
+ * `raw_verdict` is missing/blank, when an optional field carries the wrong
+ * type, or when `metadata` fails the audit-serializability contract — those
+ * are programmer errors, not runtime data.
  * Callers on a non-throwable path (audit inside a deny branch) should use
  * {@link tryPolicyDecisionAuditFields}, which degrades to an envelope-less
  * record instead of suppressing the audit.
  */
 export function policyDecisionEnvelope(input: PolicyDecisionEnvelopeInput): PolicyDecisionEnvelope {
-  if (!input || typeof input.policy_id !== 'string' || input.policy_id.trim() === '') {
+  // Snapshot every field exactly once, through own-data descriptors, before
+  // any validation. Reading input properties again after validation would
+  // make emission depend on whatever an accessor returns the *second* time —
+  // validate-then-emit disagreement — and accessor-backed input is not plain
+  // data in the first place, so it is rejected rather than invoked.
+  const snap = snapshotInputData(input);
+  if (typeof snap.policy_id !== 'string' || snap.policy_id.trim() === '') {
     throw new Error('[POLICY_DECISION_INVALID] policy_id must be a non-empty string');
   }
-  if (typeof input.raw_verdict !== 'string' || input.raw_verdict.trim() === '') {
+  if (typeof snap.raw_verdict !== 'string' || snap.raw_verdict.trim() === '') {
     throw new Error('[POLICY_DECISION_INVALID] raw_verdict must be a non-empty string');
   }
   // Optional fields are validated so the write side never emits an envelope
   // the read side would reject — the round-trip invariant is what makes
   // `metadata.policy_decision.verdict` safe to branch on.
   for (const field of ['reason', 'matched_rule_id', 'subject'] as const) {
-    if (input[field] !== undefined && typeof input[field] !== 'string') {
+    if (snap[field] !== undefined && typeof snap[field] !== 'string') {
       throw new Error(`[POLICY_DECISION_INVALID] ${field} must be a string when present`);
     }
   }
-  if (input.metadata !== undefined) {
-    if (!isRecord(input.metadata)) {
+  if (snap.metadata !== undefined) {
+    if (!isRecord(snap.metadata)) {
       throw new Error('[POLICY_DECISION_INVALID] metadata must be a plain object when present');
     }
-    if (!isJsonSerializableData(input.metadata)) {
+    if (!isJsonSerializableData(snap.metadata)) {
       throw new Error(
         '[POLICY_DECISION_INVALID] metadata must be audit-serializable JSON data (no cycles, bigint, functions, non-finite numbers, or class instances)'
       );
     }
   }
   return {
-    policy_id: input.policy_id.trim(),
-    verdict: normalizePolicyVerdict(input.raw_verdict),
-    raw_verdict: input.raw_verdict,
-    ...(input.reason !== undefined ? { reason: input.reason } : {}),
-    ...(input.matched_rule_id !== undefined ? { matched_rule_id: input.matched_rule_id } : {}),
-    ...(input.subject !== undefined ? { subject: input.subject } : {}),
+    policy_id: (snap.policy_id as string).trim(),
+    verdict: normalizePolicyVerdict(snap.raw_verdict),
+    raw_verdict: snap.raw_verdict as string,
+    ...(snap.reason !== undefined ? { reason: snap.reason as string } : {}),
+    ...(snap.matched_rule_id !== undefined
+      ? { matched_rule_id: snap.matched_rule_id as string }
+      : {}),
+    ...(snap.subject !== undefined ? { subject: snap.subject as string } : {}),
     decided_at: new Date().toISOString(),
-    ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+    ...(snap.metadata !== undefined ? { metadata: snap.metadata as Record<string, unknown> } : {}),
   };
+}
+
+const INPUT_FIELDS = [
+  'policy_id',
+  'raw_verdict',
+  'reason',
+  'matched_rule_id',
+  'subject',
+  'metadata',
+] as const;
+
+/**
+ * Capture the declared input fields exactly once each. Accessor-backed
+ * fields are never invoked — input is a data contract, so accessors fail
+ * construction — and unknown extra fields are ignored. A non-object input
+ * yields an empty snapshot, which then fails validation in the factory.
+ */
+function snapshotInputData(input: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!isRecord(input)) return out;
+  for (const field of INPUT_FIELDS) {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(input, field);
+    } catch {
+      continue;
+    }
+    if (!descriptor) continue;
+    if (!('value' in descriptor)) {
+      throw new Error(
+        `[POLICY_DECISION_INVALID] input must be plain data — field '${field}' is accessor-backed`
+      );
+    }
+    out[field] = descriptor.value;
+  }
+  return out;
 }
 
 /**
@@ -402,11 +528,12 @@ export interface PolicyDecisionAuditOptions {
   /**
    * Site metadata merged into the record. The envelope always wins the
    * `policy_decision` slot — a caller-supplied `policy_decision` key is
-   * overwritten (with a warning, since it signals a confused caller). Copied
-   * defensively: accessors are never invoked and function values/`toJSON`
-   * are dropped, since neither is audit data. Values must already be
-   * audit-serializable — this is the same pre-existing contract the audit
-   * chain enforces on any metadata, not something this module revalidates.
+   * overwritten (with a bounded warn-once diagnostic, since it signals a
+   * confused caller). Copied defensively but *shallowly*, top level only:
+   * accessors are never invoked and function values/`toJSON` are dropped,
+   * since neither is audit data. Nested values are copied as-is — their
+   * serializability stays governed by the pre-existing audit-chain contract
+   * on any metadata, which this module does not revalidate.
    */
   metadata?: Record<string, unknown>;
 }
@@ -473,7 +600,7 @@ export function tryPolicyDecisionAuditFields(
       `[POLICY_DECISION] envelope construction failed — auditing without envelope | evidence: ${safeErrorDetail(error)}`
     );
     const { metadata, ...rest } = options;
-    const reason = rest.reason ?? (typeof input?.reason === 'string' ? input.reason : undefined);
+    const reason = rest.reason ?? safeInputReason(input);
     // Defensive copy: accessors are never invoked and function values are
     // dropped, so a hostile or exotic metadata object cannot throw out of
     // this fallback or control the serialized record. The canonical key is
@@ -543,13 +670,16 @@ function isCanonicalIsoTimestamp(value: string): boolean {
  */
 export function isPolicyDecisionEnvelope(value: unknown): value is PolicyDecisionEnvelope {
   if (!isRecord(value)) return false;
-  // Mirror the factory invariants exactly: required fields are non-blank
-  // strings in their canonical stored form (the factory trims policy_id),
-  // decided_at is a canonical ISO-8601 timestamp — verified by round-trip
-  // rather than implementation-lenient Date.parse — verdict is a normalized
-  // literal, and optional fields carry their declared types when present.
-  // raw_verdict is the exception: the factory preserves it verbatim
-  // (whitespace included), so only non-blankness is checked.
+  // Mirror the factory invariants for scalar fields: required fields are
+  // non-blank strings in their canonical stored form (the factory trims
+  // policy_id), decided_at is a canonical ISO-8601 timestamp — verified by
+  // round-trip rather than implementation-lenient Date.parse — verdict is a
+  // normalized literal, and optional fields carry their declared types when
+  // present. Two deliberate asymmetries: raw_verdict is preserved verbatim
+  // by the factory (whitespace included), so only non-blankness is checked;
+  // and metadata is shape-checked only as a record — anything that survived
+  // JSON persistence is already data-controlled, so deep revalidation would
+  // only reject envelopes the write side never produced.
   if (
     typeof value.policy_id !== 'string' ||
     value.policy_id.trim() === '' ||
