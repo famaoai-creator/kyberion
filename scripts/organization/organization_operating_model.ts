@@ -99,6 +99,10 @@ type Print = (value: unknown) => void;
 
 import { parseArgs, usage, type ParsedArgs } from './organization_operating_model_args.js';
 import { runApprovedOrganizationWrite } from './organization_write_approval_runner.js';
+import {
+  approveOrganizationDecisionUnderCharter,
+  runCharteredOrganizationDecision,
+} from './organization_decision_charter.js';
 
 /** Organization state file an --apply write in this invocation targets; set per run. */
 let writePreflightTarget: string | undefined;
@@ -1161,8 +1165,12 @@ const ORGANIZATION_COMMAND_HANDLERS: Record<string, OrgCommandHandler> = {
       !!parsed.requestApproval &&
       current.status === 'pending_approval' &&
       target === 'pending_approval';
-    const approvalRef =
-      target === 'approved' || target === 'rejected'
+    const charterDecision = parsed.underCharter
+      ? approveOrganizationDecisionUnderCharter(current, parsed.chosenOption)
+      : undefined;
+    const approvalRef = charterDecision
+      ? charterDecision.ref
+      : target === 'approved' || target === 'rejected'
         ? verifyDecisionApprovalRef(
             parsed.approvalRef,
             current,
@@ -1179,7 +1187,7 @@ const ORGANIZATION_COMMAND_HANDLERS: Record<string, OrgCommandHandler> = {
     });
     // One-shot: the approval is consumed before the approved decision is saved,
     // so it cannot settle a decision twice and a later revoke reports it used.
-    if (mode === 'apply' && target === 'approved' && approvalRef) {
+    if (mode === 'apply' && target === 'approved' && approvalRef && !charterDecision) {
       consumeDecisionApprovalRef(approvalRef, process.env.MISSION_ROLE || 'organization-cli');
     }
     const savedPath = mode === 'apply' ? saveOrganizationDecision(decision) : null;
@@ -1200,6 +1208,7 @@ const ORGANIZATION_COMMAND_HANDLERS: Record<string, OrgCommandHandler> = {
         mode,
         decision,
         saved_path: savedPath,
+        ...(charterDecision ? { decided_under_charter: charterDecision } : {}),
         ...(isRerequest ? { re_request: true } : {}),
         ...(approvalRequest
           ? {
@@ -1486,6 +1495,14 @@ export function runOrganizationOperatingModelCli(
         `A tenant is required for ${readScope.tier} organization scope. Pass --tenant-slug or select one with pnpm scope use.`
       );
     }
+    const charteredHandler = ORGANIZATION_COMMAND_HANDLERS['decision transition'];
+    if (
+      charteredHandler &&
+      runCharteredOrganizationDecision(parsed, organizationId, () =>
+        charteredHandler({ parsed, organizationId, readScope, activePrint })
+      )
+    )
+      return;
     if (
       runApprovedOrganizationWrite<OrgCommandContext, OrgCommandContext['readScope']>(
         parsed,
