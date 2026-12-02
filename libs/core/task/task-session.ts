@@ -39,6 +39,7 @@ import { projectOutcomeResult } from './outcome-result.js';
 import { buildCompletionNextAction, type CompletionNextAction } from '../surface/next-action.js';
 import { recordIntentContractOutcome } from '../intent/intent-contract-learning.js';
 import { currentScope } from '../scope-context.js';
+import { delegateServiceLifecycle } from '../governance/service-lifecycle-charter.js';
 import { reconcileCompletionStructurally } from '../intent/intent-reconciliation.js';
 import { matchesAnyTextRule, type TextMatchRule } from '../foundation/text-rule-matcher.js';
 import { buildFallbackExecutionBrief, type ExecutionBriefSeed } from '../intent/execution-brief.js';
@@ -858,6 +859,41 @@ function applyServiceLifecycleApproval(intent: TaskSessionIntent): TaskSessionIn
     intent.payload || {},
     intent.requirements!
   );
+  // Approval inventory step 2: a charter that delegates `service_lifecycle`
+  // stands in for the per-change confirmation once the service is named.
+  const serviceName = intent.payload?.service_name;
+  const operation = intent.payload?.operation;
+  if (
+    typeof serviceName === 'string' &&
+    serviceName &&
+    (operation === 'start' || operation === 'stop' || operation === 'restart')
+  ) {
+    const scope = currentScope();
+    const delegation = delegateServiceLifecycle({
+      scope: scope.tenant_slug
+        ? { kind: 'organization', tenant_slug: scope.tenant_slug }
+        : { kind: 'person' },
+      serviceName,
+      operation,
+      intentId: intent.intentId,
+    });
+    if (delegation.delegated) {
+      return {
+        ...intent,
+        requirements: {
+          ...approvalApplied.requirements,
+          missing: approvalApplied.requirements.missing.filter(
+            (requirement) => requirement !== 'approval_confirmation'
+          ),
+        },
+        payload: {
+          ...approvalApplied.payload,
+          approval_required: false,
+          charter_id: delegation.charterId,
+        },
+      };
+    }
+  }
   if (!approvalApplied.requirements.missing.includes('approval_confirmation')) {
     approvalApplied.requirements.missing.push('approval_confirmation');
   }

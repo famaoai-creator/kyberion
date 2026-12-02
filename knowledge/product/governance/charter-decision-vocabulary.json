@@ -160,6 +160,19 @@
       "reputational_class": "B",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "service_lifecycle",
+      "label": {
+        "ja": "Kyberion のサービスの起動・停止・再起動",
+        "en": "Starting, stopping and restarting Kyberion services"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }

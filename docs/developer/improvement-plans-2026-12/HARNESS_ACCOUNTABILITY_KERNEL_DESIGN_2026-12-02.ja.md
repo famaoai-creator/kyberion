@@ -145,20 +145,20 @@ $ pnpm kyberion now --json      # エージェント用。同じ事実を構造�
 
 ### 承認ゲートのルール(15)
 
-| ルール                                                                                      | 現状                     | 行き先(案)                                                                             |
-| ------------------------------------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
-| `decision-rights-escalation`                                                                | 支出・契約のみ憲章       | 憲章(語彙を増やす。権限の根拠が要る種類は人)                                           |
-| `customer-outbound-send`                                                                    | 憲章                     | 憲章(済)                                                                               |
-| `vcs-publish`                                                                               | 外部操作経由なら憲章     | 憲章(済。身元有効化の軽量化は別項目)                                                   |
-| `service-mutation`                                                                          | 毎回承認                 | 憲章(対象サービスを名指しした許可)                                                     |
-| `claude-browser-interactive`                                                                | 毎回承認                 | 憲章(遷移先の origin を名指し。既存の `browser:goto` 許可と揃える)                     |
-| `browser-extension-execute`                                                                 | 毎回承認(意図的に未接続) | 憲章(高リスク操作の語彙を定義してから)                                                 |
-| `desktop-destructive-action`                                                                | 毎回承認                 | 憲章(対象アプリと操作を名指し)。取り消せない削除は人                                   |
-| `claude-document-generation`                                                                | 毎回承認                 | 安全モード(手元に文書を作るだけなら取り消せる)。外部送信を伴う場合は外部操作として憲章 |
-| `ingress-expose`                                                                            | 毎回承認                 | 憲章(公開先と期限を名指し)                                                             |
-| `security-audit-deliver`                                                                    | 毎回承認                 | 憲章(宛先を名指し)                                                                     |
-| `feature-expansion-release`                                                                 | 毎回承認                 | 憲章(`deployment:deploy_release` と同じ扱い)                                           |
-| `secret-grant-access`・`auth-grant-authority`・`config-policy-update`・`vault-direct-write` | 人(A3)                   | 常に人(変えない)                                                                       |
+| ルール                                                                                      | 現状                     | 行き先(案)                                                                                        |
+| ------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `decision-rights-escalation`                                                                | 支出・契約のみ憲章       | 憲章(語彙を増やす。権限の根拠が要る種類は人)                                                      |
+| `customer-outbound-send`                                                                    | 憲章                     | 憲章(済)                                                                                          |
+| `vcs-publish`                                                                               | 外部操作経由なら憲章     | 憲章(済。身元有効化の軽量化は別項目)                                                              |
+| `service-mutation`                                                                          | 毎回承認                 | 憲章(済: 業務判断 `service_lifecycle` を名指しした憲章なら確認なし。サービス単位の名指しは未対応) |
+| `claude-browser-interactive`                                                                | 毎回承認                 | 憲章(遷移先の origin を名指し。既存の `browser:goto` 許可と揃える)                                |
+| `browser-extension-execute`                                                                 | 毎回承認(意図的に未接続) | 憲章(高リスク操作の語彙を定義してから)                                                            |
+| `desktop-destructive-action`                                                                | 毎回承認                 | 憲章(対象アプリと操作を名指し)。取り消せない削除は人                                              |
+| `claude-document-generation`                                                                | 毎回承認                 | 安全モード(手元に文書を作るだけなら取り消せる)。外部送信を伴う場合は外部操作として憲章            |
+| `ingress-expose`                                                                            | 毎回承認                 | 憲章(公開先と期限を名指し)                                                                        |
+| `security-audit-deliver`                                                                    | 毎回承認                 | 憲章(宛先を名指し)                                                                                |
+| `feature-expansion-release`                                                                 | 毎回承認                 | 憲章(`deployment:deploy_release` と同じ扱い)                                                      |
+| `secret-grant-access`・`auth-grant-authority`・`config-policy-update`・`vault-direct-write` | 人(A3)                   | 常に人(変えない)                                                                                  |
 
 ### ゲートを通らない承認(約 50 か所、まとめて)
 

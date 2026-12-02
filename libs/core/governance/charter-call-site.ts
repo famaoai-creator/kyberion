@@ -133,7 +133,34 @@ export function charterInputForPipelineTrust(
   options: CharterPathOptions & { vocabulary?: CharterDecisionVocabulary } = {},
   now: Date = new Date()
 ): ApprovalGateCharterInput | undefined {
-  const entry = findCharterDecision(PIPELINE_TRUST_GRANT_DECISION_TYPE, options.vocabulary);
+  return charterInputForInternalDecision(PIPELINE_TRUST_GRANT_DECISION_TYPE, input, options, now);
+}
+
+/** Decision type a charter can delegate to stand in for a service start/stop/restart confirmation. */
+export const SERVICE_LIFECYCLE_DECISION_TYPE = 'service_lifecycle';
+
+/**
+ * Service start / stop / restart → `internal_decision` (harness accountability
+ * kernel, approval inventory step 2). Reversible: a stopped service starts
+ * again. The scope is the caller's (person for a solo operator, organization
+ * for a tenant); the content binding is the caller's correlation id.
+ */
+export function charterInputForServiceLifecycle(
+  input: { scope: CharterScope; agentId?: string },
+  options: CharterPathOptions & { vocabulary?: CharterDecisionVocabulary } = {},
+  now: Date = new Date()
+): ApprovalGateCharterInput | undefined {
+  return charterInputForInternalDecision(SERVICE_LIFECYCLE_DECISION_TYPE, input, options, now);
+}
+
+/** A named internal decision under the scope's active charter, or undefined. */
+function charterInputForInternalDecision(
+  decisionType: string,
+  input: { scope: CharterScope; agentId?: string },
+  options: CharterPathOptions & { vocabulary?: CharterDecisionVocabulary } = {},
+  now: Date = new Date()
+): ApprovalGateCharterInput | undefined {
+  const entry = findCharterDecision(decisionType, options.vocabulary);
   if (!entry) return undefined;
   const charter = findActiveCharter(
     input.scope,
