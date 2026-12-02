@@ -287,7 +287,16 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
     case 'propose_charter':
       return t('cli:now_next_propose_charter', undefined, locale);
     case 'await_charter_signature':
-      return t('cli:now_next_await_charter', { scope: action.scope }, locale);
+      return t(
+        'cli:now_next_await_charter',
+        {
+          scope:
+            action.scope === 'person'
+              ? t('cli:now_scope_person', undefined, locale)
+              : t('cli:now_scope_organization', { tenant: action.scope }, locale),
+        },
+        locale
+      );
     case 'ask_acceptance_condition':
       return t('cli:now_next_ask_acceptance', { mission: action.mission_id }, locale);
     case 'ask_verdict':

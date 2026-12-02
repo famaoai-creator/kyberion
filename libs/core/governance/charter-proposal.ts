@@ -52,11 +52,15 @@ const MAX_NOTE = 400;
 /**
  * Proposal key: a tenant slug, or '' for the personal scope. Personal drafts
  * live in the personal tier, organization drafts in the tenant's confidential
- * tier — a draft never leaves the scope it would govern.
+ * tier — a draft never leaves the scope it would govern. Personal drafts sit
+ * under `governance/`, which the agent's mission-controller role may write,
+ * apart from `knowledge/personal/charters/`, which it may not: an agent can
+ * propose a charter but never accept one.
  */
 function dir(tenantSlug: string, options: CharterProposalPathOptions): string {
   const root = options.rootDir ?? pathResolver.rootDir();
-  if (tenantSlug === '') return path.join(root, 'knowledge', 'personal', 'charter-proposals');
+  if (tenantSlug === '')
+    return path.join(root, 'knowledge', 'personal', 'governance', 'charter-proposals');
   if (!isValidTenantSlug(tenantSlug)) throw new Error('[charter-proposal] invalid tenant');
   return path.join(root, 'knowledge', 'confidential', tenantSlug, 'charter-proposals');
 }
