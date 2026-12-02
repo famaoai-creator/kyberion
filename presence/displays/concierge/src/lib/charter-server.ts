@@ -29,6 +29,9 @@ import {
 import {
   MANUAL_STOP_TRIPWIRE,
   acceptCharterFromForm,
+  activatePersonalAgentAfterCharter,
+  pendingPersonalActivation,
+  personalActivationClause,
   parseCharterForm,
   renderAcceptanceStatement,
   statementDigest,
@@ -373,6 +376,7 @@ export function previewPendingProposal(
     accountableId: target.who.id,
     displayName: target.who.display_name,
     now,
+    extraClauses: activationClauses(target),
   });
   const head = chainHead(target.scope, now, options);
   return {
@@ -404,7 +408,7 @@ export function acceptPendingProposal(
   personalOwner?: PersonalCharterOwner | null,
   options: CharterPathOptions = {},
   now: Date = new Date()
-): CharterResult<{ charter_id: string }> {
+): CharterResult<{ charter_id: string; activated_agent?: string }> {
   if (typeof statementSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(statementSha256)) {
     return fail(400, 'statement_digest_required');
   }
@@ -413,10 +417,13 @@ export function acceptPendingProposal(
   const proposal = readPendingProposal(target.proposalKey, options);
   if (!proposal) return fail(404, 'no_pending_draft');
   const head = chainHead(target.scope, now, options);
+  const activation =
+    target.scope.kind === 'person' ? pendingPersonalActivation(target.who.id) : null;
   try {
     const charter = acceptCharterFromForm(
       {
         form: proposal.form,
+        extraClauses: activationClauses(target),
         acceptedBy: humanActor(target.who.id.replace(/^user:/, '')),
         displayName: target.who.display_name,
         holderRole: 'owner',
@@ -427,12 +434,26 @@ export function acceptPendingProposal(
       options
     );
     clearCharterProposal(target.proposalKey, 'accepted', target.who.id, options, now);
-    return { ok: true, charter_id: charter.charter_id };
+    // The signed statement named this identity; activate it only now that the
+    // charter it answers to is in force.
+    if (activation) activatePersonalAgentAfterCharter(activation.agentId);
+    return {
+      ok: true,
+      charter_id: charter.charter_id,
+      ...(activation ? { activated_agent: activation.agentId } : {}),
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes('statement changed')) return fail(409, 'statement_changed');
     return fail(400, `rejected: ${message.replace(/^\[charter\]\s*/, '').slice(0, 300)}`);
   }
+}
+
+/** The signed clause that also activates the owner's provisioned personal identity, if any. */
+function activationClauses(target: CharterTarget): string[] {
+  if (target.scope.kind !== 'person') return [];
+  const activation = pendingPersonalActivation(target.who.id);
+  return activation ? [personalActivationClause(activation.agentId)] : [];
 }
 
 /** Set the personal draft aside (installation owner only). */

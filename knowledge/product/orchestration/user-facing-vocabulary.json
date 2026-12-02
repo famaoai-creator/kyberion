@@ -40401,6 +40401,11 @@
         "en": "object",
         "ja": "異議",
         "qps-ploc": "⟦őƀĵėƈŧ ŀőř⟧"
+      },
+      "charter_statement_activates": {
+        "en": "This signature also activates the execution identity {agent}. Suspended or retired identities cannot be reactivated here.",
+        "ja": "この署名により、実行用の身元 {agent} も有効にする。停止・退役した身元はここでは再開できない。",
+        "qps-ploc": "⟦Ŧħïş şïɠñȧŧůřė ȧŀşő ȧƈŧïṽȧŧėş ŧħė ėẋėƈůŧïőñ ïḓėñŧïŧẏ {agent}. Şůşṗėñḓėḓ őř řėŧïřėḓ ïḓėñŧïŧïėş ƈȧññőŧ ƀė řėȧƈŧïṽȧŧėḓ ħėřė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓ⟧"
       }
     },
     "surface_login": {
