@@ -4476,6 +4476,10 @@
       "types": "./dist/pipeline/adf-repair-agent.d.ts",
       "default": "./dist/pipeline/adf-repair-agent.js"
     },
+    "./pipeline/await-decision-charter": {
+      "types": "./dist/pipeline/await-decision-charter.d.ts",
+      "default": "./dist/pipeline/await-decision-charter.js"
+    },
     "./pipeline/chronos-sovereign-schedules": {
       "types": "./dist/pipeline/chronos-sovereign-schedules.d.ts",
       "default": "./dist/pipeline/chronos-sovereign-schedules.js"

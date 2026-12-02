@@ -1,6 +1,9 @@
 import { runWithRepair } from './pipeline-step-repair.js';
 export { runWithRepair } from './pipeline-step-repair.js';
-import { assertPipelineExecutionCurrent, runWithPipelineAuthority } from './pipeline-execution-part-bootstrap.js';
+import {
+  assertPipelineExecutionCurrent,
+  runWithPipelineAuthority,
+} from './pipeline-execution-part-bootstrap.js';
 import {
   delegatedExecutionBindingHash,
   delegatedExecutionIdentity,
@@ -357,7 +360,11 @@ export async function runStepsInternal(
                       });
                     }
                   }),
-                { context: `pipeline:judge_route:${currentStep?.id || exportKey}`, maxRetries: 2, signal }
+                {
+                  context: `pipeline:judge_route:${currentStep?.id || exportKey}`,
+                  maxRetries: 2,
+                  signal,
+                }
               );
             });
         if (!isRecord(verdict) || !compiled.validate(verdict)) {
@@ -587,6 +594,16 @@ export async function runStepsInternal(
           }
           throw new PipelineSuspendedError(suspended);
         }
+        // An author-marked decision step may be decided by the scope's charter.
+        const { decideAwaitDecisionStepUnderCharter } =
+          await import('./await-decision-charter-step.js');
+        const chartered = await decideAwaitDecisionStepUnderCharter({
+          params,
+          targetStepId,
+          runId: opts.runId,
+          stepId,
+        });
+        if (chartered) return { ...ctx, [String(params.export_as || 'decision')]: chartered };
         if (
           registeredEnv('KYBERION_NON_INTERACTIVE') === '1' &&
           params.non_interactive !== 'allow'
@@ -1238,7 +1255,13 @@ export async function runStepsInternal(
     }
 
     if (step.hooks?.before?.length) {
-      const decision = await runPipelineStepHooks(step.hooks.before, ctx, 'before', opts, stepPolicy);
+      const decision = await runPipelineStepHooks(
+        step.hooks.before,
+        ctx,
+        'before',
+        opts,
+        stepPolicy
+      );
       if (decision === 'abort') throw new Error('aborted by before hook');
       if (decision === 'skip') return skipAdfStep(ctx, 'skipped by before hook');
     }
@@ -1257,7 +1280,13 @@ export async function runStepsInternal(
     if (isSkip(outcome)) return outcome;
 
     if (step.hooks?.after?.length) {
-      const afterDecision = await runPipelineStepHooks(step.hooks.after, outcome as Record<string, unknown>, 'after', opts, stepPolicy);
+      const afterDecision = await runPipelineStepHooks(
+        step.hooks.after,
+        outcome as Record<string, unknown>,
+        'after',
+        opts,
+        stepPolicy
+      );
       if (afterDecision === 'abort') throw new Error('aborted by after hook');
     }
     return outcome;
