@@ -11996,9 +11996,9 @@
         "qps-ploc": "⟦Ẇħẏ: {why} ŀőř⟧"
       },
       "charter_proposal_sign": {
-        "en": "To sign: Concierge › Settings › Organization and members › Accountability charter (load the pending draft, review the statement, agree).",
-        "ja": "署名: Concierge › 設定 › 組織とメンバー › 責任者憲章 で案を読み込み、文面を確認して同意してください。",
-        "qps-ploc": "⟦Ŧő şïɠñ: Ƈőñƈïėřɠė › Şėŧŧïñɠş › Őřɠȧñïẑȧŧïőñ ȧñḓ ɱėɱƀėřş › Ȧƈƈőůñŧȧƀïŀïŧẏ ƈħȧřŧėř (ŀőȧḓ ŧħė ṗėñḓïñɠ ḓřȧƒŧ, řėṽïėẇ ŧħė şŧȧŧėɱėñŧ, ȧɠřėė). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈï⟧"
+        "en": "To sign: Concierge › Settings › Organization and members › Accountability charter (the personal view for a personal draft) › \"Read the statement for this draft as proposed\", then agree.",
+        "ja": "署名: Concierge › 設定 › 組織とメンバー › 責任者憲章（個人の案は個人ビューで）›「この案の文面をそのまま確認する」で文面を読み、同意してください。",
+        "qps-ploc": "⟦Ŧő şïɠñ: Ƈőñƈïėřɠė › Şėŧŧïñɠş › Őřɠȧñïẑȧŧïőñ ȧñḓ ɱėɱƀėřş › Ȧƈƈőůñŧȧƀïŀïŧẏ ƈħȧřŧėř (ŧħė ṗėřşőñȧŀ ṽïėẇ ƒőř ȧ ṗėřşőñȧŀ ḓřȧƒŧ) › \"Řėȧḓ ŧħė şŧȧŧėɱėñŧ ƒőř ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ\", ŧħėñ ȧɠřėė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
       "charter_proposal_none": {
         "en": "No charter draft is waiting.",
@@ -23062,6 +23062,21 @@
         "en": "3. Link SSO & company",
         "ja": "3. SSO・会社設定",
         "qps-ploc": "⟦3. Ŀïñķ ŞŞŐ & ƈőɱṗȧñẏ ŀőřėɱ ⟧"
+      },
+      "setup.charter_draft_review": {
+        "en": "Read the statement for this draft as proposed",
+        "ja": "この案の文面をそのまま確認する",
+        "qps-ploc": "⟦Řėȧḓ ŧħė şŧȧŧėɱėñŧ ƒőř ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "setup.charter_draft_sign": {
+        "en": "Agree to this draft as proposed",
+        "ja": "この案のまま同意する",
+        "qps-ploc": "⟦Ȧɠřėė ŧő ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ ŀőřėɱ ïṗşů⟧"
+      },
+      "setup.charter_draft_signed": {
+        "en": "The charter is in force. The draft was signed exactly as proposed.",
+        "ja": "憲章が有効になりました。案のとおりに署名されました。",
+        "qps-ploc": "⟦Ŧħė ƈħȧřŧėř ïş ïñ ƒőřƈė. Ŧħė ḓřȧƒŧ ẇȧş şïɠñėḓ ėẋȧƈŧŀẏ ȧş ṗřőṗőşėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
       }
     },
     "onboarding": {

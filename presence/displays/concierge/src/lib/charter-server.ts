@@ -15,6 +15,7 @@ import { humanActor } from '@agent/core/actor';
 import {
   clearTripwire,
   findActiveCharter,
+  findLatestCharterForRenewal,
   recordTripwire,
   retireCharter,
   type CharterPathOptions,
@@ -80,6 +81,8 @@ export interface CharterTenantEntry {
   can_create: boolean;
   /** An approver may draft limits for the owner to decide; it carries no authority. */
   can_propose: boolean;
+  /** May sign the pending draft exactly as proposed (owner; installation owner for personal). */
+  can_sign_draft: boolean;
   /** The draft waiting for the owner (visible to owner and approvers). */
   draft: CharterProposal | null;
   /** The viewer is the accountable human or a deputy of the active charter. */
@@ -111,6 +114,7 @@ export function readCharterOverview(
       role: who?.role ?? null,
       can_create: who?.role === 'owner',
       can_propose: who?.role === 'approver',
+      can_sign_draft: who?.role === 'owner',
       draft: decider ? readPendingProposal(tenant, options) : null,
       can_stop: Boolean(who && holders.includes(who.id)),
       charter: charter ? viewCharter(charter, now, options, locale) : null,
@@ -282,4 +286,207 @@ export function dismissCharterProposal(
   if (!who) return fail(403, 'member_required');
   if (who.role !== 'owner') return fail(403, 'owner_required');
   return { ok: true, dismissed: clearCharterProposal(tenant, 'dismissed', who.id, options, now) };
+}
+
+/**
+ * Harness accountability kernel P4 — sign a pending draft exactly as proposed.
+ *
+ * An agent's draft (`kyberion charter propose`) can carry fields the form
+ * cannot edit (external operation grants), so loading it into the form would
+ * silently drop them. These two calls render the statement from the stored
+ * draft itself and accept that same draft, bound by the statement digest.
+ *
+ * Scope key: a tenant slug, or `personal` (a reserved scope name, never a
+ * tenant) for the personal scope. The personal scope is installation
+ * authority: the route admits it only through the installation-owner gate and
+ * passes the owner here; a tenant scope needs an owner membership as before.
+ */
+export const PERSONAL_CHARTER_KEY = 'personal';
+
+export interface PersonalCharterOwner {
+  /** `user:<member_id>` of the installation owner (from the owner gate). */
+  id: string;
+  display_name: string;
+}
+
+interface CharterTarget {
+  scope: { kind: 'person' } | { kind: 'organization'; tenant_slug: string };
+  proposalKey: string;
+  who: { id: string; display_name: string };
+}
+
+function resolveSigningTarget(
+  viewer: Viewer,
+  key: unknown,
+  personalOwner: PersonalCharterOwner | null | undefined
+): CharterFailure | CharterTarget {
+  if (key === PERSONAL_CHARTER_KEY) {
+    if (!personalOwner || !personalOwner.id.startsWith('user:'))
+      return fail(403, 'installation_owner_required');
+    return { scope: { kind: 'person' }, proposalKey: '', who: personalOwner };
+  }
+  const tenant = requireTenant(viewer, key);
+  if (typeof tenant !== 'string') return tenant;
+  const who = actingMember(viewer, tenant);
+  if (!who) return fail(403, 'member_required');
+  if (who.role !== 'owner') return fail(403, 'owner_required');
+  return { scope: { kind: 'organization', tenant_slug: tenant }, proposalKey: tenant, who };
+}
+
+/** The personal entry of the overview, for the installation owner in the personal view. */
+export function readPersonalCharterEntry(
+  owner: PersonalCharterOwner,
+  options: CharterPathOptions = {},
+  now: Date = new Date(),
+  locale: 'ja' | 'en' = 'ja'
+): CharterTenantEntry {
+  const charter = findActiveCharter({ kind: 'person' }, now, options);
+  const holders = charter ? [charter.accountable.actor, ...charter.accountable.deputies] : [];
+  return {
+    tenant_slug: PERSONAL_CHARTER_KEY,
+    role: 'owner',
+    // The form edits organization charters only; a personal charter is signed
+    // from a pending draft as proposed (previewPendingProposal / acceptPendingProposal).
+    can_create: false,
+    can_propose: false,
+    can_sign_draft: true,
+    draft: readPendingProposal('', options),
+    can_stop: holders.includes(owner.id),
+    charter: charter ? viewCharter(charter, now, options, locale) : null,
+  };
+}
+
+/** The exact statement the pending draft would bind, rendered from the stored draft. */
+export function previewPendingProposal(
+  viewer: Viewer,
+  key: unknown,
+  personalOwner?: PersonalCharterOwner | null,
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): CharterResult<{ statement: string; statement_sha256: string; replaces: string | null }> {
+  const target = resolveSigningTarget(viewer, key, personalOwner);
+  if ('ok' in target) return target;
+  const proposal = readPendingProposal(target.proposalKey, options);
+  if (!proposal) return fail(404, 'no_pending_draft');
+  const statement = renderAcceptanceStatement({
+    form: proposal.form,
+    accountableId: target.who.id,
+    displayName: target.who.display_name,
+    now,
+  });
+  const head = chainHead(target.scope, now, options);
+  return {
+    ok: true,
+    statement,
+    statement_sha256: statementDigest(statement),
+    replaces: head?.charter_id ?? null,
+  };
+}
+
+/**
+ * The charter a new one must name in `replaces`: the active one, or — after a
+ * retire or expiry — the latest head, so the accounting chain stays continuous
+ * (the registry's renewal rule).
+ */
+function chainHead(
+  scope: CharterTarget['scope'],
+  now: Date,
+  options: CharterPathOptions
+): { charter_id: string } | null {
+  return findActiveCharter(scope, now, options) ?? findLatestCharterForRenewal(scope, options);
+}
+
+/** Accept the pending draft as proposed; refuses if it changed since it was shown. */
+export function acceptPendingProposal(
+  viewer: Viewer,
+  key: unknown,
+  statementSha256: unknown,
+  personalOwner?: PersonalCharterOwner | null,
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): CharterResult<{ charter_id: string }> {
+  if (typeof statementSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(statementSha256)) {
+    return fail(400, 'statement_digest_required');
+  }
+  const target = resolveSigningTarget(viewer, key, personalOwner);
+  if ('ok' in target) return target;
+  const proposal = readPendingProposal(target.proposalKey, options);
+  if (!proposal) return fail(404, 'no_pending_draft');
+  const head = chainHead(target.scope, now, options);
+  try {
+    const charter = acceptCharterFromForm(
+      {
+        form: proposal.form,
+        acceptedBy: humanActor(target.who.id.replace(/^user:/, '')),
+        displayName: target.who.display_name,
+        holderRole: 'owner',
+        statementSha256,
+        ...(head ? { replaces: head.charter_id } : {}),
+        now,
+      },
+      options
+    );
+    clearCharterProposal(target.proposalKey, 'accepted', target.who.id, options, now);
+    return { ok: true, charter_id: charter.charter_id };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes('statement changed')) return fail(409, 'statement_changed');
+    return fail(400, `rejected: ${message.replace(/^\[charter\]\s*/, '').slice(0, 300)}`);
+  }
+}
+
+/** Set the personal draft aside (installation owner only). */
+export function dismissPersonalProposal(
+  personalOwner: PersonalCharterOwner | null | undefined,
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): CharterResult<{ dismissed: boolean }> {
+  if (!personalOwner) return fail(403, 'installation_owner_required');
+  return {
+    ok: true,
+    dismissed: clearCharterProposal('', 'dismissed', personalOwner.id, options, now),
+  };
+}
+
+/** Stop / resume / retire the personal charter: its accountable human or a deputy. */
+export function actOnPersonalCharter(
+  personalOwner: PersonalCharterOwner | null | undefined,
+  action: TripwireAction,
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): CharterResult<{ action: TripwireAction }> {
+  if (!personalOwner) return fail(403, 'installation_owner_required');
+  const charter = findActiveCharter({ kind: 'person' }, now, options);
+  if (!charter) return fail(404, 'no_active_charter');
+  if (![charter.accountable.actor, ...charter.accountable.deputies].includes(personalOwner.id)) {
+    return fail(403, 'not_responsible');
+  }
+  const human = humanActor(personalOwner.id.replace(/^user:/, ''));
+  try {
+    if (action === 'stop') {
+      recordTripwire(
+        charter,
+        MANUAL_STOP_TRIPWIRE,
+        `raised from the concierge by ${personalOwner.id}`,
+        options,
+        now
+      );
+    } else if (action === 'clear') {
+      clearTripwire(charter, MANUAL_STOP_TRIPWIRE, human, options, now);
+    } else {
+      retireCharter(
+        charter,
+        human,
+        `retired from the concierge by ${personalOwner.id}`,
+        options,
+        now
+      );
+    }
+  } catch (error) {
+    return fail(
+      400,
+      `rejected: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}`
+    );
+  }
+  return { ok: true, action };
 }

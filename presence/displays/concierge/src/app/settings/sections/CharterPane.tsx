@@ -38,6 +38,11 @@ export function CharterPane({ t }: { t: SettingsTranslate }) {
   const [decisionOptions, setDecisionOptions] = React.useState<CharterDecisionOption[]>([]);
   const [draft, updateDraft] = React.useState<CharterFormDraft>(DEFAULT_CHARTER_DRAFT);
   const [preview, setPreview] = React.useState<{ statement: string; sha: string } | null>(null);
+  // Signing a pending draft as proposed: its own statement, separate from the form preview.
+  const [draftPreview, setDraftPreview] = React.useState<{ statement: string; sha: string } | null>(
+    null
+  );
+  const [draftAgreed, setDraftAgreed] = React.useState(false);
   const [agreed, setAgreed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<Message>(null);
@@ -174,6 +179,33 @@ export function CharterPane({ t }: { t: SettingsTranslate }) {
     });
     if (data) {
       setMessage({ text: t('setup.charter_draft_dismissed') });
+      await load();
+    }
+  };
+
+  const previewDraftAsProposed = async () => {
+    if (!current) return;
+    const data = await post('/api/charters', {
+      action: 'preview_proposal',
+      tenant_slug: current.tenant_slug,
+    });
+    if (data && typeof data.statement === 'string' && typeof data.statement_sha256 === 'string') {
+      setDraftPreview({ statement: data.statement, sha: data.statement_sha256 });
+      setDraftAgreed(false);
+    }
+  };
+
+  const signDraftAsProposed = async () => {
+    if (!current || !draftPreview || !draftAgreed) return;
+    const data = await post('/api/charters', {
+      action: 'accept_proposal',
+      tenant_slug: current.tenant_slug,
+      statement_sha256: draftPreview.sha,
+    });
+    if (data) {
+      setDraftPreview(null);
+      setDraftAgreed(false);
+      setMessage({ text: t('setup.charter_draft_signed') });
       await load();
     }
   };
@@ -350,7 +382,7 @@ export function CharterPane({ t }: { t: SettingsTranslate }) {
           <p>{t('setup.charter_none')}</p>
         )}
 
-        {current && !current.can_create && !current.can_propose ? (
+        {current && !current.can_create && !current.can_propose && !current.can_sign_draft ? (
           <p>{t('setup.charter_owner_only')}</p>
         ) : null}
 
@@ -364,6 +396,46 @@ export function CharterPane({ t }: { t: SettingsTranslate }) {
               })}
             </p>
             {current.draft.note ? <p>{current.draft.note}</p> : null}
+            {current.can_sign_draft ? (
+              <>
+                <div className="settings-row-actions">
+                  <Button
+                    label={t('setup.charter_draft_review')}
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void previewDraftAsProposed()}
+                  />
+                  {!current.can_create ? (
+                    <Button
+                      label={t('setup.charter_draft_dismiss')}
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => void dismissDraft()}
+                    />
+                  ) : null}
+                </div>
+                {draftPreview ? (
+                  <div className="charter-statement">
+                    <pre>{draftPreview.statement}</pre>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={draftAgreed}
+                        onChange={(event) => setDraftAgreed(event.target.checked)}
+                      />{' '}
+                      {t('setup.charter_agree')}
+                    </label>
+                    <div className="settings-row-actions">
+                      <Button
+                        label={t('setup.charter_draft_sign')}
+                        disabled={busy || !draftAgreed}
+                        onClick={() => void signDraftAsProposed()}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             {current.can_create ? (
               <div className="settings-row-actions">
                 <Button
