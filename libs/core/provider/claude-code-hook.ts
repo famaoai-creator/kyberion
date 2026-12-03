@@ -1,4 +1,5 @@
 import { auditChain } from '../governance/audit-chain.js';
+import { devinHostSession } from '../governance/approval-host-prompt.js';
 import {
   approvalDecisionInCommand,
   approvalHostPromptInput,
@@ -386,9 +387,13 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
     const approval = approvalDecisionInCommand(command);
     const statement = approval ? null : acceptanceStatementInCommand(command);
     if (!approval && !statement) return null;
+    const hostName = resolveHookHostProvider();
+    const rawSession = typeof input.session_id === 'string' ? input.session_id : '';
     const host = {
-      session: typeof input.session_id === 'string' ? input.session_id : '',
-      name: resolveHookHostProvider(),
+      name: hostName,
+      // Devin session ids are namespaced like Cursor's so a slug can never
+      // collide with a Claude Code session id in the ticket store.
+      session: hostName === 'devin' ? devinHostSession(rawSession) : rawSession,
     };
     const prompt = approval
       ? prepareApprovalHostPrompt(approval, host)
@@ -399,7 +404,8 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
       out.hookSpecificOutput.updatedInput = approvalHostPromptInput(
         input.tool_input,
         command,
-        prompt
+        prompt,
+        host
       );
     return out;
   }

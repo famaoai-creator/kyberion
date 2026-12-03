@@ -16,6 +16,7 @@
 import { withExecutionContext } from '../authority.js';
 import { listApprovalRequests } from '../governance/approval-store-reader.js';
 import {
+  HOST_SESSION_ENV,
   recordApprovalHostPrompt,
   type ApprovalHostPromptTicket,
 } from '../governance/approval-host-prompt.js';
@@ -93,10 +94,16 @@ export function prepareApprovalHostPrompt(
   const params = {
     decision: decision.decision,
     id: decision.requestId,
-    title: oneLine(record?.title, 160) || '-',
-    summary: oneLine(record?.summary, 400) || '-',
-    requester: oneLine(record?.requestedBy, 80) || '-',
-    digest: ticket ? ticket.presentedDigest.slice(0, 16) : '-',
+    // When the hook cannot read the request (e.g. a store partition outside
+    // the default scope), say so instead of a row of bare dashes — a person
+    // deciding on an empty-looking card needs to know why it is empty, and
+    // that the decision will fall back to the terminal/Concierge path.
+    title:
+      oneLine(record?.title, 160) ||
+      '(details not visible to the hook — the decision falls back to terminal attestation or Concierge)',
+    summary: oneLine(record?.summary, 400) || '(request details outside the hook-visible store)',
+    requester: oneLine(record?.requestedBy, 80) || '(unknown to the hook)',
+    digest: ticket ? ticket.presentedDigest.slice(0, 16) : '(no ticket — no host-prompt decision)',
   };
   const ja = t('decision:approval_host_prompt', params, 'ja');
   const en = t('decision:approval_host_prompt', params, 'en');
@@ -110,11 +117,29 @@ export function prepareApprovalHostPrompt(
 /**
  * The tool input the dialog shows: the card above the unchanged command, and
  * the title as its description. Other input fields are kept.
+ *
+ * Devin's `exec` input has no `description` field — merging one in fails tool
+ * validation before the command runs. Devin also exports no session id to the
+ * commands it runs, so the hook injects the namespaced session key into the
+ * input's `env`; the decision CLI reads it back through `hostSessionFromEnv`.
  */
 export function approvalHostPromptInput(
   toolInput: Record<string, unknown>,
   command: string,
-  prompt: ApprovalHostPrompt
+  prompt: ApprovalHostPrompt,
+  host?: { name: string; session: string }
 ): Record<string, unknown> {
-  return { ...toolInput, command: `${prompt.comment}\n${command}`, description: prompt.title };
+  const rewritten: Record<string, unknown> = {
+    ...toolInput,
+    command: `${prompt.comment}\n${command}`,
+  };
+  if (host?.name === 'devin') {
+    const env =
+      toolInput.env && typeof toolInput.env === 'object' && !Array.isArray(toolInput.env)
+        ? (toolInput.env as Record<string, string>)
+        : {};
+    if (host.session) rewritten.env = { ...env, [HOST_SESSION_ENV]: host.session };
+    return rewritten;
+  }
+  return { ...rewritten, description: prompt.title };
 }

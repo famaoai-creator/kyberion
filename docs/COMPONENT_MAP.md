@@ -26,6 +26,9 @@ The OS driver in `libs/core/platform.ts` handles native desktop operations.
 On Windows, `libs/core/virtual/windows-desktop-media.ts` provides still
 capture, speech synthesis and WAV playback. The virtual audio output playback
 bridge uses the same native WAV runner.
+Named screenshots resolve the native window by process and title before
+rendering. `libs/core/virtual/desktop-observation-readiness.ts` reports the
+available desktop observation sources to doctor and baseline diagnostics.
 
 The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution — `libs/core/governance/egress-policy.ts` decides whether a host may be reached (deny/warn/allow); a `tenant_slug`-scoped call additionally enforces declared destinations under `scoped_modes.tenant: "enforce"`. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. Policy denial and warning audit records across the governed enforcement sites (secure-io, egress, shell-command hooks, operation-policy gate, subagent-capability enforcement) share one validated envelope and normalized verdict vocabulary (`allow`/`deny`/`require_approval`/`defer`/`inform`) from `libs/core/governance/policy-decision.ts`. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
 

@@ -11,10 +11,13 @@ import * as path from 'node:path';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
 import { fail } from '../surface/surface-management-contract.js';
+import { assertAllowedHostedTool } from './hosted-tool-policy.js';
 import type {
   InformationAssetCatalog,
+  InformationAssetRef,
   InformationAssetInventoryEntry,
   InformationClassDefinition,
+  ManagedInformationAsset,
   InformationImportance,
   PersonalDataPresence,
   TenantInformationClass,
@@ -224,6 +227,24 @@ export function assertInventoryEntryText(entry: InformationAssetInventoryEntry):
   assertNoCredentialText('inventory.container.ref', entry.container.ref);
   assertNoCredentialText('inventory.container.provider', entry.container.provider);
   assertNoCredentialText('inventory.notes', entry.notes);
+  if (entry.access) {
+    try {
+      assertAllowedHostedTool(entry.access.tool);
+    } catch {
+      fail(
+        'invalid_inventory',
+        400,
+        `Inventory ${entry.inventory_id} access tool ${entry.access.tool} is not an allowed read-only hosted tool (hosted-tool-policy.json).`
+      );
+    }
+    const walk = (value: unknown, field: string): void => {
+      if (typeof value === 'string') assertNoCredentialText(field, value);
+      else if (Array.isArray(value)) value.forEach((item, i) => walk(item, `${field}[${i}]`));
+      else if (value && typeof value === 'object')
+        for (const [key, item] of Object.entries(value)) walk(item, `${field}.${key}`);
+    };
+    walk(entry.access.args, 'inventory.access.args');
+  }
 }
 
 /**
@@ -456,7 +477,8 @@ export function buildInformationClassReport(
   };
 }
 
-function reportText(value: string): string {
+/** Text safe to place in an operator markdown report (line, cell or heading). */
+export function reportText(value: string): string {
   return value
     .replace(/[\r\n]+/gu, ' ')
     .replace(/[&<>]/gu, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]!)
@@ -499,5 +521,182 @@ export function renderInformationClassReport(report: InformationClassReport): st
   }
   if (report.unclassified_locations.length)
     lines.push(`Unclassified connected locations: ${report.unclassified_locations.join(', ')}`, '');
+  return lines.join('\n');
+}
+
+export interface InformationAssetHoldingRow {
+  /** `asset:<id>`, `organization_service:<id>`, or `unowned` for places without asset_ref. */
+  key: string;
+  ref?: InformationAssetRef;
+  name: string;
+  asset_kind?: ManagedInformationAsset['kind'];
+  max_importance: InformationImportance | null;
+  contains_personal_data: PersonalDataPresence | null;
+  ingest_forbidden: boolean;
+  places: number;
+  connected: number;
+  inventoried: number;
+  unconnected: number;
+  review_overdue: number;
+  classes: Array<{
+    class_id: string;
+    title: string;
+    places: number;
+    max_importance: InformationImportance;
+  }>;
+}
+
+export interface InformationAssetHoldingReport {
+  scope: InformationAssetCatalog['scope'];
+  generated_at: string;
+  asset_filter?: string;
+  rows: InformationAssetHoldingRow[];
+}
+
+/**
+ * Per-Asset view: which information classes each Asset (or organization service)
+ * holds through its connected locations and inventoried places, with the highest
+ * importance and personal-data presence. Risk input only, never authorization.
+ */
+export function buildInformationAssetHoldingReport(
+  catalog: InformationAssetCatalog,
+  index: InformationClassIndex,
+  options: { now?: string; assetId?: string } = {}
+): InformationAssetHoldingReport {
+  const now = options.now ?? new Date().toISOString();
+  const nowMs = Date.parse(now);
+  const names = new Map((catalog.assets ?? []).map((asset) => [asset.asset_id, asset]));
+  const rows = new Map<
+    string,
+    InformationAssetHoldingRow & { classMap: Map<string, { places: number; max: number }> }
+  >();
+  const rowFor = (ref?: InformationAssetRef) => {
+    const key = ref ? `${ref.kind}:${ref.id}` : 'unowned';
+    let row = rows.get(key);
+    if (!row) {
+      const asset = ref?.kind === 'asset' ? names.get(ref.id) : undefined;
+      row = {
+        key,
+        ...(ref ? { ref } : {}),
+        name: asset?.name ?? ref?.id ?? '(no owning asset)',
+        ...(asset ? { asset_kind: asset.kind } : {}),
+        max_importance: null,
+        contains_personal_data: null,
+        ingest_forbidden: false,
+        places: 0,
+        connected: 0,
+        inventoried: 0,
+        unconnected: 0,
+        review_overdue: 0,
+        classes: [],
+        classMap: new Map(),
+      };
+      rows.set(key, row);
+    }
+    return row;
+  };
+  for (const asset of catalog.assets ?? []) rowFor({ kind: 'asset', id: asset.asset_id });
+  const addClasses = (
+    row: ReturnType<typeof rowFor>,
+    classIds: readonly string[],
+    explicit?: InformationImportance
+  ) => {
+    for (const classId of classIds) {
+      const value = index.get(classId);
+      if (!value) continue;
+      const importance = explicit ?? value.default_importance;
+      row.max_importance = Math.max(row.max_importance ?? 1, importance) as InformationImportance;
+      if (
+        !row.contains_personal_data ||
+        PERSONAL_DATA_RANK[value.contains_personal_data] >
+          PERSONAL_DATA_RANK[row.contains_personal_data]
+      )
+        row.contains_personal_data = value.contains_personal_data;
+      if (value.ingest === 'forbidden') row.ingest_forbidden = true;
+      const item = row.classMap.get(classId) ?? { places: 0, max: 1 };
+      item.places += 1;
+      item.max = Math.max(item.max, importance);
+      row.classMap.set(classId, item);
+    }
+  };
+  for (const loc of catalog.locations) {
+    const row = rowFor(loc.asset_ref);
+    row.places += 1;
+    row.connected += 1;
+    addClasses(row, loc.information_classes ?? [], loc.importance);
+  }
+  for (const entry of catalog.inventory ?? []) {
+    const row = rowFor(entry.asset_ref);
+    const due = Date.parse(entry.reviewed_at) + entry.review_interval_seconds * 1000;
+    row.places += 1;
+    row.inventoried += 1;
+    if (!entry.location_id) row.unconnected += 1;
+    if (!(Number.isFinite(due) && Number.isFinite(nowMs)) || due < nowMs) row.review_overdue += 1;
+    addClasses(row, entry.information_classes, entry.importance);
+  }
+  let selected = [...rows.values()];
+  if (options.assetId) {
+    selected = selected.filter(
+      (row) => row.ref?.id === options.assetId || row.key === options.assetId
+    );
+    if (!selected.length)
+      fail('not_found', 404, `Asset "${options.assetId}" holds no registered place.`);
+  }
+  const ordered = selected
+    .map(({ classMap, ...row }) => ({
+      ...row,
+      classes: [...classMap.entries()]
+        .map(([class_id, item]) => ({
+          class_id,
+          title: index.get(class_id)!.title,
+          places: item.places,
+          max_importance: item.max as InformationImportance,
+        }))
+        .sort(
+          (a, b) =>
+            b.max_importance - a.max_importance ||
+            b.places - a.places ||
+            a.class_id.localeCompare(b.class_id)
+        ),
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.key === 'unowned') - Number(b.key === 'unowned') ||
+        (b.max_importance ?? 0) - (a.max_importance ?? 0) ||
+        a.key.localeCompare(b.key)
+    );
+  return {
+    scope: catalog.scope,
+    generated_at: now,
+    ...(options.assetId ? { asset_filter: options.assetId } : {}),
+    rows: ordered,
+  };
+}
+
+/** Markdown rendering of the per-Asset view. */
+export function renderInformationAssetHoldingReport(report: InformationAssetHoldingReport): string {
+  const lines = [
+    `# Information held by asset — ${report.scope.tenant_slug} / ${report.scope.organization_id}`,
+    '',
+    `- generated: ${report.generated_at}${report.asset_filter ? ` / asset filter: ${reportText(report.asset_filter)}` : ''}`,
+    '',
+  ];
+  if (!report.rows.length) lines.push('No asset or place is registered.', '');
+  for (const row of report.rows) {
+    lines.push(
+      `## ${reportText(row.name)} (${row.key}) — importance ${row.max_importance ?? '—'}`,
+      '',
+      `places ${row.places} (connected ${row.connected} / inventory ${row.inventoried}, unconnected ${row.unconnected}, review overdue ${row.review_overdue}) / personal data: ${row.contains_personal_data ?? '—'}${row.ingest_forbidden ? ' / holds ingest-forbidden class' : ''}`,
+      ''
+    );
+    if (row.classes.length) {
+      lines.push('| class | title | places | importance |', '| --- | --- | --- | --- |');
+      for (const item of row.classes)
+        lines.push(
+          `| ${item.class_id} | ${reportText(item.title)} | ${item.places} | ${item.max_importance} |`
+        );
+      lines.push('');
+    }
+  }
   return lines.join('\n');
 }

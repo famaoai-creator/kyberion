@@ -132,6 +132,9 @@ import type {
   ReasoningImageAttachment,
   ReasoningBackendCandidate,
   ReasoningFailoverPolicy,
+  HostedToolInventory,
+  HostedToolInvocation,
+  HostedToolResult,
 } from './reasoning-backend-contracts.js';
 export * from './reasoning-backend-contracts.js';
 import {
@@ -337,6 +340,49 @@ function recordCandidateServed(
   }
 }
 
+/**
+ * Discovery across candidates: one inventory with every candidate's tools.
+ * A candidate whose discovery fails is skipped so one missing login does not
+ * hide the others; the merge fails only when every candidate failed.
+ */
+async function mergeHostedToolInventories(
+  candidates: ReasoningBackendCandidate[],
+  query: { servers: string[] }
+): Promise<HostedToolInventory> {
+  const inventories: HostedToolInventory[] = [];
+  const unavailable: Array<{ backend: string; error: string }> = [];
+  for (const candidate of candidates) {
+    try {
+      inventories.push(await candidate.backend.listHostedTools!(query));
+    } catch (error) {
+      unavailable.push({
+        backend: candidate.backend.name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  if (!inventories.length)
+    throw new Error(
+      `hosted_tool_discovery_failed: ${unavailable.map((item) => `${item.backend}: ${item.error}`).join(' | ')}`
+    );
+  const seen = new Set<string>();
+  const tools = inventories
+    .flatMap((inventory) => inventory.tools)
+    .filter((tool) => (seen.has(tool.name) ? false : (seen.add(tool.name), true)));
+  const cost = inventories.reduce((sum, inventory) => sum + (inventory.cost_usd ?? 0), 0);
+  return {
+    backend: inventories.map((inventory) => inventory.backend).join('+'),
+    identity: inventories.some((inventory) => inventory.identity === 'operator')
+      ? 'operator'
+      : 'tenant_bound',
+    observed_at: inventories[inventories.length - 1]!.observed_at,
+    queried: [...query.servers],
+    tools,
+    ...(cost ? { cost_usd: Number(cost.toFixed(6)) } : {}),
+    ...(unavailable.length ? { unavailable } : {}),
+  };
+}
+
 export class FailoverReasoningBackend implements ReasoningBackend {
   readonly name: string;
   private readonly candidates: ReasoningBackendCandidate[];
@@ -368,6 +414,23 @@ export class FailoverReasoningBackend implements ReasoningBackend {
     if (this.candidates.some((candidate) => candidate.backend.promptWithImages)) {
       this.promptWithImages = (prompt, images, options) =>
         this.promptWithImagesAcrossCandidates(prompt, images, options);
+    }
+    // Hosted tools are identity-bound (each backend's own login): discovery
+    // merges every candidate's tools, and a call goes to the first candidate
+    // that handles the tool — never failed over to another login.
+    const hosted = this.candidates.filter((candidate) => candidate.backend.listHostedTools);
+    if (hosted.length) {
+      this.listHostedTools = (query) => mergeHostedToolInventories(hosted, query);
+      this.invokeHostedTool = (request) => {
+        const owner = hosted.find(
+          (candidate) =>
+            candidate.backend.invokeHostedTool &&
+            (candidate.backend.handlesHostedTool?.(request.tool) ?? true)
+        );
+        return owner
+          ? owner.backend.invokeHostedTool!(request)
+          : Promise.reject(new Error(`hosted_tool_no_backend:${request.tool}`));
+      };
     }
   }
 
@@ -1031,6 +1094,12 @@ export class FailoverReasoningBackend implements ReasoningBackend {
     options?: ReasoningCallOptions
   ) => Promise<string>;
 
+  listHostedTools?: (query: { servers: string[] }) => Promise<HostedToolInventory>;
+
+  invokeHostedTool?: (request: HostedToolInvocation) => Promise<HostedToolResult>;
+
+  handlesHostedTool?: (tool: string) => boolean;
+
   private async promptWithImagesAcrossCandidates(
     prompt: string,
     images: ReasoningImageAttachment[],
@@ -1126,6 +1195,13 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
         }
         return backend.promptWithImages(prompt, images, options);
       };
+    }
+    if (defaultBackend.listHostedTools) {
+      this.listHostedTools = (query) => defaultBackend.listHostedTools!(query);
+      if (defaultBackend.invokeHostedTool)
+        this.invokeHostedTool = (request) => defaultBackend.invokeHostedTool!(request);
+      if (defaultBackend.handlesHostedTool)
+        this.handlesHostedTool = (tool) => defaultBackend.handlesHostedTool!(tool);
     }
   }
 
@@ -1261,6 +1337,12 @@ export class RoleAwareReasoningBackend implements ReasoningBackend {
     images: ReasoningImageAttachment[],
     options?: ReasoningCallOptions
   ) => Promise<string>;
+
+  listHostedTools?: (query: { servers: string[] }) => Promise<HostedToolInventory>;
+
+  invokeHostedTool?: (request: HostedToolInvocation) => Promise<HostedToolResult>;
+
+  handlesHostedTool?: (tool: string) => boolean;
 }
 
 export function buildFailoverReasoningBackend(

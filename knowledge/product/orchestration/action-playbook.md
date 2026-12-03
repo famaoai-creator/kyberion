@@ -82,8 +82,14 @@ for key …:`), it returns `status: awaiting_human_actuation` with
 - On Windows 10 (1703+) and Windows 11, static desktop and foreground-window
   captures use Windows PowerShell and Win32 in the interactive desktop session.
   Desktop capture uses the virtual screen in physical pixels. Foreground
-  capture asks the active window to render itself and fails if Windows cannot
-  resolve or render it. Screen recording retains its separate media backend.
+  capture asks the window to render itself. Use
+  `pnpm kyberion capture --window --app notepad --list-windows` to find a
+  candidate, then pass its title with `--title` for an exact named capture.
+  Named capture matches the Windows process and requires a unique visible,
+  non-minimized window. It preserves keyboard focus and fails if the target
+  disappears or cannot render. Screen recording retains its separate media backend.
+  Window evidence is identified by its window selector. Display selection
+  applies to screen captures.
   Application inventory uses Windows process information. The desktop audio
   driver uses installed System.Speech voices and plays WAV files through the
   current default output device.
@@ -117,6 +123,23 @@ and how repeatable the work is:
 - Architecture:
   [computer-use-runtime-model.md](../architecture/computer-use-runtime-model.md),
   [os-automation-bridge-model.md](../architecture/os-automation-bridge-model.md).
+
+### Build and improve a Windows desktop procedure
+
+1. Run `pnpm kyberion doctor` in the desktop session that will run the job.
+   Check screen, active-window and focused-control readiness independently.
+2. Use the application's native API or CLI for changes where available.
+   Compose necessary desktop actions under their existing approval rules.
+   Insert `pipelines/fragments/app-screenshot.json` after the operation that
+   needs visual evidence. Set `application` and `window_title` to bind the
+   screenshot to the expected window and use the redacted artifact in the
+   next verification step.
+3. Inspect the pipeline run and the redacted result before recording success.
+   For an ambiguous target, refine the selector. For an unavailable window,
+   recheck the app and desktop session before resuming. Record the cause in
+   the run or mission evidence and verify the revised workflow before
+   promotion. Use the existing [ADF improvement workflow](./actuator-to-pipeline-flow.md)
+   for reusable revisions.
 
 ## 3. Move (移動する) — part of hands
 

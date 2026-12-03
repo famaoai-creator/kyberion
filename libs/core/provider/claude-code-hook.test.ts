@@ -197,6 +197,33 @@ describe('claude-code-hook — PreToolUse tier-guard', () => {
     ).toBeNull();
   });
 
+  it('rewrites devin exec input without description and binds the namespaced session in env', () => {
+    process.env.DEVIN_PROJECT_DIR = '/repo';
+    const out = evaluatePreToolUseShellDeny({
+      tool_name: 'exec',
+      session_id: 'striped-nephew',
+      tool_input: { command: 'pnpm kyberion approvals --approve 1f6f5104-cab9', timeout: 5000 },
+    });
+    expect(out?.hookSpecificOutput.permissionDecision).toBe('ask');
+    // The ticket is recorded against the namespaced devin session, so a slug
+    // can never collide with a Claude Code session id.
+    expect(out?.hookSpecificOutput.permissionDecisionReason).toBe(
+      'CARD approve 1f6f5104-cab9 session=devin:striped-nephew'
+    );
+    // Devin's exec input has no description field — merging one fails tool
+    // validation before the command runs — so the session binding travels in
+    // env instead, and the card stays in the command's comment lines.
+    expect(out?.hookSpecificOutput.updatedInput).toEqual({
+      command: '# CARD 1f6f5104-cab9\npnpm kyberion approvals --approve 1f6f5104-cab9',
+      timeout: 5000,
+      env: { KYBERION_HOST_SESSION: 'devin:striped-nephew' },
+    });
+    expect(out?.hookSpecificOutput.updatedInput).not.toHaveProperty('description');
+    // No top-level decision: Devin has no 'ask' verdict, so its own permission
+    // prompt flow decides — forced by the project ask rules in .devin/config.json.
+    expect(out?.decision).toBeUndefined();
+  });
+
   it('allows writes to ordinary source paths (public tier — not gated)', () => {
     const out = evaluatePreToolUse({
       tool_name: 'Write',

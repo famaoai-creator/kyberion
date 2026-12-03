@@ -6,6 +6,7 @@ vi.mock('../governance/approval-store-reader.js', () => ({
 }));
 const tickets = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
 vi.mock('../governance/approval-host-prompt.js', () => ({
+  HOST_SESSION_ENV: 'KYBERION_HOST_SESSION',
   recordApprovalHostPrompt: (params: Record<string, unknown>) => {
     tickets.calls.push(params);
     return { presentedDigest: 'abcdef0123456789ffff' };
@@ -83,6 +84,34 @@ describe('host prompt text', () => {
       command: '# line 1\n# line 2\npnpm kyberion approvals --approve APR-123456',
       timeout: 5000,
       description: 'Kyberion approval (approve): T',
+    });
+  });
+
+  it('omits description and injects the session env for devin exec input', () => {
+    const input = approvalHostPromptInput(
+      { command: 'pnpm kyberion approvals --approve APR-123456', timeout: 5000, env: { FOO: '1' } },
+      'pnpm kyberion approvals --approve APR-123456',
+      { reason: 'r', title: 'Kyberion approval (approve): T', comment: '# line 1' },
+      { name: 'devin', session: 'devin:striped-nephew' }
+    );
+    expect(input).toEqual({
+      command: '# line 1\npnpm kyberion approvals --approve APR-123456',
+      timeout: 5000,
+      env: { FOO: '1', KYBERION_HOST_SESSION: 'devin:striped-nephew' },
+    });
+    expect(input).not.toHaveProperty('description');
+  });
+
+  it('keeps description for non-devin hosts', () => {
+    const input = approvalHostPromptInput(
+      { command: 'pnpm kyberion approvals --approve APR-123456' },
+      'pnpm kyberion approvals --approve APR-123456',
+      { reason: 'r', title: 'T', comment: '# c' },
+      { name: 'claude', session: 'sess-1' }
+    );
+    expect(input).toEqual({
+      command: '# c\npnpm kyberion approvals --approve APR-123456',
+      description: 'T',
     });
   });
 

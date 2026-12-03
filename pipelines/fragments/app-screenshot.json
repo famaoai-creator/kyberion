@@ -2,7 +2,7 @@
   "action": "pipeline",
   "name": "app-screenshot-fragment",
   "version": "2.0.0",
-  "description": "Captures the focused window of a named application. Required context var: application. Optional: screenshot_export_path, display_index, display_name, window_title.",
+  "description": "Captures a named application window on Windows or macOS for downstream verification. Required context var: application. Optional: screenshot_export_path, window_title, window_match_policy.",
   "_migration_note": "v2: Typed Flow format (role/produces/consumes). v1 used type + export_as.",
   "steps": [
     {

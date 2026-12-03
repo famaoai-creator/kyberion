@@ -1,0 +1,105 @@
+{
+  "$schema": "../schemas/hosted-tool-policy.schema.json",
+  "version": 1,
+  "description": "Hosted tools (MCP connectors a reasoning backend reaches through its own login, such as claude.ai Box or Slack) that Kyberion may discover, probe and read. Only tools listed here may be registered as an access route or called. Every listed tool must be read-only. effect_patterns classify tool names as read or write: a runtime that cannot grant exactly one tool (cursor-agent) denies writes and unclassified tools on each call and tolerates reads.",
+  "discovery_servers": ["Slack", "Box", "Atlassian", "Google_Drive", "Gmail"],
+  "effect_patterns": {
+    "read": [
+      "(^|_)(read|get|list|search|find|query|fetch|download|who_am_i|describe|preview|lookup)(_|$)"
+    ],
+    "write": [
+      "(^|_)(send|create|update|add|delete|remove|set|move|copy|upload|schedule|complete|post|write|edit|share|trash|transition|archive|publish|invite|reply|react|respond|certify|uncertify|unshare|upsert|append|mute|assign|link|unlink|execute|run|trigger|cancel|restore|enable|disable|approve|submit)(_|$)"
+    ]
+  },
+  "record_formats": {
+    "message": "A chat message: id, at, title (first text lines), author.",
+    "file_entry": "A file or folder entry: id, at (timestamp or YYYYMMDD name prefix), title (name), kind (file/folder).",
+    "record": "Any other result: one record per text block, title = first 160 characters."
+  },
+  "tools": [
+    {
+      "tool": "mcp__claude_ai_Slack__slack_read_channel",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Slack__slack_read_thread",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Box__list_folder_content_by_folder_id",
+      "access": "read",
+      "format": "file_entry",
+      "extractor": "box_entries",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Box__search_files_keyword",
+      "access": "read",
+      "format": "file_entry",
+      "extractor": "box_entries",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql",
+      "access": "read",
+      "format": "record",
+      "extractor": "raw",
+      "probe_overrides": {
+        "maxResults": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Atlassian_MCP__searchConfluence",
+      "access": "read",
+      "format": "record",
+      "extractor": "raw",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__claude_ai_Google_Drive__search_files",
+      "access": "read",
+      "format": "record",
+      "extractor": "raw"
+    },
+    {
+      "tool": "mcp__claude_ai_Gmail__search_threads",
+      "access": "read",
+      "format": "record",
+      "extractor": "raw"
+    },
+    {
+      "tool": "mcp__cursor_slack__slack_read_channel",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__cursor_slack__slack_read_thread",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
+    }
+  ]
+}

@@ -262,6 +262,59 @@ describe('catalog real governed IO', () => {
       class_id: 'acme.vendor-invoice',
       expectedVersion: 4,
     });
+    // A batch saves every entry in one catalog version, or none of them.
+    const second = {
+      ...entry,
+      inventory_id: 'design-root',
+      information_classes: ['design.spec'],
+      container: { kind: 'wiki_space' as const, provider: 'confluence', ref: 'DESIGN' },
+    };
+    const invoiceEntry = { ...entry, information_classes: ['finance.invoice'] };
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, {
+        scope,
+        entries: [invoiceEntry, invoiceEntry],
+        expectedVersion: 5,
+      })
+    ).rejects.toThrow(/Duplicate inventory_id/);
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, {
+        scope,
+        entries: [invoiceEntry, { ...second, information_classes: ['nope'] }],
+        expectedVersion: 5,
+      })
+    ).rejects.toThrow(/unknown information class/);
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, {
+        scope,
+        entries: [
+          invoiceEntry,
+          { ...second, container: { kind: 'other', ref: 'https://x.example/?token=abc' } },
+        ],
+        expectedVersion: 5,
+      })
+    ).rejects.toThrow(/credential/);
+    await expect(
+      catalog.saveManagedInformationAssetInventory(auth, {
+        scope,
+        entries: [invoiceEntry, null as never],
+        expectedVersion: 5,
+      })
+    ).rejects.toThrow(/must be an object/);
+    const batch = await catalog.saveManagedInformationAssetInventory(auth, {
+      scope,
+      entries: [invoiceEntry, second],
+      expectedVersion: 5,
+    });
+    expect(batch.version).toBe(6);
+    expect(batch.inventory?.map((item) => item.inventory_id).sort()).toEqual([
+      'design-root',
+      'invoice-archive',
+    ]);
+    const holdings = await catalog.reportManagedInformationAssetHoldings(auth, scope, {
+      now: '2026-12-03T00:00:00Z',
+    });
+    expect(holdings.rows.find((row) => row.key === 'unowned')).toMatchObject({ inventoried: 2 });
   });
 
   it('migrates Project resource references into durable Assets and replays without changing the version', async () => {

@@ -109,6 +109,44 @@ pnpm organization information-assets save-inventory --tenant acme --organization
 pnpm organization information-assets remove-inventory --tenant acme --organization-id support --inventory-id design-root --expected-version 5 --apply
 ```
 
+`--file` には棚卸し1件のオブジェクトか、複数件の配列を渡せる。配列は1つの台帳 version でまとめて保存し、1件でも検査に通らなければ何も書かない。既存の一覧（Jira のプロジェクト一覧や Wiki のスペース一覧）から配列を作って一度に登録するときに使う。
+
+持ち主を示すには、先に `save-asset` で Asset（例: 課題管理や Wiki のサービス）を登録し、棚卸しと所在の `asset_ref` に `{ "kind": "asset", "id": "<asset_id>" }` を入れる。`report --by asset` で Asset ごとの分類と最大重要度を見られる。
+
+reasoning backend の接続ツール（claude.ai の Box、Slack など）で読める場所は、棚卸しに `access` を書く。まず backend が届くツールと、方針（`knowledge/product/governance/hosted-tool-policy.json`）で読み取りに使えるツールを確かめる。
+
+```sh
+pnpm organization information-assets hosted-tools --tenant acme --organization-id support --server Slack --server Box
+```
+
+`tool` は `allowed_read` のものだけを使い、`args` は期間を `{{window_start_epoch}}` / `{{window_end_epoch}}` / `{{window_start_iso}}` / `{{window_end_iso}}` で書く。使いたいツールが `not_listed` なら、読み取り専用であることを確かめてから方針に足す（記録形式と `probe_overrides` も書く）。
+
+```json
+"access": {
+  "route": "hosted_tool",
+  "tool": "mcp__claude_ai_Slack__slack_read_channel",
+  "args": { "channel_id": "C0123456789", "oldest": "{{window_start_epoch}}", "latest": "{{window_end_epoch}}", "limit": 100, "response_format": "concise" }
+}
+```
+
+登録の前後に、経路が実際に読めるかを 1 件だけ読んで確かめる。`--file` は登録前の配列を試す。登録済みの経路は `--apply` で結果を `access.last_probe` に保存する。
+
+```sh
+pnpm organization information-assets probe-access --tenant acme --organization-id support --file active/shared/tmp/inventory.json
+pnpm organization information-assets probe-access --tenant acme --organization-id support --expected-version 6 --apply
+pnpm organization information-assets extract --tenant acme --organization-id support --class 障害 --since 2026-11-26T00:00:00+09:00 --until 2026-12-03T00:00:00+09:00
+```
+
+cursor-agent の接続（`~/.cursor/mcp.json`）も使える。ツール名は `mcp__cursor_<サーバー>__<ツール>`（例: `mcp__cursor_slack__slack_read_channel`）。最初に専用フォルダで一度ログインする。
+
+```sh
+cd active/shared/runtime/system/cursor-hosted-tools && cursor-agent mcp login slack && cursor-agent mcp list   # slack: ready になること
+```
+
+`hosted-tools` の `effect` 列は名前からの判別（read / write / unknown）。cursor では呼ぶたびに write と unknown を deny にする。読み取りに使いたいツールが unknown なら、方針の `effect_patterns` に動詞を足すか、方針の `tools` に載せる前に名前を確かめる。
+
+`hosted-tools`・`probe-access`・`extract` は運用者のターミナルで実行する（`KYBERION_REASONING_BACKEND=claude-cli` で、claude.ai に本人がログインしていること）。claude（haiku）は探すのが 1 回約 $0.02〜0.08、確かめる・取るのが 1 か所あたり約 $0.01〜0.02。cursor は探すのが無料で、確かめる・取るは cursor の既定モデルの料金になる。
+
 接続済みの所在にも `information_classes`・`asset_ref`・`importance` を任意で付けられる。棚卸しの場所を collector で取れるようにしたら、棚卸しの `location_id` に所在 ID を入れて結ぶ。結ばれた所在を削除する前に link を外す。
 
 分類ごとの所在・棚卸しの状況を見る。

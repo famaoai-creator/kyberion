@@ -27,7 +27,10 @@ export async function runWindowsDesktopScript(
 export const WINDOWS_CAPTURE_SCRIPT = `Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class KyberionCapture {
   [StructLayout(LayoutKind.Sequential)]
   public struct Rect { public int Left, Top, Right, Bottom; }
@@ -36,17 +39,92 @@ public static class KyberionCapture {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+  private delegate bool EnumWindowsCallback(IntPtr window, IntPtr context);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr context);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+  [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+
+  public sealed class WindowTarget {
+    public IntPtr Handle;
+    public int ProcessId;
+    public string Title;
+  }
+
+  private static WindowTarget ReadWindow(IntPtr window, string application) {
+    if (!IsWindowVisible(window) || IsIconic(window)) return null;
+    int cloaked;
+    if (DwmGetWindowAttribute(window, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return null;
+    int pid;
+    if (GetWindowThreadProcessId(window, out pid) == 0) return null;
+    try {
+      using (var process = Process.GetProcessById(pid)) {
+        if (!String.Equals(process.ProcessName, application, StringComparison.OrdinalIgnoreCase)) return null;
+      }
+    } catch (ArgumentException) { return null; }
+      catch (InvalidOperationException) { return null; }
+      catch (System.ComponentModel.Win32Exception) { return null; }
+    // Skip captions that cannot be read completely. A truncated title is not a match.
+    var text = new StringBuilder(32768);
+    int length = GetWindowText(window, text, text.Capacity);
+    if (length <= 0 || length >= text.Capacity - 1) return null;
+    return new WindowTarget { Handle = window, ProcessId = pid, Title = text.ToString() };
+  }
+
+  public static WindowTarget[] FindWindows(string application, string title, string policy, int limit) {
+    var matches = new List<WindowTarget>(2);
+    EnumWindows(delegate(IntPtr window, IntPtr context) {
+      var candidate = ReadWindow(window, application);
+      if (candidate == null) return true;
+      var comparison = StringComparison.OrdinalIgnoreCase;
+      bool matchesTitle = String.IsNullOrEmpty(title)
+        || (policy == "strict" && String.Equals(candidate.Title, title, comparison))
+        || (policy == "prefix" && candidate.Title.StartsWith(title, comparison))
+        || (policy == "contains" && candidate.Title.IndexOf(title, comparison) >= 0);
+      if (matchesTitle) matches.Add(candidate);
+      return matches.Count < limit;
+    }, IntPtr.Zero);
+    return matches.ToArray();
+  }
+
+  public static bool StillMatches(WindowTarget target, string application) {
+    var current = ReadWindow(target.Handle, application);
+    return current != null && current.ProcessId == target.ProcessId
+      && String.Equals(current.Title, target.Title, StringComparison.Ordinal);
+  }
 }
 '@
 if ([KyberionCapture]::SetThreadDpiAwarenessContext([IntPtr]::new(-4)) -eq [IntPtr]::Zero) {
   throw 'Per-monitor DPI awareness unavailable'
 }
-$focused = $env:WINDOWS_DESKTOP_CAPTURE_MODE -eq 'focused_window'
-if ($focused) {
+$mode = $env:WINDOWS_DESKTOP_CAPTURE_MODE
+$named = $mode -eq 'named_window'
+$windowCapture = $named -or $mode -eq 'focused_window'
+if ($named -or $mode -eq 'list_windows') {
+  $request = ConvertFrom-Json -InputObject $env:WINDOWS_DESKTOP_CAPTURE_TARGET
+  $limit = if ($named) { 2 } else { 256 }
+  $candidates = [KyberionCapture]::FindWindows($request.application, $request.title, $request.matchPolicy, $limit)
+  if (-not $named) {
+    [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @($candidates | ForEach-Object { $_.Title })))
+    return
+  }
+  if ($candidates.Count -ne 1) {
+    if ($candidates.Count -gt 1) { [Console]::WriteLine('window_target_ambiguous') }
+    else { [Console]::WriteLine('window_target_unavailable') }
+    return
+  }
+  $target = $candidates[0]
+  $window = $target.Handle
+} elseif ($windowCapture) {
   $window = [KyberionCapture]::GetForegroundWindow()
+}
+if ($windowCapture) {
   $rect = New-Object KyberionCapture+Rect
   if ($window -eq [IntPtr]::Zero -or -not [KyberionCapture]::GetWindowRect($window, [ref]$rect)) {
-    [Console]::WriteLine('no_foreground_window')
+    if ($named) { [Console]::WriteLine('window_target_unavailable') }
+    else { [Console]::WriteLine('no_foreground_window') }
     return
   }
   $width = $rect.Right - $rect.Left
@@ -64,10 +142,12 @@ $bitmap = [Drawing.Bitmap]::new($width, $height)
 try {
   $graphics = [Drawing.Graphics]::FromImage($bitmap)
   try {
-    if ($focused) {
+    if ($windowCapture) {
       $dc = $graphics.GetHdc()
       try {
-        if (-not [KyberionCapture]::PrintWindow($window, $dc, 2)) {
+        if (($named -and -not [KyberionCapture]::StillMatches($target, $request.application)) -or
+          -not [KyberionCapture]::PrintWindow($window, $dc, 2) -or
+          ($named -and -not [KyberionCapture]::StillMatches($target, $request.application))) {
           [Console]::WriteLine('window_capture_unavailable')
           return
         }

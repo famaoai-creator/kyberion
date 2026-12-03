@@ -21,6 +21,7 @@ import { assuranceMeets, assuranceOfAuthMethod } from './approval-assurance.js';
 import {
   APPROVAL_HOST_PROMPT_TTL_MS,
   cursorHostSession,
+  devinHostSession,
   findApprovalHostPrompt,
   hostSessionFromEnv,
   recordApprovalHostPrompt,
@@ -146,6 +147,14 @@ describe('host session of the current process', () => {
     expect(
       hostSessionFromEnv({ CLAUDE_CODE_SESSION_ID: 'sess-1', CURSOR_CONVERSATION_ID: 'conv-1' })
     ).toBe('sess-1');
+    expect(hostSessionFromEnv({ KYBERION_HOST_SESSION: 'devin:striped-nephew' })).toBe(
+      'devin:striped-nephew'
+    );
+    // The hook-injected binding wins: it is set for exactly the command the
+    // ticket was recorded for, even when a host-native variable is also present.
+    expect(
+      hostSessionFromEnv({ KYBERION_HOST_SESSION: 'devin:s-1', CLAUDE_CODE_SESSION_ID: 'sess-1' })
+    ).toBe('devin:s-1');
     expect(hostSessionFromEnv({})).toBe('');
   });
 
@@ -154,5 +163,12 @@ describe('host session of the current process', () => {
     expect(cursorHostSession('abc')).not.toBe('abc');
     expect(cursorHostSession(undefined)).toBe('');
     expect(cursorHostSession('  ')).toBe('');
+  });
+
+  it('namespaces Devin session slugs the same way', () => {
+    expect(devinHostSession('striped-nephew')).toBe('devin:striped-nephew');
+    expect(devinHostSession('striped-nephew')).not.toBe('striped-nephew');
+    expect(devinHostSession('')).toBe('');
+    expect(devinHostSession(undefined)).toBe('');
   });
 });

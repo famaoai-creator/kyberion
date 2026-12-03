@@ -290,15 +290,14 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
     const windowTitle = typeof params.window_title === 'string' ? params.window_title.trim() : '';
     const windowMatchPolicy =
       typeof params.window_match_policy === 'string' ? params.window_match_policy : 'strict';
-    const windowTarget = systemDisplayHelpers.namedMacOSWindowTarget(
+    const windowTarget = systemDisplayHelpers.namedWindowTarget(
       params.application,
       params.window_title,
       windowMatchPolicy
     );
-    const displaySelection = await systemDisplayHelpers.resolveScreenDisplaySelection(
-      params,
-      resolve
-    );
+    const displaySelection = windowTarget
+      ? undefined
+      : await systemDisplayHelpers.resolveScreenDisplaySelection(params, resolve);
     let captureMode: 'screen' | 'focused_window' =
       params.capture_mode === 'focused_window' ? 'focused_window' : 'screen';
     const screenshotPath = resolveCanonicalScreenCapturePath(params, resolve);
@@ -325,7 +324,7 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
       captureMode = 'focused_window';
     }
     await captureAndRedactSystemScreenshot(rawScreenshotPath, screenshotPath, {
-      display_index: displaySelection.display_index,
+      display_index: displaySelection?.display_index,
       capture_mode: windowTarget ? 'focused_window' : captureMode,
       window_target: windowTarget,
     });
@@ -333,9 +332,9 @@ export const SYSTEM_CAPTURE_OP_HANDLERS: Readonly<Record<string, SystemCaptureOp
       ...ctx,
       [String(params.export_as ?? 'screenshot_path')]: screenshotPath,
       screenshot_path: screenshotPath,
-      screenshot_display_index: displaySelection.display_index,
-      screenshot_display_name: displaySelection.display_name,
-      screenshot_display_selection_source: displaySelection.selection_source,
+      screenshot_display_index: displaySelection?.display_index,
+      screenshot_display_name: displaySelection?.display_name,
+      screenshot_display_selection_source: displaySelection?.selection_source,
       screenshot_application: application || undefined,
       screenshot_window_title: windowTitle || undefined,
       screenshot_window_selection_source: windowTitle

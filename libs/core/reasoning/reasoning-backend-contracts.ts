@@ -455,6 +455,55 @@ export interface PeerAdviceResult {
   peer_used: boolean;
 }
 
+/**
+ * Hosted tools: tools the backend's own runtime is connected to (for the claude
+ * CLI, the MCP connectors of the operator's claude.ai login), as opposed to the
+ * caller-defined tools of `generateWithTools`. They act with the identity of the
+ * backend's launch, so a tenant-bound launch exposes none.
+ */
+export interface HostedToolDescriptor {
+  /** Fully qualified tool name, e.g. mcp__claude_ai_Slack__slack_read_channel. */
+  name: string;
+  /** Server segment of the name, e.g. claude_ai_Slack. */
+  server: string;
+}
+export interface HostedToolInventory {
+  backend: string;
+  /** Whose connections the tools act with. */
+  identity: 'operator' | 'tenant_bound';
+  observed_at: string;
+  /** Discovery keywords that were searched (servers). */
+  queried: string[];
+  tools: HostedToolDescriptor[];
+  cost_usd?: number;
+  /** Backends whose discovery failed (merged inventories only). */
+  unavailable?: Array<{ backend: string; error: string }>;
+}
+export interface HostedToolInvocation {
+  tool: string;
+  /** Exact arguments; the call is rejected when the runtime used different ones. */
+  args: Record<string, unknown>;
+  /** Model that drives the call when the runtime needs one (e.g. haiku). */
+  model?: string;
+  timeoutMs?: number;
+  /**
+   * Tool-name patterns (regex sources) of write effects. A runtime that cannot
+   * grant exactly one tool denies every tool that matches `write` or matches
+   * neither list; reads it cannot exclude are tolerated (the result is still
+   * verified to come from the one registered call).
+   */
+  effectPatterns?: { read: string[]; write: string[] };
+}
+export interface HostedToolResult {
+  tool: string;
+  args: Record<string, unknown>;
+  captured_at: string;
+  /** Raw result content blocks, as the tool returned them. */
+  content: unknown[];
+  content_sha256: string;
+  cost_usd?: number;
+}
+
 export interface ReasoningBackend {
   name: string;
   /** Optional provider-specific notes; never overrides Kyberion governance. */
@@ -556,6 +605,18 @@ export interface ReasoningBackend {
     tools: ToolDefinition[],
     options?: ReasoningCallOptions
   ): Promise<GenerateWithToolsResult>;
+  /**
+   * (Optional) Discover hosted tools whose server matches one of `servers`
+   * (keywords such as "Slack" or "Box"). Read-only; no hosted tool is called.
+   */
+  listHostedTools?(query: { servers: string[] }): Promise<HostedToolInventory>;
+  /**
+   * (Optional) Call exactly one hosted tool with exactly the given arguments and
+   * return its raw result. Implementations must not grant any other tool.
+   */
+  invokeHostedTool?(request: HostedToolInvocation): Promise<HostedToolResult>;
+  /** (Optional) Whether this backend serves `tool`; absent means every hosted tool it lists. */
+  handlesHostedTool?(tool: string): boolean;
   /**
    * (Optional) Run a prompt with images attached.
    *
