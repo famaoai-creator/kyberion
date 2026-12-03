@@ -23,7 +23,7 @@ import type { SupportedLocale } from '../localization/locale.js';
 import type { VocabularyKey } from '../knowledge/vocabulary-keys.generated.js';
 import { approvalCardComment, type ApprovalHostPrompt } from './approval-decision-prompt.js';
 
-const KYBERION_ENTRY = /^kyberion(?:_cli_entry)?(?:\.(?:ts|js|mjs|cjs))?$/u;
+const CLI_ENTRY_WORD = /^kyberion(?:_cli_entry)?(?:\.(?:ts|js|mjs|cjs))?$/u;
 const COMMANDS = new Set<AcceptanceCommand>(['done', 'goal']);
 
 /** The acceptance statement a shell command would record as a person's, or null. */
@@ -33,9 +33,9 @@ export function acceptanceStatementInCommand(command: string): AcceptanceStateme
     for (let i = 0; i < words.length - 1; i += 1) {
       const entry = words[i]!.split('/').pop() ?? '';
       const sub = words[i + 1] as AcceptanceCommand;
-      if (!KYBERION_ENTRY.test(entry) || !COMMANDS.has(sub)) continue;
-      const argv = words.slice(i + 2);
-      if (argv.includes('--decided-by')) return acceptanceStatementFromArgv(sub, argv);
+      if (!CLI_ENTRY_WORD.test(entry) || !COMMANDS.has(sub)) continue;
+      const statement = acceptanceStatementFromArgv(sub, words.slice(i + 2));
+      if ('--decided-by' in statement.values) return statement;
     }
   }
   return null;

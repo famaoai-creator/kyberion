@@ -1780,10 +1780,6 @@
       "types": "./dist/governance/governance-status.d.ts",
       "default": "./dist/governance/governance-status.js"
     },
-    "./governance/acceptance-host-prompt": {
-      "types": "./dist/governance/acceptance-host-prompt.d.ts",
-      "default": "./dist/governance/acceptance-host-prompt.js"
-    },
     "./governance/accountability-charter": {
       "types": "./dist/governance/accountability-charter.d.ts",
       "default": "./dist/governance/accountability-charter.js"

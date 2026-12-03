@@ -20,15 +20,15 @@ import type { SupportedLocale } from '@agent/core/locale';
 import { t, type VocabularyKey } from '@agent/core/t';
 import { listActiveMissions } from '@agent/core/mission/mission-state';
 import { detectCliAgentPrincipal } from '@agent/core/governance/cli-operator-principal';
-import { hostSessionFromEnv } from '@agent/core/governance/approval-host-prompt';
 import {
+  hostSessionFromEnv,
   ACCEPTANCE_VERDICT_WORDS,
   acceptanceStatementFromArgv,
   findAcceptanceHostPrompt,
   markAcceptanceHostPromptUsed,
   type AcceptanceCommand,
   type AcceptanceHostPromptTicket,
-} from '@agent/core/governance/acceptance-host-prompt';
+} from '@agent/core/governance/approval-host-prompt';
 import {
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
