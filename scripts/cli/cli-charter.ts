@@ -1,6 +1,8 @@
 /**
  * `pnpm kyberion charter propose [options] [--why "<reason>"] [--json]`
  * `pnpm kyberion charter show [--tenant <slug>] [--json]`
+ * `pnpm kyberion charter propose --relayed [--decision <type>]...` (remote session only)
+ * `pnpm kyberion charter accept-relayed --statement-sha256 <digest>` (remote session only)
  *
  * Harness accountability kernel P4: the agent drafts the charter it needs and
  * the accountable human signs it once. A draft carries no authority — it is a
@@ -11,12 +13,20 @@
  *
  * Defaults are the narrowest charter: personal scope, no money, no external
  * effects, 30 days. Every widening is an explicit option the human will read.
+ *
+ * Relayed charters (owner decision 2026-12-03): in a remote, ephemeral session
+ * where no surface is reachable, the human may agree in chat. The agent then
+ * records it with `accept-relayed`; it is marked as agreed through the agent
+ * (weakest assurance) and is limited to personal scope, reversible work, no
+ * money, no external operations and one day (relayed-charter.ts). Only this
+ * adapter decides that the session is remote.
  */
 import { withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
 import { t } from '@agent/core/t';
 import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
 import {
+  clearCharterProposal,
   readPendingProposal,
   submitCharterProposal,
   type CharterProposal,
@@ -25,6 +35,12 @@ import {
   renderAcceptanceStatement,
   requiredReputationalClass,
 } from '@agent/core/governance/charter-service';
+import {
+  acceptRelayedCharter,
+  relayedCharterOwnerId,
+  renderRelayedCharterStatement,
+  RELAYED_CHARTER_MAX_DAYS,
+} from '@agent/core/governance/relayed-charter';
 import { ScriptExitError } from '../lib/harness.js';
 
 export const CHARTER_USAGE = `Usage:
@@ -32,11 +48,17 @@ export const CHARTER_USAGE = `Usage:
                                 [--max-loss N] [--allow-spend] [--allow-outbound] [--decision <type>]...
                                 [--operation '<grant json>']... [--days N] [--why "<reason>"] [--actor <id>] [--json]
   pnpm kyberion charter show [--tenant <slug>] [--json]
+  pnpm kyberion charter propose --relayed [--decision <type>]... [--why "<reason>"] [--json]
+  pnpm kyberion charter accept-relayed --statement-sha256 <digest> [--json]
 
 propose  Draft the charter you need for the accountable human to sign once. Without options it
          is the narrowest charter (personal scope, no money, no external effects, 30 days); each
          option widens it and appears in the statement the human signs. A draft grants nothing.
-show     The pending draft and the exact statement to sign.`;
+show     The pending draft and the exact statement to sign.
+--relayed / accept-relayed
+         Remote sessions only, when no signing surface is reachable: the human agrees in chat
+         and the agent records it. Weakest assurance; personal scope, reversible decisions only,
+         no money or external operations, one day. Never replaces a charter signed on a surface.`;
 
 const VALUE_FLAGS = new Set([
   '--tenant',
@@ -49,9 +71,10 @@ const VALUE_FLAGS = new Set([
   '--days',
   '--why',
   '--actor',
+  '--statement-sha256',
 ]);
 const REPEATABLE = new Set(['--decision', '--operation']);
-const BOOLEAN_FLAGS = new Set(['--allow-spend', '--allow-outbound', '--json']);
+const BOOLEAN_FLAGS = new Set(['--allow-spend', '--allow-outbound', '--relayed', '--json']);
 
 interface Parsed {
   sub: string | undefined;
@@ -159,10 +182,43 @@ function render(proposal: CharterProposal, now: Date, locale: SupportedLocale, j
   ].join('\n');
 }
 
+/** Adapter fact: the remote session this runs in, or null on an operator's own machine. */
+export function remoteSessionRef(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.CLAUDE_CODE_REMOTE !== 'true') return null;
+  const id = env.CLAUDE_CODE_REMOTE_SESSION_ID?.trim();
+  return id ? `claude-code:${id}` : null;
+}
+
+function requireRemote(sessionRef: string | null | undefined): string {
+  if (!sessionRef)
+    throw new ScriptExitError(
+      1,
+      '[charter] relayed agreement is only for a remote session with no signing surface; sign in Concierge instead.'
+    );
+  return sessionRef;
+}
+
+function relayedInput(proposal: CharterProposal, sessionRef: string, now: Date) {
+  const ownerId = withExecutionContext('mission_controller', () => relayedCharterOwnerId());
+  return {
+    form: proposal.form,
+    ownerId,
+    displayName: resolveOperatorDisplayName(ownerId.replace(/^user:/, '')),
+    sessionRef,
+    now,
+  };
+}
+
 export async function runCharterCommand(
   argv: string[],
   print: (text: string) => void,
-  deps: { locale?: SupportedLocale; now?: Date; rootDir?: string } = {}
+  deps: {
+    locale?: SupportedLocale;
+    now?: Date;
+    rootDir?: string;
+    /** Remote session id; defaults to the process environment. */
+    remoteSession?: string | null;
+  } = {}
 ) {
   const parsed = parse(argv);
   const locale = deps.locale ?? 'en';
@@ -171,6 +227,80 @@ export async function runCharterCommand(
   if (parsed.flags.has('--help') || parsed.sub === undefined) {
     print(CHARTER_USAGE);
     return undefined;
+  }
+  const remote = deps.remoteSession !== undefined ? deps.remoteSession : remoteSessionRef();
+  if (parsed.sub === 'propose' && parsed.flags.has('--relayed')) {
+    const sessionRef = requireRemote(remote);
+    if (parsed.values.has('--tenant'))
+      throw new ScriptExitError(1, '[charter] a relayed charter is personal scope only');
+    if (parsed.values.has('--days') && wholeNumber(parsed, '--days', 1) > RELAYED_CHARTER_MAX_DAYS)
+      throw new ScriptExitError(
+        1,
+        `[charter] a relayed charter lasts at most ${RELAYED_CHARTER_MAX_DAYS} day`
+      );
+    const form = { ...buildProposedCharterForm(parsed), expires_in_days: RELAYED_CHARTER_MAX_DAYS };
+    const result = withExecutionContext('mission_controller', () =>
+      submitCharterProposal(
+        {
+          form,
+          proposedBy: parsed.values.get('--actor') ?? 'agent',
+          proposedByName: parsed.values.get('--actor') ?? 'agent',
+          proposedByKind: 'agent',
+          note: parsed.values.get('--why'),
+          now,
+        },
+        options
+      )
+    );
+    if (result.ok === false) throw new ScriptExitError(1, `[charter] ${result.error}`);
+    let rendered: { statement: string; statement_sha256: string };
+    try {
+      rendered = renderRelayedCharterStatement(relayedInput(result.proposal, sessionRef, now));
+    } catch (error) {
+      throw new ScriptExitError(1, error instanceof Error ? error.message : String(error));
+    }
+    print(
+      parsed.flags.has('--json')
+        ? JSON.stringify({ proposal: result.proposal, ...rendered }, null, 2)
+        : [
+            rendered.statement,
+            '',
+            t('cli:charter_relayed_agree', { digest: rendered.statement_sha256 }, locale),
+          ].join('\n')
+    );
+    return result.proposal;
+  }
+  if (parsed.sub === 'accept-relayed') {
+    const sessionRef = requireRemote(remote);
+    const digest = parsed.values.get('--statement-sha256') ?? '';
+    if (!/^[0-9a-f]{64}$/u.test(digest))
+      throw new ScriptExitError(1, '[charter] --statement-sha256 <digest> is required');
+    const proposal = withExecutionContext('mission_controller', () =>
+      readPendingProposal('', options)
+    );
+    if (!proposal) throw new ScriptExitError(1, '[charter] no pending personal draft to accept');
+    let charter;
+    try {
+      const input = relayedInput(proposal, sessionRef, now);
+      charter = withExecutionContext('sovereign_concierge', () =>
+        acceptRelayedCharter({ ...input, statementSha256: digest }, options)
+      );
+      withExecutionContext('mission_controller', () =>
+        clearCharterProposal('', 'accepted', input.ownerId, options, now)
+      );
+    } catch (error) {
+      throw new ScriptExitError(1, error instanceof Error ? error.message : String(error));
+    }
+    print(
+      parsed.flags.has('--json')
+        ? JSON.stringify({ charter }, null, 2)
+        : t(
+            'cli:charter_relayed_accepted',
+            { charter: charter.charter_id, expires: charter.accountable.expires_at },
+            locale
+          )
+    );
+    return charter;
   }
   if (parsed.sub === 'propose') {
     const form = buildProposedCharterForm(parsed);
