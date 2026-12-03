@@ -23,6 +23,10 @@ import {
   type ScopedLearningApproval,
 } from './scoped-learning-domain.js';
 import type { MemoryCandidate } from './memory-promotion-queue.js';
+import {
+  isCharterLearningApprovalRef,
+  verifyScopedLearningCharterRef,
+} from './scoped-learning-charter-proof.js';
 import { pathResolver } from '../path-resolver.js';
 import { safeReadFile, safeLstat, assertSafeRepositoryPath } from '../secure-io.js';
 const ROLE = 'infrastructure_sentinel';
@@ -133,6 +137,10 @@ export function verifyScopedLearningApprovalRef(
   approvalRef: string
 ): ScopedLearningApproval {
   assertScopedLearningPublicationReferences(candidate);
+  // A tenant charter naming learning_promotion stands in for the per-candidate
+  // human decision (scoped-learning-charter.ts); its ledger is the proof.
+  if (isCharterLearningApprovalRef(approvalRef))
+    return verifyScopedLearningCharterRef(candidate, approvalRef);
   const [channel, id, extra] = approvalRef.split(':');
   if (channel !== CHANNEL || !id || extra)
     throw new Error('[LEARNING_APPROVAL_REQUIRED] Expected terminal:request-id');

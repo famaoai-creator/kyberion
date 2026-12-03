@@ -23,6 +23,7 @@ import {
   withScopedLearningCandidateReview,
   type MemoryCandidate,
 } from './memory-promotion-queue.js';
+import { isCharterLearningApprovalRef } from './scoped-learning-charter-proof.js';
 export { verifyScopedLearningApprovalRef } from './scoped-learning-approval-verifier.js';
 const ROLE = 'infrastructure_sentinel';
 const CHANNEL = 'terminal';
@@ -137,6 +138,9 @@ export function recordScopedLearningPublicationConsumption(
           JSON.stringify(current.learning_publication) !== JSON.stringify(observed))
       )
         throw new Error('[LEARNING_PUBLICATION_INVALID] Consumption differs from verified files');
+      // A charter decision is one-shot through its ledger entry (bound to this
+      // exact payload and destination); there is no approval record to consume.
+      if (isCharterLearningApprovalRef(proof.approval_ref)) return;
       withExecutionContext(ROLE, () => {
         const [channel, id] = proof.approval_ref.split(':');
         const record = loadApprovalRequest(channel!, id!)!;
