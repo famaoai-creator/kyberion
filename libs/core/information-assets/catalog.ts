@@ -9,14 +9,25 @@ import {
 } from './catalog-persistence.js';
 export { informationAssetCatalogPath } from './catalog-persistence.js';
 export {
+  extractInformationClassWindow,
+  renderClassExtraction,
+  type ClassExtraction,
+} from './class-extract.js';
+export type { HostedRecord, HostedToolBackend } from './hosted-tool-capture.js';
+export type { ClassifiedHostedTool } from './hosted-tool-policy.js';
+import type { HostedToolBackend } from './hosted-tool-capture.js';
+export {
   buildInformationClassIndex,
   buildInformationClassReport,
   findInformationClass,
   informationClassLineage,
   loadProductInformationClasses,
   renderInformationClassReport,
+  buildInformationAssetHoldingReport,
+  renderInformationAssetHoldingReport,
   type EffectiveInformationClass,
   type InformationClassReport,
+  type InformationAssetHoldingReport,
 } from './information-classes.js';
 import {
   readProjectAssetDelivery,
@@ -59,7 +70,9 @@ import {
   assertInventoryEntryText,
   buildInformationClassIndex,
   buildInformationClassReport,
+  buildInformationAssetHoldingReport,
   loadProductInformationClasses,
+  type InformationAssetHoldingReport,
   type InformationClassReferenceOptions,
   type InformationClassReport,
 } from './information-classes.js';
@@ -589,55 +602,179 @@ export async function reportManagedInformationClasses(
   return buildInformationClassReport(catalog, index, input);
 }
 
+/** Per-Asset report: which information classes each Asset holds, and how important. */
+export async function reportManagedInformationAssetHoldings(
+  auth: SurfaceManagementAuthorization,
+  scope: InformationAssetScope,
+  input: { now?: string; assetId?: string } = {},
+  options: InformationAssetOptions = {}
+): Promise<InformationAssetHoldingReport> {
+  const catalog = await listManagedInformationAssetLocations(auth, scope, options);
+  const index = buildInformationClassIndex(loadProductInformationClasses(), catalog.classes ?? []);
+  return buildInformationAssetHoldingReport(catalog, index, input);
+}
+
+/** Schema, scope and text checks of inventory entries that have not passed a catalog save. */
+export function validateInventoryEntries(
+  scope: InformationAssetScope,
+  entries: readonly InformationAssetInventoryEntry[]
+): void {
+  if (!Array.isArray(entries)) fail('invalid_request', 400, 'Inventory file must be an array.');
+  validate({
+    version: 0,
+    scope: { tenant_slug: scope.tenant_slug, organization_id: scope.organization_id },
+    locations: [],
+    inventory: entries.map((entry) => ({
+      ...entry,
+      version: entry.version ?? 1,
+      updated_at: entry.updated_at ?? new Date(0).toISOString(),
+    })),
+  });
+  for (const entry of entries) {
+    if (
+      entry.scope.tenant_slug !== scope.tenant_slug ||
+      entry.scope.organization_id !== scope.organization_id
+    )
+      fail('invalid_scope', 400, 'Inventory scope must equal requested scope.');
+    assertInventoryEntryText(entry);
+  }
+}
+
+async function hostedToolBackend(backend?: HostedToolBackend): Promise<HostedToolBackend> {
+  if (backend) return backend;
+  const { getReasoningBackend } = await import('../reasoning/reasoning-backend.js');
+  return getReasoningBackend();
+}
+
+/** Hosted tools the reasoning backend reaches, classified against hosted-tool-policy.json. */
+export async function discoverInformationHostedTools(
+  options: { servers?: string[]; backend?: HostedToolBackend } = {}
+) {
+  const { discoverHostedTools } = await import('./hosted-tool-capture.js');
+  return discoverHostedTools(
+    await hostedToolBackend(options.backend),
+    options.servers ? { servers: options.servers } : {}
+  );
+}
+
+/**
+ * Probe each inventory entry that has a hosted-tool route with one minimal read
+ * and return the entries with `access.last_probe` set. Saving is the caller's
+ * choice (`saveManagedInformationAssetInventory`), so a dry look writes nothing.
+ */
+export async function probeInformationInventoryAccess(
+  entries: readonly InformationAssetInventoryEntry[],
+  options: { model?: string; backend?: HostedToolBackend; now?: () => Date } = {}
+): Promise<InformationAssetInventoryEntry[]> {
+  const { probeHostedToolAccess } = await import('./hosted-tool-capture.js');
+  const backend = await hostedToolBackend(options.backend);
+  const probed: InformationAssetInventoryEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.access) continue;
+    // Sequential on purpose: one hosted-tool call at a time keeps cost and rate visible.
+    const last_probe = await probeHostedToolAccess(entry.access, backend, options);
+    probed.push({ ...entry, access: { ...entry.access, last_probe } });
+  }
+  return probed;
+}
+
+/** Class-driven extraction through the reasoning backend's hosted tools. */
+export async function extractInformationClassViaHostedTools(
+  input: {
+    inventory: readonly InformationAssetInventoryEntry[];
+    locations?: readonly InformationAssetLocation[];
+    classes?: readonly TenantInformationClass[];
+    classTerm: string;
+    window: { start: string; end: string };
+  },
+  options: { model?: string; backend?: HostedToolBackend } = {}
+) {
+  const { captureHostedTool, extractHostedRecords } = await import('./hosted-tool-capture.js');
+  const { loadHostedToolPolicy } = await import('./hosted-tool-policy.js');
+  const { extractInformationClassWindow } = await import('./class-extract.js');
+  const backend = await hostedToolBackend(options.backend);
+  const policy = loadHostedToolPolicy();
+  return extractInformationClassWindow(
+    {
+      inventory: input.inventory,
+      locations: input.locations ?? [],
+      index: buildInformationClassIndex(loadProductInformationClasses(), input.classes ?? []),
+      classTerm: input.classTerm,
+      window: input.window,
+    },
+    {
+      capture: (access, window) =>
+        captureHostedTool(access, window, backend, {
+          policy,
+          ...(options.model ? { model: options.model } : {}),
+        }),
+      extract: (result, window) => extractHostedRecords(result, window, policy),
+    }
+  );
+}
+
 /** Register or update a place known to hold information without a collecting binding. */
+type InventoryEntryDraft = Omit<InformationAssetInventoryEntry, 'version' | 'updated_at'> &
+  Partial<Pick<InformationAssetInventoryEntry, 'version' | 'updated_at'>>;
+
+/** Save one inventory entry, or several in one catalog version (`entries`). */
 export async function saveManagedInformationAssetInventory(
   auth: SurfaceManagementAuthorization,
   input: {
     scope: InformationAssetScope;
-    entry: Omit<InformationAssetInventoryEntry, 'version' | 'updated_at'> &
-      Partial<Pick<InformationAssetInventoryEntry, 'version' | 'updated_at'>>;
+    entry?: InventoryEntryDraft;
+    entries?: InventoryEntryDraft[];
     expectedVersion: number;
     dryRun?: boolean;
   },
   options: InformationAssetOptions = {}
 ) {
-  const draft: InformationAssetInventoryEntry = {
-    ...input.entry,
-    version: input.entry.version ?? 1,
-    updated_at: input.entry.updated_at ?? new Date().toISOString(),
-  };
+  const sources = input.entries ?? (input.entry ? [input.entry] : []);
+  if (!sources.length) fail('invalid_request', 400, 'At least one inventory entry is required.');
+  if (sources.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry)))
+    fail('invalid_request', 400, 'Each inventory entry must be an object.');
+  const projectOf = (scope: InformationAssetScope) => scope.project_id ?? undefined;
+  const now = new Date().toISOString();
+  const drafts: InformationAssetInventoryEntry[] = sources.map((entry) => ({
+    ...entry,
+    version: entry.version ?? 1,
+    updated_at: entry.updated_at ?? now,
+  }));
+  const ids = new Set(drafts.map((draft) => draft.inventory_id));
+  if (ids.size !== drafts.length)
+    fail('invalid_request', 400, 'Duplicate inventory_id in request.');
   validate({
     version: 0,
     scope: { tenant_slug: input.scope.tenant_slug, organization_id: input.scope.organization_id },
     locations: [],
-    inventory: [draft],
+    inventory: drafts,
   });
-  if (
-    draft.scope.tenant_slug !== input.scope.tenant_slug ||
-    draft.scope.organization_id !== input.scope.organization_id ||
-    draft.scope.project_id !== input.scope.project_id
-  )
-    fail('invalid_scope', 400, 'Inventory scope must equal requested scope.');
-  assertInventoryEntryText(draft);
+  for (const draft of drafts) {
+    if (
+      draft.scope.tenant_slug !== input.scope.tenant_slug ||
+      draft.scope.organization_id !== input.scope.organization_id ||
+      projectOf(draft.scope) !== projectOf(input.scope)
+    )
+      fail('invalid_scope', 400, 'Inventory scope must equal requested scope.');
+    assertInventoryEntryText(draft);
+  }
   return mutate(
     auth,
     input.scope,
     input.expectedVersion,
     options,
     (catalog, resolved) => {
-      const prior = catalog.inventory?.find((item) => item.inventory_id === draft.inventory_id);
-      if (prior && prior.scope.project_id !== input.scope.project_id)
-        fail('forbidden', 403, 'Inventory entry belongs to another project scope.');
-      const next = {
-        ...draft,
-        version: (prior?.version ?? 0) + 1,
-        updated_at: new Date().toISOString(),
-      };
-      catalog.inventory = (catalog.inventory ?? [])
-        .filter((item) => item.inventory_id !== draft.inventory_id)
-        .concat(next);
+      for (const draft of drafts) {
+        const prior = catalog.inventory?.find((item) => item.inventory_id === draft.inventory_id);
+        if (prior && projectOf(prior.scope) !== projectOf(input.scope))
+          fail('forbidden', 403, 'Inventory entry belongs to another project scope.');
+        const next = { ...draft, version: (prior?.version ?? 0) + 1, updated_at: now };
+        catalog.inventory = (catalog.inventory ?? [])
+          .filter((item) => item.inventory_id !== draft.inventory_id)
+          .concat(next);
+      }
       assertCatalogClassReferences(catalog, {
-        focus: { inventoryIds: new Set([draft.inventory_id]) },
+        focus: { inventoryIds: ids },
         assetIdsInScope: assetIdsInScope(input.scope, resolved, options),
       });
     },

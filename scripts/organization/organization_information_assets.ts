@@ -21,7 +21,12 @@ import { parseInformationAssetWorkBinding } from '@agent/core/information-assets
 /** Owner-authorized CLI for information availability; mutation uses the organization facade. */
 import { createStandardYargs } from '@agent/core/cli-utils';
 import { resolveScopeContext } from '@agent/core/scope-context';
-import { readSafeJsonFile } from '../lib/json-input.js';
+import {
+  parseSafeJsonObjectValue,
+  readSafeJsonFile,
+  readSafeJsonValueFile,
+} from '../lib/json-input.js';
+import { installReasoningBackends } from '@agent/core/reasoning/reasoning-bootstrap';
 import {
   listManagedInformationAssetLocations,
   listManagedProjectAssetReferences,
@@ -34,11 +39,18 @@ import {
   resolveManagedInformationAssets,
   listManagedInformationClasses,
   reportManagedInformationClasses,
+  reportManagedInformationAssetHoldings,
   saveManagedInformationAssetInventory,
   removeManagedInformationAssetInventory,
   saveManagedInformationClass,
   removeManagedInformationClass,
   renderInformationClassReport,
+  renderInformationAssetHoldingReport,
+  extractInformationClassViaHostedTools,
+  discoverInformationHostedTools,
+  probeInformationInventoryAccess,
+  validateInventoryEntries,
+  renderClassExtraction,
 } from '@agent/core/information-assets/catalog';
 import type {
   InformationAssetInventoryEntry,
@@ -51,6 +63,19 @@ import {
   readInformationAssetCollectionCoverage,
 } from '@agent/core/information-assets/collector';
 import { resolveOrganizationPeopleCliAuthorization } from './organization_people.js';
+
+/** A local JSON array of inventory entries (each element still passes the catalog's entry checks). */
+function readInventoryArray(file: string): InformationAssetInventoryEntry[] {
+  const value = readSafeJsonValueFile<unknown>(file, 'Inventory entries');
+  if (!Array.isArray(value)) throw new Error('Inventory entries must be a JSON array.');
+  return value.map(
+    (entry, index) =>
+      parseSafeJsonObjectValue(
+        entry,
+        `Inventory entry ${index}`
+      ) as unknown as InformationAssetInventoryEntry
+  );
+}
 
 export async function runOrganizationInformationAssets(
   argv: string[],
@@ -85,6 +110,9 @@ export async function runOrganizationInformationAssets(
           'remove-inventory',
           'save-class',
           'remove-class',
+          'extract',
+          'hosted-tools',
+          'probe-access',
         ],
         default: 'list',
       })
@@ -107,6 +135,33 @@ export async function runOrganizationInformationAssets(
       default: false,
       description: 'report: also list classes with no location or inventory',
     })
+    .option('by', {
+      choices: ['class', 'asset'] as const,
+      default: 'class' as const,
+      description: 'report: group by Information Class, or by owning Asset / organization service',
+    })
+    .option('asset-id', {
+      type: 'string',
+      description: 'report --by asset: limit to one Asset or organization service id',
+    })
+    .option('since', {
+      type: 'string',
+      description: 'extract: window start (ISO 8601). Default: 7 days before --until',
+    })
+    .option('until', {
+      type: 'string',
+      description: 'extract: window end (ISO 8601). Default: now',
+    })
+    .option('model', {
+      type: 'string',
+      description:
+        "extract / probe-access: model that drives the hosted-tool call (default: the backend's own; haiku for claude)",
+    })
+    .option('server', {
+      type: 'string',
+      array: true,
+      description: 'hosted-tools: server keywords to discover (default: hosted-tool-policy.json)',
+    })
     .option('expected-version', { type: 'number' })
     .option('apply', { type: 'boolean', default: false })
     .option('cutover', { type: 'boolean', default: false })
@@ -128,6 +183,35 @@ export async function runOrganizationInformationAssets(
     organization_id: args.organizationId,
     ...(args.projectId ? { project_id: args.projectId } : {}),
   };
+  if (args.action === 'hosted-tools') {
+    // Reads no tenant data: lists what the operator's reasoning backend can reach.
+    installReasoningBackends();
+    const { inventory, tools } = await discoverInformationHostedTools(
+      args.server?.length ? { servers: args.server } : {}
+    );
+    print(
+      args.format === 'json'
+        ? { ...inventory, tools }
+        : [
+            `# Hosted tools — ${inventory.backend} (${inventory.identity})`,
+            '',
+            `- observed: ${inventory.observed_at} / servers: ${inventory.queried.join(', ')} / tools ${tools.length} (allowed read ${tools.filter((tool) => tool.status === 'allowed_read').length})`,
+            '',
+            ...(inventory.unavailable ?? []).map(
+              (item) => `- unavailable: ${item.backend} — ${item.error}`
+            ),
+            '',
+            '| tool | server | status | effect | format |',
+            '| --- | --- | --- | --- | --- |',
+            ...tools.map(
+              (tool) =>
+                `| ${tool.name} | ${tool.server} | ${tool.status} | ${tool.effect} | ${tool.format ?? '—'} |`
+            ),
+            '',
+          ].join('\n')
+    );
+    return;
+  }
   const auth = resolveOrganizationPeopleCliAuthorization(scope.tenant_slug);
   if (args.action === 'project-resources') {
     print(await listManagedProjectAssetReferences(auth, scope));
@@ -139,6 +223,70 @@ export async function runOrganizationInformationAssets(
   }
   if (args.action === 'classes') {
     print(await listManagedInformationClasses(auth, scope));
+    return;
+  }
+  if (args.action === 'extract') {
+    if (!args.class) throw new Error('--class is required.');
+    const until = args.until ? new Date(args.until) : new Date();
+    const since = args.since ? new Date(args.since) : new Date(until.getTime() - 7 * 86400_000);
+    if (!Number.isFinite(until.getTime()) || !Number.isFinite(since.getTime()))
+      throw new Error('--since / --until must be ISO 8601 timestamps.');
+    // --file evaluates a local inventory array (e.g. a tenant seed) before it is registered;
+    // otherwise the registered catalog is read under the caller's scope.
+    const catalog = args.file ? undefined : await listManagedInformationAssetLocations(auth, scope);
+    const inventory = args.file ? readInventoryArray(args.file) : (catalog!.inventory ?? []);
+    // A local file has not passed the catalog's save checks: apply the same entry checks.
+    if (args.file) validateInventoryEntries(scope, inventory);
+    installReasoningBackends();
+    const extraction = await extractInformationClassViaHostedTools(
+      {
+        inventory,
+        locations: catalog?.locations ?? [],
+        classes: catalog?.classes ?? [],
+        classTerm: args.class,
+        window: { start: since.toISOString(), end: until.toISOString() },
+      },
+      { model: args.model }
+    );
+    print(args.format === 'json' ? extraction : renderClassExtraction(extraction));
+    return;
+  }
+  if (args.action === 'probe-access') {
+    if (args.apply && args.file)
+      throw new Error('--apply saves registered entries; probe a --file without --apply.');
+    const catalog = args.file ? undefined : await listManagedInformationAssetLocations(auth, scope);
+    const all = args.file ? readInventoryArray(args.file) : (catalog!.inventory ?? []);
+    if (args.file) validateInventoryEntries(scope, all);
+    const targets = all.filter(
+      (entry) => entry.access && (!args.inventoryId || entry.inventory_id === args.inventoryId)
+    );
+    if (!targets.length) throw new Error('No inventory entry with an access route matched.');
+    installReasoningBackends();
+    const probed = await probeInformationInventoryAccess(targets, { model: args.model });
+    const summary = probed.map((entry) => ({
+      inventory_id: entry.inventory_id,
+      tool: entry.access!.tool,
+      ...entry.access!.last_probe!,
+    }));
+    if (!args.apply) {
+      print({ dry_run: true, probes: summary });
+      return;
+    }
+    if (!Number.isInteger(args.expectedVersion) || args.expectedVersion! < 0)
+      throw new Error('--expected-version is required with --apply.');
+    const result = await saveManagedInformationAssetInventory(auth, {
+      scope,
+      entries: probed.map(({ version: _version, updated_at: _updatedAt, ...entry }) => entry),
+      expectedVersion: args.expectedVersion!,
+    });
+    print({ version: result.version, probes: summary });
+    return;
+  }
+  if (args.action === 'report' && args.by === 'asset') {
+    const report = await reportManagedInformationAssetHoldings(auth, scope, {
+      ...(args.assetId ? { assetId: args.assetId } : {}),
+    });
+    print(args.format === 'json' ? report : renderInformationAssetHoldingReport(report));
     return;
   }
   if (args.action === 'report') {
@@ -345,20 +493,30 @@ export async function runOrganizationInformationAssets(
   }
   if (args.action === 'save-inventory') {
     if (!args.file) throw new Error('--file is required.');
-    const entry = readSafeJsonFile<InformationAssetInventoryEntry>(
-      args.file,
-      'Information asset inventory entry'
-    );
+    // One entry object, or an array of entries saved as one catalog version.
+    // A JSON object (one entry) or array (several); objects keep the safe-object check.
+    const raw = readSafeJsonValueFile<unknown>(args.file, 'Information asset inventory entry');
+    const input = Array.isArray(raw)
+      ? readInventoryArray(args.file)
+      : readSafeJsonFile<InformationAssetInventoryEntry>(
+          args.file,
+          'Information asset inventory entry'
+        );
+    const entries = Array.isArray(input) ? input : [input];
     const result = await saveManagedInformationAssetInventory(auth, {
       scope,
-      entry,
+      entries,
       expectedVersion,
       dryRun: !args.apply,
     });
     print(
       args.apply
         ? result
-        : { dry_run: true, inventory_id: entry.inventory_id, version: result.version }
+        : {
+            dry_run: true,
+            inventory_ids: entries.map((entry) => entry.inventory_id),
+            version: result.version,
+          }
     );
     return;
   }

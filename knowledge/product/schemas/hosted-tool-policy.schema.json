@@ -1,0 +1,91 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "hosted-tool-policy.schema.json",
+  "title": "Hosted tool policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "discovery_servers", "record_formats", "effect_patterns", "tools"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "discovery_servers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_]{1,64}$"
+      },
+      "uniqueItems": true
+    },
+    "record_formats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message", "file_entry", "record"],
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "file_entry": {
+          "type": "string"
+        },
+        "record": {
+          "type": "string"
+        }
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tool", "access", "format", "extractor"],
+        "properties": {
+          "tool": {
+            "type": "string",
+            "pattern": "^mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+$"
+          },
+          "access": {
+            "const": "read"
+          },
+          "format": {
+            "enum": ["message", "file_entry", "record"]
+          },
+          "extractor": {
+            "enum": ["slack_messages", "box_entries", "raw"]
+          },
+          "probe_overrides": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "effect_patterns": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "write"],
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

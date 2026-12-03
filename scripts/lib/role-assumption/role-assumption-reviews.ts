@@ -86,6 +86,10 @@ export const REVIEWED_CHILD_PROCESSES: Record<string, ReviewedChildProcess> = {
     rationale:
       'starts `node dist/libs/actuators/<id>/src/index.js` for the ids of a caller-supplied service manifest with process.env: any actuator entry',
   },
+  'libs/core/provider/hosted-tool-process.ts#runHostedToolProcess': {
+    targets: [],
+    rationale: `provider CLI (claude / cursor-agent) headless hosted-tool run with an env of proxy / CA variables only; ${EXTERNAL_BINARY}`,
+  },
   'libs/core/provider/apple-intelligence-bridge.ts#defaultRunner': {
     targets: [],
     rationale: `Apple Foundation Models helper; ${EXTERNAL_BINARY}`,

@@ -66,6 +66,10 @@ import {
 } from '../provider/cli-usage-metering.js';
 import { isClaudeCliAuthenticated } from '../provider/claude-cli-auth-status.js';
 import {
+  invokeClaudeCliHostedTool,
+  listClaudeCliHostedTools,
+} from '../provider/claude-cli-hosted-tools.js';
+import {
   CLAUDE_TENANT_ISOLATION_ARGS,
   boundClaudeCredentialValues,
   prepareClaudeBoundLaunch,
@@ -88,6 +92,9 @@ import { buildClaudeNativeDelegationPrompt } from '../provider/claude-native-sub
 import { getSubagentCapabilityProfile } from '../workforce/subagent-capability-profiles.js';
 import type { AgentAskOptions, AgentResponse } from '../agent/agent-adapter.js';
 import type {
+  HostedToolInventory,
+  HostedToolInvocation,
+  HostedToolResult,
   ReasoningBackend,
   ReasoningCallOptions,
   ReasoningTextStream,
@@ -275,6 +282,33 @@ export class ShellClaudeCliBackend implements ReasoningBackend {
   /** The validated executable path used by this backend and its adapters. */
   getBinaryPath(): string {
     return this.bin;
+  }
+
+  /**
+   * claude.ai connector tools reachable through the operator's login. A bound
+   * (tenant) launch loads no operator MCP servers, so it reports none.
+   */
+  async listHostedTools(query: { servers: string[] }): Promise<HostedToolInventory> {
+    if (hasTaskCredentialBinding())
+      return {
+        backend: this.name,
+        identity: 'tenant_bound',
+        observed_at: new Date().toISOString(),
+        queried: [...query.servers],
+        tools: [],
+      };
+    return listClaudeCliHostedTools(this.bin, query);
+  }
+
+  /** claude.ai connector tools; Cursor MCP tools belong to the cursor backend. */
+  handlesHostedTool(tool: string): boolean {
+    return !tool.startsWith('mcp__cursor_');
+  }
+
+  /** One verified call of a hosted tool; refused under a task credential binding. */
+  async invokeHostedTool(request: HostedToolInvocation): Promise<HostedToolResult> {
+    if (hasTaskCredentialBinding()) throw new Error('hosted_tool_unavailable_tenant_bound');
+    return invokeClaudeCliHostedTool(this.bin, request);
   }
 
   async divergePersonas(input: DivergeHypothesisInput): Promise<HypothesisSketch[]> {
