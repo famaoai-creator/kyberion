@@ -89,6 +89,12 @@ export interface DotKeyResultDeps {
   readFile?: (relPath: string) => string;
   /** Measure every key result now, ignoring its `every_s` throttle (on-demand sweeps). */
   force?: boolean;
+  /**
+   * Rethrow a ledger write failure instead of dropping the sweep's rows with a
+   * warning. Operator-invoked sweeps (the CLI) set it so a denied write is a
+   * failed command, not an empty success; resident sweeps keep the circuit.
+   */
+  throwOnPersistError?: boolean;
   /** Organization metric port; defaults to the persisted organization records + cost report. */
   orgMetric?: (
     metric: KeyResultOrgMetric,
@@ -631,6 +637,11 @@ export async function measureOrganizationKeyResults(
   try {
     appendLedger(ledger, rows, deps.rootDir);
   } catch (error) {
+    if (deps.throwOnPersistError) {
+      throw new Error(
+        `org KR ledger write failed for ${scope.organizationId} — ${error instanceof Error ? error.message : String(error)} | next: run as the tenant's organization_operator (MISSION_ROLE=organization_operator KYBERION_TENANT=<slug>) | evidence: ${ledger}`
+      );
+    }
     logger.warn(
       diag(
         `org KR ledger write failed for ${scope.organizationId}`,

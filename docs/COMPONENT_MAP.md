@@ -163,6 +163,7 @@ For the local company path, `company-onboarding.ts` in `libs/core/organization/`
 - `scripts/mission/mission_admission_continuation.ts` checks readiness before claiming a WorkItem approval.
 - `scripts/continuous/continuous_work_owner.ts` provisions Project OS before a linked Mission.
 - `scripts/project/project_outer_loop_preview.ts` projects improvement candidates from the managed Project view within the selected scope. The preview supports standalone Projects and returns an explicit admission hold.
+- `libs/core/organization/organization-operation-outcome.ts` reads a pipeline's declared `outcome` block and classifies a completed operation run as ok / attention / failed (re-exported through `organization-operation-runtime`); the operation executor records it and opens the attention incident.
 - `libs/core/organization/continuous-operations.ts` owns observation-to-admission episodes. The resident cadence and organization CLI share the same checkpoint interpretation in `scripts/continuous/continuous_operations_cadence.ts`.
 - `libs/core/mission/mission-orchestration-events.ts`
 - `libs/core/mission/mission-orchestration-worker.ts`

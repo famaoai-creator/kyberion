@@ -80,6 +80,7 @@ Rules of thumb:
 - `core:transform` is for small glue only. Scripts longer than the governance limit (default 400 chars) trigger the `transform-script-oversized` guardrail warning — move that logic into a typed op with an input/output contract.
 - Do not wrap a script with a `system:exec` step just to give it a pipeline name. Expose the script's logic as an actuator op so trace spans, budgets, and error classification reach inside it.
 - For visual artifacts (PPTX/doc/video), author semantic content and set `designDefaults` / theme on the protocol — never inline per-element style literals.
+- A pipeline that checks something (health, readiness, audits) declares how to read its result with a top-level `outcome` block — `{"from": "<channel>.<field>", "attention": [...], "failed": [...], "summary_from": "<channel>.<field>"}`. Organization operations judge a completed run by that value (see `pipelines/baseline-check.json` and the [operations runbook](../knowledge/product/governance/organization-operations-runbook.md)); without it, finishing every step counts as success. `summary_from` text lands in organization state, so never point it at a `sensitive` channel.
 
 ## Scratch first, pipeline on reuse
 

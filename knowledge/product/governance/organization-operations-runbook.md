@@ -1,7 +1,7 @@
 ---
 title: Organization Operations Runbook
 tags: [organization, operation, incident, decision, governance]
-last_updated: 2026-11-25
+last_updated: 2026-12-04
 ---
 
 # Organization operations
@@ -18,7 +18,7 @@ When a tenant-confidential organization becomes active through `organization ini
 
 ## Routine operations
 
-Register a scheduled Operation with a five-field cron expression and an IANA timezone. When `--timezone` is omitted, due calculations use UTC. `operation run execute` runs an active Operation whose execution target is an existing governed file under `pipelines/`. It records a started Run, executes the validated pipeline, then records a completed Run and State with a trace reference. A failed pipeline also opens an Incident with the Run ID.
+Register a scheduled Operation with a five-field cron expression and an IANA timezone. When `--timezone` is omitted, due calculations use UTC. `operation run execute` runs an active Operation whose execution target is an existing governed file under `pipelines/`. It records a started Run, executes the validated pipeline, then records a completed Run and State with a trace reference. A failed pipeline also opens an Incident with the Run ID. Completing every step is not the same as a healthy result: a pipeline that declares a top-level `outcome` block (`from` context path, `attention` / `failed` value lists, optional `summary_from`) is judged by that value — a `failed` value fails the Run, an `attention` value records the Run as succeeded with `metadata.outcome: attention` and opens one medium Incident per Operation; it stays open until someone resolves it (a later `ok` run does not close it). `summary_from` is copied into the Run, State and Incident at the organization's tier, so never point it at a channel marked `sensitive`. `pipelines/baseline-check.json` declares one, so a `needs_attention` baseline is no longer recorded as a plain success.
 
 ```bash
 pnpm organization operation tick --organization-id ORG --tier confidential --tenant-slug TENANT --dry-run --json
@@ -98,7 +98,7 @@ guides and exact inspection commands. Organizations own the projects shown in
 the Solution Portfolio view. Each Track belongs to a project. WorkItem
 dependencies record prerequisites between work items.
 
-Attach key results to an objective with `objective add` and `objective kr add`. A KR measures itself (`--metric-json` source `org_metric`, `file`, `probe` or `signal_ratio`) or takes values recorded by people (`manual`); `pnpm organization help` lists the shapes. KRs are measured automatically only while an active dot charter references the objective, so an organization run by hand measures on demand. Each KR is measured at most once per interval (`kr add --every <seconds>`, default 900); add `--force` to re-measure now, for example right after opening an incident. Objective lines show how old the oldest measurement is:
+Attach key results to an objective with `objective add` and `objective kr add`. A KR measures itself (`--metric-json` source `org_metric`, `file`, `probe` or `signal_ratio`) or takes values recorded by people (`manual`); `pnpm organization help` lists the shapes. KRs are measured automatically only while an active dot charter references the objective, so an organization run by hand measures on demand. For a tenanted organization, `kr measure` and `kr record` write the ledger as the organization's own cadence dot (the same scope the supervisor uses), so the tenant-bound `organization_operator` (`KYBERION_TENANT` must equal `--tenant-slug`) needs no grant on dot state such as autonomy levels; a ledger write that still fails makes `kr measure` exit non-zero instead of reporting an empty success, and `--json` lists every unmeasured KR with its reason under `not_measured`. Each KR is measured at most once per interval (`kr add --every <seconds>`, default 900); add `--force` to re-measure now, for example right after opening an incident. Objective lines show how old the oldest measurement is:
 
 ```bash
 pnpm organization objective kr measure --organization-id ORG --tier confidential --tenant-slug TENANT --apply

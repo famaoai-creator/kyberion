@@ -261,7 +261,13 @@ function helpText(): string {
 
 function parseArgs(argv: string[]): OrgCommand {
   const args = [...argv];
-  if (!args.length || args[0] === 'help' || args[0] === '--help' || args[0] === '-h') {
+  const helpFlag = (value: string | undefined) =>
+    value === 'help' || value === '--help' || value === '-h';
+  if (
+    !args.length ||
+    helpFlag(args[0]) ||
+    (args[0] === 'role' && (!args[1] || helpFlag(args[1])))
+  ) {
     return { kind: 'help' };
   }
 

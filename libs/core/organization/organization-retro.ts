@@ -25,6 +25,7 @@ import {
   authorizeOrganizationCadence,
   cadenceOrganizations,
   type OrganizationCadenceScope,
+  organizationAuditScope,
 } from './organization-cadence.js';
 import { listOrganizationIncidents } from './organization-operating-model-management.js';
 import type {
@@ -358,6 +359,7 @@ export function runOrganizationRetro(
     operation: `retro:${auth.mode}`,
     result: 'completed',
     ...(auth.tenantSlug ? { tenantSlug: auth.tenantSlug } : {}),
+    ...organizationAuditScope(options.scope),
     metadata: {
       tiers,
       ...(options.scope ? { organization_id: options.scope.organizationId } : {}),

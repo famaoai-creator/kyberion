@@ -10,10 +10,33 @@ import { currentProcessArgv, defineScript, isDirectScript } from './lib/harness.
  * Role authoring remains implemented in its focused module, but callers no
  * longer need a second top-level `org` entrypoint to reach it.
  */
+const FAMILY_USAGE: Record<'continuous' | 'doctrine', string> = {
+  continuous: [
+    'Usage:',
+    '  pnpm organization continuous run --config <governed-config.json> --dry-run|--apply [--recover-admissions] [--json]',
+    '  pnpm organization continuous status --config <governed-config.json>',
+    '  pnpm organization continuous owner-tick --config <governed-config.json> --work-item-id <id>',
+    '  pnpm organization continuous reconcile-collector --config <ref> --pipeline-ref <ref> --attempt-id <id> --evidence <ref> --request-approval|--approval-request-id <id>',
+  ].join('\n'),
+  doctrine: [
+    'Usage:',
+    '  pnpm organization doctrine issue --organization-id <id> --tier confidential --tenant-slug <slug> --file <repo-confined markdown> [--title <title>]',
+    '  pnpm organization doctrine publish --organization-id <id> --tier confidential --tenant-slug <slug> --candidate-id <id> --expected-payload-digest <digest>',
+  ].join('\n'),
+};
+
 export async function main(
   args: string[] = currentProcessArgv().slice(2),
   print: (value: unknown) => void = () => undefined
 ): Promise<void> {
+  // Family-level help for families whose handlers only route known verbs.
+  if (
+    (args[0] === 'continuous' || args[0] === 'doctrine') &&
+    (!args[1] || ['help', '--help', '-h'].includes(args[1]))
+  ) {
+    print(FAMILY_USAGE[args[0]]);
+    return;
+  }
   if (args[0] === 'information-assets') {
     const { runOrganizationInformationAssets } =
       await import('./organization/organization_information_assets.js');
@@ -108,7 +131,7 @@ export async function main(
   if (args[0] === 'objective' && args[1] === 'kr' && args[2] === 'record') {
     const { recordOrganizationObjectiveKr } =
       await import('./organization/organization_objective_measure.js');
-    recordOrganizationObjectiveKr(args.slice(3), print);
+    await recordOrganizationObjectiveKr(args.slice(3), print);
     return;
   }
   if (args[0] === 'operation' && args[1] === 'tick') {

@@ -23,6 +23,18 @@
     "variables": {},
     "inputs": {},
     "fallback_pipeline": { "type": "string" },
+    "outcome": {
+      "type": "object",
+      "description": "Domain outcome of a completed run (libs/core/organization/organization-operation-outcome.ts). `from` is a dotted context path; its value in `failed` fails an organization operation run, in `attention` records the run with outcome attention and opens one incident per operation. A declared value the run did not produce reads as attention.",
+      "required": ["from"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "attention": { "type": "array", "items": { "type": "string" } },
+        "failed": { "type": "array", "items": { "type": "string" } },
+        "summary_from": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
     "promotion": {
       "type": "object",
       "description": "LC-02 provenance stamped by pnpm pipeline:promote (promoted_from, promoted_at, trace_id, rationale). Ignored by the runtime.",

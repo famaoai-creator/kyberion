@@ -43,6 +43,36 @@ export function normalizeCadenceTenant(tenantSlug: string | undefined): string |
 }
 
 /**
+ * Audit scope for a run bound to one organization, so the entry names the
+ * organization's own tier instead of falling back to KYBERION_TIER/public.
+ * An organization audit scope needs a real tenant; an untenanted (`shared`)
+ * organization gets none, which keeps the previous ambient audit scope.
+ */
+export function organizationAuditScope(
+  scope: Pick<OrganizationCadenceScope, 'tier' | 'organizationId' | 'tenantSlug'> | undefined
+):
+  | {
+      scope: {
+        scope_kind: 'organization';
+        tier: OrganizationTier;
+        organization_id: string;
+        tenant_slug: string;
+      };
+    }
+  | Record<string, never> {
+  const tenantSlug = normalizeCadenceTenant(scope?.tenantSlug);
+  if (!scope || !tenantSlug) return {};
+  return {
+    scope: {
+      scope_kind: 'organization',
+      tier: scope.tier,
+      organization_id: scope.organizationId,
+      tenant_slug: tenantSlug,
+    },
+  };
+}
+
+/**
  * Organizations under one tier (optionally one tenant / one organization).
  * `tenantSlug` on each ref is normalised: untenanted organizations carry none.
  */
@@ -279,6 +309,7 @@ export async function runOrganizationOperationTick(
     operation: `tick:${auth.mode}`,
     result: result.failures.length ? 'failed' : 'completed',
     ...(auth.tenantSlug ? { tenantSlug: auth.tenantSlug } : {}),
+    ...organizationAuditScope(scoped),
     metadata: {
       tiers,
       ...(scoped ? { organization_id: scoped.organizationId } : {}),

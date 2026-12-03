@@ -300,6 +300,19 @@ describe('dot charter CLI identity resolution', () => {
     const lines = vi.mocked(console.log).mock.calls.map((args) => String(args[0]));
     expect(lines).toContain('    scope: ' + JSON.stringify(scope));
   });
+  it('notes that tenant dots need a tenant binding when none is bound', async () => {
+    const saved = process.env.KYBERION_TENANT;
+    delete process.env.KYBERION_TENANT;
+    try {
+      writeCharter(CHARTER, 'unbound-note');
+      const result = await runDotCharters(['list']);
+      expect(result).toMatchObject({ scope_note: expect.stringContaining('KYBERION_TENANT') });
+      const lines = vi.mocked(console.log).mock.calls.map((args) => String(args[0]));
+      expect(lines.some((line) => line.startsWith('   note: tenant-scoped dots'))).toBe(true);
+    } finally {
+      if (saved !== undefined) process.env.KYBERION_TENANT = saved;
+    }
+  });
   it('previews a paused dot capacity and applies or inherits only on explicit request', async () => {
     writeCharter({ ...CHARTER, status: 'paused' }, 'capacity');
     const preview = await runDotCharters([

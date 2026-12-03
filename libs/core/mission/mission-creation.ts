@@ -950,6 +950,9 @@ export async function startMission(args: {
       // A goal agreed at this start keeps user provenance, like `create`, so
       // the drift gate protects it.
       source: intentBaselineFromStart ? 'user_prompt' : 'mission_state',
+      // The first agreed goal is the baseline, not a change from the
+      // creation placeholder (only reachable when no intent existed).
+      ...(intentBaselineFromStart ? { kind: 'origin' as const } : {}),
       extraction: 'canonical_only',
       traceRef: state?.correlation_id,
     });

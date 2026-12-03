@@ -151,3 +151,12 @@ export function organizationOperationDeadlineProjection(
     ...(status === 'missed' && completedLate ? { completed_late: true as const } : {}),
   };
 }
+
+// Domain outcome of a pipeline-backed run (published through this subpath).
+export {
+  evaluatePipelineOutcome,
+  readPipelineOutcomeDeclaration,
+  type PipelineOutcome,
+  type PipelineOutcomeDeclaration,
+  type PipelineOutcomeKind,
+} from './organization-operation-outcome.js';

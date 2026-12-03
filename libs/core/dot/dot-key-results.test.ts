@@ -8,6 +8,7 @@ import {
   measureActiveDotKeyResults,
   measureDotKeyResults,
   measureOrganizationKeyResults,
+  orgKrLedgerPath,
   readLatestDotKeyResults,
   readOrganizationKrMeasurements,
   recordOrganizationKeyResult,
@@ -209,6 +210,34 @@ describe('dot key results', () => {
     // …and an on-demand sweep with force picks it up.
     const forced = await measureOrganizationKeyResults(scope, { ...later, force: true });
     expect(forced[0]).toMatchObject({ kr_id: 'inc', value: 1 });
+  });
+
+  it('drops rows with a warning on a ledger write failure unless the caller asks to throw', async () => {
+    const scope = { organizationId: 'org-w', tenantSlug: 'acme', tier: 'confidential' as const };
+    const purpose = {
+      objectives: [
+        {
+          objective_id: 'o1',
+          title: 'O1',
+          key_results: [
+            {
+              kr_id: 'inc',
+              title: 'Incidents',
+              metric: { source: 'org_metric', metric: 'open_incidents' },
+              target: 0,
+              direction: 'decrease',
+            },
+          ],
+        },
+      ],
+    } as never;
+    // A directory where the ledger file should be makes every append fail.
+    safeMkdir(`${ROOT}/${orgKrLedgerPath(scope)}`, { recursive: true });
+    const deps = { rootDir: ROOT, now: at(0), loadPurpose: () => purpose, orgMetric: () => 0 };
+    expect(await measureOrganizationKeyResults(scope, deps)).toEqual([]);
+    await expect(
+      measureOrganizationKeyResults(scope, { ...deps, throwOnPersistError: true })
+    ).rejects.toThrow(/org KR ledger write failed for org-w/);
   });
 
   it('measures cost org metrics from the injected cost report with window_days', async () => {

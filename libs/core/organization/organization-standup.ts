@@ -28,6 +28,7 @@ import {
   cadenceOrganizations,
   normalizeCadenceTenant,
   type OrganizationCadenceScope,
+  organizationAuditScope,
 } from './organization-cadence.js';
 import { listOrganizationDecisions } from './organization-operating-model-management.js';
 import { listOrganizationOperationRuns } from './organization-operating-model-operations.js';
@@ -587,6 +588,7 @@ export function runOrganizationStandup(
     operation: `standup:${auth.mode}`,
     result: 'completed',
     ...(auth.tenantSlug ? { tenantSlug: auth.tenantSlug } : {}),
+    ...organizationAuditScope(options.scope),
     metadata: {
       tiers,
       ...(options.scope ? { organization_id: options.scope.organizationId } : {}),

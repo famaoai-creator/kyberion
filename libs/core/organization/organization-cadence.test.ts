@@ -250,3 +250,28 @@ describe('scoped cadence mode', () => {
     ).rejects.toThrow(/requires KYBERION_BASE_ROLE=sovereign/);
   });
 });
+
+describe('organizationAuditScope', () => {
+  it('names a tenanted organization and leaves untenanted ones to the ambient scope', async () => {
+    const { organizationAuditScope } = await import('./organization-cadence.js');
+    expect(
+      organizationAuditScope({ tier: 'confidential', organizationId: 'org-a', tenantSlug: 'acme' })
+    ).toEqual({
+      scope: {
+        scope_kind: 'organization',
+        tier: 'confidential',
+        organization_id: 'org-a',
+        tenant_slug: 'acme',
+      },
+    });
+    expect(
+      organizationAuditScope({
+        tier: 'confidential',
+        organizationId: 'org-a',
+        tenantSlug: 'shared',
+      })
+    ).toEqual({});
+    expect(organizationAuditScope({ tier: 'public', organizationId: 'org-p' })).toEqual({});
+    expect(organizationAuditScope(undefined)).toEqual({});
+  });
+});
