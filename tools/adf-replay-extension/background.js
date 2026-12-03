@@ -2718,11 +2718,25 @@ async function executeControlStep(item) {
       }
       case 'list_tabs': {
         const tabs = await chrome.tabs.query({});
-        result.tabs = tabs.slice(0, 50).map((tab) => ({
+        const entry = (await loadState()).controlSessions?.[sessionId];
+        const isSessionPopup = (tab) =>
+          entry?.origin === origin &&
+          typeof entry.tabId === 'number' &&
+          tab.openerTabId === entry.tabId &&
+          controlCanonicalOrigin(tab.url) === origin &&
+          (!tab.pendingUrl || controlCanonicalOrigin(tab.pendingUrl) === origin);
+        // Surface relevant popups first. Chrome's opener ID is a hint scoped
+        // to this session, not a grant or a reason to switch tabs automatically.
+        const ordered = [
+          ...tabs.filter(isSessionPopup),
+          ...tabs.filter((tab) => !isSessionPopup(tab)),
+        ];
+        result.tabs = ordered.slice(0, 50).map((tab) => ({
           id: tab.id,
           url: scrubLine(String(tab.url || ''), 300),
           title: scrubLine(String(tab.title || ''), 200),
           active: tab.active === true,
+          ...(isSessionPopup(tab) ? { popup_from_session: true } : {}),
         }));
         break;
       }
@@ -2731,9 +2745,19 @@ async function executeControlStep(item) {
           throw new Error('select_tab には tab_id が必要です（list_tabs で確認）。');
         }
         const tab = await chrome.tabs.get(step.tab_id);
-        await chrome.tabs.update(tab.id, { active: true });
+        const assertTabOrigin = (candidate) => {
+          if (
+            controlCanonicalOrigin(candidate?.url) !== origin ||
+            (candidate.pendingUrl && controlCanonicalOrigin(candidate.pendingUrl) !== origin)
+          ) {
+            throw new Error('Selected tab is outside the approved browser-control session origin.');
+          }
+        };
+        assertTabOrigin(tab);
         await waitForTabComplete(tab.id);
         const settled = await chrome.tabs.get(tab.id);
+        assertTabOrigin(settled);
+        await chrome.tabs.update(settled.id, { active: true });
         await bindControlTab(sessionId, origin, settled);
         try {
           await ensureControlOriginReady(settled, origin);

@@ -69,6 +69,8 @@ export const BROWSER_CONTROL_USAGE = `Usage: pnpm kyberion browser control <verb
   open <url> [--label <text>] [--ceiling low|observe] [--no-wait] [--approval <id>]
   sessions | close <session>
   tabs | tab <tab_id> | navigate <url> | snapshot
+                        tabs flags same-origin popups from this session;
+                        tab explicitly selects a tab without extending the lease.
   click <ref> | fill <ref> <value> | select <ref> (--text <t>|--checked)
   press <ref> [--key <key>] | wait <ref> | extract <ref> [--secret <name>]
   screenshot | download <ref> | upload <ref> --file <path>
