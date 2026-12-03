@@ -98,6 +98,7 @@ import {
 import { runCoworkKnowledgeSync } from './cowork-knowledge-bridge.js';
 import type { EventScope } from '@agent/core/event-scope';
 import type { McpRequestContext } from './mcp-request-context.js';
+import { decideMcpUnderCharter } from './mcp-charter.js';
 import { parseMcpTextPayload, parseSafeJsonObject } from './mcp-json.js';
 import { registerKyberionServiceCaptureTool } from './mcp-service-capture-tool.js';
 import { registerMcpFacadeDiscoverTools } from './mcp-facade-discover.js';
@@ -165,6 +166,8 @@ const mcpToolCatalog = defineCatalog<ToolCatalog>({
 interface McpApprovalResult {
   allowed: boolean;
   request_id?: string;
+  /** Present when a signed charter decided instead of a human. */
+  charter_id?: string;
   status: 'approved' | 'approval_required';
 }
 
@@ -208,6 +211,11 @@ function ensureMcpApproval(params: {
   const correlationId = `mcp:${params.effectBinding}:${payloadHash}`;
 
   if (!params.approvalRef) {
+    // An attested server NHI under a charter that names this decision answers
+    // for it; otherwise a human decides as before.
+    const charter = decideMcpUnderCharter({ ...params, payloadHash });
+    if (charter) return { allowed: true, status: 'approved', charter_id: charter.charterId };
+
     const existing = listApprovalRequests({
       storageChannels: [approvalChannel],
       status: 'pending',

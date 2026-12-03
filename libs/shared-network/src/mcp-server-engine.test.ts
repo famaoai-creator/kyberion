@@ -127,6 +127,9 @@ vi.mock('@agent/core/protocol-service-registry', async () => {
   };
 });
 
+const mockDecideMcpUnderCharter = vi.hoisted(() => vi.fn((): unknown => null));
+vi.mock('./mcp-charter.js', () => ({ decideMcpUnderCharter: mockDecideMcpUnderCharter }));
+
 vi.mock('./cowork-surface.js', () => ({
   deliverToCowork: mockDeliverToCowork,
   listCoworkOutbox: mockListCoworkOutbox,
@@ -966,6 +969,33 @@ describe('createKyberionMcpServer()', () => {
           env: expect.objectContaining({ KYBERION_TENANT: 'tenant-a', KYBERION_STANCE: '' }),
         })
       );
+    });
+
+    it('署名済みの憲章が判断したときは承認要求を作らずに mission を起動する', async () => {
+      vi.stubEnv('KYBERION_MCP_TENANT', 'tenant-a');
+      mockDecideMcpUnderCharter.mockReturnValueOnce({
+        charterId: 'chr-1',
+        responsible: 'user:owner',
+        nhiId: 'kyberion://agent/tenant-a/_/remote-agent',
+      });
+      mockSafeExec.mockReturnValue('Mission created: mission-002');
+
+      createKyberionMcpServer();
+      const result = await registeredTools.get('kyberion.mission.create')!.handler({
+        title: 'Scoped mission',
+        brief: 'Do scoped work',
+        tenant: 'tenant-a',
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(result.content[0].text).output).toBe('Mission created: mission-002');
+      expect(mockDecideMcpUnderCharter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          effectBinding: 'mission.create:tenant-a',
+          payloadHash: 'payload-hash',
+        })
+      );
+      expect(mockCreateApprovalRequest).not.toHaveBeenCalled();
     });
 
     it('承認の scope が別 tenant なら mission を起動しない', async () => {

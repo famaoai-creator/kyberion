@@ -261,6 +261,19 @@
       "reputational_class": "B",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "mcp_mission_create",
+      "label": {
+        "ja": "MCP 経由のミッション作成(セッション承認で身元が確認されたエージェント)",
+        "en": "Creating a mission through MCP (agent identity proven by a session admission)"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }
