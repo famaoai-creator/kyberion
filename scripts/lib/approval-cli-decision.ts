@@ -35,6 +35,13 @@
  * sends the digest to the store, which checks it against the request; the OS
  * user, tty and parent process lineage go to the audit trail. A2 stops a
  * mistaken or agent-driven decision, not a compromised account (plan §5.1).
+ *
+ * Host permission dialog (owner decision 2026-12-03): inside an agent session
+ * whose host showed its own permission dialog for this exact decision (the
+ * PreToolUse hook recorded a ticket, approval-host-prompt.ts), the person's
+ * Allow is the confirmation: the decision is recorded as the local owner with
+ * `host_permission_prompt` (A2) and the digest the dialog showed. No ticket →
+ * the agent-session rules above apply unchanged.
  */
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -69,6 +76,15 @@ import {
   type CliTtyIo,
 } from './tty/cli-tty-io.js';
 import { sha256Hex } from '@agent/core/foundation/hash';
+import {
+  findApprovalHostPrompt,
+  type ApprovalHostPromptTicket,
+} from '@agent/core/governance/approval-host-prompt';
+
+/** Adapter fact: the agent host session this command runs in (Claude Code). */
+export function hostSessionFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.CLAUDE_CODE_SESSION_ID?.trim() ?? '';
+}
 
 /** How long a terminal attestation code stays valid (plan §5.1). */
 export const CLI_TERMINAL_ATTESTATION_TTL_MS = 60_000;
@@ -280,6 +296,14 @@ export async function decideApprovalFromCli(
   const humanOnly = request.accountability?.finalDecision === 'human_only';
   const ownerRequired = requiresTenantOwnerApproval(request);
   const tenantSlug = ownerRequired ? request.scope?.tenant_slug : undefined;
+  const hostPrompt = detectCliAgentPrincipal(params.env)
+    ? findApprovalHostPrompt({
+        record: request,
+        decision: params.decision === 'approved' ? 'approve' : 'deny',
+        hostSession: hostSessionFromEnv(params.env ?? process.env),
+      })
+    : null;
+  if (hostPrompt) return decideFromHostPrompt(request, params, hostPrompt, ownerRequired);
   const decider = resolveCliApprovalDecider({ ...params, humanOnly, tenantSlug });
   if (tenantOwnerApprovalDenied(request, decider.tenantRole)) {
     throw new Error(`[POLICY_VIOLATION] ${TENANT_OWNER_APPROVAL_REQUIRED.message}`);
@@ -348,6 +372,62 @@ export async function decideApprovalFromCli(
       metadata: { requestId: decided.id, decision: params.decision, decidedBy: decider.decidedBy },
     });
   }
+  return decided;
+}
+
+/** The person decided in the host's permission dialog (see the header). */
+function decideFromHostPrompt(
+  request: ApprovalRequestRecord,
+  params: CliOperatorPrincipalOptions & {
+    decision: 'approved' | 'rejected';
+    note: string;
+    storeScope?: <T>(run: () => T) => T;
+  },
+  ticket: ApprovalHostPromptTicket,
+  ownerRequired: boolean
+): ApprovalRequestRecord {
+  const decider = resolveCliApprovalDecider({
+    ...params,
+    tenantSlug: ownerRequired ? request.scope?.tenant_slug : undefined,
+    hostPrompted: true,
+  });
+  if (tenantOwnerApprovalDenied(request, decider.tenantRole)) {
+    throw new Error(`[POLICY_VIOLATION] ${TENANT_OWNER_APPROVAL_REQUIRED.message}`);
+  }
+  const inStore = params.storeScope ?? (<T>(run: () => T): T => run());
+  const decided = inStore(() =>
+    decideApprovalRequest('mission_controller', {
+      channel: request.channel,
+      storageChannel: request.storageChannel,
+      requestId: request.id,
+      decision: params.decision,
+      decidedBy: decider.decidedBy,
+      decidedByDisplayName: decider.decidedByDisplayName,
+      decidedByRole: ownerRequired ? 'owner' : 'sovereign',
+      authMethod: 'host_permission_prompt',
+      decidedVia: 'host_permission_dialog',
+      decidedByType: 'human',
+      authenticated: true,
+      presentedDigest: ticket.presentedDigest,
+      note: params.note,
+    })
+  );
+  auditChain.record({
+    agentId: decider.decidedBy,
+    action: 'approval_decision',
+    operation: 'host_permission_prompt',
+    result: 'completed',
+    reason: `${params.decision} confirmed by the person in the ${ticket.host} permission dialog (A2, host_permission_prompt)`,
+    correlationId: decided.correlationId,
+    metadata: {
+      requestId: decided.id,
+      decision: params.decision,
+      decidedBy: decider.decidedBy,
+      hostPromptAuditId: ticket.auditId,
+      hostSession: ticket.hostSession,
+      presentedDigest: ticket.presentedDigest,
+    },
+  });
   return decided;
 }
 

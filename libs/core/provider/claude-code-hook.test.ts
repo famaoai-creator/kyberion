@@ -24,6 +24,18 @@ vi.mock('./session-length-nudge.js', () => ({
   recordSessionPromptForNudge: () => null,
   recordSessionToolEventForNudge: () => undefined,
 }));
+// The approval card the hook shows is built from the approval store; the
+// ticket itself is covered in approval-decision-prompt.test.ts.
+vi.mock('./approval-decision-prompt.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./approval-decision-prompt.js')>();
+  return {
+    ...actual,
+    prepareApprovalHostPrompt: (
+      d: { decision: string; requestId: string },
+      host: { session: string }
+    ) => `CARD ${d.decision} ${d.requestId} session=${host.session}`,
+  };
+});
 vi.mock('../shell/shell-command-policy.js', () => ({
   evaluateShellCommandPolicy: (command: string) =>
     command.startsWith('pdftotext')
@@ -131,6 +143,18 @@ describe('claude-code-hook — PreToolUse tier-guard', () => {
     expect(
       evaluatePreToolUseShellDeny({ tool_name: 'Write', tool_input: { file_path: 'a.ts' } })
     ).toBeNull();
+  });
+
+  it('asks the person in the host dialog before an approval decision runs', () => {
+    const out = evaluatePreToolUseShellDeny({
+      tool_name: 'Bash',
+      session_id: 'sess-1',
+      tool_input: { command: 'pnpm -s kyberion approvals --approve 1f6f5104-cab9' },
+    });
+    expect(out?.hookSpecificOutput.permissionDecision).toBe('ask');
+    expect(out?.hookSpecificOutput.permissionDecisionReason).toBe(
+      'CARD approve 1f6f5104-cab9 session=sess-1'
+    );
   });
 
   it('allows writes to ordinary source paths (public tier — not gated)', () => {

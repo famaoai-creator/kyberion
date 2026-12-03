@@ -1,5 +1,9 @@
 import { auditChain } from '../governance/audit-chain.js';
 import {
+  approvalDecisionInCommand,
+  prepareApprovalHostPrompt,
+} from './approval-decision-prompt.js';
+import {
   copyJsonData,
   isPolicyDecisionEnvelope,
   tryPolicyDecisionMetadata,
@@ -368,7 +372,20 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
   const command = String(input.tool_input?.command ?? input.tool_input?.cmd ?? '').trim();
   if (!command) return null;
   const decision = evaluateShellCommandPolicy(command);
-  if (decision.verdict !== 'deny') return null;
+  if (decision.verdict !== 'deny') {
+    // An approval decision is the person's: ask through the host's own
+    // permission dialog, whatever the session's permission mode would do.
+    const approval = approvalDecisionInCommand(command);
+    return approval
+      ? pre(
+          'ask',
+          prepareApprovalHostPrompt(approval, {
+            session: typeof input.session_id === 'string' ? input.session_id : '',
+            name: resolveHookHostProvider(),
+          })
+        )
+      : null;
+  }
   recordPreToolUseDenial(input, {
     category: 'shell_policy',
     ruleId: decision.matchedRuleId,

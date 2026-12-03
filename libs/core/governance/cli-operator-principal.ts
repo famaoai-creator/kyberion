@@ -171,9 +171,28 @@ export function resolveCliApprovalDecider(
     decision: 'approved' | 'rejected';
     humanOnly?: boolean;
     tenantSlug?: string;
+    /**
+     * The person decided in the agent host's own permission dialog
+     * (approval-host-prompt.ts): the decider is the local owner member, not
+     * the agent, so the agent-session refusals do not apply. Requires an
+     * active owner member.
+     */
+    hostPrompted?: boolean;
   }
 ): CliApprovalDecider {
   const identity = resolveCliOperatorIdentity(params);
+  if (params.hostPrompted) {
+    if (!identity.principalId)
+      throw missingIdentityError(
+        'decision',
+        `no active owner member to record the host-dialog decision for (display name '${identity.displayName}')`
+      );
+    return {
+      decidedBy: identity.principalId,
+      decidedByDisplayName: identity.displayName,
+      ...(identity.tenantRole ? { tenantRole: identity.tenantRole } : {}),
+    };
+  }
   const agent = detectCliAgentPrincipal(params.env);
   if (agent && params.humanOnly) {
     throw new Error(

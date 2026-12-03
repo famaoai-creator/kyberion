@@ -98,6 +98,8 @@ import { decideApprovalFromCli } from './lib/approval-cli-decision.js';
 import { captureCliAttestationInvoker } from './lib/cli/cli-attestation-invoker.js';
 import { resetTtyIo, useTerminalEvidence, withTtyAnswer } from './lib/tty/tty-io.test-support.js';
 import { auditChain } from '@agent/core/governance/audit-chain';
+import { recordApprovalHostPrompt } from '@agent/core/governance/approval-host-prompt';
+import { assuranceMeets, assuranceOfAuthMethod } from '@agent/core/governance/approval-assurance';
 import { computeApprovalPresentedDigest } from '@agent/core/governance/approval-store';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
@@ -434,6 +436,88 @@ describe('terminal approvals record one stable operator principal', () => {
       status: 'approved',
       requestedBy: 'user:owner',
       decidedBy: 'user:owner',
+    });
+  });
+
+  describe('host permission dialog (A2, owner decision 2026-12-03)', () => {
+    function inAgentHostSession(session = 'sess-host-1'): void {
+      vi.stubEnv('KYBERION_AGENT_ID', 'claude-code');
+      vi.stubEnv('CLAUDE_CODE_SESSION_ID', session);
+    }
+    const dialog = (id: string, decision: 'approve' | 'deny', session = 'sess-host-1') =>
+      recordApprovalHostPrompt({
+        record: stored(id),
+        decision,
+        hostSession: session,
+        host: 'claude-code',
+      });
+
+    it('records the decision as the owner with host_permission_prompt after the person allowed it', async () => {
+      const id = requestFromCli();
+      expect(stored(id).accountability?.finalDecision).toBe('human_only');
+      inAgentHostSession();
+      const ticket = dialog(id, 'approve');
+      const audit = vi.spyOn(auditChain, 'record');
+      await approveFromCli(id);
+      const decided = stored(id);
+      expect(decided).toMatchObject({
+        status: 'approved',
+        decidedBy: 'user:owner',
+        decidedAuthMethod: 'host_permission_prompt',
+        decidedVia: 'host_permission_dialog',
+      });
+      expect(decided.decidedInAgentSession).toBeUndefined();
+      expect(assuranceOfAuthMethod('host_permission_prompt')).toBe('A2');
+      expect(assuranceMeets('A2', 'A3')).toBe(false);
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operation: 'host_permission_prompt',
+          metadata: expect.objectContaining({
+            requestId: id,
+            hostPromptAuditId: ticket.auditId,
+            hostSession: 'sess-host-1',
+          }),
+        })
+      );
+      audit.mockRestore();
+    });
+
+    it('a deny allowed in the dialog rejects the request', async () => {
+      const id = requestFromCli();
+      inAgentHostSession();
+      dialog(id, 'deny');
+      await kyberionHome(['approvals', '--deny', id]);
+      expect(stored(id)).toMatchObject({
+        status: 'rejected',
+        decidedAuthMethod: 'host_permission_prompt',
+      });
+    });
+
+    it.each([
+      ['a dialog for the other decision', 'deny' as const, 'sess-host-1'],
+      ['a dialog shown in another host session', 'approve' as const, 'sess-host-2'],
+    ])('refuses %s', async (_label, decision, session) => {
+      const id = requestFromCli();
+      inAgentHostSession();
+      dialog(id, decision, session);
+      await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
+      expect(stored(id).status).toBe('pending');
+    });
+
+    it('refuses without a dialog, as before', async () => {
+      const id = requestFromCli();
+      inAgentHostSession();
+      await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
+      expect(stored(id).status).toBe('pending');
+    });
+
+    it('needs an owner member to record the decision for', async () => {
+      const id = requestFromCli();
+      inAgentHostSession();
+      dialog(id, 'approve');
+      identity.ownerPresent = false;
+      await expect(approveFromCli(id)).rejects.toThrow(/host-dialog decision/);
+      expect(stored(id).status).toBe('pending');
     });
   });
 
