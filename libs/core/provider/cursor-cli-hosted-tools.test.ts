@@ -41,6 +41,23 @@ describe('cursor-agent hosted tools', () => {
     expect(() => parseCursorHostedToolName('mcp__claude_ai_Slack__slack_read_channel')).toThrow(
       /invalid_name/
     );
+    expect(parseCursorHostedToolName('mcp__cursor_box__search__files')).toEqual({
+      server: 'box',
+      tool: 'search__files',
+    });
+    for (const bad of [
+      'mcp__cursor_',
+      'mcp__cursor___x',
+      'mcp__cursor_slack__',
+      'mcp__cursor_a-b__c',
+    ])
+      expect(() => parseCursorHostedToolName(bad)).toThrow(/invalid_name/);
+    // Linear: a long adversarial name is rejected at once (CodeQL js/polynomial-redos).
+    const started = Date.now();
+    expect(() => parseCursorHostedToolName(`mcp__cursor_0${'__0'.repeat(50_000)}!`)).toThrow(
+      /invalid_name/
+    );
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('denies writes and unclassified tools, other servers, shell and file writes — not reads', () => {

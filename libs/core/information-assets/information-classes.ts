@@ -477,7 +477,8 @@ export function buildInformationClassReport(
   };
 }
 
-function reportText(value: string): string {
+/** Text safe to place in an operator markdown report (line, cell or heading). */
+export function reportText(value: string): string {
   return value
     .replace(/[\r\n]+/gu, ' ')
     .replace(/[&<>]/gu, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]!)

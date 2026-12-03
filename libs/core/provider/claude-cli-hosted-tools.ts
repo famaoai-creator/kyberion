@@ -55,7 +55,15 @@ const DISALLOWED_BUILTINS = [
   'ShareOnboardingGuide',
   'DesignSync',
 ];
-const TOOL_NAME = /^mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+$/;
+const WORD = /^[A-Za-z0-9_]+$/;
+/** `mcp__<server>__<tool>`, checked without a backtracking pattern. */
+function isHostedToolName(name: string): boolean {
+  if (!name.startsWith('mcp__')) return false;
+  const rest = name.slice(5);
+  if (!WORD.test(rest)) return false;
+  const split = rest.indexOf('__', 1);
+  return split > 0 && split + 2 < rest.length;
+}
 const SERVER_KEYWORD = /^[A-Za-z0-9_]{1,64}$/;
 
 function hardening(allowed: string[], model: string, maxTurns: number): string[] {
@@ -200,7 +208,7 @@ export function parseHostedToolDiscoveryStream(stdout: string): {
     for (const block of toolResults(list, id)) {
       const content = Array.isArray(block.content) ? (block.content as StreamBlock[]) : [];
       for (const item of content)
-        if (item.type === 'tool_reference' && item.tool_name && TOOL_NAME.test(item.tool_name))
+        if (item.type === 'tool_reference' && item.tool_name && isHostedToolName(item.tool_name))
           names.add(item.tool_name);
     }
   }
@@ -236,7 +244,7 @@ export async function invokeClaudeCliHostedTool(
   request: HostedToolInvocation,
   options: { now?: () => Date } = {}
 ): Promise<HostedToolResult> {
-  if (!TOOL_NAME.test(request.tool)) throw new Error('hosted_tool_invalid_name');
+  if (!isHostedToolName(request.tool)) throw new Error('hosted_tool_invalid_name');
   const stdout = await runHostedToolProcess(
     bin,
     buildHostedToolInvokeArgv(request.tool, request.args, request.model ?? 'haiku'),

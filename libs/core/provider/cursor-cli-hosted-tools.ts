@@ -32,7 +32,6 @@ import type {
 export const CURSOR_HOSTED_TOOL_PREFIX = 'mcp__cursor_';
 const SERVER_ID = /^[A-Za-z0-9_]{1,64}$/;
 const TOOL_ID = /^[A-Za-z0-9_]{1,128}$/;
-const CURSOR_NAME = /^mcp__cursor_([A-Za-z0-9_]+?)__([A-Za-z0-9_]+)$/;
 const LIST_LINE = /^([A-Za-z0-9_-]+):\s*(\S+)\s*$/;
 const TOOL_LINE = /^-\s+([A-Za-z0-9_]+)\s*(?:\(|$)/;
 
@@ -46,10 +45,14 @@ export function cursorHostedToolName(server: string, tool: string): string {
 }
 
 export function parseCursorHostedToolName(name: string): { server: string; tool: string } {
-  const match = name.match(CURSOR_NAME);
-  if (!match || !SERVER_ID.test(match[1]!) || !TOOL_ID.test(match[2]!))
-    throw new Error('hosted_tool_invalid_name');
-  return { server: match[1]!, tool: match[2]! };
+  // Split at the first `__` after the server's first character (no backtracking pattern).
+  if (!name.startsWith(CURSOR_HOSTED_TOOL_PREFIX)) throw new Error('hosted_tool_invalid_name');
+  const rest = name.slice(CURSOR_HOSTED_TOOL_PREFIX.length);
+  const split = rest.indexOf('__', 1);
+  const server = split > 0 ? rest.slice(0, split) : '';
+  const tool = split > 0 ? rest.slice(split + 2) : '';
+  if (!SERVER_ID.test(server) || !TOOL_ID.test(tool)) throw new Error('hosted_tool_invalid_name');
+  return { server, tool };
 }
 
 /** `mcp list` lines: `<server>: <status>`. */

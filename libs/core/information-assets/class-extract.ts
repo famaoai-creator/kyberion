@@ -7,6 +7,7 @@
 import {
   findInformationClass,
   informationClassDescendants,
+  reportText,
   type InformationClassIndex,
 } from './information-classes.js';
 import type { CaptureWindow, HostedRecord } from './hosted-tool-capture.js';
@@ -126,7 +127,7 @@ export async function extractInformationClassWindow(
 
 export function renderClassExtraction(extraction: ClassExtraction): string {
   const lines = [
-    `# Extraction — ${extraction.class_title} (${extraction.class_id})`,
+    `# Extraction — ${reportText(extraction.class_title)} (${extraction.class_id})`,
     '',
     `- window: ${extraction.window.start} → ${extraction.window.end}`,
     `- generated: ${extraction.generated_at}`,
@@ -135,18 +136,20 @@ export function renderClassExtraction(extraction: ClassExtraction): string {
   ];
   for (const source of extraction.sources) {
     lines.push(
-      `## ${source.title} (${source.inventory_id}) — ${source.status}${source.asset_id ? ` / asset ${source.asset_id}` : ''}`,
+      `## ${reportText(source.title)} (${reportText(source.inventory_id)}) — ${source.status}${source.asset_id ? ` / asset ${reportText(source.asset_id)}` : ''}`,
       ''
     );
     if (source.status === 'no_route')
       lines.push('No access route is registered. Read this place by its own procedure.', '');
-    if (source.error) lines.push(`Error: ${source.error}`, '');
+    if (source.error) lines.push(`Error: ${reportText(source.error)}`, '');
     if (source.status === 'captured') {
       if (!source.items.length) lines.push('No item in the window.', '');
       else {
         lines.push('| at | id | title |', '| --- | --- | --- |');
         for (const item of source.items)
-          lines.push(`| ${item.at ?? '—'} | ${item.id} | ${item.title.replace(/\|/g, '\\|')} |`);
+          lines.push(
+            `| ${reportText(item.at ?? '—')} | ${reportText(item.id)} | ${reportText(item.title)} |`
+          );
         lines.push('');
       }
     }

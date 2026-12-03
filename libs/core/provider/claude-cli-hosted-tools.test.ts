@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHostedToolDiscoveryArgv,
   buildHostedToolInvokeArgv,
+  invokeClaudeCliHostedTool,
   parseHostedToolDiscoveryStream,
   parseHostedToolInvokeStream,
 } from './claude-cli-hosted-tools.js';
@@ -111,5 +112,20 @@ describe('claude CLI hosted tools', () => {
     expect(() =>
       parseHostedToolDiscoveryStream(stream([{ id: 'a', name: TOOL, input: {} }], []))
     ).toThrow(/discovery_called/);
+  });
+
+  it('rejects malformed tool names before starting a process', async () => {
+    for (const bad of ['Bash', 'mcp__slack', 'mcp___x', 'mcp__slack__', 'mcp__a-b__c'])
+      await expect(
+        invokeClaudeCliHostedTool('/nonexistent/claude', { tool: bad, args: {} })
+      ).rejects.toThrow(/invalid_name/);
+    const started = Date.now();
+    await expect(
+      invokeClaudeCliHostedTool('/nonexistent/claude', {
+        tool: `mcp__0${'__0'.repeat(50_000)}!`,
+        args: {},
+      })
+    ).rejects.toThrow(/invalid_name/);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });

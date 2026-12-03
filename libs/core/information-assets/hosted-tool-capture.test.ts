@@ -236,6 +236,38 @@ describe('class-driven extraction', () => {
     expect(renderClassExtraction(extraction)).toContain('No access route is registered');
   });
 
+  it('escapes captured text so it cannot change the extraction markdown', () => {
+    const text = renderClassExtraction({
+      class_id: 'incident.record',
+      class_title: '障害',
+      window,
+      generated_at: 'now',
+      sources: [
+        {
+          inventory_id: 'inv-1',
+          title: 'Ops | <room>',
+          classes: ['incident.record'],
+          status: 'captured',
+          items: [{ format: 'message', id: 'm|1', title: 'a\\| b\nc <x>' }],
+        },
+        {
+          inventory_id: 'inv-2',
+          title: 'Broken',
+          classes: ['incident.record'],
+          status: 'failed',
+          items: [],
+          error: 'bad\n## injected',
+        },
+      ],
+      connected_locations: [],
+      totals: { sources: 2, captured: 1, failed: 1, no_route: 0, items: 1, cost_usd: 0 },
+    });
+    expect(text).toContain('## Ops \\| &lt;room&gt; (inv-1)');
+    expect(text).toContain('| — | m\\|1 | a\\\\\\| b c &lt;x&gt; |');
+    expect(text).toContain('Error: bad ## injected');
+    expect(text).not.toMatch(/^## injected/m);
+  });
+
   it('accepts only allow-listed read-only tools and credential-free arguments on save', () => {
     const entry = inventory[0]!;
     expect(() => assertInventoryEntryText(entry)).not.toThrow();
