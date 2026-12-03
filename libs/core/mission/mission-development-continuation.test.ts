@@ -399,13 +399,18 @@ describe('continuous owner development stage', () => {
       expect(options.signal.reason).toBe(revoked);
       return { mission_id: missionId, records: [] };
     });
-    const result = await run(() => core.advanceMissionDevelopment({
-      missionId,
-      development: spec,
-      assertCurrent: () => {
-        if (dispatchStarted) throw revoked;
-      },
-    }, deps));
+    const result = await run(() =>
+      core.advanceMissionDevelopment(
+        {
+          missionId,
+          development: spec,
+          assertCurrent: () => {
+            if (dispatchStarted) throw revoked;
+          },
+        },
+        deps
+      )
+    );
     expect(result).toMatchObject({ status: 'blocked', reason: revoked.message });
     expect(model).toHaveBeenCalledOnce();
     expect(publish).not.toHaveBeenCalled();
@@ -448,33 +453,42 @@ describe('continuous owner development stage', () => {
     expect(run(() => coordination.getWorkItem('implementation'))?.status).toBe('ready');
   });
   it('keeps refuted implementation out of ready state if authority expires during repair', async () => {
-    run(() => coordination.updateWorkItem({
-      itemId: 'implementation',
-      status: 'review',
-      metadata: { last_independent_reviewer_status: 'refuted' },
-    }));
+    run(() =>
+      coordination.updateWorkItem({
+        itemId: 'implementation',
+        status: 'review',
+        metadata: { last_independent_reviewer_status: 'refuted' },
+      })
+    );
     let revoked = false;
-    const result = await run(() => core.advanceMissionDevelopment({
-      missionId,
-      development: spec,
-      assertCurrent: () => {
-        if (revoked) throw new Error('repair authority revoked');
-      },
-    }, {
-      ...deps,
-      artifact(file, payload) {
-        io.safeMkdir(path.dirname(file), { recursive: true });
-        io.safeWriteFile(file, JSON.stringify(payload));
-        revoked = true;
-      },
-    }));
+    const result = await run(() =>
+      core.advanceMissionDevelopment(
+        {
+          missionId,
+          development: spec,
+          assertCurrent: () => {
+            if (revoked) throw new Error('repair authority revoked');
+          },
+        },
+        {
+          ...deps,
+          artifact(file, payload) {
+            io.safeMkdir(path.dirname(file), { recursive: true });
+            io.safeWriteFile(file, JSON.stringify(payload));
+            revoked = true;
+          },
+        }
+      )
+    );
     expect(result).toMatchObject({ status: 'blocked', reason: 'repair authority revoked' });
     expect(run(() => coordination.getWorkItem('implementation'))?.status).toBe('review');
-    expect(run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development)
-      .toBeUndefined();
+    expect(
+      run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development
+    ).toBeUndefined();
     expect((await tick()).reason).toContain('Repair queued');
-    expect(run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development)
-      .toMatchObject({ repairs: 1 });
+    expect(
+      run(() => coordination.getWorkItem('implementation'))?.metadata?.mission_development
+    ).toMatchObject({ repairs: 1 });
   });
 
   it('waits for pending implementation acceptance without publishing or consuming repairs', async () => {
@@ -1649,6 +1663,10 @@ describe('continuous owner development stage', () => {
       await tickMed(); // prepare review manifest
       approveTenantReview(mediumSpec);
 
+      // The veto window (silence proceeds) is an explicit profile opt-in; the
+      // default (charter_first) asks a human or a charter naming factory_merge
+      // instead (factory-merge-gate.test.ts).
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'hotl_default');
       const vetoOpened = await tickMed();
       expect(medReconcile).not.toHaveBeenCalled();
       expect(vetoOpened.status).toBe('running');
@@ -1674,6 +1692,7 @@ describe('continuous owner development stage', () => {
         action_id: 'pr_merge_medium',
         veto_state: 'elapsed',
       });
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', '');
 
       // 3. Post-merge failure with rerun reproduction -> returns blocked with open_revert_pr plan
       seedTenantMission(lowSpec, 'active');

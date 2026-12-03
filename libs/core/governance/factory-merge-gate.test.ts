@@ -51,6 +51,8 @@ function makeEnvelope(
   });
 }
 
+// The veto-window cases below opt into silence-consents explicitly
+// (profile_veto_window_minutes, as hotl_default does); the default is charter_first.
 describe('factory-merge-gate', () => {
   it('auto-merges low-risk diffs only when envelope, CI, review, and tenant graduation all pass', () => {
     const envelope = makeEnvelope({ merge_mode: 'auto_low_risk' });
@@ -104,6 +106,7 @@ describe('factory-merge-gate', () => {
       now,
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(res).toMatchObject({
       action: 'open_veto_window',
@@ -124,6 +127,7 @@ describe('factory-merge-gate', () => {
       repairs_used: 0,
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(humanOnly).toMatchObject({
       action: 'escalate_human',
@@ -149,6 +153,7 @@ describe('factory-merge-gate', () => {
       now: t0,
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(opened.action).toBe('open_veto_window');
     expect(opened.tier).toBe('medium');
@@ -170,6 +175,7 @@ describe('factory-merge-gate', () => {
       now: Date.parse('2026-11-22T02:00:00.000Z'),
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(waiting).toMatchObject({
       action: 'wait_veto_window',
@@ -187,6 +193,7 @@ describe('factory-merge-gate', () => {
       now: t0 + 45 * 60_000,
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(undelivered).toMatchObject({
       action: 'escalate_human',
@@ -204,6 +211,7 @@ describe('factory-merge-gate', () => {
       now: Date.parse('2026-11-22T03:10:00.000Z'),
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(shadowElapsed).toMatchObject({
       action: 'escalate_human',
@@ -222,6 +230,7 @@ describe('factory-merge-gate', () => {
       now: Date.parse('2026-11-22T02:00:00.000Z'),
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(objected).toMatchObject({
       action: 'escalate_human',
@@ -239,6 +248,7 @@ describe('factory-merge-gate', () => {
       now: Date.parse('2026-11-22T03:10:00.000Z'),
       factory_policy: graduatedPolicy,
       operations_halted: false,
+      profile_veto_window_minutes: 120,
     });
     expect(elapsed).toMatchObject({
       action: 'auto_merge',
@@ -376,6 +386,98 @@ describe('factory-merge-gate', () => {
       action: 'escalate_human',
       allowed: false,
       escalations: ['operations_halted'],
+    });
+  });
+
+  describe('medium risk without a veto-window profile (charter_first)', () => {
+    const medium = {
+      envelope: makeEnvelope({ merge_mode: 'auto_low_risk' }),
+      changed_paths: ['libs/core/example.ts'],
+      files: [{ path: 'libs/core/example.ts', additions: 12, deletions: 4 }],
+      ci_green: true,
+      cross_provider_review_verified: true,
+      repairs_used: 1,
+      now: Date.parse('2026-11-22T01:00:00.000Z'),
+      factory_policy: graduatedPolicy,
+      operations_halted: false,
+      merge_ref: 'https://example.test/acme/app@abc123',
+      profile_veto_window_minutes: null,
+    } as const;
+
+    it('asks a human when no charter names factory_merge, and never opens a veto window', () => {
+      const result = evaluateFactoryMergeGate({ ...medium, charter_decider: () => null });
+      expect(result).toMatchObject({
+        action: 'escalate_human',
+        allowed: false,
+        tier: 'medium',
+        action_id: 'pr_merge_medium',
+        effective_merge_mode: 'human_only',
+      });
+      expect(result.escalations).toContain('charter_required');
+      expect(result.veto_window).toBeUndefined();
+    });
+
+    it('merges under a charter, bound to the exact merge', () => {
+      const decider = vi.fn(() => ({ charterId: 'CHR-1', responsible: 'user:owner' }));
+      const result = evaluateFactoryMergeGate({ ...medium, charter_decider: decider });
+      expect(result).toMatchObject({
+        action: 'auto_merge',
+        allowed: true,
+        tier: 'medium',
+        effective_merge_mode: 'charter',
+        charter: { charterId: 'CHR-1', responsible: 'user:owner' },
+      });
+      expect(decider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantSlug: 'acme',
+          operationId: 'factory-merge:https://example.test/acme/app@abc123',
+          payload: expect.objectContaining({
+            tier: 'medium',
+            changed_paths: ['libs/core/example.ts'],
+          }),
+        })
+      );
+    });
+
+    it('an operator objection still wins over a charter', () => {
+      const decider = vi.fn(() => ({ charterId: 'CHR-1', responsible: 'user:owner' }));
+      const result = evaluateFactoryMergeGate({
+        ...medium,
+        veto_objected: true,
+        charter_decider: decider,
+      });
+      expect(result.action).toBe('escalate_human');
+      expect(decider).not.toHaveBeenCalled();
+    });
+
+    it('high-risk merges never reach the charter', () => {
+      const decider = vi.fn(() => ({ charterId: 'CHR-1', responsible: 'user:owner' }));
+      const result = evaluateFactoryMergeGate({
+        ...medium,
+        changed_paths: ['knowledge/product/governance/security-policy.json'],
+        files: [
+          { path: 'knowledge/product/governance/security-policy.json', additions: 1, deletions: 1 },
+        ],
+        charter_decider: decider,
+      });
+      expect(result.action).toBe('escalate_human');
+      expect(result.tier).toBe('high');
+      expect(decider).not.toHaveBeenCalled();
+    });
+
+    it('the shipped default profile (charter_first) opts into no veto window', () => {
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'charter_first');
+      const { profile_veto_window_minutes: _omit, ...resolved } = medium;
+      const result = evaluateFactoryMergeGate({ ...resolved, charter_decider: () => null });
+      expect(result.action).toBe('escalate_human');
+      expect(result.escalations).toContain('charter_required');
+    });
+
+    it('hotl_default keeps the bounded veto window as an explicit opt-in', () => {
+      vi.stubEnv('KYBERION_AUTONOMY_PROFILE', 'hotl_default');
+      const { profile_veto_window_minutes: _omit, ...resolved } = medium;
+      const result = evaluateFactoryMergeGate({ ...resolved, charter_decider: () => null });
+      expect(result.action).toBe('open_veto_window');
     });
   });
 });
