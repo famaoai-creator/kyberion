@@ -65,7 +65,9 @@ describe('CU-03 registry help renderer', () => {
   it('renders Japanese descriptions from the same registry', () => {
     const help = formatCliManifestHelp(manifest, { locale: 'ja' });
     expect(help).toContain(t('cli:cli_manifest_help_group_start', undefined, 'ja'));
-    expect(help).toContain('オンボーディングウィザードを実行');
+    const onboarding = help.split('\n').find((line) => /^ {2}onboarding {2,}/u.test(line));
+    expect(onboarding).toContain('オンボーディングウィザード。新規の社内専用会社');
+    expect(onboarding).toContain('company --activate-internal');
   });
 
   it('shows the doctor scopes and setup areas under their commands (CU-09)', () => {

@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyOnboardingContextBinding } from '@agent/core/organization/onboarding-context';
 import { resolveTenantActivation } from '@agent/core/organization/tenant-activation';
 import {
@@ -61,6 +61,24 @@ function deps(overrides: Partial<TenantActivationProbeDeps> = {}): TenantActivat
 afterEach(() => safeRmSync(rootDir, { recursive: true, force: true }));
 
 describe('tenant activation probe', () => {
+  it('refuses external service preflight in internal-only setup', async () => {
+    seed();
+    const servicePreflight = vi.fn(async () => ({ ready: true, reason: 'unexpected call' }));
+    await expect(
+      runScopedTenantActivationProbes(
+        {
+          ...scope,
+          nhiIds: [nhiId],
+          serviceIds: ['external-service'],
+          internalOnly: true,
+          rootDir,
+        },
+        deps({ servicePreflight })
+      )
+    ).rejects.toThrow(/cannot probe external services/);
+    expect(servicePreflight).not.toHaveBeenCalled();
+  });
+
   it('checks canonical activation prerequisites without claiming a global registry audit', async () => {
     seed();
     const input = { ...scope, nhiIds: [nhiId], serviceIds: [], rootDir };

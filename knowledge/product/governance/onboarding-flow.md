@@ -346,15 +346,25 @@ pnpm onboarding company --vertical saas-product-company --slug <company-slug> \
 ```
 
 適用すると customer overlay、tenant registry、organization state、context binding（Step 6）が
-作られる。続けて company stance に切り替え、その stance の identity を保存する。
+作られる。テナントを指定した場合は、既存の設定を上書きせず会社の `stance.json` も作る。
+続けて company stance に切り替え、その stance の identity を保存する。
 
 ```bash
+export KYBERION_BASE_ROLE=sovereign  # Step 3 で保存した persona をこのシェルに反映
 pnpm stance:switch <company-slug> && source active/shared/runtime/stance.env
 pnpm onboarding apply --identity <reviewed-identity-json>
 ```
 
 `knowledge/personal/stances/<company-slug>/onboarding/ai-company-readiness.json` と `first-work-plan.md` を
 確認する。consistency check と Step 7 の activation は省略しない。
+
+新規の社内専用会社をローカル CLI から作る場合は、同じコマンドに `--activate-internal` を付けて
+作成と初回有効化を一緒に実行できる。会社とテナントの slug は同一、責任者はインストール済みの
+有効なローカル owner member を `human:<member-id>` で明示する。既存の会社・テナントは再利用せず、
+作成直後に同じスコープの4プローブを走らせる。通過すれば `activation_source: initial_internal_company`
+付きの証跡を新規作成する。一つでも通らなければ有効化しない。
+外部サービスの接続・送信許可、追加の権限付与、初回業務の実行は行わない。
+再有効化・停止・削除はこの経路の対象外であり、既存の承認境界を変えない。
 
 ### Step 5.1: 使うモデルと provider への送信許可を決める（C）
 
@@ -527,7 +537,10 @@ tenant に紐づく organization state を作成または再利用する。こ�
 
 Web の初回利用では、既存 first-run の本人登録後に `/setup/company` から会社登録・probe・本人承認・最初の仕事の準備を進められる。対象はその credential が許可する既存 tenant に限る。詳細は [Web 会社設定](../../../docs/developer/COMPANY_WEB_ONBOARDING.ja.md) を参照。
 
-### Step 7: tenant activation を検証し、人間が受け入れる（C）
+### Step 7: tenant activation を検証して有効化する（C）
+
+通常の経路では検証後に人間が受け入れる。Step 5 の新規社内専用会社の初回有効化だけは別経路で、
+既に有効化済みならここで有効化を繰り返さない。
 
 activation は context binding があるだけでは完了しない。registry、organization state、
 責任を持つ人間、memory policy に加えて、viewer scope、NHI、service readiness、isolation の

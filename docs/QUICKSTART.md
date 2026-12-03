@@ -71,7 +71,7 @@ pnpm pipeline --input pipelines/verify-session.json
 
 ### Day-2 setup: AI company, tenant activation (optional)
 
-Skip this subsection for a first look — the first-win smoke in §2 needs none of it. Single-user rule: try `--dry-run` first; tenant activation is a separate human-accepted gate.
+Skip this subsection for a first look — the first-win smoke in §2 needs none of it. Try `--dry-run` first. Tenant activation normally requires human acceptance. A brand-new, internal-only local company can opt into activation at creation with `--activate-internal`; see the conditions in the standard flow.
 
 ```bash
 pnpm onboarding company --vertical saas-product-company --slug acme-ai \
