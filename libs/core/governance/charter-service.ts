@@ -314,6 +314,7 @@ function describeGrantTarget(grant: ExternalOperationGrant): string {
     }${'event_id' in g && g.event_id ? `; event: ${g.event_id}` : ''}`;
   const describers: Record<string, (g: any) => string> = {
     'browser:goto': navLabel,
+    'browser:extension_execute': (g) => `${g.operation} on ${g.origin}`,
     'browser:open_tab': navLabel,
     'tenant:attest_provider': (g) => `${g.tenant_slug}/${g.provider}`,
     'service:slack:preset:post_message': (g) =>

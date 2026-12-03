@@ -6,6 +6,9 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { enforceApprovalGate, type ApprovalGateResult } from '../governance/approval-gate.js';
+import type { ApprovalGateCharterInput } from '../governance/approval-gate-charter.js';
+import { charterInputForBrowserExtension } from '../governance/charter-call-site.js';
+import { currentScope } from '../scope-context.js';
 import { pathResolver } from '../path-resolver.js';
 import {
   assertSafeRepositoryPath,
@@ -681,6 +684,30 @@ export function issueSegmentedLeases(input: {
 }
 
 /**
+ * The scope's charter for this run, when its signed grants name every
+ * high-risk operation on this origin; fails closed to the human path.
+ */
+function browserExtensionCharter(
+  agentId: string,
+  origin: string,
+  operations: string[]
+): ApprovalGateCharterInput | undefined {
+  try {
+    const scope = currentScope();
+    return charterInputForBrowserExtension({
+      scope: scope.tenant_slug
+        ? { kind: 'organization', tenant_slug: scope.tenant_slug }
+        : { kind: 'person' },
+      agentId,
+      origin,
+      operations,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Enforce the approval gate for the high-risk actions in an approved recording.
  *
  * Only the actions that survived review (selectedRecordingActions) are
@@ -708,7 +735,10 @@ export function enforceBrowserExtensionApproval(input: {
       message: 'No high-risk actions require approval',
     };
   }
+  const operations = highRiskActions.map((action) => action.op);
+  const charter = browserExtensionCharter(input.agentId, input.session.origin, operations);
   return enforceApprovalGate({
+    ...(charter ? { charter } : {}),
     intentId: BROWSER_EXTENSION_EXECUTE_OP,
     operationId: BROWSER_EXTENSION_EXECUTE_OP,
     agentId: input.agentId,
