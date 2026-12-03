@@ -83,6 +83,17 @@ import type {
   DecomposedTaskPlan,
   ReasoningCallOptions,
 } from '../reasoning/reasoning-backend.js';
+import type {
+  HostedToolInventory,
+  HostedToolInvocation,
+  HostedToolResult,
+} from '../reasoning/reasoning-backend-contracts.js';
+import { hasTaskCredentialBinding } from '../foundation/credential-binding.js';
+import {
+  DEVIN_HOSTED_TOOL_PREFIX,
+  invokeDevinHostedTool,
+  listDevinHostedTools,
+} from './devin-cli-hosted-tools.js';
 import { runStartReportingDelegation } from '../workforce/delegation-execution-tracker.js';
 
 function envText(env: NodeJS.ProcessEnv, name: string): string | undefined {
@@ -236,6 +247,32 @@ export class DevinCliReasoningBackend implements ReasoningBackend {
       [context ? `Context: ${context}` : '', `Task: ${instruction}`].filter(Boolean).join('\n\n'),
       { profile, signal: options?.signal, model: options?.model }
     );
+  }
+
+  /**
+   * MCP servers of the operator's devin configuration. A bound (tenant) launch
+   * never uses the operator's logins, so it reports none.
+   */
+  async listHostedTools(query: { servers: string[] }): Promise<HostedToolInventory> {
+    if (hasTaskCredentialBinding())
+      return {
+        backend: this.name,
+        identity: 'tenant_bound',
+        observed_at: new Date().toISOString(),
+        queried: [...query.servers],
+        tools: [],
+      };
+    return listDevinHostedTools(this.bin, query);
+  }
+
+  /** One verified call of a devin MCP tool behind the per-call hook guard. */
+  async invokeHostedTool(request: HostedToolInvocation): Promise<HostedToolResult> {
+    if (hasTaskCredentialBinding()) throw new Error('hosted_tool_unavailable_tenant_bound');
+    return invokeDevinHostedTool(this.bin, request);
+  }
+
+  handlesHostedTool(tool: string): boolean {
+    return tool.startsWith(DEVIN_HOSTED_TOOL_PREFIX);
   }
 
   async prompt(

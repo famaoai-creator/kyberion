@@ -682,6 +682,12 @@
       "count": 1,
       "classification": "legit-tmp",
       "note": "One-shot actuator input envelope passed to the system-actuator child process; consumed by that invocation and superseded on the next run. Re-generable by definition."
+    },
+    {
+      "file": "libs/core/provider/devin-cli-hosted-tools.ts",
+      "count": 1,
+      "classification": "legit-tmp",
+      "note": "Governed devin --export ATIF transcript path for hosted-tool discovery/invocation verification; read once after the child exits, then deleted. Consumable verification intermediate, not a deliverable."
     }
   ],
   "pipeline_literals": [
