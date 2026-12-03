@@ -10,6 +10,8 @@ import {
   informationClassDescendants,
   informationClassLineage,
   renderInformationClassReport,
+  buildInformationAssetHoldingReport,
+  renderInformationAssetHoldingReport,
 } from './information-classes.js';
 import type {
   InformationAssetCatalog,
@@ -336,5 +338,72 @@ describe('class report', () => {
     expect(text).toContain('請求書 (finance.invoice) — importance 4');
     expect(text).toContain('⚠️');
     expect(text).toContain('Unclassified connected locations: unclassified');
+  });
+});
+
+describe('asset holding report', () => {
+  const index = buildInformationClassIndex(product);
+  const sample = catalog({
+    assets: [
+      { asset_id: 'wiki', kind: 'service', name: 'Team wiki', resource_refs: [] },
+      { asset_id: 'storage', kind: 'service', name: 'File storage', resource_refs: [] },
+    ],
+    locations: [
+      location({
+        information_classes: ['finance.invoice'],
+        asset_ref: { kind: 'organization_service', id: 'mail' },
+      }),
+    ],
+    inventory: [
+      inventory({
+        inventory_id: 'specs',
+        information_classes: ['design.spec'],
+        asset_ref: { kind: 'asset', id: 'wiki' },
+      }),
+      inventory({
+        inventory_id: 'hr',
+        information_classes: ['personal-data.employee'],
+        asset_ref: { kind: 'asset', id: 'wiki' },
+        reviewed_at: '2026-01-01T00:00:00Z',
+      }),
+      inventory({ inventory_id: 'loose', information_classes: ['meeting.minutes'] }),
+    ],
+  });
+
+  it('rolls classes, importance and personal data up to each owning asset', () => {
+    const report = buildInformationAssetHoldingReport(sample, index, { now });
+    expect(report.rows.map((row) => row.key)).toEqual([
+      'asset:wiki',
+      'organization_service:mail',
+      'asset:storage',
+      'unowned',
+    ]);
+    expect(report.rows[0]).toMatchObject({
+      name: 'Team wiki',
+      max_importance: 4,
+      contains_personal_data: 'always',
+      places: 2,
+      inventoried: 2,
+      review_overdue: 1,
+    });
+    expect(report.rows[0]!.classes.map((item) => item.class_id)).toEqual([
+      'personal-data.employee',
+      'design.spec',
+    ]);
+    // A registered asset with no place still shows, so gaps are visible.
+    expect(report.rows[2]).toMatchObject({ places: 0, max_importance: null });
+  });
+
+  it('filters by asset id and renders markdown', () => {
+    const report = buildInformationAssetHoldingReport(sample, index, { now, assetId: 'mail' });
+    expect(report.rows.map((row) => row.key)).toEqual(['organization_service:mail']);
+    expect(() => buildInformationAssetHoldingReport(sample, index, { assetId: 'nope' })).toThrow(
+      /holds no registered place/
+    );
+    const text = renderInformationAssetHoldingReport(
+      buildInformationAssetHoldingReport(sample, index, { now })
+    );
+    expect(text).toContain('Team wiki (asset:wiki) — importance 4');
+    expect(text).toContain('| personal-data.employee |');
   });
 });

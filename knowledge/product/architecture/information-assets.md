@@ -44,6 +44,30 @@ flowchart LR
 
 `pnpm organization information-assets report` は分類ごとに接続済みの所在・棚卸し・未接続・確認期限切れ・最大重要度を返す。`--class` は指定した分類とその細分類に絞る。
 
+### Asset との関係
+
+Asset（組織が持ち続ける器。リポジトリ、サービス、データセット、ナレッジ集）は成果物の引き継ぎ単位で、粒度は粗い。所在と棚卸しはその器の中の具体的な場所で、`asset_ref`（`asset` か `organization_service`）で持ち主を指す。Asset 自身は分類を持たない。`report --by asset` は Asset に結ばれた場所の分類を集め、Asset ごとの分類・最大重要度・個人データの有無・取込禁止分類の有無を返す（`--asset-id` で 1 件に絞る）。場所のない登録済み Asset も 0 件として出し、持ち主のない場所は `unowned` にまとめる。重要度はリスク判定の入力で、Asset の認可には使わない。
+
+### reasoning backend の接続ツールで読む（`hosted_tool`）
+
+Box や Slack のように、Kyberion の service binding はないが reasoning backend が自分のログインで接続（MCP）を持つ場所は、棚卸しに `access`（`route: hosted_tool`、`tool`、`args`）を書いて読む。接続ツール（hosted tool）は reasoning backend の任意の能力で、3 つの操作を持つ。
+
+| 操作     | backend の口                                                   | CLI                                       | 何をするか                                                                                                                                |
+| -------- | -------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 探す     | `listHostedTools({ servers })`                                 | `hosted-tools [--server …]`               | backend が届くツールを列挙し、方針（`hosted-tool-policy.json`）に載った読み取りツールとそれ以外に分ける。ツールは呼ばない                 |
+| 確かめる | `invokeHostedTool`（方針の `probe_overrides` で 1 件だけ読む） | `probe-access [--inventory-id] [--apply]` | 登録した経路を最小の読み取りで試し、結果を `access.last_probe`（`ok` / `empty` / `failed`、件数、ハッシュ）に残す。`--apply` で台帳に保存 |
+| 取る     | `invokeHostedTool({ tool, args })`                             | `extract --class <分類> --since --until`  | 分類とその細分類を持つ棚卸しのうち経路があるものを期間で読み、記録形式にそろえる。経路がないものは「経路なし」として並べる                |
+
+- 呼べるツールと記録形式は `knowledge/product/governance/hosted-tool-policy.json`（schema: `hosted-tool-policy.schema.json`）に置く。書込み系は載せない（`access` は `read` だけ）。載っていないツールは登録・確かめ・取得のすべてで拒否する。
+- 記録形式は 3 つ：`message`（id・時刻・題・発言者）、`file_entry`（id・時刻・名前・種類。Box は時刻を返さないので名前先頭の `YYYYMMDD` を使う）、`record`（その他。テキスト 1 塊を 1 件）。変換は決定的に行う。
+- 実装は backend ごとに provider 層に置く。
+  - claude CLI（`claude-cli-hosted-tools.ts`）: claude.ai の接続。探すのは ToolSearch の `+<サーバー>` 検索の tool_reference だけを読むヘッドレス実行、呼ぶのは 1 つのツールだけを許可した実行。ユーザー設定を読まず（`--setting-sources project`、空の scratch workspace）、事前許可のないツールを拒否する（`--permission-mode dontAsk`）。read も含めて許可したツール以外は呼べない。
+  - cursor-agent（`cursor-cli-hosted-tools.ts`）: `~/.cursor/mcp.json` の接続。探すのは `cursor-agent mcp list` / `mcp list-tools`（モデルなし・費用なし）。cursor-agent は何も設定しないと書込みツールも確認なしで実行し、ワイルドカードの deny が allow に勝つため「1 つだけ許可」は書けない（2026-12-03 に実機で確認）。そこで呼ぶ直前にツール一覧を取り直し、専用の作業フォルダ（`active/shared/runtime/system/cursor-hosted-tools/`）の `.cursor/cli.json` に、そのサーバーの書込み系と判別できないツール、ほかのサーバー全体、シェル、ファイル書込みの deny を書いてから実行する。read は止めない。cursor は接続のログインを作業フォルダのパスごとに持つので、運用者はこのフォルダで一度 `cursor-agent mcp login <サーバー>` を行う。
+- read と write の判別はツール名の動詞で行う（方針の `effect_patterns`。書込みの一致が優先、どちらにも当たらないものは書込みとして扱う。camelCase は語に分けて照合する）。read は、プロバイダが「許可したもの以外を拒否」できる場合だけ止め、できない場合は余計な read を許容する。write は必ず止める。どのプロバイダでも、結果は登録どおりの 1 回の呼び出しの生の結果だけを受け取り、違う引数・別ツール・権限拒否・ツールのエラーは捨てる。
+- failover の連鎖では、探すと全候補の結果をまとめ（失敗した候補は `unavailable` に出す）、呼ぶとツールを扱う候補（`handlesHostedTool`。`mcp__cursor_` は cursor、それ以外は claude）へ送る。接続は backend 自身のログインに結びつくので、別の候補へは切り替えない。
+- 接続は運用者本人のログインと権限で動く。テナントに束縛した起動（task credential binding）は運用者の MCP を読まないので、一覧は空（`identity: tenant_bound`）、呼び出しは拒否する。claude.ai の認証情報を取り出して MCP を直接呼ぶことはしない（利用規約）。
+- 定時の無人実行と観測の保存（collector・coverage への統合）は次の段階で行う。
+
 ## 認可と整合性
 
 管理 API は既存の組織所有者の認可を再利用し、organization と project の grant を確認する。mutation は既存管理 lock の取得後に会員・tenant の状態を再確認し、組織・project の現在の親子関係と active 状態を読み直す。catalog 全体の `expectedVersion` による CAS が古い編集の上書きを防ぐ。所在自身の version は更新ごとに増える。

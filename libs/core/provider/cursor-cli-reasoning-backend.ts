@@ -77,6 +77,17 @@ import type {
   ReasoningCallOptions,
   ReasoningTextStream,
 } from '../reasoning/reasoning-backend.js';
+import type {
+  HostedToolInventory,
+  HostedToolInvocation,
+  HostedToolResult,
+} from '../reasoning/reasoning-backend-contracts.js';
+import { hasTaskCredentialBinding } from '../foundation/credential-binding.js';
+import {
+  CURSOR_HOSTED_TOOL_PREFIX,
+  invokeCursorHostedTool,
+  listCursorHostedTools,
+} from './cursor-cli-hosted-tools.js';
 import { runStartReportingDelegation } from '../workforce/delegation-execution-tracker.js';
 
 function envText(env: NodeJS.ProcessEnv, name: string): string | undefined {
@@ -303,6 +314,32 @@ export class CursorCliReasoningBackend implements ReasoningBackend {
         effort: options?.effort,
       }
     );
+  }
+
+  /**
+   * MCP servers of the operator's Cursor configuration. A bound (tenant) launch
+   * never uses the operator's logins, so it reports none.
+   */
+  async listHostedTools(query: { servers: string[] }): Promise<HostedToolInventory> {
+    if (hasTaskCredentialBinding())
+      return {
+        backend: this.name,
+        identity: 'tenant_bound',
+        observed_at: new Date().toISOString(),
+        queried: [...query.servers],
+        tools: [],
+      };
+    return listCursorHostedTools(this.bin, query);
+  }
+
+  /** One verified call of a Cursor MCP tool behind per-call deny rules for writes. */
+  async invokeHostedTool(request: HostedToolInvocation): Promise<HostedToolResult> {
+    if (hasTaskCredentialBinding()) throw new Error('hosted_tool_unavailable_tenant_bound');
+    return invokeCursorHostedTool(this.bin, request);
+  }
+
+  handlesHostedTool(tool: string): boolean {
+    return tool.startsWith(CURSOR_HOSTED_TOOL_PREFIX);
   }
 
   async prompt(prompt: string, options?: ReasoningCallOptions): Promise<string> {

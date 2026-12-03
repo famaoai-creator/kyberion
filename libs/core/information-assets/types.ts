@@ -57,6 +57,7 @@ export interface InformationContainerRef {
     | 'calendar'
     | 'storage_folder'
     | 'wiki_space'
+    | 'chat_channel'
     | 'issue_project'
     | 'repository'
     | 'filesystem_path'
@@ -64,6 +65,24 @@ export interface InformationContainerRef {
     | 'other';
   provider?: string;
   ref: string;
+}
+/** Outcome of the last minimal read of an access route (`probe-access`). */
+export interface InformationAccessProbe {
+  at: string;
+  status: 'ok' | 'empty' | 'failed';
+  item_count?: number;
+  content_sha256?: string;
+  error?: string;
+}
+/**
+ * Operator-attended read route: one read-only hosted tool of the reasoning
+ * backend (hosted-tool-policy.json) called with exact arguments.
+ */
+export interface InformationAccessRoute {
+  route: 'hosted_tool';
+  tool: string;
+  args: InformationObject;
+  last_probe?: InformationAccessProbe;
 }
 /** A place known to hold information but not (yet) collected through a binding. */
 export interface InformationAssetInventoryEntry {
@@ -78,6 +97,8 @@ export interface InformationAssetInventoryEntry {
   authoritative: boolean;
   /** Connected location that now collects this place, when one exists. */
   location_id?: string;
+  /** How an operator-attended capture reads this place (e.g. a claude.ai connector tool). */
+  access?: InformationAccessRoute;
   reviewed_at: string;
   review_interval_seconds: number;
   notes?: string;

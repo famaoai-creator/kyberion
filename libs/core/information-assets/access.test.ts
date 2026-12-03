@@ -8,7 +8,12 @@ const state = vi.hoisted(() => ({
   },
   binding: {} as Record<string, unknown>,
   org: { status: 'active', tenant_slug: 'acme', organization_id: 'org-a' },
-  project: { status: 'active', tier: 'confidential', tenant_slug: 'acme', organization_id: 'org-a' },
+  project: {
+    status: 'active',
+    tier: 'confidential',
+    tenant_slug: 'acme',
+    organization_id: 'org-a',
+  },
 }));
 vi.mock('../foundation/execution-scope.js', () => ({ currentExecutionScope: () => state.current }));
 vi.mock('../organization/organization-operating-model-persistence.js', () => ({

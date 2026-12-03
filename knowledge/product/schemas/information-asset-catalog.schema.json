@@ -374,6 +374,7 @@
             "calendar",
             "storage_folder",
             "wiki_space",
+            "chat_channel",
             "issue_project",
             "repository",
             "filesystem_path",
@@ -503,6 +504,39 @@
         "updated_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "access": {
+          "$ref": "#/definitions/access_route"
+        }
+      }
+    },
+    "access_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route", "tool", "args"],
+      "properties": {
+        "route": {
+          "const": "hosted_tool"
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+$",
+          "maxLength": 200
+        },
+        "args": {
+          "type": "object"
+        },
+        "last_probe": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["at", "status"],
+          "properties": {
+            "at": { "type": "string", "format": "date-time" },
+            "status": { "enum": ["ok", "empty", "failed"] },
+            "item_count": { "type": "integer", "minimum": 0 },
+            "content_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "error": { "type": "string", "maxLength": 500 }
+          }
         }
       }
     }
