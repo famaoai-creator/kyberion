@@ -40436,6 +40436,11 @@
         "ja": "Kyberion の承認をあなたが決めます({decision})。\n件名: {title}\n内容: {summary}\n依頼者: {requester}\nID: {id}\n表示内容のダイジェスト: {digest}\n「許可」を押すと、あなたの決定として記録します(Concierge へのサインインと同じ強さ)。拒否すれば何も起きません。",
         "en": "You are deciding a Kyberion approval ({decision}).\nTitle: {title}\nSummary: {summary}\nRequested by: {requester}\nID: {id}\nPresented digest: {digest}\nAllow records this as your decision (same strength as signing in to Concierge); Deny leaves it undecided.",
         "qps-ploc": "⟦Ẏőů ȧřė ḓėƈïḓïñɠ ȧ Ķẏƀėřïőñ ȧṗṗřőṽȧŀ ({decision}).\nŦïŧŀė: {title}\nŞůɱɱȧřẏ: {summary}\nŘėɋůėşŧėḓ ƀẏ: {requester}\nÏḒ: {id}\nṖřėşėñŧėḓ ḓïɠėşŧ: {digest}\nȦŀŀőẇ řėƈőřḓş ŧħïş ȧş ẏőůř ḓėƈïşïőñ (şȧɱė şŧřėñɠŧħ ȧş şïɠñïñɠ ïñ ŧő Ƈőñƈïėřɠė); Ḓėñẏ ŀėȧṽėş ïŧ ůñḓėƈïḓėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧů⟧"
+      },
+      "approval_host_prompt_title": {
+        "ja": "Kyberion の承認({decision}): {title}",
+        "en": "Kyberion approval ({decision}): {title}",
+        "qps-ploc": "⟦Ķẏƀėřïőñ ȧṗṗřőṽȧŀ ({decision}): {title} ŀőřėɱ ïṗşůɱ ḓ⟧"
       }
     },
     "surface_login": {

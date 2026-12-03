@@ -172,7 +172,10 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
     セッション内で agent が `kyberion approvals --approve|--deny <id>` を実行すると、PreToolUse フック
     （`libs/core/provider/claude-code-hook.ts` → `approval-decision-prompt.ts`）が依頼の件名・内容・依頼者・
     提示ダイジェストを載せた `ask` を返し、ホスト自身の許可ダイアログを出す。モデルはこのダイアログに
-    答えられない。フックは出す前に監査チェーンへチケット（`approval_host_prompt`: request id、決定、
+    答えられない。ダイアログはコマンドを理由より目立たせて表示するため、フックは `updatedInput` で
+    コマンドの説明（`decision:approval_host_prompt_title`）を件名に、コマンドの前に同じ内容のコメント行を
+    置く（コマンド自体は変えない。文面は承認ストアから作り、agent が書いたものではない）。
+    フックは出す前に監査チェーンへチケット（`approval_host_prompt`: request id、決定、
     提示ダイジェスト、ホストのセッション id、5 分の期限）を記録する（`libs/core/governance/approval-host-prompt.ts`）。
     人が「許可」したときだけコマンドが走り、CLI は同じ依頼・同じ決定・同じホストセッション
     （`CLAUDE_CODE_SESSION_ID`）・今の提示ダイジェストに一致する新しいチケットがあれば、owner member を

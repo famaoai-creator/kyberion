@@ -1,6 +1,7 @@
 import { auditChain } from '../governance/audit-chain.js';
 import {
   approvalDecisionInCommand,
+  approvalHostPromptInput,
   prepareApprovalHostPrompt,
 } from './approval-decision-prompt.js';
 import {
@@ -74,6 +75,8 @@ export interface PreToolUseHookOutput {
     hookEventName: 'PreToolUse';
     permissionDecision: PermissionDecision;
     permissionDecisionReason: string;
+    /** With 'ask', the host shows (and then runs) this input instead. */
+    updatedInput?: Record<string, unknown>;
   };
 }
 
@@ -376,15 +379,20 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
     // An approval decision is the person's: ask through the host's own
     // permission dialog, whatever the session's permission mode would do.
     const approval = approvalDecisionInCommand(command);
-    return approval
-      ? pre(
-          'ask',
-          prepareApprovalHostPrompt(approval, {
-            session: typeof input.session_id === 'string' ? input.session_id : '',
-            name: resolveHookHostProvider(),
-          })
-        )
-      : null;
+    if (!approval) return null;
+    const prompt = prepareApprovalHostPrompt(approval, {
+      session: typeof input.session_id === 'string' ? input.session_id : '',
+      name: resolveHookHostProvider(),
+    });
+    const out = pre('ask', prompt.reason);
+    // Only where `command` is the field the host runs (Claude Code's Bash).
+    if (typeof input.tool_input?.command === 'string')
+      out.hookSpecificOutput.updatedInput = approvalHostPromptInput(
+        input.tool_input,
+        command,
+        prompt
+      );
+    return out;
   }
   recordPreToolUseDenial(input, {
     category: 'shell_policy',

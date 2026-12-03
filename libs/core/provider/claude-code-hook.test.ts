@@ -33,7 +33,11 @@ vi.mock('./approval-decision-prompt.js', async (importOriginal) => {
     prepareApprovalHostPrompt: (
       d: { decision: string; requestId: string },
       host: { session: string }
-    ) => `CARD ${d.decision} ${d.requestId} session=${host.session}`,
+    ) => ({
+      reason: `CARD ${d.decision} ${d.requestId} session=${host.session}`,
+      title: `TITLE ${d.requestId}`,
+      comment: `# CARD ${d.requestId}`,
+    }),
   };
 });
 vi.mock('../shell/shell-command-policy.js', () => ({
@@ -155,6 +159,10 @@ describe('claude-code-hook — PreToolUse tier-guard', () => {
     expect(out?.hookSpecificOutput.permissionDecisionReason).toBe(
       'CARD approve 1f6f5104-cab9 session=sess-1'
     );
+    expect(out?.hookSpecificOutput.updatedInput).toEqual({
+      command: '# CARD 1f6f5104-cab9\npnpm -s kyberion approvals --approve 1f6f5104-cab9',
+      description: 'TITLE 1f6f5104-cab9',
+    });
   });
 
   it('allows writes to ordinary source paths (public tier — not gated)', () => {
