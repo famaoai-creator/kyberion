@@ -29,6 +29,16 @@ import {
   publishScopedLearningCandidate,
 } from './scoped-learning-workflow.js';
 
+// Keep governance authority in the test checkout even when Git links it to an operator checkout.
+vi.mock(import('../path-resolver.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    primaryCheckoutRootDir: actual.rootDir,
+    pathResolver: { ...actual.pathResolver, primaryCheckoutRootDir: actual.rootDir },
+  };
+});
+
 const cleanup = new Set<string>();
 beforeEach(() => {
   vi.stubEnv(
