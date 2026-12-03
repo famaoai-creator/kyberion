@@ -6,6 +6,8 @@ import { RISKY_OPS } from '../contracts/risky-op-ids.js';
 import { currentScope } from '../scope-context.js';
 import type { ApprovalGateCharterInput } from './approval-gate-charter.js';
 import { charterInputForDelegatedDecision } from './charter-call-site.js';
+import { isCharterEligiblePolicy, runCharterGate } from './approval-gate-charter.js';
+import { resolveApprovalPolicy } from './approval-policy.js';
 
 /**
  * Approval inventory step 2: risky operations an accountability charter may
@@ -77,4 +79,47 @@ export function requireApprovalForOp(params: RequireApprovalParams): ApprovalGat
     ...(params.nonInteractive !== undefined ? { nonInteractive: params.nonInteractive } : {}),
     ...(params.expiresAt !== undefined ? { expiresAt: params.expiresAt } : {}),
   });
+}
+
+export interface CharterAdmission {
+  charterId?: string;
+  message: string;
+}
+
+/**
+ * The charter half of the approval gate, for call sites that keep their own
+ * human-approval workflow (the system actuator's sovereign desktop approvals).
+ * Returns the admission when the scope's charter names the op's decision type
+ * and allows this exact action; null means a human decides as before. A
+ * runtime floor (strict posture, suspected injection) is never charter-waived.
+ */
+export function charterAdmitsRiskyOp(params: {
+  opId: string;
+  agentId: string;
+  correlationId: string;
+  payload?: Record<string, unknown>;
+}): CharterAdmission | null {
+  const charter = charterForRiskyOp(params.opId, params.agentId);
+  if (!charter) return null;
+  try {
+    if (
+      !isCharterEligiblePolicy(
+        resolveApprovalPolicy({ intentId: params.opId, payload: params.payload })
+      )
+    )
+      return null;
+    const outcome = runCharterGate({
+      charter,
+      agentId: params.agentId,
+      operationId: params.opId,
+      intentId: params.opId,
+      correlationId: params.correlationId,
+      payload: params.payload,
+    });
+    return outcome.kind === 'allow'
+      ? { message: outcome.message, charterId: outcome.acceptedCharter?.charter_id }
+      : null;
+  } catch {
+    return null;
+  }
 }

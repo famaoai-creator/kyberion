@@ -4,8 +4,12 @@ import { pathResolver } from '@agent/core/path-resolver';
 import { platformFacts } from '@agent/core/platform-facts';
 import { ensureDefaultOpPreflight } from '@agent/core/pipeline/op-preflight-defaults';
 import { runOpPreflight } from '@agent/core/pipeline/op-preflight';
-import { randomUUID } from 'node:crypto';
 import { createApprovalRequest, loadApprovalRequest } from '@agent/core/governance';
+import {
+  approvalMatchesBinding,
+  desktopApprovalBinding,
+  desktopCharterAdmission,
+} from './system-desktop-approval.js';
 import {
   approvalUsabilityRefusal,
   type ApprovalRequestRecord,
@@ -553,13 +557,15 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
   }
 
   if (interaction.type === 'close_tab_by_title') {
+    const approvalBinding = desktopApprovalBinding(interaction, input.session_id);
+    const charterAdmission = desktopCharterAdmission(approvalBinding);
     const approvalRequestId = interaction.approval_request_id;
-    if (!approvalRequestId) {
+    if (!charterAdmission && !approvalRequestId) {
       const request = createApprovalRequest('sovereign_concierge', {
         channel: 'computer',
         storageChannel: 'computer',
         threadTs: input.session_id || 'computer',
-        correlationId: randomUUID(),
+        correlationId: approvalBinding.correlationId,
         requestedBy: 'system-actuator',
         kind: 'channel-approval',
         draft: {
@@ -622,11 +628,16 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
       };
     }
 
-    const request = loadApprovalRequest('computer', approvalRequestId);
+    const request =
+      charterAdmission || !approvalRequestId
+        ? null
+        : loadApprovalRequest('computer', approvalRequestId);
     if (
-      !request ||
-      (request.status !== 'approved' && request.status !== 'applied') ||
-      !isUsableComputerApproval(request)
+      !charterAdmission &&
+      (!request ||
+        (request.status !== 'approved' && request.status !== 'applied') ||
+        !isUsableComputerApproval(request) ||
+        !approvalMatchesBinding(request, approvalBinding))
     ) {
       emitPatch('blocked', interaction.type, 'approval required', application || 'Google Chrome', {
         title: interaction.title || '',
@@ -679,13 +690,15 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
   }
 
   if (interaction.type === 'close_tab_by_url') {
+    const approvalBinding = desktopApprovalBinding(interaction, sessionId);
+    const charterAdmission = desktopCharterAdmission(approvalBinding);
     const approvalRequestId = interaction.approval_request_id;
-    if (!approvalRequestId) {
+    if (!charterAdmission && !approvalRequestId) {
       const request = createApprovalRequest('sovereign_concierge', {
         channel: 'computer',
         storageChannel: 'computer',
         threadTs: sessionId,
-        correlationId: randomUUID(),
+        correlationId: approvalBinding.correlationId,
         requestedBy: 'system-actuator',
         kind: 'channel-approval',
         draft: {
@@ -748,11 +761,16 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
       };
     }
 
-    const request = loadApprovalRequest('computer', approvalRequestId);
+    const request =
+      charterAdmission || !approvalRequestId
+        ? null
+        : loadApprovalRequest('computer', approvalRequestId);
     if (
-      !request ||
-      (request.status !== 'approved' && request.status !== 'applied') ||
-      !isUsableComputerApproval(request)
+      !charterAdmission &&
+      (!request ||
+        (request.status !== 'approved' && request.status !== 'applied') ||
+        !isUsableComputerApproval(request) ||
+        !approvalMatchesBinding(request, approvalBinding))
     ) {
       emitPatch('blocked', interaction.type, 'approval required', application || 'Google Chrome', {
         url: interaction.url || interaction.title || '',
@@ -852,13 +870,15 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
   }
 
   if (interaction.type === 'empty_trash') {
+    const approvalBinding = desktopApprovalBinding(interaction, input.session_id);
+    const charterAdmission = desktopCharterAdmission(approvalBinding);
     const approvalRequestId = interaction.approval_request_id;
-    if (!approvalRequestId) {
+    if (!charterAdmission && !approvalRequestId) {
       const request = createApprovalRequest('sovereign_concierge', {
         channel: 'computer',
         storageChannel: 'computer',
         threadTs: input.session_id || 'computer',
-        correlationId: randomUUID(),
+        correlationId: approvalBinding.correlationId,
         requestedBy: 'system-actuator',
         kind: 'channel-approval',
         draft: {
@@ -920,11 +940,16 @@ async function handleComputerInteraction(input: ComputerInteractionAction) {
       };
     }
 
-    const request = loadApprovalRequest('computer', approvalRequestId);
+    const request =
+      charterAdmission || !approvalRequestId
+        ? null
+        : loadApprovalRequest('computer', approvalRequestId);
     if (
-      !request ||
-      (request.status !== 'approved' && request.status !== 'applied') ||
-      !isUsableComputerApproval(request)
+      !charterAdmission &&
+      (!request ||
+        (request.status !== 'approved' && request.status !== 'applied') ||
+        !isUsableComputerApproval(request) ||
+        !approvalMatchesBinding(request, approvalBinding))
     ) {
       emitPatch('blocked', interaction.type, 'approval required', 'Finder', {
         approvalRequired: true,
