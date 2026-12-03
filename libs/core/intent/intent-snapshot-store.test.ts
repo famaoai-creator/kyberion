@@ -204,6 +204,24 @@ describe('intent-snapshot-store', () => {
       expect(['none', 'minor', 'significant']).toContain(gate.verdict);
     });
 
+    it('measures from the first agreed goal, not the creation placeholder', () => {
+      const goal = { goal: 'remove autonomy stops for the organization operator' };
+      emitIntentSnapshot({
+        missionId: 'MSN-PLACEHOLDER',
+        stage: 'intake',
+        source: 'mission_state',
+        intent: { goal: 'company://default/vision' },
+      });
+      emitIntentSnapshot({
+        missionId: 'MSN-PLACEHOLDER',
+        stage: 'intake',
+        source: 'user_prompt',
+        kind: 'origin',
+        intent: goal,
+      });
+      expect(evaluateIntentDriftGate('MSN-PLACEHOLDER', undefined, goal).passed).toBe(true);
+    });
+
     it('blocks when drift verdict is blocking', () => {
       emitIntentSnapshot({
         missionId: 'MSN-5',

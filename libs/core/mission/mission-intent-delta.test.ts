@@ -71,6 +71,23 @@ describe('mission-intent-delta hooks', () => {
     }
   );
 
+  it('passes an origin kind through for the first agreed goal', async () => {
+    vi.mocked(loadState).mockReturnValue({
+      intent: { goal_summary: 'Agreed goal' },
+    } as unknown as MissionState);
+    await emitMissionLifecycleIntentSnapshot({
+      missionId: 'MSN-FIRST-GOAL',
+      stage: 'intake',
+      source: 'user_prompt',
+      extraction: 'canonical_only',
+      text: 'Agreed goal',
+      kind: 'origin',
+    });
+    expect(emitIntentSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'origin', source: 'user_prompt' })
+    );
+  });
+
   it('emits lifecycle snapshot using extractor output when text is available', async () => {
     vi.mocked(getIntentExtractor).mockReturnValue({
       name: 'fake',

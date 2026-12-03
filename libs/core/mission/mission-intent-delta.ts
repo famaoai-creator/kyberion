@@ -98,6 +98,13 @@ export async function emitMissionLifecycleIntentSnapshot(input: {
   source?: 'user_prompt' | 'mission_state' | 'gate_evaluation' | 'worker_transition' | 'manual';
   /** Keep provenance independent of whether a lifecycle caller may invoke a model. */
   extraction?: 'allow_model' | 'canonical_only';
+  /**
+   * 'origin' marks the first agreed goal of a mission created without one.
+   * The earlier origin is then only a machine placeholder (vision ref or
+   * mission type), and comparing the agreed goal against it would score the
+   * first agreement as blocking drift.
+   */
+  kind?: 'origin';
 }): Promise<void> {
   if (!input.missionId) return;
   const source = input.source || 'mission_state';
@@ -115,6 +122,7 @@ export async function emitMissionLifecycleIntentSnapshot(input: {
         stage: input.stage,
         source,
         intent: canonical,
+        ...(input.kind ? { kind: input.kind } : {}),
         ...(input.traceRef ? { traceRef: input.traceRef } : {}),
       });
       return;
@@ -139,6 +147,7 @@ export async function emitMissionLifecycleIntentSnapshot(input: {
         stage: input.stage,
         source,
         intent,
+        ...(input.kind ? { kind: input.kind } : {}),
         ...(input.traceRef ? { traceRef: input.traceRef } : {}),
       });
       return;

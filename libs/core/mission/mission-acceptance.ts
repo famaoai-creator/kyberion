@@ -235,6 +235,8 @@ export async function recordMissionGoalBaseline(input: {
     text: goal,
     source: 'user_prompt',
     extraction: 'canonical_only',
+    // A first record is not a change: it becomes the drift baseline.
+    kind: 'origin',
   });
   return { mission_id: missionId, goal, changed: true };
 }
