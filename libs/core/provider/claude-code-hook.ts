@@ -5,6 +5,10 @@ import {
   prepareApprovalHostPrompt,
 } from './approval-decision-prompt.js';
 import {
+  acceptanceStatementInCommand,
+  prepareAcceptanceHostPrompt,
+} from './acceptance-decision-prompt.js';
+import {
   copyJsonData,
   isPolicyDecisionEnvelope,
   tryPolicyDecisionMetadata,
@@ -378,12 +382,17 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
   if (decision.verdict !== 'deny') {
     // An approval decision is the person's: ask through the host's own
     // permission dialog, whatever the session's permission mode would do.
+    // So is naming a person as the one who stated an acceptance verdict.
     const approval = approvalDecisionInCommand(command);
-    if (!approval) return null;
-    const prompt = prepareApprovalHostPrompt(approval, {
+    const statement = approval ? null : acceptanceStatementInCommand(command);
+    if (!approval && !statement) return null;
+    const host = {
       session: typeof input.session_id === 'string' ? input.session_id : '',
       name: resolveHookHostProvider(),
-    });
+    };
+    const prompt = approval
+      ? prepareApprovalHostPrompt(approval, host)
+      : prepareAcceptanceHostPrompt(statement!, host);
     const out = pre('ask', prompt.reason);
     // Only where `command` is the field the host runs (Claude Code's Bash).
     if (typeof input.tool_input?.command === 'string')

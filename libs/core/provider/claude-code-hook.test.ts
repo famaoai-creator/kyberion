@@ -40,6 +40,17 @@ vi.mock('./approval-decision-prompt.js', async (importOriginal) => {
     }),
   };
 });
+vi.mock('./acceptance-decision-prompt.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./acceptance-decision-prompt.js')>();
+  return {
+    ...actual,
+    prepareAcceptanceHostPrompt: (s: { command: string }, host: { session: string }) => ({
+      reason: `ACCEPT ${s.command} session=${host.session}`,
+      title: `TITLE ${s.command}`,
+      comment: `# ACCEPT ${s.command}`,
+    }),
+  };
+});
 vi.mock('../shell/shell-command-policy.js', () => ({
   evaluateShellCommandPolicy: (command: string) =>
     command.startsWith('pdftotext')
@@ -163,6 +174,27 @@ describe('claude-code-hook — PreToolUse tier-guard', () => {
       command: '# CARD 1f6f5104-cab9\npnpm -s kyberion approvals --approve 1f6f5104-cab9',
       description: 'TITLE 1f6f5104-cab9',
     });
+  });
+
+  it('asks the person before a verdict names them, not before a relayed one', () => {
+    const command = 'pnpm kyberion done ok --decided-by user:owner';
+    const out = evaluatePreToolUseShellDeny({
+      tool_name: 'Bash',
+      session_id: 'sess-1',
+      tool_input: { command },
+    });
+    expect(out?.hookSpecificOutput.permissionDecision).toBe('ask');
+    expect(out?.hookSpecificOutput.permissionDecisionReason).toBe('ACCEPT done session=sess-1');
+    expect(out?.hookSpecificOutput.updatedInput).toEqual({
+      command: `# ACCEPT done\n${command}`,
+      description: 'TITLE done',
+    });
+    expect(
+      evaluatePreToolUseShellDeny({
+        tool_name: 'Bash',
+        tool_input: { command: 'pnpm kyberion done ok' },
+      })
+    ).toBeNull();
   });
 
   it('allows writes to ordinary source paths (public tier — not gated)', () => {

@@ -40441,6 +40441,31 @@
         "ja": "Kyberion の承認({decision}): {title}",
         "en": "Kyberion approval ({decision}): {title}",
         "qps-ploc": "⟦Ķẏƀėřïőñ ȧṗṗřőṽȧŀ ({decision}): {title} ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "acceptance_host_prompt": {
+        "ja": "Kyberion の{kind}を、あなた自身の判断として記録します。\nミッション: {mission}\n内容: {content}\nゴール: {summary}\nメモ: {note}\n判断した人: {decided_by}\n表示内容のダイジェスト: {digest}\n「許可」を押すと、あなたの判断として記録します(Concierge へのサインインと同じ強さ)。拒否すれば何も記録しません。",
+        "en": "You are recording a Kyberion {kind} as your own.\nMission: {mission}\nContent: {content}\nGoal: {summary}\nNote: {note}\nDecided by: {decided_by}\nPresented digest: {digest}\nAllow records this as your own decision (same strength as signing in to Concierge); Deny records nothing.",
+        "qps-ploc": "⟦Ẏőů ȧřė řėƈőřḓïñɠ ȧ Ķẏƀėřïőñ {kind} ȧş ẏőůř őẇñ.\nⱮïşşïőñ: {mission}\nƇőñŧėñŧ: {content}\nƓőȧŀ: {summary}\nÑőŧė: {note}\nḒėƈïḓėḓ ƀẏ: {decided_by}\nṖřėşėñŧėḓ ḓïɠėşŧ: {digest}\nȦŀŀőẇ řėƈőřḓş ŧħïş ȧş ẏőůř őẇñ ḓėƈïşïőñ (şȧɱė şŧřėñɠŧħ ȧş şïɠñïñɠ ïñ ŧő Ƈőñƈïėřɠė); Ḓėñẏ řėƈőřḓş ñőŧħïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïş⟧"
+      },
+      "acceptance_host_prompt_title": {
+        "ja": "Kyberion の{kind}: {content}",
+        "en": "Kyberion {kind}: {content}",
+        "qps-ploc": "⟦Ķẏƀėřïőñ {kind}: {content} ŀőřėɱ ïṗ⟧"
+      },
+      "acceptance_host_prompt_kind_done": {
+        "ja": "納品物への判定",
+        "en": "verdict on the delivery",
+        "qps-ploc": "⟦ṽėřḓïƈŧ őñ ŧħė ḓėŀïṽėřẏ ŀőřėɱ ï⟧"
+      },
+      "acceptance_host_prompt_kind_goal": {
+        "ja": "受け入れ条件",
+        "en": "acceptance condition",
+        "qps-ploc": "⟦ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ŀőřėɱ ⟧"
+      },
+      "acceptance_host_prompt_only_active": {
+        "ja": "アクティブなミッション(1 件のみのとき)",
+        "en": "the only active mission",
+        "qps-ploc": "⟦ŧħė őñŀẏ ȧƈŧïṽė ɱïşşïőñ ŀőřėɱ ï⟧"
       }
     },
     "surface_login": {
