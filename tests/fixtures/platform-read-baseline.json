@@ -26,7 +26,6 @@
     "libs/core/tool/tool-runtime-registry.ts",
     "libs/core/virtual/desktop-event-feed.ts",
     "libs/core/virtual/desktop-launch-adapter.ts",
-    "libs/core/virtual/desktop-observation-readiness.ts",
     "libs/core/virtual/desktop-recording.ts",
     "libs/core/virtual/macos-permission-warmup.ts",
     "libs/core/virtual/os-accessibility-detector.ts",

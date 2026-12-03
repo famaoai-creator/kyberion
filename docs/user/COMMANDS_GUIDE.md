@@ -290,6 +290,10 @@ repository schedules and for schedules in the selected tenant.
 | `record audio [--duration <s>] [--device <name>]`        | Microphone audio (wav/mp3/m4a, max 300 s). For meetings use `pnpm minutes:record`. Transcribe with `pnpm kyberion listen <audio>`. |
 | `record camera [--duration <s>]`                         | Camera video (low fps, max 60 s).                                                                                                  |
 
+On Windows and macOS, use `capture --window --app <name> --list-windows`
+to list candidate titles. Use `--title <exact-title>` in the capture command
+to select a specific window.
+
 Default duration is 5 seconds; outputs land in the governed store unless `--out` points inside the repository. `record desktop` (a different command) records a desktop procedure for later promotion — see `pnpm kyberion recording`.
 
 ## Documents: write and diff

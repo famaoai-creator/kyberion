@@ -34,6 +34,7 @@ const {
   detectFocusedInput,
   dragFrom,
   getScreenSize,
+  getWindowList,
   launchApplication,
   activateWindowByTitle,
   activateApplication,
@@ -110,6 +111,23 @@ describe('Windows pointer script', () => {
     expect(WINDOWS_POINTER_SCRIPT).toMatch(
       /if \(-not \$N::SetCursorPos\(\[int\]\$a\.x, \[int\]\$a\.y\)\) \{ \$moveFailures \+= 1; break \}/
     );
+  });
+});
+
+describe('Windows scoped window inventory', () => {
+  it('uses one bounded call with the literal process and no all-app fallback', () => {
+    mocks.safeExecResult.mockReturnValue({ status: 0, stdout: '["レポート"]' });
+    expect(getWindowList('google-chrome.exe')).toEqual(['レポート']);
+    const [command, args, options] = mocks.safeExecResult.mock.calls[0];
+    expect(command).toBe('powershell.exe');
+    expect(args).toEqual(powerShellStdinArgs());
+    expect(options.env.WINDOWS_DESKTOP_CAPTURE_MODE).toBe('list_windows');
+    expect(JSON.parse(options.env.WINDOWS_DESKTOP_CAPTURE_TARGET)).toEqual({
+      application: 'google-chrome',
+    });
+    mocks.safeExecResult.mockReturnValue({ status: 1, stdout: '' });
+    expect(getWindowList('notepad')).toEqual([]);
+    expect(mocks.safeExecResult).toHaveBeenCalledTimes(2);
   });
 });
 

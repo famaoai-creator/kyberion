@@ -7,6 +7,7 @@ import {
   WINDOWS_SPEAK_SCRIPT,
   WINDOWS_WAV_PLAYBACK_SCRIPT,
 } from './virtual/windows-desktop-media.js';
+import { windowsWindowSelectorEnv } from './virtual/windows-os-automation.js';
 import { resolveFfmpegBin, resolveFfprobeBin } from './tool/tool-binary-resolvers.js';
 import { createLogger } from './logger.js';
 
@@ -201,17 +202,32 @@ class WindowsDriver implements OSDriver {
     await this.capture(outputPath, 'focused_window');
   }
 
-  private async capture(outputPath: string, mode: 'desktop' | 'focused_window'): Promise<void> {
+  async captureNamedWindow(outputPath: string, target: WindowCaptureTarget): Promise<void> {
+    await this.capture(outputPath, 'named_window', target);
+  }
+
+  private async capture(
+    outputPath: string,
+    mode: 'desktop' | 'focused_window' | 'named_window',
+    target?: WindowCaptureTarget
+  ): Promise<void> {
     const format = /\.png$/i.test(outputPath) ? 'png' : 'jpeg';
     const encoded = await runWindowsDesktopScript(
       WINDOWS_CAPTURE_SCRIPT,
-      { WINDOWS_DESKTOP_CAPTURE_MODE: mode, WINDOWS_DESKTOP_CAPTURE_FORMAT: format },
+      {
+        WINDOWS_DESKTOP_CAPTURE_MODE: mode,
+        WINDOWS_DESKTOP_CAPTURE_FORMAT: format,
+        ...(target ? windowsWindowSelectorEnv(target) : {}),
+      },
       { maxOutputMB: 48 }
     );
     const payload = encoded.trim();
+    if (/^window_target_(?:unavailable|ambiguous)$/.test(payload)) throw new Error(payload);
     if (payload === 'no_foreground_window') throw new Error('No foreground window available');
     if (payload === 'window_capture_unavailable') {
-      throw new Error('Windows could not render the foreground window');
+      throw new Error(
+        target ? 'window_image_unavailable' : 'Windows could not render the foreground window'
+      );
     }
     const bytes = Buffer.from(payload, 'base64');
     const signature = format === 'png' ? '89504e470d0a1a0a' : 'ffd8ff';

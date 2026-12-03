@@ -24,7 +24,7 @@ describe('targeted screenshot boundaries', () => {
     ['Finder', ' '],
     [undefined, ''],
   ])('rejects explicit blank selectors before capture', (app, title) => {
-    expect(() => systemDisplayHelpers.namedMacOSWindowTarget(app, title, 'strict')).toThrow(
+    expect(() => systemDisplayHelpers.namedWindowTarget(app, title, 'strict')).toThrow(
       'window_target_selector_empty'
     );
   });

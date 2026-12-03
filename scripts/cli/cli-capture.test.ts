@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isMacOS } from '@agent/core/platform-facts';
+import { isMacOS, isWindows } from '@agent/core/platform-facts';
 import * as path from 'node:path';
 import { pathResolver, safeWriteFile, safeStat } from '@agent/core';
 import {
@@ -13,6 +13,7 @@ import {
 vi.mock('@agent/core/platform-facts', async (original) => ({
   ...(await original<typeof import('@agent/core/platform-facts')>()),
   isMacOS: vi.fn(() => true),
+  isWindows: vi.fn(() => false),
 }));
 
 function pngHeader(width: number, height: number): Buffer {
@@ -177,6 +178,19 @@ describe('pnpm kyberion capture', () => {
         },
       })
     ).rejects.toThrow(/window_target_ambiguous.*--title/);
+  });
+
+  it('routes Windows named captures through the same actuator', async () => {
+    vi.mocked(isMacOS).mockReturnValueOnce(false);
+    vi.mocked(isWindows).mockReturnValueOnce(true);
+    const capture = vi.fn(async () => ({
+      status: 'failed',
+      results: [{ error: 'window_target_unavailable' }],
+    }));
+    await expect(
+      runCaptureCommand(['--window', '--app', 'notepad', '--title', 'Notes'], () => {}, { capture })
+    ).rejects.toThrow('window_target_unavailable');
+    expect(capture).toHaveBeenCalledOnce();
   });
 
   it('lists the requested app titles without taking a screenshot', async () => {

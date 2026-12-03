@@ -51,6 +51,28 @@ describe('Windows native desktop operations', () => {
     expect(mocks.safeWriteFile).not.toHaveBeenCalled();
   });
 
+  it('passes the named selector as data and never retries with a desktop capture', async () => {
+    const title = "レポート '2026'";
+    mocks.safeExecResultAsync.mockResolvedValue({ status: 0, stdout: 'window_target_ambiguous' });
+    await expect(
+      driver.captureNamedWindow('named.png', {
+        application: 'Microsoft Edge',
+        title,
+        matchPolicy: 'strict',
+      })
+    ).rejects.toThrow(/^window_target_ambiguous$/);
+    expect(mocks.safeExecResultAsync).toHaveBeenCalledOnce();
+    const call = mocks.safeExecResultAsync.mock.calls[0][2];
+    expect(call.env.WINDOWS_DESKTOP_CAPTURE_MODE).toBe('named_window');
+    expect(JSON.parse(call.env.WINDOWS_DESKTOP_CAPTURE_TARGET)).toEqual({
+      application: 'msedge',
+      title,
+      matchPolicy: 'strict',
+    });
+    expect(call.input).not.toContain(title);
+    expect(mocks.safeWriteFile).not.toHaveBeenCalled();
+  });
+
   it('preserves Unicode application names and lists them in one native invocation', async () => {
     mocks.safeExecResultAsync.mockResolvedValue({ status: 0, stdout: 'notepad\r\n日本語\r\n' });
     await expect(driver.listRunningApps()).resolves.toEqual(['notepad', '日本語']);

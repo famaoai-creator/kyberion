@@ -5,9 +5,11 @@ import {
 import { macosAutomationBridge } from './macos-automation-bridge.js';
 import { osAutomationBridge } from './os-automation-bridge.js';
 import { createScreenCaptureBridge } from './screen-capture-bridge.js';
+import { hostNodePlatform } from '../platform-facts.js';
 
 export async function probeDesktopObservationReadiness(): Promise<DesktopObservationReadiness[]> {
-  if (process.platform === 'darwin') {
+  const platform = hostNodePlatform();
+  if (platform === 'darwin') {
     return assessDesktopObservationReadiness(macosAutomationBridge.probe());
   }
 
@@ -22,11 +24,16 @@ export async function probeDesktopObservationReadiness(): Promise<DesktopObserva
         reason: screen.reason ?? 'screen_capture_backend_unavailable',
       };
 
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     try {
-      osAutomationBridge.detectFocusedInput();
-      sourceReadiness.active_window = { available: true, reason: 'windows_uia_available' };
-      sourceReadiness.focused_input = { available: true, reason: 'windows_uia_available' };
+      const focus = osAutomationBridge.detectFocusedInput();
+      sourceReadiness.active_window =
+        focus.application && focus.windowTitle
+          ? { available: true, reason: 'windows_active_window_observed' }
+          : { available: false, reason: 'windows_active_window_unobserved:focus a visible app' };
+      sourceReadiness.focused_input = focus.role
+        ? { available: true, reason: 'windows_focused_control_observed' }
+        : { available: false, reason: 'windows_focused_control_unobserved:focus an app control' };
     } catch {
       sourceReadiness.active_window = {
         available: false,
@@ -57,7 +64,7 @@ export async function probeDesktopObservationReadiness(): Promise<DesktopObserva
 
   return assessDesktopObservationReadiness(
     {
-      platform: process.platform,
+      platform,
       available: false,
       permissions: { automation: 'unknown', accessibility: 'unknown', screen_recording: 'unknown' },
     },
