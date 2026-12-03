@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "ask": [
+      "Exec(pnpm kyberion approvals --approve)",
+      "Exec(pnpm kyberion approvals --deny)",
+      "Exec(pnpm -s kyberion approvals --approve)",
+      "Exec(pnpm -s kyberion approvals --deny)",
+      "Exec(pnpm --silent kyberion approvals --approve)",
+      "Exec(pnpm --silent kyberion approvals --deny)",
+      "Exec(node scripts/kyberion_cli_entry.mjs approvals --approve)",
+      "Exec(node scripts/kyberion_cli_entry.mjs approvals --deny)",
+      "Exec(node dist/scripts/kyberion_home.js approvals --approve)",
+      "Exec(node dist/scripts/kyberion_home.js approvals --deny)"
+    ]
+  }
+}

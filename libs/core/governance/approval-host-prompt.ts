@@ -151,12 +151,34 @@ export function cursorHostSession(conversationId: unknown): string {
   return id ? `${CURSOR_HOST_SESSION_PREFIX}${id}` : '';
 }
 
+/** Devin session ids (slugs) are namespaced the same way. */
+export const DEVIN_HOST_SESSION_PREFIX = 'devin:';
+
+/** The session key a Devin hook records for a session. */
+export function devinHostSession(sessionId: unknown): string {
+  const id = typeof sessionId === 'string' ? sessionId.trim() : '';
+  return id ? `${DEVIN_HOST_SESSION_PREFIX}${id}` : '';
+}
+
+/**
+ * Injected by the host hook into the rewritten tool input's environment when
+ * the host does not export its own session id to commands (Devin). The value
+ * is the namespaced session key the ticket was recorded with. Forging it does
+ * not help an agent: the store-side proof still requires a fresh matching
+ * ticket in the audit chain, which only the hook records.
+ */
+export const HOST_SESSION_ENV = 'KYBERION_HOST_SESSION';
+
 /**
  * Adapter fact: the agent host session the current process runs in. Claude
  * Code exports it to every command it runs, and gives the same id to its hooks.
  * Cursor exports its conversation id the same way (`CURSOR_CONVERSATION_ID`).
+ * Devin exports neither, so its hook injects `KYBERION_HOST_SESSION` into the
+ * rewritten input's `env` instead.
  */
 export function hostSessionFromEnv(env: Record<string, string | undefined> = process.env): string {
+  const injected = env[HOST_SESSION_ENV]?.trim();
+  if (injected) return injected;
   const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
   if (claude) return claude;
   return cursorHostSession(env.CURSOR_CONVERSATION_ID);
