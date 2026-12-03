@@ -484,7 +484,9 @@ export function envelopeFromForm(
       per_day: form.per_day,
       per_month: form.per_month,
     },
-    data_tier: { read: [], write: [] },
+    // A named external operation runs on public context only, as its signed line
+    // says; without public read every named operation would be denied at use.
+    data_tier: { read: form.external_operations?.length ? ['public'] : [], write: [] },
     external_effects: externalEffects,
     irreversible: namedIrreversible.length > 0 ? 'named_actions_only' : 'forbid',
     ...(namedIrreversible.length > 0 ? { irreversible_named_actions: namedIrreversible } : {}),
@@ -511,8 +513,7 @@ const REPUTATIONAL_CLASSES: readonly ReputationalClass[] = ['A', 'B', 'C', 'D'];
 
 /**
  * The lowest reputational class the named operations and decisions need. A
- * lower class would deny each of them at use. Necessary, not sufficient: the
- * other envelope elements (data tier, money) still apply.
+ * lower class would deny each of them at use.
  */
 export function requiredReputationalClass(
   input: {
