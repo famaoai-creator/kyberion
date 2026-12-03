@@ -29,6 +29,11 @@ export type CharterExternalOperationTarget =
   | { operation_id: 'browser:goto' | 'browser:open_tab'; origin?: string }
   | { operation_id: 'browser:approval_queue_inspect'; origin: string; profile_hash: string }
   | {
+      operation_id: 'browser:extension_execute';
+      origin: string;
+      operation: BrowserExtensionDelegableOperation;
+    }
+  | {
       operation_id: 'tenant:attest_provider';
       tenant_slug: string;
       provider: string;
@@ -154,6 +159,27 @@ function normalizeBranchPattern(raw: unknown): string | undefined {
   return canonical;
 }
 
+/**
+ * High-risk browser-extension operations a charter may name, one origin and
+ * one operation per grant. `purchase` and `credential_submit` are absent on
+ * purpose: spending money and entering credentials always go to a human.
+ */
+export const BROWSER_EXTENSION_DELEGABLE_OPERATIONS = [
+  'submit_form',
+  'upload_file',
+  'download_file',
+  'delete',
+  'settings_change',
+] as const;
+export type BrowserExtensionDelegableOperation =
+  (typeof BROWSER_EXTENSION_DELEGABLE_OPERATIONS)[number];
+
+function isBrowserExtensionDelegableOperation(
+  value: unknown
+): value is BrowserExtensionDelegableOperation {
+  return (BROWSER_EXTENSION_DELEGABLE_OPERATIONS as readonly unknown[]).includes(value);
+}
+
 export const EXTERNAL_OPERATION_DELEGATION: Record<string, DelegationTargetSpec> = {
   'vcs:pr_create': {
     fields: ['repository'],
@@ -268,6 +294,20 @@ export const EXTERNAL_OPERATION_DELEGATION: Record<string, DelegationTargetSpec>
         return undefined;
       }
       return { operation_id: 'browser:approval_queue_inspect', origin, profile_hash: profileHash };
+    },
+    reputational_class: 'B',
+  },
+  'browser:extension_execute': {
+    fields: ['operation', 'origin'],
+    buildTarget: (effect) => {
+      const origin = httpsOrigin(effect.origin);
+      if (
+        !origin ||
+        origin !== effect.origin ||
+        !isBrowserExtensionDelegableOperation(effect.operation)
+      )
+        return undefined;
+      return { operation_id: 'browser:extension_execute', origin, operation: effect.operation };
     },
     reputational_class: 'B',
   },
@@ -710,6 +750,11 @@ export function parseExternalOperationGrant(
   }
   if (Object.values(normalized).some((v) => !v)) return undefined;
   if (op === 'tenant:attest_provider' && normalized.training_use !== 'none') return undefined;
+  if (
+    op === 'browser:extension_execute' &&
+    !isBrowserExtensionDelegableOperation(normalized.operation)
+  )
+    return undefined;
   return { operation_id: op, ...normalized } as CharterExternalOperationTarget;
 }
 

@@ -170,6 +170,16 @@ const OPERATIONS: Readonly<Record<string, RegistryEntry>> = {
     authority: { kind: 'admission', boundary: 'external' },
   },
   // --- Browser navigation can reach arbitrary external origins ---
+  // Governed Chrome-extension run with high-risk steps: a grant names one
+  // https origin and one operation (purchase / credential_submit never).
+  'browser:extension_execute': {
+    effectClass: 'external_mutation',
+    authority: { kind: 'admission', boundary: 'external' },
+    delegable: {
+      fields: ['operation', 'origin'],
+      reputational_class: 'B',
+    },
+  },
   'browser:goto': {
     effectClass: 'external_read',
     authority: { kind: 'admission', boundary: 'external' },

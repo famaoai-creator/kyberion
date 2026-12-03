@@ -18,7 +18,24 @@ const runCommand = vi.fn();
 const endSession = vi.fn(() => ({ ok: true, envelope: { ok: true } }));
 const gcSessions = vi.fn(() => ({ ok: true, envelope: { ok: true } }));
 const createApproval = vi.fn(() => ({ id: 'approval-ax-1', status: 'pending' }));
-const loadApproval = vi.fn(() => ({ status: 'approved' }));
+// The binding of the interaction being handled, so a mocked approval can match it.
+const binding = vi.hoisted(() => ({ last: '' }));
+const approvedForThisAction = () => ({ status: 'approved', correlationId: binding.last });
+const loadApproval = vi.fn(approvedForThisAction);
+const charterAdmission = vi.fn((): unknown => null);
+
+vi.mock('./system-desktop-approval.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./system-desktop-approval.js')>();
+  return {
+    ...real,
+    desktopApprovalBinding: (...args: Parameters<typeof real.desktopApprovalBinding>) => {
+      const bound = real.desktopApprovalBinding(...args);
+      binding.last = bound.correlationId;
+      return bound;
+    },
+    desktopCharterAdmission: () => charterAdmission(),
+  };
+});
 
 vi.mock('@agent/shared-perception/desktop-ax-bridge', () => ({
   agentDesktopAvailability: () => availability(),
@@ -54,7 +71,8 @@ describe('system-desktop-ax', () => {
       .mockReturnValue({ available: true, bin: '/managed/bin/agent-desktop' });
     runCommand.mockReset();
     createApproval.mockClear();
-    loadApproval.mockReset().mockReturnValue({ status: 'approved' });
+    loadApproval.mockReset().mockImplementation(approvedForThisAction);
+    charterAdmission.mockReset().mockReturnValue(null);
   });
 
   const ctx = (): AxHandlerContext => ({ sessionId: 'sess-1', emitPatch: vi.fn() });
@@ -142,6 +160,55 @@ describe('system-desktop-ax', () => {
     expect((result.context as AxResultContext).approval_request_id).toBe('approval-ax-1');
     expect(createApproval).toHaveBeenCalled();
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('binds the approval request to the exact action and refuses an approval for another one', async () => {
+    const { handleAxInteraction } = await import('./system-desktop-ax.js');
+    await handleAxInteraction(
+      baseInteraction({ type: 'ax_type', text: 'x', approval_request_id: undefined }),
+      ctx()
+    );
+    const created = (createApproval.mock.calls[0] as unknown[])[1] as { correlationId: string };
+    expect(created.correlationId).toBe(binding.last);
+    expect(created.correlationId).toMatch(/^desktop-target:ax_type:/);
+
+    // An approval granted for typing "x" does not cover typing "rm".
+    loadApproval.mockReturnValue({ status: 'approved', correlationId: created.correlationId });
+    const replayed = await handleAxInteraction(
+      baseInteraction({ type: 'ax_type', text: 'rm' }),
+      ctx()
+    );
+    expect(replayed.status).toBe('blocked');
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('runs a commit-class ax op without asking when a charter names desktop_destructive_action', async () => {
+    charterAdmission.mockReturnValue({ charterId: 'CH-1', message: 'charter' });
+    runCommand.mockReturnValue({ ok: true, envelope: { ok: true, data: {} } });
+    const { handleAxInteraction } = await import('./system-desktop-ax.js');
+    const result = await handleAxInteraction(
+      baseInteraction({
+        type: 'ax_close_app',
+        qualified_ref: undefined,
+        application: 'Safari',
+        approval_request_id: undefined,
+      }),
+      ctx()
+    );
+    expect(result.status).toBe('succeeded');
+    expect(createApproval).not.toHaveBeenCalled();
+
+    // A clipboard read can expose secrets: the charter does not cover it.
+    const read = await handleAxInteraction(
+      baseInteraction({
+        type: 'ax_clipboard_get',
+        qualified_ref: undefined,
+        approval_request_id: undefined,
+      }),
+      ctx()
+    );
+    expect(read.status).toBe('blocked');
+    expect(createApproval).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a stale or missing approval for commit-class ops', async () => {

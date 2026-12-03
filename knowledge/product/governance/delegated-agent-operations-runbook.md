@@ -151,6 +151,8 @@ the KL-03 knowledge gate, then a **human external-publication approval**.
 - The delegable registry (`EXTERNAL_OPERATION_DELEGATION` +
   `delegable` specs in `authorization-registry.ts`, kept in sync by test)
   currently covers: `vcs:*`, `browser:goto`/`open_tab`/`approval_queue_inspect`,
+  `browser:extension_execute` (grant pins an https `origin` + one high-risk
+  `operation`; `purchase` and `credential_submit` are never delegable),
   `tenant:attest_provider`, `service:slack:preset:post_message`, `email:send`
   (grant pins `backend` + exact `to`, optional `from`), `meeting:*`,
   `voice:playback`/`speak`/`transcribe_provider` (grant pins `provider`),
