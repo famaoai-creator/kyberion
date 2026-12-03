@@ -79,6 +79,7 @@ import {
   approvalRequestLogicalPath,
   approvalStoreRoots,
   createApprovalRequest,
+  decideApprovalRequest,
   loadApprovalRequest,
 } from '@agent/core/governance/approval-store';
 import {
@@ -99,7 +100,6 @@ import { captureCliAttestationInvoker } from './lib/cli/cli-attestation-invoker.
 import { resetTtyIo, useTerminalEvidence, withTtyAnswer } from './lib/tty/tty-io.test-support.js';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import { recordApprovalHostPrompt } from '@agent/core/governance/approval-host-prompt';
-import { assuranceMeets, assuranceOfAuthMethod } from '@agent/core/governance/approval-assurance';
 import { computeApprovalPresentedDigest } from '@agent/core/governance/approval-store';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
@@ -467,8 +467,6 @@ describe('terminal approvals record one stable operator principal', () => {
         decidedVia: 'host_permission_dialog',
       });
       expect(decided.decidedInAgentSession).toBeUndefined();
-      expect(assuranceOfAuthMethod('host_permission_prompt')).toBe('A2');
-      expect(assuranceMeets('A2', 'A3')).toBe(false);
       expect(audit).toHaveBeenCalledWith(
         expect.objectContaining({
           operation: 'host_permission_prompt',
@@ -501,6 +499,30 @@ describe('terminal approvals record one stable operator principal', () => {
       inAgentHostSession();
       dialog(id, decision, session);
       await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
+      expect(stored(id).status).toBe('pending');
+    });
+
+    it("the store does not take host_permission_prompt on the caller's word", () => {
+      const id = requestFromCli();
+      inAgentHostSession();
+      const decide = (presentedDigest: string) =>
+        withExecutionContext('sovereign_concierge', () =>
+          decideApprovalRequest('mission_controller', {
+            channel: stored(id).channel,
+            storageChannel: stored(id).storageChannel,
+            requestId: id,
+            decision: 'approved',
+            decidedBy: 'user:owner',
+            authMethod: 'host_permission_prompt',
+            decidedByType: 'human',
+            authenticated: true,
+            presentedDigest,
+          })
+        );
+      const digest = computeApprovalPresentedDigest(stored(id));
+      expect(() => decide(digest)).toThrow(/no fresh ticket in the audit chain/);
+      dialog(id, 'approve');
+      expect(() => decide('0'.repeat(64))).toThrow(/presented digest differs from the dialog/);
       expect(stored(id).status).toBe('pending');
     });
 

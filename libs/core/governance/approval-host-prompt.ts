@@ -28,7 +28,7 @@
  */
 import { auditChain, type AuditEntry } from './audit-chain.js';
 import { computeApprovalPresentedDigest } from './approval-presentation.js';
-import type { ApprovalRequestRecord } from './approval-store.js';
+import type { ApprovalRecord, ApprovalRequestRecord } from './approval-store.js';
 
 export const APPROVAL_HOST_PROMPT_ACTION = 'approval_host_prompt';
 /** How long a shown dialog stays usable for its decision. */
@@ -140,4 +140,46 @@ export function findApprovalHostPrompt(params: {
       : null;
   }
   return null;
+}
+
+/**
+ * Adapter fact: the agent host session the current process runs in. Claude
+ * Code exports it to every command it runs, and gives the same id to its hooks.
+ */
+export function hostSessionFromEnv(env: Record<string, string | undefined> = process.env): string {
+  return env.CLAUDE_CODE_SESSION_ID?.trim() ?? '';
+}
+
+/**
+ * Store-side proof check: `host_permission_prompt` is never taken on the
+ * caller's word. The decision must match a fresh ticket for this request, this
+ * decision and this process's host session, and carry the digest the dialog
+ * showed. Returns true when the decision was proved this way, false when it
+ * declares another method; throws when the proof does not hold.
+ */
+export function settleHostPromptDecisionProof(
+  record: ApprovalRequestRecord,
+  params: {
+    decision: 'approved' | 'rejected';
+    authMethod?: ApprovalRecord['authMethod'];
+    presentedDigest?: string;
+    env?: Record<string, string | undefined>;
+  }
+): boolean {
+  if (params.authMethod !== 'host_permission_prompt') return false;
+  const hostSession = hostSessionFromEnv(params.env);
+  const ticket = findApprovalHostPrompt({
+    record,
+    decision: params.decision === 'approved' ? 'approve' : 'deny',
+    hostSession,
+  });
+  if (!ticket || ticket.presentedDigest !== params.presentedDigest) {
+    throw new Error(
+      `[POLICY_VIOLATION] approval decision refused — no matching host permission dialog for request ${record.id} ` +
+        '| next: run the approvals command again so the host shows its permission dialog, and Allow it there ' +
+        `| evidence: decision ${params.decision}, host session ${hostSession || 'none'}, ` +
+        `${ticket ? 'presented digest differs from the dialog' : 'no fresh ticket in the audit chain'}`
+    );
+  }
+  return true;
 }

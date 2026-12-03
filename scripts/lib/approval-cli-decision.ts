@@ -78,13 +78,9 @@ import {
 import { sha256Hex } from '@agent/core/foundation/hash';
 import {
   findApprovalHostPrompt,
+  hostSessionFromEnv,
   type ApprovalHostPromptTicket,
 } from '@agent/core/governance/approval-host-prompt';
-
-/** Adapter fact: the agent host session this command runs in (Claude Code). */
-export function hostSessionFromEnv(env: NodeJS.ProcessEnv = process.env): string {
-  return env.CLAUDE_CODE_SESSION_ID?.trim() ?? '';
-}
 
 /** How long a terminal attestation code stays valid (plan §5.1). */
 export const CLI_TERMINAL_ATTESTATION_TTL_MS = 60_000;

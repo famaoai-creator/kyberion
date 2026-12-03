@@ -87,6 +87,12 @@ export function refuseHumanOnlyDecisionByAgentProcess(
   options: {
     principal?: ApprovalDeciderPrincipal | null;
     env?: Record<string, string | undefined>;
+    /**
+     * The person confirmed this decision in the agent host's permission dialog
+     * (`settleHostPromptDecisionProof` checked the ticket). Exempts the
+     * process's agent markers, never an agent principal a route resolved.
+     */
+    hostPrompted?: boolean;
   } = {}
 ): void {
   if (record.accountability?.finalDecision !== 'human_only') return;
@@ -108,12 +114,14 @@ export function refuseAgentHumanProof(
   options: {
     principal?: ApprovalDeciderPrincipal | null;
     env?: Record<string, string | undefined>;
+    hostPrompted?: boolean;
   } = {}
 ): void {
   const env = options.env ?? process.env;
   const context = detectAgentExecutionContext({ env, principal: options.principal ?? null });
   if (!context.isAgent) return;
   const agentPrincipal = context.signals.some((signal) => signal.kind === 'agent_principal');
+  if (!agentPrincipal && options.hostPrompted) return;
   const systemRole = getRegisteredEnvText('SYSTEM_ROLE', { env })?.trim() ?? '';
   if (!agentPrincipal && HUMAN_DECISION_SURFACE_SYSTEM_ROLES.has(systemRole)) return;
   const evidence = context.signals

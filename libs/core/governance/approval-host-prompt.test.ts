@@ -17,6 +17,7 @@ vi.mock('./audit-chain.js', () => ({
 }));
 
 import type { AuditEntry } from './audit-chain.js';
+import { assuranceMeets, assuranceOfAuthMethod } from './approval-assurance.js';
 import {
   APPROVAL_HOST_PROMPT_TTL_MS,
   findApprovalHostPrompt,
@@ -63,6 +64,12 @@ function ticketEntries(overrides: Record<string, unknown> = {}): AuditEntry[] {
 }
 
 describe('approval host prompt tickets', () => {
+  it('counts as A2: enough for human-only requests, not for passkey-only (A3) ones', () => {
+    expect(assuranceOfAuthMethod('host_permission_prompt')).toBe('A2');
+    expect(assuranceMeets('A2', 'A2')).toBe(true);
+    expect(assuranceMeets('A2', 'A3')).toBe(false);
+  });
+
   it('records the dialog with the digest of the card it shows', () => {
     const ticket = recordApprovalHostPrompt({
       record: record(),

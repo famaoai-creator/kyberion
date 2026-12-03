@@ -57,6 +57,7 @@ import {
   validateHumanFinalDecision,
   type ApprovalDeciderPrincipal,
 } from './approval-human-decision.js';
+import { settleHostPromptDecisionProof } from './approval-host-prompt.js';
 export { validateHumanFinalDecision } from './approval-human-decision.js';
 import type * as assurance from './approval-assurance.js';
 export * from './approval-assurance.js';
@@ -1036,7 +1037,11 @@ function decideApprovalRequestUnlocked(
     throw new Error(`[POLICY_VIOLATION] Approval request has expired: ${record.id}`);
   }
 
-  refuseHumanOnlyDecisionByAgentProcess(record, { principal: params.deciderPrincipal });
+  const hostPrompted = settleHostPromptDecisionProof(record, params);
+  refuseHumanOnlyDecisionByAgentProcess(record, {
+    principal: params.deciderPrincipal,
+    hostPrompted,
+  });
   const bound = bindPresentedDecision(record, params);
   settlePasskeyDecisionProof(role, record, { ...params, storageChannel });
   const assuranceShortfall = validateHumanFinalDecision({
