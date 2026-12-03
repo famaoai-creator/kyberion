@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** CLI compatibility wrapper for the canonical company onboarding service. */
 import * as path from 'node:path';
+import { parseArgs } from 'node:util';
 import {
   onboardAiCompany,
   type AiCompanyOnboardingInput,
@@ -110,32 +111,44 @@ async function onboardAndActivateInternalCompany(input: AiCompanyOnboardingInput
   );
 }
 
-function validateInternalArgs(argv: string[]): void {
-  const switches = new Set(['--activate-internal', '--dry-run', '--json', '--quiet']);
-  const options = new Set([
-    '--vertical',
-    '--slug',
-    '--name',
-    '--goal',
-    '--owner-id',
-    '--owner-name',
-    '--tenant-slug',
-  ]);
+function parseInternalArgs(argv: string[]): AiCompanyOnboardingInput {
+  const { values, tokens } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: false,
+    tokens: true,
+    options: {
+      'activate-internal': { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
+      json: { type: 'boolean' },
+      quiet: { type: 'boolean' },
+      vertical: { type: 'string' },
+      slug: { type: 'string' },
+      name: { type: 'string' },
+      goal: { type: 'string' },
+      'owner-id': { type: 'string' },
+      'owner-name': { type: 'string' },
+      'tenant-slug': { type: 'string' },
+    },
+  });
   const seen = new Set<string>();
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index];
-    if (seen.has(arg) || (!switches.has(arg) && !options.has(arg))) {
-      throw new Error(
-        `[company-onboard] unsupported or repeated initial activation argument: ${arg}`
-      );
+  for (const token of tokens) {
+    if (token.kind !== 'option') throw new Error('[company-onboard] invalid activation argument');
+    if (seen.has(token.name)) {
+      throw new Error(`[company-onboard] repeated initial activation argument: --${token.name}`);
     }
-    seen.add(arg);
-    if (!options.has(arg)) continue;
-    const value = argv[++index];
-    if (!value || value.startsWith('--')) {
-      throw new Error(`[company-onboard] ${arg} requires a value`);
-    }
+    seen.add(token.name);
   }
+  return {
+    vertical: values.vertical || '',
+    slug: values.slug || '',
+    companyName: values.name || '',
+    firstWork: values.goal || '',
+    accountableHumanId: values['owner-id'],
+    ownerName: values['owner-name'],
+    tenantSlug: values['tenant-slug'],
+    dryRun: values['dry-run'],
+  };
 }
 
 export async function main(
@@ -149,20 +162,27 @@ export async function main(
     print(`Verticals: ${listCompanyVerticals().join(', ')}`);
     return argv.length === 0 ? 1 : 0;
   }
-  const activateInternal = argv.includes('--activate-internal');
-  if (activateInternal) validateInternalArgs(argv);
-  const input = {
-    vertical: flag(argv, '--vertical') || '',
-    slug: flag(argv, '--slug') || '',
-    companyName: flag(argv, '--name') || '',
-    firstWork: flag(argv, '--goal') || '',
-    accountableHumanId: flag(argv, '--owner-id'),
-    ownerName: flag(argv, '--owner-name'),
-    tenantSlug: flag(argv, '--tenant-slug'),
-    rootDir: flag(argv, '--root-dir') ? path.resolve(flag(argv, '--root-dir')!) : undefined,
-    force: argv.includes('--force'),
-    dryRun: argv.includes('--dry-run'),
-  };
+  const routing = parseArgs({
+    args: argv,
+    strict: false,
+    allowPositionals: true,
+    options: { 'activate-internal': { type: 'boolean' } },
+  });
+  const activateInternal = routing.values['activate-internal'] !== undefined;
+  const input = activateInternal
+    ? parseInternalArgs(argv)
+    : {
+        vertical: flag(argv, '--vertical') || '',
+        slug: flag(argv, '--slug') || '',
+        companyName: flag(argv, '--name') || '',
+        firstWork: flag(argv, '--goal') || '',
+        accountableHumanId: flag(argv, '--owner-id'),
+        ownerName: flag(argv, '--owner-name'),
+        tenantSlug: flag(argv, '--tenant-slug'),
+        rootDir: flag(argv, '--root-dir') ? path.resolve(flag(argv, '--root-dir')!) : undefined,
+        force: argv.includes('--force'),
+        dryRun: argv.includes('--dry-run'),
+      };
   const result = activateInternal
     ? await onboardAndActivateInternalCompany(input)
     : onboardAiCompany(input);

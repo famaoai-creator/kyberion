@@ -58,11 +58,12 @@ describe('AI company onboarding', () => {
         },
       })
     );
-    await expect(main([...opts, '--force'])).rejects.toThrow(
-      /initial activation argument: --force/
+    await expect(main([...opts, '--slug', 'changed-slug'])).rejects.toThrow(
+      /repeated initial activation argument: --slug/
     );
+    await expect(main([...opts, '--force'])).rejects.toThrow(/Unknown option.*--force/);
     await expect(main([...opts, '--service', 'github'])).rejects.toThrow(
-      /initial activation argument: --service/
+      /Unknown option.*--service/
     );
     await expect(
       main(opts.map((arg, index) => (index === 5 ? 'different-tenant' : arg)))

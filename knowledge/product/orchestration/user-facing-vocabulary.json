@@ -10558,7 +10558,7 @@
       "cli_cmd_script_onboard": {
         "en": "Run the onboarding wizard; use company --activate-internal for a fresh internal-only company. Check the active Codex plan with llm account.",
         "ja": "オンボーディングウィザード。新規の社内専用会社は company --activate-internal で初回有効化できます。Codex のプランは llm account で確認できます。",
-        "qps-ploc": "⟦Řůñ ŧħė őñƀőȧřḓïñɠ ẇïẑȧřḓ. Ƈħėƈķ ŧħė ȧƈŧïṽė Ƈőḓėẋ ṗŀȧñ ẇïŧħ ŀŀɱ ȧƈƈőůñŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+        "qps-ploc": "⟦Řůñ ŧħė őñƀőȧřḓïñɠ ẇïẑȧřḓ; ůşė ƈőɱṗȧñẏ --ȧƈŧïṽȧŧė-ïñŧėřñȧŀ ƒőř ȧ ƒřėşħ ïñŧėřñȧŀ-őñŀẏ ƈőɱṗȧñẏ. Ƈħėƈķ ŧħė ȧƈŧïṽė Ƈőḓėẋ ṗŀȧñ ẇïŧħ ŀŀɱ ȧƈƈőůñŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñ⟧"
       },
       "cli_cmd_script_mission_journal": {
         "en": "Show the mission journal",

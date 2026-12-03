@@ -470,19 +470,15 @@ export function onboardAiCompany(
             entry.endsWith('organization-context.json')
           );
           if (!safeExistsSync(stancePath)) {
-            safeWriteFile(
+            writeJson(
               stancePath,
-              JSON.stringify(
-                {
-                  slug: normalized.slug,
-                  display_name: normalized.companyName,
-                  kind: 'affiliation',
-                  acting_for: { tenant_slug: tenant.tenant_slug, organization_id: normalized.slug },
-                },
-                null,
-                2
-              ) + '\n',
-              { createOnly: true, encoding: 'utf8' }
+              {
+                slug: normalized.slug,
+                display_name: normalized.companyName,
+                kind: 'affiliation',
+                acting_for: { tenant_slug: tenant.tenant_slug, organization_id: normalized.slug },
+              },
+              { createOnly: true }
             );
             createdStance = true;
             bootstrapped.writtenFiles.push(stancePath);
