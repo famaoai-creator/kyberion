@@ -5,6 +5,7 @@ import { parseLastJsonLineFromText } from '../foundation/json.js';
 import type { FocusedInputState } from './apple-event-bridge.js';
 import { escapeXml } from '../foundation/text-escaping.js';
 import { powerShellStdinArgs, windowsPowerShellEnv } from './windows-powershell.js';
+import { WINDOWS_CAPTURE_SCRIPT } from './windows-desktop-media.js';
 
 const PS = 'powershell.exe';
 export const WINDOWS_APP_LAUNCH_ENV = 'KYBERION_WINDOWS_APP_LAUNCH';
@@ -126,6 +127,15 @@ function windowsApplicationProcessName(application: string): string {
     .replace(/[^a-zA-Z0-9]/g, '')
     .toLowerCase();
   return WINDOWS_APPLICATION_PROCESS_ALIASES[normalized] || normalized;
+}
+
+export function windowsCaptureProcessName(application: string): string {
+  const name = application.trim();
+  if (/\.exe$/i.test(name)) return name.slice(0, -4);
+  const alias = name.replace(/ +/g, '').toLowerCase();
+  return name.includes(' ') && Object.hasOwn(WINDOWS_APPLICATION_PROCESS_ALIASES, alias)
+    ? WINDOWS_APPLICATION_PROCESS_ALIASES[alias]
+    : name;
 }
 
 function run(script: string): string {
@@ -516,34 +526,29 @@ export function getScreenSize(): { width: number; height: number } {
   }
 }
 export function getWindowList(appName: string): string[] {
-  // Prefer the Windows UI Automation tree.  Unlike MainWindowTitle, UIA also
-  // sees modern WinUI/WPF controls and filters out background processes at the
-  // accessibility boundary.  Keep the process query as a compatibility
-  // fallback for restricted desktop sessions.
-  const uiAutomationScript = [
-    'Add-Type -AssemblyName UIAutomationClient',
-    '$root = [System.Windows.Automation.AutomationElement]::RootElement',
-    '$condition = New-Object System.Windows.Automation.PropertyCondition(',
-    '  [System.Windows.Automation.AutomationElement]::ControlTypeProperty,',
-    '  [System.Windows.Automation.ControlType]::Window)',
-    `$requestedApp = ${quote(windowsApplicationProcessName(appName))}`,
-    '$windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $condition)',
-    'for ($i = 0; $i -lt $windows.Count; $i++) {',
-    '  $window = $windows.Item($i); $name = $window.Current.Name',
-    '  if ($requestedApp) { $p = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue; $pn = if ($p) { ($p.ProcessName -replace "[^a-zA-Z0-9]", "").ToLowerInvariant() } else { "" }; if ($pn -and -not ($pn.Contains($requestedApp) -or $requestedApp.Contains($pn))) { continue } }',
-    '  if ($name) { $name }',
-    '}',
-  ].join('\n');
-  const uiWindows = runResult(uiAutomationScript)
-    .split(/\r?\n/)
-    .map((title) => title.trim())
-    .filter(Boolean);
-  if (uiWindows.length > 0) return uiWindows;
-  return runResult(
-    'Get-Process | Where-Object {$_.MainWindowTitle} | Select-Object -ExpandProperty MainWindowTitle'
-  )
-    .split(/\r?\n/)
-    .filter(Boolean);
+  const application = windowsCaptureProcessName(appName);
+  if (!application) return [];
+  const result = safeExecResult(PS, powerShellStdinArgs(), {
+    timeoutMs: 10_000,
+    maxOutputMB: 2,
+    env: {
+      ...windowsPowerShellEnv(),
+      WINDOWS_DESKTOP_CAPTURE_MODE: 'list_windows',
+      WINDOWS_DESKTOP_CAPTURE_TARGET: JSON.stringify({ application }),
+      SYSTEM_ROLE: undefined,
+    },
+    input:
+      '[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)\n' + WINDOWS_CAPTURE_SCRIPT,
+  });
+  if (result.status !== 0 || result.error) return [];
+  try {
+    const titles = parseSafeJsonInput(result.stdout.trim(), 'Windows window list');
+    return Array.isArray(titles) && titles.every((title) => typeof title === 'string')
+      ? titles
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Probe the Windows UI Automation root directly, without process-title fallback. */

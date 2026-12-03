@@ -13,7 +13,7 @@
  */
 import * as path from 'node:path';
 import { pathResolver } from '@agent/core/path-resolver';
-import { isMacOS } from '@agent/core/platform-facts';
+import { isMacOS, isWindows } from '@agent/core/platform-facts';
 import { isRecord } from '@agent/core/foundation/primitives';
 import { safeReadFile, safeStat } from '@agent/core/secure-io';
 import { ScriptExitError } from '../lib/harness.js';
@@ -28,7 +28,7 @@ export const CAPTURE_USAGE = `Usage: pnpm kyberion capture [--screen | --window 
 Captures a still image through the governed capture bridges (screen captures are redacted).
   --screen       Capture the current screen (default)
   --window       Capture the focused window (system:screenshot focused_window mode)
-  --app <name>   Target a macOS app by name or bundle ID with --window
+  --app <name>   Target a macOS app or Windows process with --window
   --title <name> Match a window's exact title within --app
   --list-windows List titles for --window --app without capturing an image
   --camera       Capture a still photo from the camera (system:capture_photo)
@@ -73,7 +73,7 @@ const WINDOW_CAPTURE_RECOVERY: Record<string, string> = {
   screen_recording_unavailable:
     'Run pnpm kyberion permissions to check macOS Screen Recording access.',
   window_image_unavailable:
-    'macOS could not capture the matched window. Check that it is visible and that Screen Recording access is granted.',
+    'The OS could not render the matched window. Check that it is visible and supports window capture.',
 };
 
 export function buildScreenshotPipelineInput(
@@ -158,7 +158,9 @@ function parseCaptureArgs(argv: string[]): CaptureArgs {
     if (args.mode !== 'window' || !application) {
       throw new ScriptExitError(1, 'A named target requires --window --app <name>');
     }
-    if (!isMacOS()) throw new ScriptExitError(1, 'Named window capture requires macOS');
+    if (!isMacOS() && !isWindows()) {
+      throw new ScriptExitError(1, 'Named window capture requires macOS or Windows');
+    }
     args.windowTarget = { application, ...(windowTitle ? { window_title: windowTitle } : {}) };
   }
   return args;
@@ -230,7 +232,7 @@ async function listCaptureWindows(
     }
     throw new ScriptExitError(
       1,
-      '[capture] Cannot list app windows. Check the app name and macOS Accessibility access.'
+      '[capture] Cannot list app windows. Check the app name and desktop session access.'
     );
   }
   const titles = windows.filter((title) => title.trim());
@@ -293,7 +295,7 @@ export async function runCaptureCommand(
       : typeof context.photo_path === 'string'
         ? context.photo_path
         : target;
-  const relative = path.relative(pathResolver.rootDir(), saved);
+  const relative = path.relative(pathResolver.rootDir(), saved).split(path.sep).join('/');
   let bytes = 0;
   let width: number | undefined;
   let height: number | undefined;

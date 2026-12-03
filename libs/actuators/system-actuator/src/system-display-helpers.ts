@@ -3,7 +3,7 @@ import {
   type ScreenDisplayInventory,
   type ScreenDisplayRecord,
 } from '@agent/core/virtual/screen-display-inventory-bridge';
-import { isMacOS, type WindowCaptureTarget } from '@agent/core/platform';
+import { isMacOS, isWindows, type WindowCaptureTarget } from '@agent/core/platform';
 
 export interface ResolvedScreenDisplaySelection {
   inventory: ScreenDisplayInventory;
@@ -22,12 +22,17 @@ export function normalizeApplicationName(value: unknown): string | undefined {
   return normalizeDisplayName(value);
 }
 
-function namedMacOSWindowTarget(
+function namedWindowTarget(
   applicationValue: unknown,
   titleValue: unknown,
   matchPolicy: string
 ): WindowCaptureTarget | undefined {
-  if (!isMacOS() || (applicationValue === undefined && titleValue === undefined)) return undefined;
+  if (
+    (!isMacOS() && !isWindows()) ||
+    (applicationValue === undefined && titleValue === undefined)
+  ) {
+    return undefined;
+  }
   const application = typeof applicationValue === 'string' ? applicationValue.trim() : '';
   const title = typeof titleValue === 'string' ? titleValue.trim() : '';
   if ((applicationValue !== undefined && !application) || (titleValue !== undefined && !title)) {
@@ -124,7 +129,7 @@ export async function resolveScreenDisplaySelection(
 }
 
 export const systemDisplayHelpers = {
-  namedMacOSWindowTarget,
+  namedWindowTarget,
   normalizeDisplayName,
   normalizeApplicationName,
   normalizeDisplayIndex,

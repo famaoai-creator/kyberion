@@ -618,6 +618,9 @@ Legacy or conceptual capability names are intentionally excluded here. If a comp
 
 Several use cases map to more than one actuator by name alone. This table is the tie-breaker (AC-06).
 
+On Windows and macOS, `system:screenshot` accepts an application and window
+title to capture a specific window for verification.
+
 | Use case                                                            | Use this                                                                                                                                                       | Avoid / why                                                                                                                                                                                               |
 | :------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Screen capture and recording (general purpose)                      | `system-actuator` (`screenshot`, `record_screen`, `record_audio`, `capture_photo`, `test_screen_stream`, `test_screen_mp4_roundtrip`)                          | `media-generation-actuator`'s capture names are compatibility forwarders for generation workflows.                                                                                                        |
