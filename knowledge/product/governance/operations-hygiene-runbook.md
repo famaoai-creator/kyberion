@@ -107,7 +107,7 @@ deny-only resource scopes.
 
 Gate credential lifetime with
 `libs/core/foundation/credential-material-capability.test.ts` in
-`registration-tests`: active exact-file admission, separately queued stale-role
+the core suite (every PR): active exact-file admission, separately queued stale-role
 denial, counterfeit/clone refusal and exception/async revocation. Run the real
 credential-allocation unit, grant and dispatch integration suites for broker
 changes. A stale permission result is distinct from proof of secret-byte access;
@@ -122,8 +122,8 @@ conflict caller, which refuses the write. Logging and returning an empty list is
 appropriate only for non-strict discovery; it must not turn unknown bindings
 into permission to reuse a channel. Preserve the existing tenant-bound read role.
 
-`customer-channel-binding.test.ts` and `scripts/customer/customer_channel.test.ts` run in
-`registration-tests`. Their regressions cover strict/non-strict reads and real
+`customer-channel-binding.test.ts` (core suite) and `scripts/customer/customer_channel.test.ts`
+(`registration-tests`) run on every PR. Their regressions cover strict/non-strict reads and real
 bind attempts against malformed/schema-invalid other-tenant data, asserting
 the target's existing bytes remain unchanged.
 
@@ -1101,8 +1101,8 @@ this contract; a faster Linux run alone is not evidence that macOS CI passed.
   permission decisions. A facade rename requires updating both the mocked module
   and the method; an unused virtual mock can otherwise leave the default policy
   active. `custody-provider-attestation-governance.test.ts` checks SoD is enabled
-  before its system self-approval and person-consent cases; `registration-tests`
-  runs it alongside the tenant observability store registration contract.
+  before its system self-approval and person-consent cases; the core suite runs it on
+  every PR, and `registration-tests` runs the tenant observability store registration contract.
 - When merging a new public export across a module move, retain the public name
   only with its types and runtime targets pointing at the canonical built module.
   A subpath-count baseline does not prove those files exist. Run the workspace
@@ -1121,8 +1121,8 @@ this contract; a faster Linux run alone is not evidence that macOS CI passed.
 - Shared seam mechanisms must remain real in boundary tests. Use a partial mock
   with `createSeamCatalog()` to isolate registration state, rather than copying
   the seam API into a hand-written mock that omits new lifecycle helpers or
-  bypasses duplicate/removal semantics. The PR `registration-tests` gate includes
-  voice/network external-governance consumers to enforce this compatibility.
+  bypasses duplicate/removal semantics. The actuators suite runs the
+  voice/network external-governance consumers on every PR to enforce this compatibility.
 - Tests that need a host binary (sqlite3 with FTS5, a CJK font, poppler, LibreOffice) skip when it is
   absent. Gate them with the owning module's probe (`probeHistorySearchBackend()`,
   `pickCjkFontSource()`, `detectRasterCapabilities()`), and make sure the CI workflows install the
@@ -1149,7 +1149,7 @@ this contract; a faster Linux run alone is not evidence that macOS CI passed.
   clean up a tenant parent in the real primary checkout. The enforcing regression
   includes `governance/delegated-execution.production-path.integration.test.ts`,
   `pipeline/pipeline-run-journal.tenant-store.test.ts` and
-  `governance/autonomy-action-state.production-role.test.ts` in `registration-tests`;
+  `governance/autonomy-action-state.production-role.test.ts` in the core suite (every PR);
   they retain actual store roles and default path selection. Restore only the
   per-test environment keys between cases; a blanket environment reset can drop
   the suite's fixture root before a later lazy import. Shuffle the affected suites

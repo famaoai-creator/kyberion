@@ -248,6 +248,19 @@
       "amount_semantics": "none",
       "reputational_class": "A",
       "requires_delegation": true
+    },
+    {
+      "decision_type": "factory_merge",
+      "label": {
+        "ja": "コードファクトリーによる中リスクの PR のマージ",
+        "en": "Merging a medium-risk code factory PR"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "B",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }

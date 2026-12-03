@@ -1240,6 +1240,7 @@ export async function advanceMissionDevelopment(
             tenant_slug: state.tenant_slug,
             factory_policy: deps.factoryPolicy,
             operations_halted: deps.operationsHalted,
+            merge_ref: `${pr.repository}@${pr.headSha}`,
           });
           if (mergeGate.action === 'open_veto_window') {
             progress.factory_veto_head_sha = pr.headSha;

@@ -6,6 +6,7 @@ import { saveGoldenScenario } from './golden-scenario-verdict.js';
 import { resolveKnowledgeVerification } from './knowledge-verification.js';
 import * as bridge from '../browser/browser-extension-bridge.js';
 import * as approvalGate from '../governance/approval-gate.js';
+import * as charterCallSite from '../governance/charter-call-site.js';
 import * as killSwitch from '../governance/kill-switch.js';
 import { type GoldenScenario, type ProcedureEntry } from './procedure-types.js';
 import {
@@ -245,7 +246,12 @@ describe('dispatchProcedure', () => {
     );
   });
 
-  it('requires approval before a destructive desktop operation', async () => {
+  it('requires approval before a destructive desktop operation, offering the gate a charter that names desktop_destructive_action', async () => {
+    const charter = { scope: { kind: 'person' } } as never;
+    const charterLookup = vi
+      .spyOn(charterCallSite, 'charterInputForDelegatedDecision')
+      .mockReturnValue(charter);
+    const gate = vi.spyOn(approvalGate, 'enforceApprovalGate');
     const desktopRecording: DesktopRecording = {
       schema_version: 'desktop-recording.v1',
       recording_id: 'desktop-2',
@@ -306,6 +312,10 @@ describe('dispatchProcedure', () => {
       },
     });
     expect(result.status).toBe('approval_required');
+    expect(charterLookup).toHaveBeenCalledWith('desktop_destructive_action', expect.anything());
+    expect(gate).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'desktop:destructive_action', charter })
+    );
   });
 
   it('blocks an approved recording whose contents were changed after review', async () => {

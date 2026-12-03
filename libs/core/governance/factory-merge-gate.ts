@@ -16,6 +16,9 @@ import {
   type FactoryMergeMode,
 } from './factory-delivery-envelope.js';
 import type { FactoryAutonomyPolicy } from './factory-policy.js';
+import { withExecutionContext } from '../authority.js';
+import { activeAutonomyProfile } from './autonomy-tier-profile.js';
+import { decideUnderCharter } from './delegated-decision-charter.js';
 import { isOperationsHalted } from './operations-halt.js';
 import { classifyPullRequest, type PrFile, type PrRiskTier } from './pr-shadow.js';
 
@@ -23,6 +26,53 @@ export type FactoryMergeAction =
   'auto_merge' | 'open_veto_window' | 'wait_veto_window' | 'escalate_human';
 
 export type FactoryMergeActionId = 'pr_merge_low' | 'pr_merge_medium' | 'pr_merge_high';
+
+/** How a merge was (or would be) cleared; `charter` = a signed charter decided it. */
+export type FactoryMergeOutcomeMode = FactoryMergeMode | 'charter';
+
+/** Charter decision type that stands in for a medium-risk merge approval. */
+export const FACTORY_MERGE_DECISION_TYPE = 'factory_merge';
+
+export interface FactoryMergeCharterDecision {
+  charterId: string;
+  responsible: string;
+}
+
+/**
+ * Decides one medium-risk merge under the tenant's charter, or returns null.
+ * Injected in tests; the default runs the charter gate (decideUnderCharter).
+ */
+export type FactoryMergeCharterDecider = (request: {
+  tenantSlug: string;
+  operationId: string;
+  payload: Record<string, unknown>;
+  now: Date;
+}) => FactoryMergeCharterDecision | null;
+
+function decideFactoryMergeUnderCharter(
+  request: Parameters<FactoryMergeCharterDecider>[0]
+): FactoryMergeCharterDecision | null {
+  try {
+    const decided = withExecutionContext(
+      'mission_controller',
+      () =>
+        decideUnderCharter({
+          decisionType: FACTORY_MERGE_DECISION_TYPE,
+          scope: { kind: 'organization', tenant_slug: request.tenantSlug },
+          operationId: request.operationId,
+          intentId: 'vcs:pr_merge',
+          payload: request.payload,
+          agentId: 'code-factory',
+          now: request.now,
+        }),
+      undefined,
+      request.tenantSlug
+    );
+    return decided ? { charterId: decided.charterId, responsible: decided.responsible } : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface FactoryMergeGateInput {
   envelope: FactoryDeliveryEnvelope;
@@ -40,6 +90,18 @@ export interface FactoryMergeGateInput {
   policy?: AutonomousOpsPolicy;
   factory_policy?: FactoryAutonomyPolicy;
   operations_halted?: boolean;
+  /**
+   * Stable id of this merge (repository, PR and head commit). Binds a charter
+   * decision to the exact change; a new head is a new decision.
+   */
+  merge_ref?: string;
+  /**
+   * Minutes of the silence-consents window the active autonomy profile opts
+   * into (`notify_veto_window_minutes`); undefined = none. Resolved from the
+   * active profile when omitted.
+   */
+  profile_veto_window_minutes?: number | null;
+  charter_decider?: FactoryMergeCharterDecider;
 }
 
 export interface FactoryMergeGateResult {
@@ -47,7 +109,7 @@ export interface FactoryMergeGateResult {
   allowed: boolean;
   tier: PrRiskTier;
   action_id: FactoryMergeActionId;
-  effective_merge_mode: FactoryMergeMode;
+  effective_merge_mode: FactoryMergeOutcomeMode;
   reason: string;
   reasons: string[];
   escalations: string[];
@@ -57,9 +119,20 @@ export interface FactoryMergeGateResult {
   gate_shadow: boolean;
   veto_window?: ApprovalVetoWindow;
   veto_state?: VetoWindowState;
+  /** Present when a signed charter decided the merge. */
+  charter?: FactoryMergeCharterDecision;
 }
 
 const DEFAULT_MEDIUM_VETO_MINUTES = 120;
+
+function profileVetoWindowMinutes(tenantSlug: string | undefined): number | undefined {
+  try {
+    const minutes = activeAutonomyProfile(tenantSlug)?.profile.notify_veto_window_minutes;
+    return typeof minutes === 'number' && minutes > 0 ? minutes : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function safeActiveHours(
   explicitPolicy: AutonomousOpsPolicy | undefined
@@ -75,8 +148,14 @@ function safeActiveHours(
  * Evaluate risk-tiered merge eligibility for a Factory delivery PR:
  * - enforces halt switch, immutable envelope bounds, CI/review evidence, and repair cap
  * - tightens (never loosens) merge mode according to envelope constraints
- * - allows immediate auto-merge for graduated low-risk diffs, 120m veto windows for medium risk,
- *   and always escalates high-risk or shadow/fail-closed cases to human approval.
+ * - allows immediate auto-merge for graduated low-risk diffs, and always escalates high-risk or
+ *   shadow/fail-closed cases to human approval.
+ * - medium risk (owner decision 2026-12-03, harness accountability kernel): silence never
+ *   consents by default. A medium-risk merge proceeds when the tenant's signed charter names
+ *   `factory_merge` (the signer answers for it; the decision is bound to `merge_ref`), and
+ *   otherwise goes to a human. The bounded veto window (silence proceeds after N minutes) is used
+ *   only when the active autonomy profile explicitly opts into it (`notify_veto_window_minutes`,
+ *   e.g. `hotl_default`).
  */
 export function evaluateFactoryMergeGate(input: FactoryMergeGateInput): FactoryMergeGateResult {
   const nowMs = typeof input.now === 'number' ? input.now : (input.now?.getTime() ?? Date.now());
@@ -89,7 +168,7 @@ export function evaluateFactoryMergeGate(input: FactoryMergeGateInput): FactoryM
   const escalate = (params: {
     tier?: PrRiskTier;
     action_id?: FactoryMergeActionId;
-    effective_merge_mode?: FactoryMergeMode;
+    effective_merge_mode?: FactoryMergeOutcomeMode;
     reason: string;
     reasons?: string[];
     escalations?: string[];
@@ -151,6 +230,11 @@ export function evaluateFactoryMergeGate(input: FactoryMergeGateInput): FactoryM
       envelope_ok: true,
     });
   }
+
+  const veto_opt_in =
+    input.profile_veto_window_minutes === undefined
+      ? profileVetoWindowMinutes(tenantSlug)
+      : (input.profile_veto_window_minutes ?? undefined);
 
   const effectiveMaxRepairs =
     input.max_repairs !== undefined
@@ -259,8 +343,54 @@ export function evaluateFactoryMergeGate(input: FactoryMergeGateInput): FactoryM
     });
   }
 
+  if (veto_opt_in === undefined) {
+    // charter_first: a signed charter that names factory_merge answers for this merge;
+    // without one a human decides. No veto window, so silence never merges.
+    const decided = tenantSlug
+      ? (input.charter_decider ?? decideFactoryMergeUnderCharter)({
+          tenantSlug,
+          operationId: `factory-merge:${input.merge_ref ?? `${input.envelope.mission_id}:${changedPaths.join(',')}`}`,
+          payload: {
+            mission_id: input.envelope.mission_id,
+            tier,
+            changed_paths: changedPaths,
+            ...(input.merge_ref ? { merge_ref: input.merge_ref } : {}),
+          },
+          now: new Date(nowMs),
+        })
+      : null;
+    if (decided) {
+      return {
+        action: 'auto_merge',
+        allowed: true,
+        tier,
+        action_id: actionId,
+        effective_merge_mode: 'charter',
+        reason: `Medium-risk factory PR cleared under charter ${decided.charterId} (responsible: ${decided.responsible})`,
+        reasons: [gate.reason],
+        escalations: gate.escalations,
+        high_risk_matches: gate.highRiskPathMatches,
+        envelope_ok: true,
+        gate_decision: gate.decision,
+        gate_shadow: false,
+        charter: decided,
+      };
+    }
+    return escalate({
+      tier,
+      action_id: actionId,
+      effective_merge_mode: 'human_only',
+      reason: `Medium-risk factory merge needs a human approval or a signed charter naming ${FACTORY_MERGE_DECISION_TYPE}${tenantSlug ? ` for tenant ${tenantSlug}` : ''}`,
+      escalations: ['charter_required', ...gate.escalations],
+      high_risk_matches: gate.highRiskPathMatches,
+      envelope_ok: true,
+      gate_decision: gate.decision,
+      gate_shadow: gate.shadow,
+    });
+  }
+
   if (!input.veto_window) {
-    const windowMinutes = gate.vetoWindowMinutes ?? DEFAULT_MEDIUM_VETO_MINUTES;
+    const windowMinutes = gate.vetoWindowMinutes ?? veto_opt_in ?? DEFAULT_MEDIUM_VETO_MINUTES;
     const created = buildVetoWindow({
       windowMinutes,
       activeHours: safeActiveHours(input.policy),
