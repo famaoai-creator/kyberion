@@ -186,6 +186,17 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
     が A3（passkey 必須）の依頼は Concierge のパスキーのまま。限界: フック・監査チェーン・store は agent と
     同じコンテナにあるため、フックを書き換えるなどの意図的な迂回は防げない（監査とトランスクリプトに残る）。
     端末アテステーションと同じ強度の位置づけ。
+  - **Cursor でも同じ（`.cursor/hooks.json`）**: `beforeShellExecution` に `matcher`（`approvals … --approve|--deny`
+    のコマンドだけ）と `failClosed: true` で `scripts/provider_hook_entry.mjs cursor beforeShellExecution` を登録する。
+    フック（`libs/core/provider/cursor-hook.ts`）は同じチケットを `cursor:<conversation_id>` のセッション鍵で記録し、
+    `permission: "ask"` と同じカード（`user_message`）を返す。CLI 側は `CURSOR_CONVERSATION_ID` から同じ鍵を作って
+    照合する（Claude のセッション id と衝突しない）。許可リスト・自動実行・過去の許可・チャットの「はい」は
+    チケットを作らないので決定にならない。Cursor の `beforeShellExecution` はコマンドを書き換えられないため、
+    カードは `user_message` だけで出る（#1702 のコメント行は使えない）。matcher に合わないコマンドはフックを通らず
+    チケットも無いので CLI は拒否し、matcher が外れてフックに届いた非承認コマンドは deny にする。
+    未確認: Cursor が `ask` を自動実行モードでも必ず人に出すか、クラウドエージェントの Web・モバイルで応答画面が
+    出るか、フックの `conversation_id` とシェルの `CURSOR_CONVERSATION_ID` が同じ値か（違えば CLI が拒否するだけ）。
+    クラウドでは `.cursor/hooks.json` は開始時に読まれるので、追加後は新しいセッションが要る。
   - この identity を使う依頼の作成元: `pnpm onboarding llm attest … --request-approval`（provider
     attestation）、`pnpm kyberion project-trust request`、`pnpm kyberion hooks trust`（external hooks）、
     `kyberion secret introduce`、mission の `scope-approve --request-approval` と `reconcile-work`、

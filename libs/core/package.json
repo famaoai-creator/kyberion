@@ -5128,6 +5128,10 @@
       "types": "./dist/provider/cursor-cli-session-adapter.d.ts",
       "default": "./dist/provider/cursor-cli-session-adapter.js"
     },
+    "./provider/cursor-hook": {
+      "types": "./dist/provider/cursor-hook.d.ts",
+      "default": "./dist/provider/cursor-hook.js"
+    },
     "./provider/cursor-sdk-query": {
       "types": "./dist/provider/cursor-sdk-query.d.ts",
       "default": "./dist/provider/cursor-sdk-query.js"
