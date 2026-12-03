@@ -554,13 +554,13 @@ async function extractWorksheet(
   // (list dropdowns that reference other sheets), sparklines and the like.
   const worksheetEnd = afterData.match(/<\/((?:[\w.-]+:)?)worksheet\s*>\s*$/);
   if (worksheetEnd) {
-    const prefix = worksheetEnd[1].replace(/\./g, '\\.');
-    const element = `${prefix}extLst`;
+    const prefix = worksheetEnd[1];
     const beforeEnd = afterData.slice(0, worksheetEnd.index).trimEnd();
-    const tags = new RegExp(`<(\\/?)${element}(?=[\\s/>])[^>]*>`, 'g');
+    const tags = /<(\/?)((?:[\w.-]+:)?)extLst(?=[\s/>])[^<>]*>/g;
     let depth = 0;
     let start = 0;
     for (const tag of beforeEnd.matchAll(tags)) {
+      if (tag[2] !== prefix) continue;
       if (tag[1]) {
         depth--;
         const end = tag.index + tag[0].length;

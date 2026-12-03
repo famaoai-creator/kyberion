@@ -46,7 +46,7 @@ function decodeAttr(value: string): string {
 
 function parseRelationships(xml: string): Relationship[] {
   const rels: Relationship[] = [];
-  for (const m of xml.matchAll(/<Relationship\s[^>]*?\/?>/g)) {
+  for (const m of xml.matchAll(/<Relationship\s[^<>]*>/g)) {
     const tag = m[0];
     const id = attr(tag, 'Id');
     const type = attr(tag, 'Type');
@@ -77,7 +77,7 @@ function resolveTarget(source: string, target: string): string {
 function readContentTypes(xml = '') {
   const defaults = new Map<string, string>();
   const overrides = new Map<string, string>();
-  for (const [tag, kind] of xml.matchAll(/<(Default|Override)\s[^>]*\/>/g)) {
+  for (const [tag, kind] of xml.matchAll(/<(Default|Override)\s[^<>]*\/>/g)) {
     const type = attr(tag, 'ContentType');
     if (!type) continue;
     if (kind === 'Default') {
