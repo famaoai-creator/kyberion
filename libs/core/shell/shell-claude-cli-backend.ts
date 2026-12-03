@@ -300,9 +300,9 @@ export class ShellClaudeCliBackend implements ReasoningBackend {
     return listClaudeCliHostedTools(this.bin, query);
   }
 
-  /** claude.ai connector tools; Cursor MCP tools belong to the cursor backend. */
+  /** Explicitly named MCP namespaces belong to their own backends. */
   handlesHostedTool(tool: string): boolean {
-    return !tool.startsWith('mcp__cursor_');
+    return !tool.startsWith('mcp__cursor_') && !tool.startsWith('mcp__codex_');
   }
 
   /** One verified call of a hosted tool; refused under a task credential binding. */

@@ -14,6 +14,7 @@ import { assertOperatorNativeCredentialOwner } from './native-credential-fence.j
 
 import * as path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { StringDecoder } from 'node:string_decoder';
 import type { ChildProcess } from 'node:child_process';
 import { parseSafeJsonInput } from '../foundation/json.js';
 import { createLogger } from '../logger.js';
@@ -67,7 +68,7 @@ export function resolveCodexTaskIsolationArgs(
 ): string[] {
   const readServers = (overrides: string[]): Array<{ name: string; enabled?: boolean }> => {
     const result = safeExecResult(binary, [...overrides, 'mcp', 'list', '--json'], {
-      env,
+      env: { ...env, SYSTEM_ROLE: undefined },
       cwd,
       timeoutMs: 5000,
     });
@@ -340,6 +341,8 @@ export interface CodexAppServerAdapterOptions {
   writableRoots?: string[];
   codexProfile?: string;
   taskToolRuntime?: TaskToolRuntime;
+  /** Operator MCP client with no model turns or interactive approvals. */
+  hostedMcp?: { bin?: string };
   /**
    * Unclaimed delegation: read-only sandbox without network, the same
    * isolation as a task runtime (no inherited MCP server, web search or
@@ -370,10 +373,12 @@ export class CodexAppServerAdapter implements AgentAdapter {
   private child: ChildProcess | null = null;
   private runtimeResourceId: string | null = null;
   private buffer = '';
+  private readonly stdoutDecoder = new StringDecoder('utf8');
   private nextId = 1;
   private pendingRequests: Map<
     number | string,
     {
+      method: string;
       resolve: (value: unknown) => void;
       reject: (err: Error) => void;
       timeout?: ReturnType<typeof setTimeout>;
@@ -459,18 +464,23 @@ export class CodexAppServerAdapter implements AgentAdapter {
 
   public async boot(): Promise<void> {
     assertOperatorNativeCredentialOwner(this.credentialOwner);
+    const started = performance.now();
     const cwd = this.resolveCwd();
     logger.info('[UAA] Codex App Server booting (cwd: ' + cwd + ')');
     this.runtimeResourceId = 'codex-app-server:' + cwd;
-    this.codexBinary = resolveCodexBinary(process.env);
-    const childEnv = safeChildEnv({
-      ...process.env,
-      CODEX_HOME: resolveCodexHome(this.options.codexProfile, process.env),
-    }) as NodeJS.ProcessEnv;
+    this.codexBinary = this.options.hostedMcp?.bin ?? resolveCodexBinary(process.env);
+    // Codex is a provider child and never inherits a Kyberion service role.
+    const childEnv = {
+      ...safeChildEnv({
+        ...process.env,
+        CODEX_HOME: resolveCodexHome(this.options.codexProfile, process.env),
+      }),
+      SYSTEM_ROLE: undefined,
+    };
     const versionResult = safeExecResult(this.codexBinary, ['--version'], {
       env: childEnv,
       cwd,
-      timeoutMs: 5000,
+      timeoutMs: Math.min(5000, this.options.hostedMcp ? (this.options.timeoutMs ?? 20000) : 5000),
     });
     this.codexVersion =
       (versionResult.stdout || versionResult.stderr).trim().split(/\r?\n/u)[0] || 'unknown';
@@ -507,6 +517,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
     this.child = managed.child;
     this.child.stdout?.on('data', (chunk) => this.handleStdout(chunk));
     this.child.stderr?.on('data', (chunk) => {
+      if (this.options.hostedMcp) return;
       const msg = chunk.toString().trim();
       if (msg) {
         const kind = /codex_models_manager|base_instructions/i.test(msg)
@@ -516,15 +527,16 @@ export class CodexAppServerAdapter implements AgentAdapter {
       }
       if (this.runtimeResourceId) touchManagedProcess(this.runtimeResourceId);
     });
+    if (this.options.hostedMcp) {
+      const rejectRpc = () => this.rejectPendingRequests(new Error('hosted_tool_transport_failed'));
+      this.child.on('error', rejectRpc);
+      this.child.stdin?.on('error', rejectRpc);
+    }
     this.child.on('exit', (code, signal) => {
       const err = new Error(
         'Codex app-server exited (code=' + (code ?? 'null') + ', signal=' + (signal ?? 'null') + ')'
       );
-      for (const pending of this.pendingRequests.values()) {
-        if (pending.timeout) clearTimeout(pending.timeout);
-        pending.reject(err);
-      }
-      this.pendingRequests.clear();
+      this.rejectPendingRequests(err);
       if (this.pendingTurn) {
         clearTimeout(this.pendingTurn.timeout);
         this.pendingTurn.abortCleanup?.();
@@ -533,7 +545,11 @@ export class CodexAppServerAdapter implements AgentAdapter {
       }
     });
 
-    const bootTimeoutMs = this.options.timeoutMs ?? 20000;
+    const startupBudget = this.options.timeoutMs ?? 20000;
+    const bootTimeoutMs = this.options.hostedMcp
+      ? Math.floor(startupBudget - (performance.now() - started))
+      : startupBudget;
+    if (this.options.hostedMcp && bootTimeoutMs <= 0) throw new Error('hosted_tool_timeout');
     await this.sendRequest(
       'initialize',
       {
@@ -545,6 +561,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
       },
       bootTimeoutMs
     );
+    if (this.options.hostedMcp) return;
     if (this.isConfined())
       assertCodexTaskIsolationConfig(
         await this.sendRequest('config/read', { cwd, includeLayers: false }, bootTimeoutMs)
@@ -599,9 +616,54 @@ export class CodexAppServerAdapter implements AgentAdapter {
     logger.info('[UAA] Codex App Server ready. Thread: ' + this.threadId);
   }
 
+  public listHostedMcpServers(cursor: string | undefined, timeoutMs: number): Promise<unknown> {
+    if (!this.options.hostedMcp || this.isConfined())
+      throw new Error('hosted_tool_session_required');
+    return this.sendRequest(
+      'mcpServerStatus/list',
+      { cursor, detail: 'toolsAndAuthOnly' },
+      timeoutMs
+    );
+  }
+
+  public async callHostedMcpTool(
+    server: string,
+    tool: string,
+    args: Record<string, unknown>,
+    timeoutMs: number
+  ): Promise<unknown> {
+    if (!this.options.hostedMcp || this.isConfined())
+      throw new Error('hosted_tool_session_required');
+    const started = performance.now();
+    const thread = await this.sendRequest(
+      'thread/start',
+      {
+        cwd: this.resolveCwd(),
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+        ephemeral: true,
+      },
+      Math.min(timeoutMs, this.options.timeoutMs ?? 20_000)
+    );
+    const threadId = readNestedString(thread, 'thread', 'id');
+    if (!threadId) throw new Error('hosted_tool_thread_unavailable');
+    const remaining = Math.floor(timeoutMs - (performance.now() - started));
+    if (remaining <= 0) throw new Error('hosted_tool_timeout');
+    return this.sendRequest(
+      'mcpServer/tool/call',
+      {
+        threadId,
+        server,
+        tool,
+        arguments: args,
+      },
+      remaining
+    );
+  }
+
   public async ask(prompt: string, options?: AgentAskOptions): Promise<AgentResponse> {
     assertOperatorNativeCredentialOwner(this.credentialOwner);
-    if (!this.threadId) throw new Error('Codex app-server not booted.');
+    if (this.options.hostedMcp || !this.threadId) throw new Error('Codex app-server not booted.');
     return this.askOnThread(prompt, options, this.threadId);
   }
 
@@ -610,7 +672,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
     options?: AgentAskOptions
   ): Promise<AgentResponse> {
     assertOperatorNativeCredentialOwner(this.credentialOwner);
-    if (!this.threadId) throw new Error('Codex app-server not booted.');
+    if (this.options.hostedMcp || !this.threadId) throw new Error('Codex app-server not booted.');
     const parentThreadId = this.threadId;
     const effort = options?.effort ?? 'medium';
     let targetThreadId = parentThreadId;
@@ -782,7 +844,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
 
   public async refreshContext(): Promise<{ mode: 'soft'; threadId?: string | null }> {
     assertOperatorNativeCredentialOwner(this.credentialOwner);
-    if (!this.child) throw new Error('Codex app-server not booted.');
+    if (this.options.hostedMcp || !this.child) throw new Error('Codex app-server not booted.');
     const cwd = this.resolveCwd();
     const approvalMode = this.options.approvalMode || 'strict';
     const sandboxMode = this.getSandboxMode();
@@ -825,9 +887,25 @@ export class CodexAppServerAdapter implements AgentAdapter {
     return { mode: 'soft', threadId: this.threadId };
   }
 
+  private rejectPendingRequests(error: Error): void {
+    for (const pending of this.pendingRequests.values()) {
+      if (pending.timeout) clearTimeout(pending.timeout);
+      pending.reject(error);
+    }
+    this.pendingRequests.clear();
+  }
+
   private handleStdout(chunk: Buffer): void {
     if (this.runtimeResourceId) touchManagedProcess(this.runtimeResourceId);
-    this.buffer += chunk.toString();
+    this.buffer += this.stdoutDecoder.write(chunk);
+    if (this.options.hostedMcp && this.buffer.length > 32 * 1024 * 1024) {
+      this.buffer = '';
+      this.rejectPendingRequests(new Error('hosted_tool_output_too_large'));
+      if (this.child && this.runtimeResourceId) {
+        stopManagedProcess(this.runtimeResourceId, this.child);
+      }
+      return;
+    }
     let newlineIdx = this.buffer.indexOf('\n');
     while (newlineIdx >= 0) {
       const line = this.buffer.slice(0, newlineIdx).trim();
@@ -839,7 +917,9 @@ export class CodexAppServerAdapter implements AgentAdapter {
           );
           if (msg) this.handleMessage(msg);
         } catch (error: unknown) {
-          logger.warn('[UAA_CODEX_PARSE] Failed to parse JSON: ' + errorMessage(error));
+          if (!this.options.hostedMcp) {
+            logger.warn('[UAA_CODEX_PARSE] Failed to parse JSON: ' + errorMessage(error));
+          }
         }
       }
       newlineIdx = this.buffer.indexOf('\n');
@@ -859,7 +939,9 @@ export class CodexAppServerAdapter implements AgentAdapter {
         if (pending.timeout) clearTimeout(pending.timeout);
         if (hasError) {
           const errMsg = msg.error?.message || 'Codex app-server error';
-          pending.reject(new Error(errMsg));
+          pending.reject(
+            new Error(this.options.hostedMcp ? `hosted_tool_rpc_failed:${pending.method}` : errMsg)
+          );
         } else {
           pending.resolve(msg.result);
         }
@@ -951,7 +1033,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
       }
       return;
     }
-    if (method === 'error') {
+    if (method === 'error' && !this.options.hostedMcp) {
       logger.error('[UAA_CODEX_ERR] ' + JSON.stringify(params));
     }
   }
@@ -959,6 +1041,11 @@ export class CodexAppServerAdapter implements AgentAdapter {
   private async handleServerRequest(msg: CodexAppServerMessage): Promise<void> {
     const { id, method, params } = msg;
     if (id === undefined) return;
+    if (this.options.hostedMcp) {
+      if (method === 'mcpServer/elicitation/request') this.sendResponse(id, { action: 'decline' });
+      else this.sendError(id, -32601, 'Interactive requests are unavailable');
+      return;
+    }
     const relaxed = (this.activeApprovalMode ?? this.options.approvalMode) === 'relaxed';
     switch (method) {
       case 'item/commandExecution/requestApproval': {
@@ -1089,6 +1176,7 @@ export class CodexAppServerAdapter implements AgentAdapter {
         }, timeoutMs);
       }
       this.pendingRequests.set(id, {
+        method,
         resolve: (value: unknown) => resolve(value as T),
         reject,
         timeout,

@@ -798,6 +798,12 @@ describe('CodexAppServerAdapter', () => {
       governedTaskToolCount: 1,
       governedTaskToolNamespace: 'kyberion',
     });
+    expect(codexMocks.spawnManagedProcess.mock.calls.at(-1)![0]).toMatchObject({
+      spawnOptions: { env: { SYSTEM_ROLE: undefined } },
+    });
+    for (const [, , options] of codexMocks.safeExecResult.mock.calls) {
+      expect(options?.env).toHaveProperty('SYSTEM_ROLE', undefined);
+    }
     const argv = codexMocks.spawnManagedProcess.mock.calls.at(-1)![0].args;
     expect(argv).toEqual(
       expect.arrayContaining([

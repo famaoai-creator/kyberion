@@ -1027,6 +1027,9 @@ function propagateDelegationChainThroughContext(
  */
 export class DispatchingReasoningBackend implements ReasoningBackend {
   name: string;
+  readonly listHostedTools?: ReasoningBackend['listHostedTools'];
+  readonly invokeHostedTool?: ReasoningBackend['invokeHostedTool'];
+  readonly handlesHostedTool?: ReasoningBackend['handlesHostedTool'];
   private latestParentPrompts = new WeakMap<
     UsageAttribution,
     { bytes: number; options?: ReasoningCallOptions }
@@ -1055,6 +1058,9 @@ export class DispatchingReasoningBackend implements ReasoningBackend {
     private readonly dispatcher: AgentDispatcher
   ) {
     this.name = `${base.name}+${dispatcher.name}`;
+    this.listHostedTools = base.listHostedTools?.bind(base);
+    this.invokeHostedTool = base.invokeHostedTool?.bind(base);
+    this.handlesHostedTool = base.handlesHostedTool?.bind(base);
   }
 
   /** QM-06: forward session resets to the wrapped base backend. */

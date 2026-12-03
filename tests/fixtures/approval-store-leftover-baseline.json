@@ -9,7 +9,6 @@
     "libs/core/governance/cloudflare-os-held-reconcile.test.ts",
     "libs/core/governance/cloudflare-os-journal.test.ts",
     "libs/core/harnessing/external-hook-discovery.test.ts",
-    "libs/core/knowledge/procedure-dispatcher.test.ts",
     "libs/core/mesh/peer-runtime-recovery.test.ts",
     "libs/core/plugin/plugin-host.test.ts",
     "libs/core/plugin/plugin-lifecycle.test.ts",

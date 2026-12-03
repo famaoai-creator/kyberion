@@ -1,5 +1,6 @@
 import {
   credentialExecutionIdentity,
+  hasTaskCredentialBinding,
   assertCredentialOwner,
 } from '../foundation/credential-binding.js';
 import { assertOperatorNativeCredentialOwner } from '../agent/native-credential-fence.js';
@@ -24,6 +25,9 @@ import type {
   ExtractedRequirements,
   ExtractedTestPlan,
   ForkedBranch,
+  HostedToolInventory,
+  HostedToolInvocation,
+  HostedToolResult,
   HypothesisSketch,
   PersonaSynthesisInput,
   ReasoningBackend,
@@ -66,6 +70,12 @@ import {
   runStartReportingDelegation,
 } from '../workforce/delegation-execution-tracker.js';
 
+import {
+  CODEX_HOSTED_TOOL_PREFIX,
+  invokeCodexHostedTool,
+  listCodexHostedTools,
+} from './codex-cli-hosted-tools.js';
+
 export interface CodexHarnessSession {
   boot(): Promise<void>;
   ask(prompt: string, options?: AgentAskOptions): Promise<AgentResponse>;
@@ -101,6 +111,35 @@ export class CodexCliReasoningBackend implements ReasoningBackend {
         this.dispatchNativeSubagent(instruction, context, callOptions),
       getInfo: () => (this.lastHarnessSubagentInfo ? { ...this.lastHarnessSubagentInfo } : null),
     };
+  }
+
+  async listHostedTools(query: { servers: string[] }): Promise<HostedToolInventory> {
+    if (this.hostedToolsAreBound()) {
+      return {
+        backend: this.name,
+        identity: 'tenant_bound',
+        observed_at: new Date().toISOString(),
+        queried: [...query.servers],
+        tools: [],
+      };
+    }
+    assertReasoningEgressAllowed(this.name);
+    return listCodexHostedTools(this.options, query);
+  }
+
+  async invokeHostedTool(request: HostedToolInvocation): Promise<HostedToolResult> {
+    if (this.hostedToolsAreBound()) throw new Error('hosted_tool_unavailable_tenant_bound');
+    assertReasoningEgressAllowed(this.name);
+    return invokeCodexHostedTool(this.options, request);
+  }
+
+  handlesHostedTool(tool: string): boolean {
+    return tool.startsWith(CODEX_HOSTED_TOOL_PREFIX);
+  }
+
+  private hostedToolsAreBound(): boolean {
+    const identity = credentialExecutionIdentity();
+    return Boolean(identity.tenantSlug || identity.personalClaim || hasTaskCredentialBinding());
   }
 
   /** Run a shared structured-reasoning op through the codex CLI (schema-validated). */

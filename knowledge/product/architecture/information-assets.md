@@ -63,8 +63,9 @@ Box や Slack のように、Kyberion の service binding はないが reasoning
 - 実装は backend ごとに provider 層に置く。
   - claude CLI（`claude-cli-hosted-tools.ts`）: claude.ai の接続。探すのは ToolSearch の `+<サーバー>` 検索の tool_reference だけを読むヘッドレス実行、呼ぶのは 1 つのツールだけを許可した実行。ユーザー設定を読まず（`--setting-sources project`、空の scratch workspace）、事前許可のないツールを拒否する（`--permission-mode dontAsk`）。read も含めて許可したツール以外は呼べない。
   - cursor-agent（`cursor-cli-hosted-tools.ts`）: `~/.cursor/mcp.json` の接続。探すのは `cursor-agent mcp list` / `mcp list-tools`（モデルなし・費用なし）。cursor-agent は何も設定しないと書込みツールも確認なしで実行し、ワイルドカードの deny が allow に勝つため「1 つだけ許可」は書けない（2026-12-03 に実機で確認）。そこで呼ぶ直前にツール一覧を取り直し、専用の作業フォルダ（`active/shared/runtime/system/cursor-hosted-tools/`）の `.cursor/cli.json` に、そのサーバーの書込み系と判別できないツール、ほかのサーバー全体、シェル、ファイル書込みの deny を書いてから実行する。read は止めない。cursor は接続のログインを作業フォルダのパスごとに持つので、運用者はこのフォルダで一度 `cursor-agent mcp login <サーバー>` を行う。
+  - Codex CLI（`codex-cli-hosted-tools.ts`）: 運用者の Codex プロファイルに登録された MCP 接続。App Server の `mcpServerStatus/list` で探し、一時スレッドの `mcpServer/tool/call` で名前と引数を指定して 1 回だけ読み取る。モデルのターンは開始せず、対話的な追加要求は拒否する。
 - read と write の判別はツール名の動詞で行う（方針の `effect_patterns`。書込みの一致が優先、どちらにも当たらないものは書込みとして扱う。camelCase は語に分けて照合する）。read は、プロバイダが「許可したもの以外を拒否」できる場合だけ止め、できない場合は余計な read を許容する。write は必ず止める。どのプロバイダでも、結果は登録どおりの 1 回の呼び出しの生の結果だけを受け取り、違う引数・別ツール・権限拒否・ツールのエラーは捨てる。
-- failover の連鎖では、探すと全候補の結果をまとめ（失敗した候補は `unavailable` に出す）、呼ぶとツールを扱う候補（`handlesHostedTool`。`mcp__cursor_` は cursor、それ以外は claude）へ送る。接続は backend 自身のログインに結びつくので、別の候補へは切り替えない。
+- failover の連鎖では、探すと全候補の結果をまとめ（失敗した候補は `unavailable` に出す）、呼ぶとツールを扱う候補（`handlesHostedTool`。`mcp__cursor_` は Cursor、`mcp__codex_` は Codex、それ以外は Claude）へ送る。接続は backend 自身のログインに結びつくので、別の候補へは切り替えない。
 - 接続は運用者本人のログインと権限で動く。テナントに束縛した起動（task credential binding）は運用者の MCP を読まないので、一覧は空（`identity: tenant_bound`）、呼び出しは拒否する。claude.ai の認証情報を取り出して MCP を直接呼ぶことはしない（利用規約）。
 - 定時の無人実行と観測の保存（collector・coverage への統合）は次の段階で行う。
 

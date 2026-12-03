@@ -251,7 +251,11 @@ describe('dispatchProcedure', () => {
     const charterLookup = vi
       .spyOn(charterCallSite, 'charterInputForDelegatedDecision')
       .mockReturnValue(charter);
-    const gate = vi.spyOn(approvalGate, 'enforceApprovalGate');
+    const gate = vi.spyOn(approvalGate, 'enforceApprovalGate').mockReturnValue({
+      allowed: false,
+      status: 'pending',
+      message: 'Operator approval required.',
+    });
     const desktopRecording: DesktopRecording = {
       schema_version: 'desktop-recording.v1',
       recording_id: 'desktop-2',

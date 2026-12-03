@@ -100,6 +100,24 @@
       "probe_overrides": {
         "limit": 1
       }
+    },
+    {
+      "tool": "mcp__codex_slack__slack_read_channel",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
+    },
+    {
+      "tool": "mcp__codex_slack__slack_read_thread",
+      "access": "read",
+      "format": "message",
+      "extractor": "slack_messages",
+      "probe_overrides": {
+        "limit": 1
+      }
     }
   ]
 }

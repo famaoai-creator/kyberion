@@ -143,9 +143,19 @@ cursor-agent の接続（`~/.cursor/mcp.json`）も使える。ツール名は `
 cd active/shared/runtime/system/cursor-hosted-tools && cursor-agent mcp login slack && cursor-agent mcp list   # slack: ready になること
 ```
 
+Codex CLI では、運用者の Codex プロファイルに設定済みの MCP を使う。名前は `mcp__codex_<サーバー>__<ツール>`（例: `mcp__codex_slack__slack_read_channel`）。`codex mcp list` で接続を確認し、OAuth が必要なサーバーは `codex mcp login <サーバー>` で認証する。App Server の MCP 直接呼び出しを備えた CLI が必要（0.153.4 と 0.173.0 で確認）。
+
+```sh
+KYBERION_REASONING_BACKEND=codex-cli pnpm organization information-assets hosted-tools --tenant acme --organization-id support --server slack
+```
+
+一覧の `unavailable` にサーバー名と `authentication required` が出たら、その Codex プロファイルでログインして再実行する。`tool discovery failed` の場合は `codex mcp list` で設定を確認する。
+
+登録済みの読み取りツールは、同じ backend で `probe-access` と `extract` に使える。Codex は検索と読み取りのどちらでもモデルを呼ばない。接続先のサービス側の利用制限は適用される。
+
 `hosted-tools` の `effect` 列は名前からの判別（read / write / unknown）。cursor では呼ぶたびに write と unknown を deny にする。読み取りに使いたいツールが unknown なら、方針の `effect_patterns` に動詞を足すか、方針の `tools` に載せる前に名前を確かめる。
 
-`hosted-tools`・`probe-access`・`extract` は運用者のターミナルで実行する（`KYBERION_REASONING_BACKEND=claude-cli` で、claude.ai に本人がログインしていること）。claude（haiku）は探すのが 1 回約 $0.02〜0.08、確かめる・取るのが 1 か所あたり約 $0.01〜0.02。cursor は探すのが無料で、確かめる・取るは cursor の既定モデルの料金になる。
+`hosted-tools`・`probe-access`・`extract` は運用者のターミナルで実行し、対象のツールを持つ backend と運用者ログインを選ぶ。claude（haiku）は探すのが 1 回約 $0.02〜0.08、確かめる・取るのが 1 か所あたり約 $0.01〜0.02。cursor は探すのが無料で、確かめる・取るは cursor の既定モデルの料金になる。
 
 接続済みの所在にも `information_classes`・`asset_ref`・`importance` を任意で付けられる。棚卸しの場所を collector で取れるようにしたら、棚卸しの `location_id` に所在 ID を入れて結ぶ。結ばれた所在を削除する前に link を外す。
 

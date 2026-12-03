@@ -198,7 +198,8 @@ export async function runOrganizationInformationAssets(
             `- observed: ${inventory.observed_at} / servers: ${inventory.queried.join(', ')} / tools ${tools.length} (allowed read ${tools.filter((tool) => tool.status === 'allowed_read').length})`,
             '',
             ...(inventory.unavailable ?? []).map(
-              (item) => `- unavailable: ${item.backend} — ${item.error}`
+              (item) =>
+                `- unavailable: ${item.backend}${item.server ? ` / ${item.server}` : ''} — ${item.error}`
             ),
             '',
             '| tool | server | status | effect | format |',
