@@ -7,6 +7,11 @@
  * approval card as the reason, so the host shows its native permission prompt
  * and the command runs only when the person taps Allow. The CLI then accepts
  * the decision only against that ticket.
+ *
+ * The host's dialog shows the command more prominently than the reason, so
+ * the card is also put where the person reads first: the command's
+ * description (a one-line title) and a comment block above the command. Both
+ * come from the approval store, not from the agent.
  */
 import { withExecutionContext } from '../authority.js';
 import { listApprovalRequests } from '../governance/approval-store-reader.js';
@@ -44,14 +49,32 @@ function findRequest(requestId: string): ApprovalRequestRecord | undefined {
   );
 }
 
+export interface ApprovalHostPrompt {
+  /** The hook's reason: the card in both languages. */
+  reason: string;
+  /** One-line title for the command's description. */
+  title: string;
+  /** The card as shell comment lines, to show above the command. */
+  comment: string;
+}
+
+/** Shell comment lines that cannot end the comment early. */
+export function approvalCardComment(card: string): string {
+  return card
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029]/gu, ' ')
+    .split('\n')
+    .map((line) => `# ${line}`.trimEnd())
+    .join('\n');
+}
+
 /**
- * Record the dialog (when the request exists) and return the text the person
- * reads in it, in both languages.
+ * Record the dialog (when the request exists) and return what the person
+ * reads in it.
  */
 export function prepareApprovalHostPrompt(
   decision: ApprovalDecisionCommand,
   host: { session: string; name: string }
-): string {
+): ApprovalHostPrompt {
   let record: ApprovalRequestRecord | undefined;
   let ticket: ApprovalHostPromptTicket | undefined;
   try {
@@ -75,8 +98,23 @@ export function prepareApprovalHostPrompt(
     requester: oneLine(record?.requestedBy, 80) || '-',
     digest: ticket ? ticket.presentedDigest.slice(0, 16) : '-',
   };
-  return [
-    t('decision:approval_host_prompt', params, 'ja'),
-    t('decision:approval_host_prompt', params, 'en'),
-  ].join('\n\n');
+  const ja = t('decision:approval_host_prompt', params, 'ja');
+  const en = t('decision:approval_host_prompt', params, 'en');
+  return {
+    reason: [ja, en].join('\n\n'),
+    title: oneLine(t('decision:approval_host_prompt_title', params), 120),
+    comment: approvalCardComment(ja),
+  };
+}
+
+/**
+ * The tool input the dialog shows: the card above the unchanged command, and
+ * the title as its description. Other input fields are kept.
+ */
+export function approvalHostPromptInput(
+  toolInput: Record<string, unknown>,
+  command: string,
+  prompt: ApprovalHostPrompt
+): Record<string, unknown> {
+  return { ...toolInput, command: `${prompt.comment}\n${command}`, description: prompt.title };
 }

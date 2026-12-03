@@ -13,7 +13,9 @@ vi.mock('../governance/approval-host-prompt.js', () => ({
 }));
 
 import {
+  approvalCardComment,
   approvalDecisionInCommand,
+  approvalHostPromptInput,
   prepareApprovalHostPrompt,
 } from './approval-decision-prompt.js';
 
@@ -50,10 +52,11 @@ describe('host prompt text', () => {
       },
     ];
     tickets.calls = [];
-    const text = prepareApprovalHostPrompt(
+    const prompt = prepareApprovalHostPrompt(
       { decision: 'approve', requestId: 'APR-123456' },
       { session: 'sess-1', name: 'claude-code' }
     );
+    const text = prompt.reason;
     expect(tickets.calls).toHaveLength(1);
     expect(tickets.calls[0]).toMatchObject({ hostSession: 'sess-1', decision: 'approve' });
     for (const part of [
@@ -65,6 +68,27 @@ describe('host prompt text', () => {
       expect(text).toContain(part);
     expect(text).toContain('Allow');
     expect(text).toContain('許可');
+    expect(prompt.title).toContain('Mission goal rebaseline');
+    expect(prompt.comment.split('\n').every((line) => line.startsWith('#'))).toBe(true);
+    expect(prompt.comment).toContain('件名: Mission goal rebaseline');
+  });
+
+  it('shows the card above the unchanged command and keeps other input fields', () => {
+    const input = approvalHostPromptInput(
+      { command: 'pnpm kyberion approvals --approve APR-123456', timeout: 5000 },
+      'pnpm kyberion approvals --approve APR-123456',
+      { reason: 'r', title: 'Kyberion approval (approve): T', comment: '# line 1\n# line 2' }
+    );
+    expect(input).toEqual({
+      command: '# line 1\n# line 2\npnpm kyberion approvals --approve APR-123456',
+      timeout: 5000,
+      description: 'Kyberion approval (approve): T',
+    });
+  });
+
+  it('keeps every card line inside the comment', () => {
+    const comment = approvalCardComment('a\r\n$(touch pwned)\u2028echo pwned\nb');
+    expect(comment.split('\n')).toEqual(['# a', '# $(touch pwned) echo pwned', '# b']);
   });
 
   it('records nothing for an unknown request or without a host session', () => {
@@ -74,7 +98,7 @@ describe('host prompt text', () => {
       { decision: 'deny', requestId: 'APR-404404' },
       { session: 'sess-1', name: 'claude-code' }
     );
-    expect(unknown).toContain('APR-404404');
+    expect(unknown.reason).toContain('APR-404404');
     store.rows = [{ id: 'APR-123456', title: 't', summary: 's', requestedBy: 'r' }];
     prepareApprovalHostPrompt(
       { decision: 'approve', requestId: 'APR-123456' },
