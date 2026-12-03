@@ -963,6 +963,9 @@ describe('exact public operation target grants', () => {
         },
       })
     ).toBe('approval');
+    // Public read does not reach a non-public execution context.
+    state.tier = 'personal';
+    expect(decide(facts)).toBe('approval');
   });
 });
 
