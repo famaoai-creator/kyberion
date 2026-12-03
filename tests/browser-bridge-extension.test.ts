@@ -957,6 +957,56 @@ describe('Browser Bridge mailbox inbox (受信)', () => {
     expect(pollCalls(harness)).toHaveLength(settled);
   });
 
+  it('marks only the current session’s same-origin popup in a control tab listing', async () => {
+    const harness = await createHarness();
+    const session = 'BCS-32345678-1234-4234-8234-123456789abc';
+    const origin = 'https://example.com';
+    await harness.chrome.storage.session.set({
+      browserBridgeState: { controlSessions: { [session]: { tabId: 42, origin } } },
+    });
+    harness.chrome.tabs.query.mockResolvedValue([
+      { id: 1, url: origin + '/other', openerTabId: 99 },
+      { id: 2, url: 'https://outside.example/', openerTabId: 42 },
+      { id: 3, url: origin + '/popup', openerTabId: 42 },
+      { id: 4, url: origin + '/old', pendingUrl: 'https://outside.example/', openerTabId: 42 },
+    ]);
+    mailboxHost(harness, [
+      mailboxRequest('control_step', {
+        session_id: session,
+        lease_id: 'LCS-32345678-1234-4234-8234-123456789abc',
+        origin,
+        step: { step_id: 's1', op: 'list_tabs' },
+      }),
+    ]);
+    await harness.send({ type: 'bridge:poll-inbox' });
+    const call = respondCalls(harness).at(-1);
+    expect(call.result.tabs.map((tab: any) => tab.id)).toEqual([3, 1, 2, 4]);
+    expect(call.result.tabs.filter((tab: any) => tab.popup_from_session)).toEqual([
+      expect.objectContaining({ id: 3 }),
+    ]);
+  });
+
+  it('rejects selection across origins before activating the target tab', async () => {
+    const harness = await createHarness();
+    harness.chrome.tabs.get.mockResolvedValue({ id: 7, url: 'https://outside.example/' });
+    const update = vi.fn();
+    harness.chrome.tabs.update = update;
+    mailboxHost(harness, [
+      mailboxRequest('control_step', {
+        session_id: 'BCS-32345678-1234-4234-8234-123456789abc',
+        lease_id: 'LCS-32345678-1234-4234-8234-123456789abc',
+        origin: 'https://example.com',
+        step: { step_id: 's1', op: 'select_tab', tab_id: 7 },
+      }),
+    ]);
+    await harness.send({ type: 'bridge:poll-inbox' });
+    expect(respondCalls(harness).at(-1)).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('outside the approved'),
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('subscribes to watch_mailbox on a persistent port and polls immediately on a hint', async () => {
     const harness = await createHarness();
     await flush();

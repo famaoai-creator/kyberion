@@ -41,6 +41,11 @@ Kyberion から拡張への連絡は、拡張が Native Messaging host に問い
 3. 表示された入力欄にペアリングコードを入れて「Kyberion CLIへ送信」を押します。
 4. 送信は native host（`submit_inspection`）経由です。ポートの設定はありません。コードが一致する待機中の CLI にだけ届き、コードがない・一致しない場合は送信が拒否されます。入力欄の値は送らず、URL のクエリと fragment は落とします。
 
+## 同じサイトのポップアップと、人の操作待ち
+
+- `pnpm kyberion browser control tabs --session <BCS-ID> --json` で、現在の操作タブが開いた同一オリジンのポップアップに `popup_from_session: true` が付きます。続けるタブは `browser control tab <tab-id> --session <BCS-ID>` で明示して選びます。別オリジンのタブには既存セッションで移れず、新しい承認とサイトアクセス許可が必要です。
+- `pnpm kyberion browser delegate handoff await <BOD-ID> --until-text "Complete" --until-url /complete --json` は、操作中のページで指定した条件が揃うまで観測します。条件一致は人の確認や承認の代わりにはならず、ジョブは自動再開しません。MFA と CAPTCHA は既存の手動ハンドオフを使います。
+
 ## 既存の導入を更新する
 
 すでに拡張を読み込み済みの環境で、この版へ更新する手順です。

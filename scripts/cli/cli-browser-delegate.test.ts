@@ -530,6 +530,141 @@ describe('browser delegate CLI', () => {
     });
   });
 
+  describe('handoff await (R9 observe-only watcher)', () => {
+    const paused = (kind: string, extra: Record<string, unknown> = {}) => ({
+      ...pausedDrive(kind).job,
+      session_id: SESSION,
+      human_actuation: { kind, reason: 'r', resume_check: 'c', ...extra },
+    });
+    const awaitArgs = (...more: string[]) => [
+      'handoff',
+      'await',
+      JOB,
+      '--until-text',
+      'Thank you, ご注文完了',
+      '--poll-sec',
+      '0.001',
+      '--json',
+      ...more,
+    ];
+
+    beforeEach(() => {
+      controlService.enqueueSessionStep.mockReturnValue({ status: 'queued', request_id: 'REQ-A' });
+      controlService.awaitStepResult.mockResolvedValue({ status: 'completed', response: {} });
+    });
+
+    it('reports a later matching snapshot without clearing the pause', async () => {
+      delegation.loadBrowserOperatorJob.mockReturnValue(paused('other'));
+      delegation.readDriveSnapshot
+        .mockReturnValueOnce({ title: 'checkout', text: 'card form' })
+        .mockReturnValueOnce({
+          title: 'done',
+          url: 'https://example.com/ok',
+          elements: [{ role: 'heading', name: 'THANK YOU' }],
+        });
+      // all comma-separated texts must be present
+      const out = capture();
+      await expect(
+        runBrowserDelegateCommand(
+          ['handoff', 'await', JOB, '--until-text', 'thank you', '--poll-sec', '0.001', '--json'],
+          out.print
+        )
+      ).resolves.toBeUndefined();
+      expect(controlService.enqueueSessionStep).toHaveBeenCalledTimes(2);
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+      expect(controlService.enqueueSessionStep.mock.calls).toEqual(
+        expect.arrayContaining([
+          [expect.objectContaining({ step: expect.objectContaining({ op: 'snapshot' }) })],
+        ])
+      );
+      const payload = JSON.parse(out.lines.join(''));
+      expect(payload.await).toMatchObject({ matched: true, polls: 2, resumed: false });
+      expect(payload.status).toBe('awaiting_human_actuation');
+      expect(payload.human_action).toMatch(/resume explicitly/);
+    });
+
+    it('requires every text and the url substring to match', async () => {
+      delegation.loadBrowserOperatorJob.mockReturnValue(paused('other'));
+      delegation.readDriveSnapshot.mockReturnValue({ text: 'thank you', url: 'https://x/cart' });
+      await expect(
+        runBrowserDelegateCommand(
+          [
+            'handoff',
+            'await',
+            JOB,
+            '--until-text',
+            'thank you',
+            '--until-url',
+            '/complete',
+            '--timeout-sec',
+            '0.05',
+            '--poll-sec',
+            '0.001',
+          ],
+          () => {}
+        )
+      ).rejects.toThrow(/timed out/);
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+    });
+
+    it('exits non-zero without resuming when nothing matches before the timeout', async () => {
+      delegation.loadBrowserOperatorJob.mockReturnValue(paused('other'));
+      delegation.readDriveSnapshot.mockReturnValue({ title: 'still typing' });
+      const out = capture();
+      await expect(
+        runBrowserDelegateCommand(awaitArgs('--timeout-sec', '0.05'), out.print)
+      ).rejects.toThrow(/timed out.*not resumed/);
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+      const payload = JSON.parse(out.lines.join(''));
+      expect(payload.status).toBe('awaiting_human_actuation');
+      expect(payload.await).toMatchObject({ matched: false, timed_out: true });
+    });
+
+    it('refuses without a condition, when not paused, and when the pause is stale', async () => {
+      await expect(
+        runBrowserDelegateCommand(['handoff', 'await', JOB, '--json'], () => {})
+      ).rejects.toThrow(/requires --until-text and\/or --until-url/);
+      delegation.loadBrowserOperatorJob.mockReturnValue({
+        ...paused('other'),
+        status: 'running',
+      });
+      await expect(runBrowserDelegateCommand(awaitArgs(), () => {})).rejects.toThrow(
+        /not awaiting a human actuation/
+      );
+      delegation.loadBrowserOperatorJob.mockReturnValue(
+        paused('other', { expires_at: '2020-01-01T00:00:00.000Z' })
+      );
+      await expect(runBrowserDelegateCommand(awaitArgs(), () => {})).rejects.toThrow(/stale/);
+      expect(controlService.enqueueSessionStep).not.toHaveBeenCalled();
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+    });
+
+    it.each(['mfa', 'captcha'])('does not poll or resume a %s gate', async (kind) => {
+      delegation.loadBrowserOperatorJob.mockReturnValue(paused(kind));
+      await expect(runBrowserDelegateCommand(awaitArgs(), () => {})).rejects.toThrow(
+        /requires the explicit human handoff/
+      );
+      await expect(runBrowserDelegateCommand(awaitArgs('--allow-mfa'), () => {})).rejects.toThrow(
+        /does not support --allow-mfa/
+      );
+      expect(controlService.enqueueSessionStep).not.toHaveBeenCalled();
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+    });
+
+    it('ignores a match when the pause changed while the observation was in flight', async () => {
+      delegation.loadBrowserOperatorJob
+        .mockReturnValueOnce(paused('other'))
+        .mockReturnValueOnce(paused('other'))
+        .mockReturnValueOnce(paused('other'))
+        .mockReturnValue(paused('other', { reason: 'different pause' }));
+      delegation.readDriveSnapshot.mockReturnValue({ text: 'thank you, ご注文完了' });
+      await expect(runBrowserDelegateCommand(awaitArgs(), () => {})).rejects.toThrow(
+        /the pause changed/
+      );
+      expect(delegation.resumeBrowserOperatorHumanActuation).not.toHaveBeenCalled();
+    });
+  });
+
   it('wait --until reports the wait result and exits non-zero on timeout', async () => {
     delegation.waitForBrowserOperatorJob.mockResolvedValue({
       until: 'paused',
@@ -1377,6 +1512,7 @@ describe('browser delegate CLI', () => {
       'confirm withdraw': 'BR-P2-06 confirm withdraw',
       'handoff request': 'handoff request takes --kind/--ttl-sec / BR-P4-10',
       'handoff resume': 'BR-P4-06 handoff resume --verify / BR-P4-10',
+      'handoff await': 'handoff await (R9 observe-only watcher)',
       'credential list': 'BR-P3-03 credential list / BR-P3-02 tenant',
       'credential revoke': 'BR-P3-03 credential revoke',
       'credential register': 'BR-P3-05 register --job / BR-P4-11 credential register',

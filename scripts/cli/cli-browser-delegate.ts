@@ -93,6 +93,11 @@ export const BROWSER_DELEGATE_USAGE = `Usage: pnpm kyberion browser delegate <ve
   handoff resume <job_id> --observation <text> [--verify] [--json]
          --verify takes a fresh page snapshot first and refuses the resume while a
          CAPTCHA / passkey-MFA prompt is still on screen (captcha | mfa gates).
+  handoff await <job_id> --until-text <a,b> [--until-url <substring>]
+         [--timeout-sec N=600] [--poll-sec N=5] [--json]
+         Observes the bound page until ALL conditions match, without clearing
+         the pause or performing any action. Use handoff resume separately.
+         MFA and CAPTCHA gates stay on the existing explicit handoff path.
   credential list [--tenant <slug>] [--json]
          --tenant narrows to that tenant's cards plus shared ones.
   credential revoke <BCRD-...> [--json]
@@ -238,6 +243,14 @@ function formatHuman(payload: unknown): string {
         `${handoff.stale ? ', STALE — pause expired' : ''})`
     );
   }
+  if (record.await && typeof record.await === 'object') {
+    const observation = record.await as { matched?: boolean; polls?: number };
+    lines.push(
+      observation.matched
+        ? 'handoff await: page condition matched; job is still paused'
+        : 'handoff await: timed out; job is still paused'
+    );
+  }
   const open = record.open_questions as Array<{ question_id: string; text: string }> | undefined;
   if (open?.length) {
     lines.push('open_questions:');
@@ -337,6 +350,53 @@ async function verifyResumeSnapshot(
   return verifyBrowserOperatorResumeSnapshot(kind, fresh.snapshot);
 }
 
+/** A page condition is evidence only, never authority to clear a handoff. */
+function requireObservableHandoff(jobId: string) {
+  const job = loadBrowserOperatorJob(jobId);
+  if (!job) fail('job ' + jobId + ' not found');
+  const pause = job.human_actuation;
+  if (job.status !== 'awaiting_human_actuation' || !pause || pause.resumed_at) {
+    fail('handoff await refused: job ' + jobId + ' is not awaiting a human actuation');
+  }
+  if (pause.expires_at) {
+    const expiresAt = Date.parse(pause.expires_at);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      fail('handoff await refused: the pause on ' + jobId + ' is stale');
+    }
+  }
+  if (pause.kind === 'mfa' || pause.kind === 'captcha') {
+    fail('handoff await refused: ' + pause.kind + ' requires the explicit human handoff');
+  }
+  return { job, binding: JSON.stringify([job.session_id, pause]) };
+}
+
+/** Case-insensitive: every text in title / text / element name+text (never values), and the url substring. */
+function snapshotMatchesAwaitConditions(
+  snapshot: ReturnType<typeof readDriveSnapshot>,
+  texts: string[],
+  url: string | undefined
+): boolean {
+  if (!snapshot) return false;
+  if (
+    url &&
+    !String(snapshot.url ?? '')
+      .toLowerCase()
+      .includes(url.toLowerCase())
+  )
+    return false;
+  const blob = [
+    snapshot.title,
+    snapshot.text,
+    ...(Array.isArray(snapshot.elements)
+      ? snapshot.elements.flatMap((el) => [el.name, el.text])
+      : []),
+  ]
+    .filter((part): part is string => typeof part === 'string')
+    .join('\n')
+    .toLowerCase();
+  return texts.every((text) => blob.includes(text.toLowerCase()));
+}
+
 /**
  * BR-P2-03: re-read the page at confirm time and require the confirmed content
  * (price, item, … — scalar fields of the approved content) to still be on it.
@@ -356,7 +416,8 @@ async function verifyConfirmSnapshot(
 async function takeFreshSnapshot(
   jobId: string,
   stepPrefix: string,
-  timeoutSec: number
+  timeoutSec: number,
+  minimumTimeoutMs = 5_000
 ): Promise<
   | { snapshot: ReturnType<typeof readDriveSnapshot> }
   | { failure: { ok: false; checked: true; detail: string } }
@@ -390,7 +451,7 @@ async function takeFreshSnapshot(
     'sovereign_concierge',
     () =>
       awaitStepResult(job.session_id as string, queued.request_id, {
-        timeoutMs: Math.max(5_000, Math.min(300_000, Math.round(timeoutSec * 1000))),
+        timeoutMs: Math.max(minimumTimeoutMs, Math.min(300_000, Math.round(timeoutSec * 1000))),
       }),
     'sovereign'
   );
@@ -1013,6 +1074,71 @@ export async function runBrowserDelegateCommand(
         asJson
       );
       return;
+    }
+    if (action === 'await') {
+      const untilTexts = (flagValue(rest, '--until-text') ?? '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      const untilUrl = flagValue(rest, '--until-url')?.trim() || undefined;
+      if (untilTexts.length === 0 && !untilUrl) {
+        fail('handoff await requires --until-text and/or --until-url');
+      }
+      const timeoutSec = positiveNumberFlag(rest, '--timeout-sec') ?? 600;
+      const pollSec = positiveNumberFlag(rest, '--poll-sec') ?? 5;
+      if (timeoutSec > 600 || pollSec > 30) {
+        fail('handoff await supports at most 600 seconds and a 30-second polling interval');
+      }
+      if (hasFlag(rest, '--allow-mfa')) fail('handoff await does not support --allow-mfa');
+      const expected = requireObservableHandoff(jobId).binding;
+      const checkHandoff = () => {
+        const current = requireObservableHandoff(jobId);
+        if (current.binding !== expected) fail('handoff await refused: the pause changed');
+        return current.job;
+      };
+      const deadline = Date.now() + timeoutSec * 1000;
+      let polls = 0;
+      for (;;) {
+        checkHandoff();
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) break;
+        polls += 1;
+        const fresh = await takeFreshSnapshot(
+          jobId,
+          'handoff-await',
+          Math.min(30, remainingMs / 1000),
+          1
+        );
+        const job = checkHandoff();
+        if (Date.now() >= deadline) break;
+        if (
+          !('failure' in fresh) &&
+          snapshotMatchesAwaitConditions(fresh.snapshot, untilTexts, untilUrl)
+        ) {
+          emit(
+            printText,
+            {
+              ...projectBrowserOperatorStatus(job),
+              human_action:
+                'Page condition observed; review it and resume explicitly if appropriate',
+              await: { matched: true, polls, resumed: false },
+            },
+            asJson
+          );
+          return;
+        }
+        const nextPollMs = Math.min(pollSec * 1000, deadline - Date.now());
+        if (nextPollMs > 0) await new Promise((resolve) => setTimeout(resolve, nextPollMs));
+      }
+      emit(
+        printText,
+        {
+          ...projectBrowserOperatorStatus(checkHandoff()),
+          await: { matched: false, timed_out: true, polls, resumed: false },
+        },
+        asJson
+      );
+      throw new ScriptExitError(1, 'handoff await timed out; the job was not resumed');
     }
     fail(`unknown handoff action '${action ?? ''}'`);
   }
