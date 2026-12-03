@@ -5,10 +5,10 @@ import {
   registerPresentationPreferenceProfile,
   validatePresentationPreferenceProfile,
 } from '@agent/core/presentation-preference-registry';
-import type { PresentationPreferenceProfile } from '@agent/core/types';
 
 export interface RegisterPresentationPreferenceProfileInput {
-  profile?: PresentationPreferenceProfile;
+  /** Validated by `validatePresentationPreferenceProfile` before it is registered. */
+  profile?: unknown;
   profile_path?: string;
   registry_path?: string;
 }

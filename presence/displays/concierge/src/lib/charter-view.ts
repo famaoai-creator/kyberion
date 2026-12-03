@@ -187,6 +187,8 @@ export interface CharterTenantView {
   can_propose?: boolean;
   /** The approver's draft waiting for the owner (owner and approvers only). */
   draft?: CharterDraft | null;
+  /** May sign the pending draft exactly as proposed (keeps fields the form cannot edit). */
+  can_sign_draft?: boolean;
   can_stop: boolean;
   charter: null | {
     charter_id: string;

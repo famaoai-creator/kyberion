@@ -8,11 +8,13 @@
  * preflight + trace, and the ADF pipeline wiring.
  *
  * Guardrails (audit-load-bearing):
- *   1. Voice consent gate — `speak` refused without granted consent.
+ *   1. Speak lease (MEET-04) + voice consent gate — `speak` refused without a
+ *      live `meeting-speak` lease and without granted consent.
  *   2. Audit emission — every session action emits `meeting.<verb>`.
  *   3. Persona binding via the active identity context.
  */
 import { isDirectEntry } from '@agent/core/direct-entry';
+import type { HumanActuationPause } from '@agent/core/contracts/human-actuation';
 import { assertSafeRepositoryPath, safeLstat, safeExistsSync } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import {
@@ -38,9 +40,12 @@ import {
   runActuatorCliEntryPoint,
 } from '@agent/core/cli-utils';
 import { resolveMeetingProvider } from './meeting-provider-adapters.js';
+import { assertMeetingSpeakLease } from './meeting-speak-lease.js';
 import {
+  applyLobbyAdmissionPause,
   checkRecordingConsent,
   checkSpeakConsent,
+  consentGateResult,
   parseMeetingActionResult,
   recordMeetingEvent,
   runPythonBridge,
@@ -70,6 +75,11 @@ type MeetingActuatorPlatform = MeetingAction['params']['platform'];
 export interface MeetingExecutionOptions {
   /** Runtime authority callback, never copied from a JSON action or its context. */
   externalAuthority?: (input: MeetingAction) => ExternalOperationAuthority | undefined;
+}
+
+/** The mission the process runs under (`MISSION_ID`), upper-cased; undefined when unset. */
+function currentMissionId(): string | undefined {
+  return getRegisteredEnvText('MISSION_ID')?.trim().toUpperCase() || undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -192,7 +202,7 @@ async function executeMeetingPipeline(
             context,
             rawParams as Record<string, unknown>,
             {
-              status: consent.allowed ? 'success' : 'denied',
+              ...consentCheckEnvelope(consent),
               allowed: consent.allowed,
               ...(consent.reason ? { message: consent.reason } : {}),
             },
@@ -256,6 +266,16 @@ async function executeMeetingPipeline(
   return result as unknown as Record<string, unknown>;
 }
 
+/** `check_consent` envelope: success, a pause the operator can clear, or a true denial. */
+function consentCheckEnvelope(consent: { allowed: boolean; pause?: HumanActuationPause }): {
+  status: 'success' | 'denied' | 'awaiting_human_actuation';
+  human_actuation?: HumanActuationPause;
+} {
+  if (consent.allowed) return { status: 'success' };
+  if (consent.pause) return { status: 'awaiting_human_actuation', human_actuation: consent.pause };
+  return { status: 'denied' };
+}
+
 /** Session transport with provider resolution, consent gate, and audit. */
 async function handleSessionAction(
   input: MeetingAction,
@@ -298,7 +318,9 @@ async function handleSessionAction(
         ? 'unknown'
         : result.status === 'success'
           ? 'succeeded'
-          : result.status === 'error' || result.status === 'denied'
+          : result.status === 'error' ||
+              result.status === 'denied' ||
+              result.status === 'awaiting_human_actuation'
             ? 'failed'
             : 'unknown'
   );
@@ -323,7 +345,7 @@ async function executeSessionTransport(input: MeetingAction): Promise<MeetingAct
       typeof rawParamMission === 'string' && rawParamMission.trim()
         ? rawParamMission.trim().toUpperCase()
         : undefined;
-    const envMission = getRegisteredEnvText('MISSION_ID')?.trim().toUpperCase() || undefined;
+    const envMission = currentMissionId();
     const consent =
       paramMission && envMission && paramMission !== envMission
         ? {
@@ -338,14 +360,10 @@ async function executeSessionTransport(input: MeetingAction): Promise<MeetingAct
             paramMission ?? envMission
           );
     if (!consent.allowed) {
-      const denied: MeetingActionResult = {
-        status: 'denied',
-        platform: input.params.platform,
-        message: consent.reason,
-      };
-      denied.audit_event_id = recordMeetingEvent(input, denied);
-      traceCtx.endSpan('error', consent.reason);
-      return { ...denied, ...finalizeActuatorTrace(traceCtx) };
+      const gated = consentGateResult(consent, input.params.platform);
+      gated.audit_event_id = recordMeetingEvent(input, gated);
+      traceCtx.endSpan(gated.status === 'denied' ? 'error' : 'ok', consent.reason);
+      return { ...gated, ...finalizeActuatorTrace(traceCtx) };
     }
   }
 
@@ -374,10 +392,10 @@ async function executeSessionTransport(input: MeetingAction): Promise<MeetingAct
             : {}),
           ...(input.params.audio_bridge ? { audio_bridge: input.params.audio_bridge } : {}),
         });
-        const done = {
+        const done = applyLobbyAdmissionPause(input, {
           status: 'success',
           ...extended,
-        } as MeetingActionResult;
+        } as MeetingActionResult);
         done.audit_event_id = recordMeetingEvent(input, done);
         traceCtx.endSpan('ok');
         return { ...done, ...finalizeActuatorTrace(traceCtx) };
@@ -397,20 +415,34 @@ async function executeSessionTransport(input: MeetingAction): Promise<MeetingAct
   }
 
   if (input.action === 'speak') {
-    const consent = checkSpeakConsent();
-    if (!consent.allowed) {
-      const denied: MeetingActionResult = {
+    // MEET-04: only a spawned meeting-speak lease may speak; checked before
+    // consent so a planner / listener never reaches the consent or TTS path.
+    try {
+      assertMeetingSpeakLease({
+        lease_id: input.params.speak_lease_id,
+        role: input.params.speaker_role,
+        mission_id: currentMissionId(),
+      });
+    } catch (err) {
+      const refused: MeetingActionResult = {
         status: 'denied',
         platform: input.params.platform,
-        message: consent.reason,
+        message: err instanceof Error ? err.message : String(err),
       };
-      denied.audit_event_id = recordMeetingEvent(input, denied);
-      traceCtx.endSpan('error', consent.reason);
-      return { ...denied, ...finalizeActuatorTrace(traceCtx) };
+      refused.audit_event_id = recordMeetingEvent(input, refused);
+      traceCtx.endSpan('error', refused.message);
+      return { ...refused, ...finalizeActuatorTrace(traceCtx) };
+    }
+    const consent = checkSpeakConsent();
+    if (!consent.allowed) {
+      const gated = consentGateResult(consent, input.params.platform);
+      gated.audit_event_id = recordMeetingEvent(input, gated);
+      traceCtx.endSpan(gated.status === 'denied' ? 'error' : 'ok', consent.reason);
+      return { ...gated, ...finalizeActuatorTrace(traceCtx) };
     }
   }
 
-  const parsed = await runPythonBridge(input);
+  const parsed = applyLobbyAdmissionPause(input, await runPythonBridge(input));
   traceCtx.endSpan(parsed.status === 'error' ? 'error' : 'ok', parsed.message);
   parsed.audit_event_id = recordMeetingEvent(input, parsed);
   return { ...parsed, ...finalizeActuatorTrace(traceCtx) };
@@ -451,7 +483,7 @@ export async function handleAction(
     if (single.op === 'check_consent') {
       const consent = checkSpeakConsent();
       return {
-        status: consent.allowed ? 'success' : 'denied',
+        ...consentCheckEnvelope(consent),
         kind: 'voice_consent_check',
         allowed: consent.allowed,
         ...(consent.reason ? { message: consent.reason } : {}),
@@ -475,7 +507,7 @@ export async function handleAction(
   if (action.action === 'check_consent') {
     const consent = checkSpeakConsent();
     return {
-      status: consent.allowed ? 'success' : 'denied',
+      ...consentCheckEnvelope(consent),
       kind: 'voice_consent_check',
       allowed: consent.allowed,
       ...(consent.reason ? { message: consent.reason } : {}),

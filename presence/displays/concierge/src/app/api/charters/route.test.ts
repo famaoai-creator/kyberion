@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 
 const lib = vi.hoisted(() => ({
+  PERSONAL_CHARTER_KEY: 'personal',
   readCharterOverview: vi.fn(),
   previewCharter: vi.fn(),
   acceptCharterForViewer: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@agent/core/secure-io', () => ({
   withSensitivePathMediation: vi.fn((fn: () => unknown) => fn()),
 }));
 vi.mock('../../../lib/charter-server', () => lib);
+vi.mock('../../../lib/charter-personal-owner', () => ({ personalCharterOwner: vi.fn(() => ({})) }));
 
 import { GET, POST } from './route.js';
 import { POST as TRIPWIRE } from './tripwire/route.js';

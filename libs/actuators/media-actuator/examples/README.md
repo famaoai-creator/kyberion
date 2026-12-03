@@ -37,6 +37,7 @@ node dist/libs/actuators/media-actuator/src/index.js --input libs/actuators/medi
   抽出した theme / master をベースに派生 PowerPoint を生成
 - `document-brief-proposal-pptx.json`:
   canonical な `document-brief` から提案書 PPTX を生成する。`document_outline_from_brief -> brief_to_design_protocol -> generate_document` の正規ルートを使う
+  `generate_document` は `media_render_diagnostics`（`export_as` で変更可）に、PPTX ならレイアウト要約を、DOCX / PDF / XLSX なら `status: 'not_applicable'` と形式ごとの件数（ブロック数、ページ数と要素数、シート数と行数）を書く
 - `proposal-storyline-pptx.json`:
   proposal storyline の inspection / debug 用。旧来の narrative 展開を確認する互換サンプル
 - `document-brief-mermaid-diagram.json`:
@@ -78,17 +79,17 @@ params: `path`（入力PDF）, `password?`（`{{env.PDF_PASSWORD}}` や secret �
 
 `pdf_split` と同じ pypdf ブリッジ方式の op です。パスワードは stdin の JSON 経由で渡され argv に出ません。出力パスは repo-relative で返ります。すべて `capture` / `transform` / `sink` の各 role で呼べます。
 
-| op | 主な params | 概要 |
-|---|---|---|
-| `pdf_merge` | `inputs: string[]`, `out?` | 複数PDFを1つに結合（順序は配列順） |
-| `pdf_extract_range` | `path`, `pages`, `out?` | 指定ページのみ抽出（`pages` は 1始まり指定: `"1-3,7,10-"` / `"all"`） |
-| `pdf_delete_pages` | `path`, `delete`, `out?` | 指定ページを削除して残りを出力 |
-| `pdf_reorder` | `path`, `order`, `out?` | `order` の順にページを並べ替え |
-| `pdf_rotate` | `path`, `pages?`(all), `angle?`(90), `out?` | 指定ページを 90 の倍数で回転 |
-| `pdf_remove_password` | `path`, `password`, `out?` | 復号してパスワードを外した1ファイルを出力 |
-| `pdf_encrypt` | `path`, `user_password`, `owner_password?`, `password?`, `out?` | パスワード保護コピーを出力（AES-256） |
-| `pdf_metadata` | `path`, `set?`(object), `out?` | メタデータ読み取り（`set`+`out` で書き換えコピー出力） |
-| `pdf_stamp` | `path`, `stamp`, `pages?`(all), `out?` | スタンプPDFの1ページ目を指定ページに重ね合わせ |
+| op                    | 主な params                                                     | 概要                                                                  |
+| --------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `pdf_merge`           | `inputs: string[]`, `out?`                                      | 複数PDFを1つに結合（順序は配列順）                                    |
+| `pdf_extract_range`   | `path`, `pages`, `out?`                                         | 指定ページのみ抽出（`pages` は 1始まり指定: `"1-3,7,10-"` / `"all"`） |
+| `pdf_delete_pages`    | `path`, `delete`, `out?`                                        | 指定ページを削除して残りを出力                                        |
+| `pdf_reorder`         | `path`, `order`, `out?`                                         | `order` の順にページを並べ替え                                        |
+| `pdf_rotate`          | `path`, `pages?`(all), `angle?`(90), `out?`                     | 指定ページを 90 の倍数で回転                                          |
+| `pdf_remove_password` | `path`, `password`, `out?`                                      | 復号してパスワードを外した1ファイルを出力                             |
+| `pdf_encrypt`         | `path`, `user_password`, `owner_password?`, `password?`, `out?` | パスワード保護コピーを出力（AES-256）                                 |
+| `pdf_metadata`        | `path`, `set?`(object), `out?`                                  | メタデータ読み取り（`set`+`out` で書き換えコピー出力）                |
+| `pdf_stamp`           | `path`, `stamp`, `pages?`(all), `out?`                          | スタンプPDFの1ページ目を指定ページに重ね合わせ                        |
 
 共通: `password?`（暗号化入力の復号用）, `out?`（未指定時は `active/shared/tmp/pdf-ops/<command>-<ts>.pdf`）, `timeout_ms?`, `export_as?`。`python` は `KYBERION_PYTHON_BIN` → `KYBERION_PYTHON` → `.venv/bin/python3` → `python3` の順で解決されます。入力・出力パスは Kyberion project root 内に制限されます。
 

@@ -155,6 +155,12 @@ async function runJoin(params = {}) {
     message: `joined and left ${platform}`,
     partial_state: transcriptPath ? !transcript_written : false,
   };
+  // MEET-03: the guest never got past the lobby; the actuator turns this into
+  // a lobby_admission pause instead of reporting a completed join.
+  if (session.state?.lobby_pending) {
+    result.lobby_pending = true;
+    result.message = `asked to join ${platform}; waiting for the host to admit the guest`;
+  }
   if (transcriptPath) {
     result.transcript_path = transcriptPath;
     result.caption_cues = cues.length;

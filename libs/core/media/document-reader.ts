@@ -42,6 +42,11 @@ import {
 import { extractPptxSlides, type ExtractedSlide } from './native-pptx-engine/engine.js';
 import { distillPdfDesign, selectPdfOcrImages } from './pdf-utils.js';
 import { distillDocxDesign } from './docx-utils.js';
+import {
+  docxBlockParagraphs,
+  docxParagraphRuns,
+  type DocxDesignProtocol,
+} from '../contracts/docx-protocol.js';
 import { distillXlsxDesign } from './xlsx-utils.js';
 import {
   DOCX_IMAGE_MARKER,
@@ -904,26 +909,38 @@ async function readPdf(
 
 // ─── DOCX ──────────────────────────────────────────────────
 
-function docxDrawingImages(design: any): Map<string, { data: string; extension: string }> {
-  const targets = new Map<string, string>(
-    (design?.relationships ?? []).map((rel: any) => [String(rel.id), String(rel.target)])
-  );
+/**
+ * Pictures of a distilled DOCX keyed by package target (the markdown marker key):
+ * drawings with inline data, then pictures carried as passthrough parts (VML image
+ * data, textbox pictures, OLE previews referenced from verbatim markup).
+ */
+function docxDrawingImages(
+  design: DocxDesignProtocol,
+  visibleTargets: ReadonlySet<string>
+): Map<string, { data: string; extension: string }> {
+  const targets = new Map(design.relationships.map((rel) => [rel.id, rel.target]));
   const images = new Map<string, { data: string; extension: string }>();
-  const walk = (node: any): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== 'object') return;
-    if (node.type === 'drawing' && node.drawing?.imageData) {
-      const target = targets.get(node.drawing.imageRId) || node.drawing.name || 'embedded';
-      if (!images.has(target)) {
-        images.set(target, {
-          data: node.drawing.imageData,
-          extension: path.extname(target).toLowerCase() || '.png',
-        });
+  const add = (target: string, data: string) => {
+    if (visibleTargets.has(target) && !images.has(target)) {
+      images.set(target, { data, extension: path.extname(target).toLowerCase() || '.png' });
+    }
+  };
+  for (const paragraph of docxBlockParagraphs(design.body)) {
+    for (const run of docxParagraphRuns(paragraph.content)) {
+      for (const c of run.content) {
+        if (c.type !== 'drawing' || !c.drawing.imageData) continue;
+        const target =
+          (c.drawing.imageRId && targets.get(c.drawing.imageRId)) || c.drawing.name || 'embedded';
+        add(target, c.drawing.imageData);
       }
     }
-    Object.values(node).forEach(walk);
-  };
-  walk(design?.body);
+  }
+  const parts = new Map((design.passthroughParts ?? []).map((part) => [part.path, part]));
+  for (const rel of design.relationships) {
+    if (rel.type !== 'image' || rel.targetMode === 'External') continue;
+    const part = parts.get(`word/${rel.target}`);
+    if (part?.encoding === 'base64') add(rel.target, part.content);
+  }
   return images;
 }
 
@@ -933,9 +950,16 @@ async function readDocx(
   exporter?: ImageExporter
 ): Promise<Omit<ReadDocumentResult, 'images'>> {
   // Pictures stay in memory: the markdown only carries markers.
-  const design = await distillDocxDesign(raw, { embedImages: true });
+  const includePictures = !!(options.ocr || exporter);
+  const design = await distillDocxDesign(raw, {
+    embedImages: includePictures,
+    packagePayloads: includePictures ? 'images' : 'text',
+  });
   let markdown = docxToMarkdown(design);
-  const images = docxDrawingImages(design);
+  const visibleTargets = new Set(
+    Array.from(markdown.matchAll(DOCX_IMAGE_MARKER), (match) => match[1])
+  );
+  const images = docxDrawingImages(design, visibleTargets);
   const warnings: string[] = [];
   if (exporter) {
     let index = 0;
@@ -961,8 +985,10 @@ async function readDocx(
       const text = ocrText.get(target);
       return text ? ocrBlock(`_[image: ${target}] text (${OCR_NOTE}):_`, [text]) : marker;
     });
-  } else if (images.size > 0) {
-    warnings.push(`${images.size} picture(s) not OCR’d — pass ocr to read text inside them`);
+  } else if (!options.ocr && visibleTargets.size > 0) {
+    warnings.push(
+      `${visibleTargets.size} picture(s) not OCR’d — pass --ocr to read text inside them`
+    );
   }
   const headingTitle = /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim();
   // File → Properties title wins over the first Heading 1.

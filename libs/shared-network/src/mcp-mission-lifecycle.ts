@@ -1,7 +1,7 @@
 /** Mission-owner MCP operations delegate to the canonical controller, never edit state. */
 import * as path from 'node:path';
 import { z } from 'zod';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import {
   resolveMcpRequestContext,
   assertMcpCallerRole,

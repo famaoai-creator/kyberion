@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "goal": "Open the example.com landing page and report its title and whether a login form is visible",
+  "constraints": [
+    "Stay on https://example.com",
+    "Do not fill, submit, purchase or confirm anything"
+  ],
+  "stop_conditions": [
+    "Page title captured",
+    "Login form visible",
+    "CAPTCHA or passkey prompt appears (pause for the human; never solve it)"
+  ],
+  "allowed_origins": ["https://example.com"],
+  "risk_ceiling": "observe",
+  "report_fields": ["page_title", "login_form", "stop_reason", "next_recommended"],
+  "notes": "Self-contained Muse-style brief. Validate with: pnpm kyberion browser delegate brief validate knowledge/product/orchestration/browser-operator-brief.example.json"
+}

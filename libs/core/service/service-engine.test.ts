@@ -236,30 +236,26 @@ vi.mock('../foundation/json.js', async () => {
   };
 });
 
-vi.mock('@modelcontextprotocol/sdk/client/index.js', () => {
+vi.mock('@modelcontextprotocol/client', () => {
   const Client = vi.fn(function (this: any) {
     this.connect = mocks.mcpConnect;
     this.callTool = mocks.mcpCallTool;
     this.listTools = mocks.mcpListTools;
     this.listResources = mocks.mcpListResources;
   });
-  return { Client };
+  const StreamableHTTPClientTransport = vi.fn(function (this: any, url: URL, options: any) {
+    mocks.mcpHttpTransportCtor({ url: String(url), options });
+    this.close = mocks.mcpHttpClose;
+  });
+  return { Client, StreamableHTTPClientTransport };
 });
 
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => {
+vi.mock('@modelcontextprotocol/client/stdio', () => {
   const StdioClientTransport = vi.fn(function (this: any, options: any) {
     mocks.mcpTransportCtor(options);
     this.close = mocks.mcpClose;
   });
   return { StdioClientTransport };
-});
-
-vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => {
-  const StreamableHTTPClientTransport = vi.fn(function (this: any, url: URL, options: any) {
-    mocks.mcpHttpTransportCtor({ url: String(url), options });
-    this.close = mocks.mcpHttpClose;
-  });
-  return { StreamableHTTPClientTransport };
 });
 
 // Customer-overlay paths: the overlay path is validated with

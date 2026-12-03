@@ -39,38 +39,38 @@ Intent, Plan, Result, Mission, Task Session, and Artifact are the words the firs
 
 ### Contributor vocabulary
 
-| Term                 | Canonical definition                                                                                                                                                       |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Intent               | The human request expressed in natural language.                                                                                                                           |
-| Resolution           | The structured interpretation of an intent.                                                                                                                                |
-| Plan                 | A human-readable execution summary.                                                                                                                                        |
-| Result               | The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work.                                                                  |
-| Mission              | A governed execution mode for a WorkItem with a bounded lifecycle, evidence and history.                                                                                   |
-| Task Session         | A lightweight execution record for conversational work that can start without a WorkItem and can carry out tracked work where the workflow supports linking. |
-| Artifact             | The concrete output of work.                                                                                                                                               |
-| Work Shape           | The kind of work a top-level WorkItem is (solution_project, service_operation, …).                                                                                         |
-| Execution Shape      | The selected execution rung for an intent; the only execution vocabulary, of which route families and resolution shapes are projections.                                   |
+| Term                 | Canonical definition                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Intent               | The human request expressed in natural language.                                                                                                                                      |
+| Resolution           | The structured interpretation of an intent.                                                                                                                                           |
+| Plan                 | A human-readable execution summary.                                                                                                                                                   |
+| Result               | The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work.                                                                             |
+| Mission              | A governed execution mode for a WorkItem with a bounded lifecycle, evidence and history.                                                                                              |
+| Task Session         | A lightweight execution record for conversational work that can start without a WorkItem and can carry out tracked work where the workflow supports linking.                          |
+| Artifact             | The concrete output of work.                                                                                                                                                          |
+| Work Shape           | The kind of work a top-level WorkItem is (solution_project, service_operation, …).                                                                                                    |
+| Execution Shape      | The selected execution rung for an intent; the only execution vocabulary, of which route families and resolution shapes are projections.                                              |
 | WorkItem             | The trackable unit of work (an Issue). Tracked work can run through a Mission, Task Session, Pipeline or dot run. Steps that need ownership are child WorkItems that carry the lease. |
-| WorkItem Context     | The typed identity chain on a work item.                                                                                                                                   |
-| Mission Context Pack | The bounded context delivered to a mission task.                                                                                                                           |
-| Handoff Packet       | The explicit transfer record between workers or phases.                                                                                                                    |
-| Knowledge Slice      | A task-profile-driven knowledge placement rule.                                                                                                                            |
-| Knowledge Card       | A concise, frontmatter-backed knowledge artifact.                                                                                                                          |
-| Semantic Brief       | A content brief that leaves presentation choices to the design layer.                                                                                                      |
-| Design Cascade       | The ordered resolution of creative design defaults.                                                                                                                        |
-| Actuator             | A concrete execution component.                                                                                                                                            |
-| Procedure            | Distilled operational knowledge or a reusable method.                                                                                                                      |
-| Pipeline             | A declarative, validated ADF execution graph that Kyberion runs under governance; a parameterized variant for user workflows is a Pipeline Template.                       |
-| ADF                  | A human-readable structured execution contract.                                                                                                                            |
-| Tenant               | The contract and isolation boundary, identified by a tenant slug; it contains one or more Organizations (Company is an alias).                                             |
-| Viewer Context       | The server-resolved principal and allowed tenant scope.                                                                                                                    |
-| Approval Contract    | The human-approval boundary for consequential actions.                                                                                                                     |
-| Gateway              | The generic delivery contract shared by surfaces.                                                                                                                          |
-| Trace                | The root observability record for an execution.                                                                                                                            |
-| Span                 | A timed operation within a trace.                                                                                                                                          |
-| Event                | A point-in-time occurrence within a span.                                                                                                                                  |
-| Lease                | Time-bounded, fenced exclusive control of one named resource by one holder; the single primitive behind WorkItem claims, Mission Lease, path and device leases.            |
-| Mission Controller   | The governed mission lifecycle entry point.                                                                                                                                |
+| WorkItem Context     | The typed identity chain on a work item.                                                                                                                                              |
+| Mission Context Pack | The bounded context delivered to a mission task.                                                                                                                                      |
+| Handoff Packet       | The explicit transfer record between workers or phases.                                                                                                                               |
+| Knowledge Slice      | A task-profile-driven knowledge placement rule.                                                                                                                                       |
+| Knowledge Card       | A concise, frontmatter-backed knowledge artifact.                                                                                                                                     |
+| Semantic Brief       | A content brief that leaves presentation choices to the design layer.                                                                                                                 |
+| Design Cascade       | The ordered resolution of creative design defaults.                                                                                                                                   |
+| Actuator             | A concrete execution component.                                                                                                                                                       |
+| Procedure            | Distilled operational knowledge or a reusable method.                                                                                                                                 |
+| Pipeline             | A declarative, validated ADF execution graph that Kyberion runs under governance; a parameterized variant for user workflows is a Pipeline Template.                                  |
+| ADF                  | A human-readable structured execution contract.                                                                                                                                       |
+| Tenant               | The contract and isolation boundary, identified by a tenant slug; it contains one or more Organizations (Company is an alias).                                                        |
+| Viewer Context       | The server-resolved principal and allowed tenant scope.                                                                                                                               |
+| Approval Contract    | The human-approval boundary for consequential actions.                                                                                                                                |
+| Gateway              | The generic delivery contract shared by surfaces.                                                                                                                                     |
+| Trace                | The root observability record for an execution.                                                                                                                                       |
+| Span                 | A timed operation within a trace.                                                                                                                                                     |
+| Event                | A point-in-time occurrence within a span.                                                                                                                                             |
+| Lease                | Time-bounded, fenced exclusive control of one named resource by one holder; the single primitive behind WorkItem claims, Mission Lease, path and device leases.                       |
+| Mission Controller   | The governed mission lifecycle entry point.                                                                                                                                           |
 
 ## Disambiguation maps
 
@@ -274,7 +274,7 @@ A short human-readable execution summary such as `PDF を解析 -> レイアウ�
 
 ### Result
 
-The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work. A Result can be an answer, an incomplete report or a request for a decision; it does not itself claim successful completion. See the [outcome model](../knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result).
+The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work. A Result can be an answer, an incomplete report or a request for a decision; it does not itself claim successful completion. Per the [harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md), a Result also carries the rationale recorded when decisions were made and the requester's acceptance verdict (`accepted`, `accepted_with_edits`, `reworked`, `rejected` or `silent`; silence is not acceptance), and `kyberion explain` renders Results over a time window or work item. See the [outcome model](../knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result).
 
 ### Operator Interaction Packet
 
@@ -319,9 +319,13 @@ Artifacts and evidence support acceptance. Delivery hands over the accepted resu
 A durable, governed resource, such as a repository, service, dataset or knowledge collection.
 See the [information asset scope model](./developer/improvement-plans-2026-11/INFORMATION_ASSET_SCOPE_MODEL_DESIGN_2026-11-05.ja.md) for custody, disclosure and processing.
 
+### Information Class
+
+What a piece of information is — an invoice, meeting minutes, customer personal data — with its default importance (1–4), tier ceiling, personal-data presence and whether it may be ingested. Product base classes live in `knowledge/product/orchestration/information-classes.json`; a tenant narrows them in its organization information-asset catalog with a `broader` link. Importance is an input to risk judgement and prioritization, never to authorization. An information asset type (`customer.request`, ...) is different: it names the business recipe run on a class. See [information asset classification](./developer/improvement-plans-2026-12/INFORMATION_ASSET_CLASSIFICATION_LOCATION_PLAN_2026-12-02.ja.md).
+
 ### Outcome
 
-The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion.
+The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion. At least one criterion is stated in the requester's own words and verified with the `human_acceptance` method ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)).
 
 ### Artifact
 
@@ -350,6 +354,18 @@ The leadership-facing projection of the [Organization Work Loop](#organization-w
 ### Lease
 
 Time-bounded, fenced exclusive control of one named resource by one holder; the single primitive behind WorkItem claims, Mission Lease, path and device leases. Implemented by `libs/core/lease/`: `LeaseBackend` (exclusion and fenced records), `lease-terms.ts` (the only code that picks a holder, computes an expiry or advances a fence), `resource-lease.ts` (acquire-now, release-later leases on the backend) and `lease-audit.ts` (one audit shape, `lease.acquire|renew|release|expire`, for every kind). Every lease has a `resource_kind` — `work_item`, `mission`, `path`, `device` or `dot_slot` — and a resource name; WorkItem claims, Mission Lease, Co-Session path leases and video/audio device leases are adapters that pass those and copy the returned terms into their own records. Dot arbitration holds no lease of its own; it reads WorkItem claims. `tests/lease-bookkeeping-boundary.test.ts` fails when code outside `libs/core/lease/` computes a lease expiry, holder or fence. A Lease answers "who holds this right now"; a [Grant](#grant) answers "who may do this at all".
+
+### Human Actuation
+
+A first-class pause where an operator must act outside the agent (CAPTCHA, MFA, OS permission, consent) before work resumes; not a failure. Shared shape: `HumanActuationPause` in `libs/core/contracts/human-actuation.ts`. → [muse-operator-phases-roadmap](../knowledge/product/orchestration/muse-operator-phases-roadmap.md)
+
+### Operator Readiness Report
+
+Shared `ok|warn|fail` doctor projection for operator surfaces (browser bridge, permissions, voice, terminal, Slack/iMessage) with remediating next steps. → [muse-operator-phases-roadmap](../knowledge/product/orchestration/muse-operator-phases-roadmap.md)
+
+### Sealed Handle
+
+An opaque reference (`SMAT-*`) to secret material opened only inside an `onMaterial` sink; plaintext never returns to the caller. → [muse-operator-phases-roadmap](../knowledge/product/orchestration/muse-operator-phases-roadmap.md)
 
 ### Mission Lease
 
@@ -753,7 +769,9 @@ and inspect `signal_triage` for the latest proposed and applied routes. →
 
 ### Accountability Charter
 
-A tenant-scoped standing declaration of the accountable human, authority envelope (spend limits, deputies, validity) and loss appetite (`libs/core/governance/accountability-charter*.ts`). The charter bounds delegation of existing authority. An eligible action within an active charter may run with accountable-human attribution and no per-action approval. A delegation miss can fall back to individual approval when the policy and execution boundary allow it. A hard stop blocks execution. See the [external-operation decision table](../knowledge/product/architecture/scope-governance-plane.md#外部操作1件の認可). Owners sign it in Concierge Settings › Organization and members; `approval_inbox charter` reports what ran under it. Distinct from a dot charter and from the Charter (`AGENTS.md`).
+A standing declaration by an accountable human of the authority envelope and loss appetite the agent may act within; actions inside it run without per-action approval, actions outside it escalate, and work without one runs in safe mode.
+
+_Transitioning_ ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)): today the charter is tenant-scoped (authority envelope with spend limits, deputies and validity, plus loss appetite; `libs/core/governance/accountability-charter*.ts`), is wired only to the call sites listed in its plan, and its absence falls back to per-action approval. The decided target makes it the default delegation boundary, adds person-scope charters, and replaces the fallback halt with safe mode. The charter bounds delegation of existing authority. An eligible action within an active charter may run with accountable-human attribution and no per-action approval. A delegation miss can fall back to individual approval when the policy and execution boundary allow it. A hard stop blocks execution. See the [external-operation decision table](../knowledge/product/architecture/scope-governance-plane.md#外部操作1件の認可). Owners sign it in Concierge Settings › Organization and members; `approval_inbox charter` reports what ran under it. Distinct from a dot charter and from the Charter (`AGENTS.md`).
 
 ### Run Manifest
 

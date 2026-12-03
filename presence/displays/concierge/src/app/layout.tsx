@@ -8,6 +8,7 @@ import { readFrontDeskSurfaceUrls, resolveFrontDeskDestination } from '@agent/co
 import { THEME_BOOTSTRAP_SCRIPT } from '../lib/concierge-theme';
 import { ConciergeShell } from './concierge-shell';
 import { ConciergeHeader } from './concierge-header';
+import { GateNoticeBannerHost } from './gate-notice-banner';
 import { ConversationDock } from './conversation-dock';
 import { CommandPalette } from './command-palette';
 import { FrontDeskRail } from './front-desk-rail';
@@ -59,6 +60,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }
         >
           <ConciergeHeader />
+          {/* APPR-02: a polite banner, never a redirect — see gate-notice-banner.tsx. */}
+          <GateNoticeBannerHost />
           {children}
         </ConciergeShell>
       </body>

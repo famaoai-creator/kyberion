@@ -5,7 +5,7 @@ import {
   type PptxTextFitReport,
 } from '@agent/shared-media/native-pptx-engine/protocol-text-fit';
 import { assertSafeRepositoryPath, safeMkdir, safeWriteFile } from '@agent/core/secure-io';
-import { defineCatalog, nowIso } from '@agent/core/foundation';
+import { defineCatalog, isRecord, nowIso } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
 import { retry } from '@agent/core/async-utils';
 import { designDefaultsFromMediaTheme } from '@agent/core/media/native-pptx-engine/design-cascade';
@@ -15,7 +15,11 @@ import {
   generateNativePptx,
   generateNativeXlsx,
 } from '@agent/shared-media/media-contracts';
-import type { PdfDesignProtocol, PdfPage } from '@agent/core/contracts/pdf-protocol';
+import type {
+  PdfDesignProtocol,
+  PdfPage,
+  PdfRenderOptions,
+} from '@agent/core/contracts/pdf-protocol';
 import type { PptxDesignProtocol, PptxSlide } from '@agent/core/contracts/pptx-protocol';
 import type { XlsxDesignProtocol } from '@agent/core/contracts/xlsx-protocol';
 import * as path from 'node:path';
@@ -27,15 +31,17 @@ import {
   type MediaGenerationBoundary,
   type MediaTheme,
   type DocumentCompositionPresetResolver,
-  type ProtocolKind,
 } from './media-document-helpers.js';
 import type {
   MediaReportDocxProtocol,
   MediaReportPdfProtocol,
 } from './media-report-pipeline-helpers.js';
+import type { DocumentLayoutTemplate } from './media-report-shared.js';
 import type { MediaTrackerXlsxProtocol } from './media-spreadsheet-pipeline-helpers.js';
 import type { MediaBrief, MediaOutline } from './media-brief-types.js';
-import { assertPptxPackageWrite } from './pptx-package.js';
+import type { MediaOpParams, MediaResolve } from './media-op-params.js';
+import type { MediaPipelineContext } from './media-pipeline-context.js';
+import { assertPptxPackageWrite, type PptxPackageCheckLevel } from './pptx-package.js';
 
 const DOCUMENT_LAYOUTS_PATH = pathResolver.rootResolve(
   'knowledge/public/design-patterns/media-templates/document-layouts.json'
@@ -49,7 +55,7 @@ interface DocumentLayoutCatalog {
     string,
     {
       default_template: string;
-      templates: Record<string, Record<string, unknown>>;
+      templates: Record<string, DocumentLayoutTemplate>;
     }
   >;
 }
@@ -96,6 +102,86 @@ export interface MediaInvoicePdfProtocol extends Omit<PdfDesignProtocol, 'metada
   };
 }
 
+/**
+ * A design protocol compiled from a brief, discriminated by `protocolKind`
+ * (the render target the compiler chose). Renderers dispatch on the kind.
+ */
+export type CompiledDesignProtocol =
+  | { protocolKind: 'pptx'; protocol: MediaPptxProtocol }
+  | { protocolKind: 'docx'; protocol: MediaReportDocxProtocol }
+  | { protocolKind: 'pdf'; protocol: MediaReportPdfProtocol }
+  | { protocolKind: 'xlsx'; protocol: XlsxDesignProtocol };
+
+/** A compiled protocol with the outline and theme it was compiled from. */
+export type CompiledBriefDesign = CompiledDesignProtocol & {
+  outline: MediaOutline;
+  theme: Record<string, unknown>;
+  /** The outline's recommended theme name, when it names one. */
+  themeName: string | undefined;
+  exportKey: string;
+};
+
+const recommendedThemeName = (outline: MediaOutline): string | undefined =>
+  typeof outline.recommended_theme === 'string' ? outline.recommended_theme : undefined;
+
+/** Not-applicable layout diagnostics of a non-slide render (text reflows; there is no slide box to overflow). */
+export interface DocumentRenderNotApplicable {
+  status: 'not_applicable';
+  format: 'docx' | 'pdf' | 'xlsx';
+  reason: string;
+  blockCount?: number;
+  pageCount?: number;
+  elementCount?: number;
+  sheetCount?: number;
+  rowCount?: number;
+}
+
+/**
+ * The render diagnostics of a compiled brief: the PPTX layout summary for
+ * decks, and for DOCX / PDF / XLSX an explicit `not_applicable` with the size
+ * of what was rendered — never an empty PPTX `pass`.
+ */
+export function summarizeCompiledRender(
+  compiled: CompiledDesignProtocol
+): MediaPptxLayoutSummary | DocumentRenderNotApplicable {
+  const reason = 'layout overflow is measured on PPTX slide boxes only';
+  switch (compiled.protocolKind) {
+    case 'pptx':
+      return (
+        recordedLayoutDiagnostics(compiled.protocol) || summarizeMediaPptxLayout(compiled.protocol)
+      );
+    case 'docx':
+      return {
+        status: 'not_applicable',
+        format: 'docx',
+        reason,
+        blockCount: compiled.protocol.body.length,
+      };
+    case 'pdf':
+      return {
+        status: 'not_applicable',
+        format: 'pdf',
+        reason,
+        pageCount: compiled.protocol.content?.pages.length ?? 0,
+        elementCount: compiled.protocol.aesthetic.elements.length,
+      };
+    case 'xlsx':
+      return {
+        status: 'not_applicable',
+        format: 'xlsx',
+        reason,
+        sheetCount: compiled.protocol.sheets.length,
+        rowCount: compiled.protocol.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0),
+      };
+  }
+}
+
+/** Render options `generate_document` passes through (`params.options` + `package_check`). */
+export interface CompiledProtocolRenderOptions extends PdfRenderOptions {
+  allow_layout_overflow?: boolean;
+  package_check?: PptxPackageCheckLevel;
+}
+
 const documentLayoutCatalog = defineCatalog<DocumentLayoutCatalog>({
   id: 'document-layouts',
   path: DOCUMENT_LAYOUTS_PATH,
@@ -113,8 +199,8 @@ export interface MediaDocumentPipelineDeps {
     pattern: Record<string, unknown>,
     activeMaster: Record<string, unknown>,
     canvas: Record<string, unknown>
-  ) => any;
-  buildProposalNarrativeOutline: (rootDir: string, brief: MediaBrief) => any;
+  ) => MediaPptxSlide;
+  buildProposalNarrativeOutline: (rootDir: string, brief: MediaBrief) => MediaOutline;
   buildReportNarrativeOutline: (
     rootDir: string,
     brief: MediaBrief,
@@ -124,26 +210,26 @@ export interface MediaDocumentPipelineDeps {
       tokens: Record<string, string>,
       fallback?: string
     ) => string
-  ) => any;
+  ) => MediaOutline;
   buildSpreadsheetNarrativeOutline: (
     rootDir: string,
     brief: MediaBrief,
     resolvePreset: DocumentCompositionPresetResolver
-  ) => any;
+  ) => MediaOutline;
   buildDiagramNarrativeOutline: (
     rootDir: string,
     brief: MediaBrief,
     resolvePreset: DocumentCompositionPresetResolver
-  ) => any;
+  ) => MediaOutline;
   buildReportDocxProtocol: (rootDir: string, brief: MediaBrief) => MediaReportDocxProtocol;
   buildReportPdfProtocol: (rootDir: string, brief: MediaBrief) => MediaReportPdfProtocol;
   buildTrackerSpreadsheetProtocol: (rootDir: string, brief: MediaBrief) => MediaTrackerXlsxProtocol;
   buildDocumentPdfProtocol: (rawBrief: MediaBrief) => MediaInvoicePdfProtocol;
-  normalizeXlsxDesignProtocol: (protocol: any) => XlsxDesignProtocol;
+  normalizeXlsxDesignProtocol: (protocol: unknown) => XlsxDesignProtocol;
   resolveDocumentLayoutTemplate: (
     rootDir: string,
     brief: MediaBrief
-  ) => { templateId: string; template: Record<string, unknown> };
+  ) => { templateId: string; template: DocumentLayoutTemplate };
   resolveDocumentCompositionPreset: DocumentCompositionPresetResolver;
   applyCompositionTemplate: (
     template: Record<string, unknown>,
@@ -151,28 +237,32 @@ export interface MediaDocumentPipelineDeps {
     fallback?: string
   ) => string;
   buildMediaGenerationBoundary: (outline: MediaOutline) => MediaGenerationBoundary;
-  normalizeBriefForCategory: (rootDir: string, input: MediaBrief) => any;
+  normalizeBriefForCategory: (rootDir: string, input: MediaBrief) => MediaBrief;
   resolveMediaBriefCategory: (input: MediaBrief) => MediaBriefCategory;
   generateDrawioDocument: (
     graph: Record<string, unknown>,
-    options: { title: string; theme: Record<string, unknown>; iconMap: any; iconRoot?: string }
+    options: { title: string; theme: Record<string, unknown>; iconMap: unknown; iconRoot?: string }
   ) => string;
 }
 
 export function assertMediaProtocolLayoutReady(
-  protocol: { metadata?: MediaPptxProtocol['metadata'] },
+  protocol: object,
   options: { allowLayoutOverflow?: boolean } = {}
 ): void {
-  const diagnostics = protocol?.metadata?.layoutDiagnostics;
+  const metadata =
+    'metadata' in protocol && isRecord(protocol.metadata) ? protocol.metadata : undefined;
+  const diagnostics = isRecord(metadata?.layoutDiagnostics)
+    ? metadata.layoutDiagnostics
+    : undefined;
   if (!diagnostics || diagnostics.status !== 'overflow' || options.allowLayoutOverflow === true) {
     return;
   }
   const slides = Array.isArray(diagnostics.overflowSlides)
     ? diagnostics.overflowSlides
-        .map(
-          (slide: Record<string, unknown>) =>
-            `slide ${slide.slideIndex}${slide.slideId ? ` (${slide.slideId})` : ''}`
-        )
+        .map((slide: unknown) => {
+          const entry = isRecord(slide) ? slide : {};
+          return `slide ${entry.slideIndex}${entry.slideId ? ` (${entry.slideId})` : ''}`;
+        })
         .join(', ')
     : 'unknown slide';
   throw new Error(
@@ -227,6 +317,25 @@ export function enforceMediaPptxTextFit(
     );
   }
   return report;
+}
+
+/**
+ * The layout summary a builder recorded on `protocol.metadata.layoutDiagnostics`
+ * (brief and HTML decks), else undefined.
+ */
+export function recordedLayoutDiagnostics(protocol: object): MediaPptxLayoutSummary | undefined {
+  const metadata = 'metadata' in protocol ? protocol.metadata : undefined;
+  if (!isRecord(metadata)) return undefined;
+  const diagnostics = metadata.layoutDiagnostics;
+  return isMediaPptxLayoutSummary(diagnostics) ? diagnostics : undefined;
+}
+
+function isMediaPptxLayoutSummary(value: unknown): value is MediaPptxLayoutSummary {
+  return (
+    isRecord(value) &&
+    (value.status === 'pass' || value.status === 'shrunk' || value.status === 'overflow') &&
+    Array.isArray(value.overflowSlides)
+  );
 }
 
 export function summarizeMediaPptxLayout(protocol: {
@@ -384,26 +493,26 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
     rootDir: string,
     category: 'presentation' | 'document' | 'spreadsheet' | 'diagram',
     brief: MediaBrief
-  ): any {
+  ): MediaOutline {
     const outlineBuilders: Record<
       MediaBriefCategory,
-      (builderRootDir: string, builderBrief: any) => any
+      (builderRootDir: string, builderBrief: MediaBrief) => MediaOutline
     > = {
       presentation: deps.buildProposalNarrativeOutline,
-      document: (builderRootDir: string, builderBrief: any) =>
+      document: (builderRootDir: string, builderBrief: MediaBrief) =>
         deps.buildReportNarrativeOutline(
           builderRootDir,
           builderBrief,
           deps.resolveDocumentCompositionPreset,
           deps.applyCompositionTemplate
         ),
-      spreadsheet: (builderRootDir: string, builderBrief: any) =>
+      spreadsheet: (builderRootDir: string, builderBrief: MediaBrief) =>
         deps.buildSpreadsheetNarrativeOutline(
           builderRootDir,
           builderBrief,
           deps.resolveDocumentCompositionPreset
         ),
-      diagram: (builderRootDir: string, builderBrief: any) =>
+      diagram: (builderRootDir: string, builderBrief: MediaBrief) =>
         deps.buildDiagramNarrativeOutline(
           builderRootDir,
           builderBrief,
@@ -415,11 +524,11 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
 
   function buildCompiledBriefContext(input: {
     rootDir: string;
-    ctx: any;
+    ctx: MediaPipelineContext;
     rawBrief: MediaBrief;
     exportAs?: string;
     briefContextKey?: string;
-  }): any {
+  }): MediaPipelineContext {
     const normalizedBrief = deps.normalizeBriefForCategory(input.rootDir, input.rawBrief);
     const compiled = compileBriefToDesignProtocol(input.rootDir, normalizedBrief);
     return {
@@ -436,57 +545,64 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
   }
 
   async function renderCompiledProtocol(
-    compiled: {
-      protocol: any;
-      protocolKind: ProtocolKind;
-    },
+    compiled: CompiledDesignProtocol,
     outPath: string,
-    options?: any
+    options: CompiledProtocolRenderOptions = {}
   ): Promise<void> {
-    assertMediaProtocolLayoutReady(compiled.protocol, {
-      allowLayoutOverflow: options?.allow_layout_overflow === true,
-    });
+    // Only the pptx compilers record layoutDiagnostics.
+    if (compiled.protocolKind === 'pptx') {
+      assertMediaProtocolLayoutReady(compiled.protocol, {
+        allowLayoutOverflow: options.allow_layout_overflow === true,
+      });
+    }
     safeMkdir(path.dirname(outPath), { recursive: true });
-    const renderers: Record<ProtocolKind, () => Promise<void>> = {
-      pptx: async () =>
-        retry(
+    switch (compiled.protocolKind) {
+      case 'pptx': {
+        const protocol = compiled.protocol;
+        await retry(
           async () =>
-            generateNativePptx(compiled.protocol, outPath, {
+            generateNativePptx(protocol, outPath, {
               // Brief renders have no source deck: any structural error blocks the write.
               beforeWrite: (buffer) =>
                 void assertPptxPackageWrite(buffer, 'pptx brief render', {
-                  level: options?.package_check ?? 'error',
+                  level: options.package_check ?? 'error',
                 }),
             }),
           { maxRetries: 2 }
-        ),
-      xlsx: async () =>
-        retry(
-          async () =>
-            generateNativeXlsx(deps.normalizeXlsxDesignProtocol(compiled.protocol), outPath),
-          { maxRetries: 2 }
-        ),
-      docx: async () =>
-        retry(async () => generateNativeDocx(compiled.protocol, outPath), { maxRetries: 2 }),
-      pdf: async () =>
-        retry(async () => generateNativePdf(compiled.protocol, outPath, options), {
-          maxRetries: 2,
-        }),
-    };
-    const renderer = renderers[compiled.protocolKind];
-    if (!renderer) {
-      throw new Error(`Unsupported generated protocol kind: ${compiled.protocolKind}`);
+        );
+        return;
+      }
+      case 'xlsx': {
+        const protocol = deps.normalizeXlsxDesignProtocol(compiled.protocol);
+        await retry(async () => generateNativeXlsx(protocol, outPath), { maxRetries: 2 });
+        return;
+      }
+      case 'docx': {
+        const protocol = compiled.protocol;
+        await retry(async () => generateNativeDocx(protocol, outPath), { maxRetries: 2 });
+        return;
+      }
+      case 'pdf': {
+        const protocol = compiled.protocol;
+        await retry(async () => generateNativePdf(protocol, outPath, options), { maxRetries: 2 });
+        return;
+      }
+      default: {
+        const unknownKind: never = compiled;
+        throw new Error(
+          `Unsupported generated protocol kind: ${String((unknownKind as { protocolKind?: unknown }).protocolKind)}`
+        );
+      }
     }
-    await renderer();
   }
 
   async function renderDiagramDocumentBrief(
     rootDir: string,
     brief: MediaBrief,
     outPath: string,
-    params: any,
-    ctx: any,
-    resolve: Function
+    params: MediaOpParams,
+    ctx: MediaPipelineContext,
+    resolve: MediaResolve
   ): Promise<void> {
     const iconMap = await import('./media-diagram-helpers.js').then((mod) =>
       mod.resolveDrawioIconMap(rootDir, params, resolve)
@@ -495,8 +611,10 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
       (mod) => mod.loadFallbackDrawioTheme
     );
     safeMkdir(path.dirname(outPath), { recursive: true });
-    const activeTheme =
-      ctx.active_theme || loadFallbackDrawioTheme(rootDir, brief.layout_template_id, () => ({}));
+    const ctxTheme = ctx.active_theme;
+    const activeTheme = isRecord(ctxTheme)
+      ? ctxTheme
+      : loadFallbackDrawioTheme(rootDir, brief.layout_template_id, () => ({}));
     const document = deps.generateDrawioDocument(brief.payload?.graph as Record<string, unknown>, {
       title: String(brief.payload?.title || brief.title || 'Diagram'),
       theme: activeTheme,
@@ -512,19 +630,19 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
   }
 
   function resolveObjectInput(
-    ctx: any,
-    params: any,
-    resolve: Function,
+    ctx: MediaPipelineContext,
+    params: MediaOpParams,
+    resolve: MediaResolve,
     defaults: {
       paramKey?: string;
       fromKey?: string;
       opName: string;
     }
-  ): any {
-    const fromKey = resolve(defaults.fromKey || 'last_json');
+  ): MediaBrief {
+    const fromKey = String(resolve(defaults.fromKey || 'last_json'));
     const inline = defaults.paramKey ? params[defaults.paramKey] : undefined;
-    const value = inline && typeof inline === 'object' ? inline : ctx[fromKey];
-    if (!value || typeof value !== 'object') {
+    const value = isRecord(inline) ? inline : ctx[fromKey];
+    if (!isRecord(value)) {
       throw new Error(`${defaults.opName} could not find context key: ${fromKey}`);
     }
     return value;
@@ -533,7 +651,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
   function resolveDocumentLayoutTemplate(
     rootDir: string,
     brief: MediaBrief
-  ): { templateId: string; template: Record<string, unknown> } {
+  ): { templateId: string; template: DocumentLayoutTemplate } {
     const catalogPath = assertSafeRepositoryPath(
       path.resolve(
         rootDir,
@@ -641,6 +759,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
     tax_rate?: number;
     reduced_tax_rate?: boolean;
     service_period?: string;
+    transaction_note?: string;
   }
   type LayoutVector = {
     shape:
@@ -997,7 +1116,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
     }
 
     const { template, templateId } = resolveDocumentLayoutTemplate(pathResolver.rootDir(), brief);
-    const items = Array.isArray(brief.items) ? brief.items : [];
+    const items: InvoiceItem[] = Array.isArray(brief.items) ? brief.items : [];
     if (items.length === 0) {
       throw new Error('document_pdf_from_brief requires at least one invoice item.');
     }
@@ -1006,7 +1125,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
     const roundingMode = typeof brief.tax_rounding === 'string' ? brief.tax_rounding : 'round';
     let subtotal = 0;
 
-    const itemLines = items.map((item: any, index: number) => {
+    const itemLines = items.map((item, index) => {
       const quantity = Number(item.quantity || 0);
       const unitPrice = Number(item.unit_price_ex_tax || 0);
       const rate = Number(item.tax_rate || 0);
@@ -1136,14 +1255,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
   function compileBriefToDesignProtocol(
     rootDir: string,
     rawBrief: MediaBrief
-  ): {
-    protocol: any;
-    outline: MediaOutline;
-    theme: Record<string, unknown>;
-    themeName: string;
-    protocolKind: ProtocolKind;
-    exportKey: string;
-  } {
+  ): CompiledBriefDesign {
     const category = deps.resolveMediaBriefCategory(rawBrief);
     const brief = deps.normalizeBriefForCategory(rootDir, rawBrief);
     const outline = buildOutlineFromNormalizedBrief(rootDir, category, brief);
@@ -1159,10 +1271,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
     }
 
     if (category === 'document') {
-      const compilers: Record<
-        string,
-        () => { protocol: any; protocolKind: ProtocolKind; exportKey: string }
-      > = {
+      const compilers: Record<string, () => CompiledDesignProtocol & { exportKey: string }> = {
         pptx: () => ({
           protocol: buildOutlineDrivenPptxProtocol(rootDir, outline).protocol,
           protocolKind: 'pptx',
@@ -1189,7 +1298,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
         ...compile(),
         outline,
         theme,
-        themeName: outline.recommended_theme,
+        themeName: recommendedThemeName(outline),
       };
     }
 
@@ -1200,7 +1309,7 @@ export function createMediaDocumentPipelineHelpers(deps: MediaDocumentPipelineDe
         ),
         outline,
         theme,
-        themeName: outline.recommended_theme,
+        themeName: recommendedThemeName(outline),
         protocolKind: 'xlsx',
         exportKey: 'last_xlsx_design',
       };

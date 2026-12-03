@@ -663,6 +663,68 @@
       "group": "inspect"
     },
     {
+      "id": "operator-cli.now",
+      "command": "now",
+      "noun": "now",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_now",
+      "group": "inspect",
+      "effect": "readiness"
+    },
+    {
+      "id": "operator-cli.why",
+      "command": "why",
+      "noun": "why",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_why",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.explain",
+      "command": "explain",
+      "noun": "explain",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_explain",
+      "group": "inspect",
+      "effect": "readiness"
+    },
+    {
+      "id": "operator-cli.goal",
+      "command": "goal",
+      "noun": "goal",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_goal",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.done",
+      "command": "done",
+      "noun": "done",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_done",
+      "group": "inspect"
+    },
+    {
+      "id": "operator-cli.charter",
+      "command": "charter",
+      "noun": "charter",
+      "verb": "default",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_charter",
+      "group": "inspect"
+    },
+    {
       "id": "operator-cli.see",
       "command": "see",
       "noun": "see",
@@ -925,6 +987,17 @@
       "effect": "readiness"
     },
     {
+      "id": "operator-cli.permissions.doctor",
+      "command": "permissions doctor",
+      "noun": "permissions",
+      "verb": "doctor",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_permissions_doctor",
+      "group": "inspect",
+      "effect": "readiness"
+    },
+    {
       "id": "operator-cli.permissions.warmup",
       "command": "permissions warmup",
       "noun": "permissions",
@@ -933,6 +1006,28 @@
       "audience": "user",
       "description": "cli_cmd_operator_cli_permissions_warmup",
       "group": "inspect"
+    },
+    {
+      "id": "operator-cli.permissions.login-lease",
+      "command": "permissions login-lease",
+      "noun": "permissions",
+      "verb": "login-lease",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_permissions_login_lease",
+      "group": "inspect",
+      "effect": "state_change"
+    },
+    {
+      "id": "operator-cli.permissions.speak-lease",
+      "command": "permissions speak-lease",
+      "noun": "permissions",
+      "verb": "speak-lease",
+      "entry": "operator-cli",
+      "audience": "user",
+      "description": "cli_cmd_operator_cli_permissions_speak_lease",
+      "group": "inspect",
+      "effect": "state_change"
     },
     {
       "id": "operator-cli.watch",
@@ -1482,6 +1577,12 @@
         "read",
         "write",
         "diff",
+        "now",
+        "why",
+        "explain",
+        "goal",
+        "done",
+        "charter",
         "see",
         "listen",
         "browser-bridge",
@@ -1500,7 +1601,10 @@
         "grants revoke",
         "permissions",
         "permissions status",
+        "permissions doctor",
         "permissions warmup",
+        "permissions login-lease",
+        "permissions speak-lease",
         "watch",
         "speak",
         "draw",
@@ -4465,6 +4569,30 @@
       "native_help": true
     },
     {
+      "id": "script.secret.handles.list",
+      "module": "scripts/secret/secret_handles.ts",
+      "args": ["handles", "list"],
+      "command": "secret handles list",
+      "noun": "secret",
+      "verb": "handles list",
+      "audience": "operator",
+      "description": "cli_cmd_script_secret_handles_list",
+      "group": "inspect",
+      "native_help": true
+    },
+    {
+      "id": "script.secret.handles.revoke",
+      "module": "scripts/secret/secret_handles.ts",
+      "args": ["handles", "revoke"],
+      "command": "secret handles revoke",
+      "noun": "secret",
+      "verb": "handles revoke",
+      "audience": "operator",
+      "description": "cli_cmd_script_secret_handles_revoke",
+      "group": "operate",
+      "native_help": true
+    },
+    {
       "id": "script.secret.status",
       "module": "scripts/secret/secret_introduce.ts",
       "command": "secret status",
@@ -4654,6 +4782,19 @@
       "description": "cli_cmd_script_surfaces",
       "group": "operate",
       "long_running": true,
+      "native_help": true
+    },
+    {
+      "id": "script.surfaces.doctor",
+      "module": "scripts/surface/surface_runtime.ts",
+      "args": ["doctor"],
+      "command": "surfaces doctor",
+      "noun": "surfaces",
+      "verb": "doctor",
+      "audience": "operator",
+      "description": "cli_cmd_script_surfaces_doctor",
+      "group": "inspect",
+      "effect": "readiness",
       "native_help": true
     },
     {
@@ -4881,6 +5022,46 @@
       "long_running": true
     },
     {
+      "id": "script.terminal.doctor",
+      "module": "scripts/terminal/terminal_session_cli.ts",
+      "args": ["doctor"],
+      "command": "terminal doctor",
+      "noun": "terminal",
+      "verb": "doctor",
+      "audience": "operator",
+      "description": "cli_cmd_script_terminal_doctor",
+      "group": "inspect",
+      "effect": "readiness",
+      "native_help": true
+    },
+    {
+      "id": "script.terminal.resume",
+      "module": "scripts/terminal/terminal_session_cli.ts",
+      "args": ["resume"],
+      "command": "terminal resume",
+      "noun": "terminal",
+      "verb": "resume",
+      "audience": "operator",
+      "description": "cli_cmd_script_terminal_resume",
+      "group": "operate",
+      "effect": "state_change",
+      "native_help": true
+    },
+    {
+      "id": "script.terminal.secret-stage",
+      "module": "scripts/terminal/terminal_session_cli.ts",
+      "args": ["secret-stage"],
+      "command": "terminal secret-stage",
+      "noun": "terminal",
+      "verb": "secret-stage",
+      "audience": "operator",
+      "description": "cli_cmd_script_terminal_secret_stage",
+      "group": "operate",
+      "effect": "state_change",
+      "interactive": true,
+      "native_help": true
+    },
+    {
       "id": "script.test",
       "script": "test",
       "command": "test default",
@@ -5076,6 +5257,18 @@
       "audience": "operator",
       "description": "cli_cmd_script_voice_engine_config",
       "group": "inspect",
+      "native_help": true
+    },
+    {
+      "id": "script.voice.doctor",
+      "module": "scripts/voice/voice_doctor.ts",
+      "command": "voice doctor",
+      "noun": "voice",
+      "verb": "doctor",
+      "audience": "operator",
+      "description": "cli_cmd_script_voice_doctor",
+      "group": "inspect",
+      "effect": "readiness",
       "native_help": true
     },
     {

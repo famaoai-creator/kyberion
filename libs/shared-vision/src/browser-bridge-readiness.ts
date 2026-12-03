@@ -9,6 +9,12 @@
  * lets the CLI tell those apart without reading files outside the repo.
  */
 import path from 'node:path';
+import {
+  buildReadinessReport,
+  type OperatorReadinessCheck,
+  type OperatorReadinessReport,
+  type OperatorReadinessSeverity,
+} from '@agent/core/contracts/readiness-report';
 import { pathResolver } from '@agent/core/path-resolver';
 import { assertSafeRepositoryPath, safeExistsSync, safeMkdir } from '@agent/core/secure-io';
 import { readJsonIfPresent, writeJson } from '@agent/core/foundation/json';
@@ -27,24 +33,13 @@ export interface BrowserBridgeHostHeartbeat {
   source?: 'poll_requests' | 'watch_mailbox';
 }
 
-export type BrowserBridgeReadinessSeverity = 'ok' | 'warn' | 'fail';
-
-export interface BrowserBridgeReadinessCheck {
-  id: string;
-  severity: BrowserBridgeReadinessSeverity;
-  summary: string;
-  next?: string;
-  evidence?: Record<string, unknown>;
-}
-
-export interface BrowserBridgeReadinessReport {
-  status: BrowserBridgeReadinessSeverity;
+export type BrowserBridgeReadinessSeverity = OperatorReadinessSeverity;
+export type BrowserBridgeReadinessCheck = OperatorReadinessCheck;
+export type BrowserBridgeReadinessReport = OperatorReadinessReport & {
   checkout_root: string;
   host_js_present: boolean;
   heartbeat: BrowserBridgeHostHeartbeat | null;
-  checks: BrowserBridgeReadinessCheck[];
-  next_steps: string[];
-}
+};
 
 function heartbeatPath(): string {
   return assertSafeRepositoryPath(
@@ -67,14 +62,6 @@ function installScriptPath(): string {
     pathResolver.rootResolve('tools/adf-replay-extension/native-host/install.sh'),
     { allowMissingLeaf: true }
   );
-}
-
-function worst(
-  a: BrowserBridgeReadinessSeverity,
-  b: BrowserBridgeReadinessSeverity
-): BrowserBridgeReadinessSeverity {
-  const rank = { ok: 0, warn: 1, fail: 2 } as const;
-  return rank[a] >= rank[b] ? a : b;
 }
 
 /** Native host writes this on every successful mailbox poll for this checkout. */
@@ -191,22 +178,13 @@ export function diagnoseBrowserBridgeReadiness(
     }
   }
 
-  let status: BrowserBridgeReadinessSeverity = 'ok';
-  for (const check of checks) status = worst(status, check.severity);
-  const next_steps = [
-    ...new Set(checks.filter((c) => c.severity !== 'ok' && c.next).map((c) => c.next as string)),
-  ];
   // Do not nag about Side Panel connect on every healthy doctor run — that
   // grant is only required when a page op returns need_host_permission.
-
-  return {
-    status,
+  return buildReadinessReport(checks, {
     checkout_root: checkoutRoot,
     host_js_present: hostJsPresent,
     heartbeat,
-    checks,
-    next_steps,
-  };
+  }) as BrowserBridgeReadinessReport;
 }
 
 /** Human-readable hint block for pending/timeout CLI failures. */

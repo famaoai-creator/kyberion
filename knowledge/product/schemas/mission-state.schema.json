@@ -13,24 +13,54 @@
     "git",
     "history"
   ],
-  "anyOf": [{ "required": ["org_role"] }, { "required": ["assigned_persona"] }],
+  "anyOf": [
+    {
+      "required": ["org_role"]
+    },
+    {
+      "required": ["assigned_persona"]
+    }
+  ],
   "properties": {
-    "requires_factory_project_delivery": { "const": true },
-    "mission_id": { "type": "string", "minLength": 1 },
-    "correlation_id": { "type": "string", "minLength": 1 },
-    "origin_intent_id": { "type": "string", "minLength": 1 },
-    "origin_utterance_ref": { "type": "string", "minLength": 1 },
-    "mission_type": { "type": "string" },
+    "requires_factory_project_delivery": {
+      "const": true
+    },
+    "mission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "origin_intent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "origin_utterance_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mission_type": {
+      "type": "string"
+    },
     "tenant_id": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
-      "not": { "enum": ["public", "confidential", "personal", "shared"] }
+      "not": {
+        "enum": ["public", "confidential", "personal", "shared"]
+      }
     },
-    "organization_id": { "type": "string", "minLength": 1 },
+    "organization_id": {
+      "type": "string",
+      "minLength": 1
+    },
     "tenant_slug": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{1,30}$",
-      "not": { "enum": ["public", "confidential", "personal", "shared"] }
+      "not": {
+        "enum": ["public", "confidential", "personal", "shared"]
+      }
     },
     "cross_tenant_brokerage": {
       "type": "object",
@@ -42,17 +72,33 @@
           "items": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{1,30}$",
-            "not": { "enum": ["public", "confidential", "personal", "shared"] }
+            "not": {
+              "enum": ["public", "confidential", "personal", "shared"]
+            }
           }
         },
-        "purpose": { "type": "string", "minLength": 1 },
-        "approved_by": { "type": "string", "minLength": 1 },
-        "approved_at": { "type": "string", "minLength": 1 },
-        "expires_at": { "type": "string", "minLength": 1 }
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approved_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "approved_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_at": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "additionalProperties": true
     },
-    "vision_ref": { "type": "string" },
+    "vision_ref": {
+      "type": "string"
+    },
     "outcome_contract": {
       "type": "object",
       "required": [
@@ -65,46 +111,75 @@
         "verification_method"
       ],
       "properties": {
-        "outcome_id": { "type": "string" },
-        "requested_result": { "type": "string" },
-        "deliverable_kind": { "type": "string" },
+        "outcome_id": {
+          "type": "string"
+        },
+        "requested_result": {
+          "type": "string"
+        },
+        "deliverable_kind": {
+          "type": "string"
+        },
         "success_criteria": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
-        "evidence_required": { "type": "boolean" },
+        "evidence_required": {
+          "type": "boolean"
+        },
         "expected_artifacts": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "kind": { "type": "string" },
-              "storage_class": { "type": "string" }
+              "kind": {
+                "type": "string"
+              },
+              "storage_class": {
+                "type": "string"
+              }
             },
             "required": ["kind", "storage_class"],
             "additionalProperties": true
           }
         },
-        "verification_method": { "type": "string" },
+        "verification_method": {
+          "type": "string"
+        },
         "vision_ref": {
           "type": "object",
           "required": ["raw", "kind", "tenant_slug", "path", "query"],
           "properties": {
-            "raw": { "type": "string" },
-            "kind": { "type": "string" },
+            "raw": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
             "tenant_slug": {
               "type": ["string", "null"],
-              "not": { "enum": ["public", "confidential", "personal", "shared"] }
+              "not": {
+                "enum": ["public", "confidential", "personal", "shared"]
+              }
             },
-            "path": { "type": ["string", "null"] },
-            "query": { "type": ["string", "null"] }
+            "path": {
+              "type": ["string", "null"]
+            },
+            "query": {
+              "type": ["string", "null"]
+            }
           },
           "additionalProperties": false
         }
       },
       "additionalProperties": true
     },
-    "tier": { "type": "string", "enum": ["personal", "confidential", "public"] },
+    "tier": {
+      "type": "string",
+      "enum": ["personal", "confidential", "public"]
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -122,9 +197,17 @@
       "type": "object",
       "required": ["status", "verified_at", "note"],
       "properties": {
-        "status": { "type": "string", "enum": ["verified", "rejected"] },
-        "verified_at": { "type": "string", "minLength": 1 },
-        "note": { "type": "string" }
+        "status": {
+          "type": "string",
+          "enum": ["verified", "rejected"]
+        },
+        "verified_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string"
+        }
       },
       "additionalProperties": true
     },
@@ -132,44 +215,98 @@
       "type": "object",
       "required": ["status", "completed_at", "output_path"],
       "properties": {
-        "status": { "type": "string", "enum": ["completed"] },
-        "completed_at": { "type": "string", "minLength": 1 },
-        "mode": { "type": "string", "enum": ["llm", "structural"] },
-        "llm_used": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["completed"]
+        },
+        "completed_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["llm", "structural"]
+        },
+        "llm_used": {
+          "type": "boolean"
+        },
         "structural_reason": {
           "type": "string",
           "enum": ["stub_requested", "llm_unavailable"]
         },
-        "output_path": { "type": "string", "minLength": 1 }
+        "output_path": {
+          "type": "string",
+          "minLength": 1
+        }
       },
       "allOf": [
         {
-          "if": { "required": ["mode"], "properties": { "mode": { "const": "llm" } } },
+          "if": {
+            "required": ["mode"],
+            "properties": {
+              "mode": {
+                "const": "llm"
+              }
+            }
+          },
           "then": {
-            "properties": { "llm_used": { "const": true } },
-            "not": { "required": ["structural_reason"] }
+            "properties": {
+              "llm_used": {
+                "const": true
+              }
+            },
+            "not": {
+              "required": ["structural_reason"]
+            }
           }
         },
         {
           "if": {
             "required": ["mode"],
-            "properties": { "mode": { "const": "structural" } }
+            "properties": {
+              "mode": {
+                "const": "structural"
+              }
+            }
           },
-          "then": { "properties": { "llm_used": { "const": false } } }
+          "then": {
+            "properties": {
+              "llm_used": {
+                "const": false
+              }
+            }
+          }
         },
         {
-          "if": { "required": ["structural_reason"] },
+          "if": {
+            "required": ["structural_reason"]
+          },
           "then": {
             "required": ["mode", "llm_used"],
-            "properties": { "mode": { "const": "structural" }, "llm_used": { "const": false } }
+            "properties": {
+              "mode": {
+                "const": "structural"
+              },
+              "llm_used": {
+                "const": false
+              }
+            }
           }
         }
       ],
       "additionalProperties": true
     },
-    "completed_at": { "type": "string", "minLength": 1 },
-    "execution_mode": { "type": "string", "enum": ["local", "delegated"] },
-    "priority": { "type": "number" },
+    "completed_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "execution_mode": {
+      "type": "string",
+      "enum": ["local", "delegated"]
+    },
+    "priority": {
+      "type": "number"
+    },
     "org_role": {
       "type": "string",
       "minLength": 1,
@@ -180,23 +317,37 @@
       "minLength": 1,
       "description": "Deprecated legacy name of org_role. Accepted on read for one release and normalised to org_role at the mission-state load boundary; writers never emit it."
     },
-    "confidence_score": { "type": "number" },
+    "confidence_score": {
+      "type": "number"
+    },
     "git": {
       "type": "object",
       "required": ["branch", "start_commit", "latest_commit", "checkpoints"],
       "properties": {
-        "branch": { "type": "string" },
-        "start_commit": { "type": "string" },
-        "latest_commit": { "type": "string" },
+        "branch": {
+          "type": "string"
+        },
+        "start_commit": {
+          "type": "string"
+        },
+        "latest_commit": {
+          "type": "string"
+        },
         "checkpoints": {
           "type": "array",
           "items": {
             "type": "object",
             "required": ["task_id", "commit_hash", "ts"],
             "properties": {
-              "task_id": { "type": "string" },
-              "commit_hash": { "type": "string" },
-              "ts": { "type": "string" }
+              "task_id": {
+                "type": "string"
+              },
+              "commit_hash": {
+                "type": "string"
+              },
+              "ts": {
+                "type": "string"
+              }
             },
             "additionalProperties": true
           }
@@ -210,24 +361,72 @@
         "type": "object",
         "required": ["ts", "event", "note"],
         "properties": {
-          "ts": { "type": "string" },
-          "event": { "type": "string" },
-          "from": { "type": "string" },
-          "to": { "type": "string" },
-          "note": { "type": "string" },
+          "ts": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
           "decided_by": {
             "type": "object",
             "required": ["kind", "id"],
             "properties": {
-              "kind": { "const": "human" },
-              "id": { "type": "string", "pattern": "^user:[a-z][a-z0-9-]{1,30}$" },
-              "display_name": { "type": "string", "minLength": 1 },
-              "role": { "enum": ["owner", "approver", "viewer"] }
+              "kind": {
+                "const": "human"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^user:[a-z][a-z0-9-]{1,30}$"
+              },
+              "display_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "enum": ["owner", "approver", "viewer"]
+              }
             },
             "additionalProperties": false
           }
         },
         "additionalProperties": true
+      }
+    },
+    "acceptance_verdicts": {
+      "type": "array",
+      "description": "Requester verdicts on what was delivered (harness accountability kernel P3), oldest first. silent is derived, never recorded.",
+      "items": {
+        "type": "object",
+        "required": ["verdict", "at", "recorded_by", "source"],
+        "properties": {
+          "verdict": {
+            "enum": ["accepted", "accepted_with_edits", "reworked", "rejected"]
+          },
+          "at": {
+            "type": "string"
+          },
+          "recorded_by": {
+            "type": "string"
+          },
+          "source": {
+            "enum": ["human", "relayed"]
+          },
+          "decided_by": {
+            "type": "object"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
       }
     }
   },

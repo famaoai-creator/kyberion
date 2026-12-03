@@ -6,6 +6,7 @@
  */
 import { buildReportDocxProtocol } from './media-report-docx-builder.js';
 import { buildReportPdfProtocol } from './media-report-pdf-builder.js';
+import type { MediaBrief } from './media-brief-types.js';
 import type {
   MediaReportPipelineDeps,
   MediaReportDocxProtocol,
@@ -20,9 +21,9 @@ export type {
 
 export function createMediaReportPipelineHelpers(deps: MediaReportPipelineDeps) {
   return {
-    buildReportDocxProtocol: (rootDir: string, brief: any): MediaReportDocxProtocol =>
+    buildReportDocxProtocol: (rootDir: string, brief: MediaBrief): MediaReportDocxProtocol =>
       buildReportDocxProtocol(deps, rootDir, brief),
-    buildReportPdfProtocol: (rootDir: string, brief: any): MediaReportPdfProtocol =>
+    buildReportPdfProtocol: (rootDir: string, brief: MediaBrief): MediaReportPdfProtocol =>
       buildReportPdfProtocol(deps, rootDir, brief),
   };
 }

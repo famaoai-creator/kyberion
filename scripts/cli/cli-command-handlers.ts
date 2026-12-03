@@ -191,6 +191,70 @@ export function createCliCommandHandlers(deps: CliCommandDeps): Record<string, C
       await runGrantsCommand(commandArgs, printText);
       return;
     },
+    now: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Read-only pre-work projection; stdout carries the summary (or --json).
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runNowCommand } = await import('./cli-now.js');
+      await runNowCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    why: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Appends one rationale to the audit chain; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runWhyCommand } = await import('./cli-account.js');
+      await runWhyCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    explain: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Read-only account over the audit chain and mission state (or --json).
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runExplainCommand } = await import('./cli-account.js');
+      await runExplainCommand(
+        firstArg === undefined ? restArgs : [firstArg, ...restArgs],
+        printText,
+        { locale: ctx.locale }
+      );
+      return;
+    },
+    goal: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Records the requester's acceptance condition; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runGoalCommand } = await import('./cli-acceptance.js');
+      await runGoalCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    done: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Records the requester's verdict; stdout carries the confirmation.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runDoneCommand } = await import('./cli-acceptance.js');
+      await runDoneCommand(firstArg === undefined ? restArgs : [firstArg, ...restArgs], printText, {
+        locale: ctx.locale,
+      });
+      return;
+    },
+    charter: async (ctx) => {
+      const { firstArg, restArgs, normalizedArgs } = ctx;
+      // Drafts or shows the charter proposal; acceptance stays on signed-in surfaces.
+      if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');
+      const { runCharterCommand } = await import('./cli-charter.js');
+      await runCharterCommand(
+        firstArg === undefined ? restArgs : [firstArg, ...restArgs],
+        printText,
+        { locale: ctx.locale }
+      );
+      return;
+    },
     capture: async (ctx) => {
       const { firstArg, restArgs, normalizedArgs } = ctx;
       if (!normalizedArgs.includes('--verbose')) setRegisteredEnv('LOG_LEVEL', 'silent');

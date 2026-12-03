@@ -1,4 +1,7 @@
 import { requireApprovalForOp, RISKY_OPS } from '../governance/risky-op-registry.js';
+import { auditChain } from '../governance/audit-chain.js';
+import { RATIONALE_AUDIT_ACTION } from '../governance/operator-account.js';
+import { getActiveSandboxPolicy, type SandboxPolicy } from '../shell/sandbox-policy.js';
 import {
   buildClaudeCliOptionsFromEnv,
   probeShellClaudeCliAvailability,
@@ -75,10 +78,44 @@ export async function runApprovedClaudeBrowserTask(
   return resolveBackend(context).runBrowserAgentTask(input);
 }
 
+/**
+ * Safe mode for document generation (harness accountability kernel, approval
+ * inventory step 3). A document task runs a separate Claude CLI agent; it is
+ * reversible only when that agent is contained — a fully enforced sandbox
+ * that confines writes to the workspace (or allows none) and has no network.
+ * Then no per-run approval is asked; the run is recorded as a rationale the
+ * operator sees in `kyberion explain`. Without such a sandbox the agent runs
+ * unrestricted, so the approval stays.
+ */
+export function documentTaskIsContained(
+  policy: SandboxPolicy | undefined = getActiveSandboxPolicy()
+): boolean {
+  return (
+    !!policy &&
+    policy.enforcement === 'full' &&
+    (policy.mode === 'read-only' || policy.mode === 'workspace-write') &&
+    policy.networkAccess === false
+  );
+}
+
 export async function runApprovedClaudeDocumentTask(
   input: DocumentAgentTaskInput,
   context: ClaudeTaskRunnerContext
 ): Promise<string> {
-  enforceClaudeTaskApproval(RISKY_OPS.CLAUDE_DOCUMENT_GENERATION, input, context);
+  const policy = getActiveSandboxPolicy();
+  if (documentTaskIsContained(policy)) {
+    auditChain.record({
+      agentId: context.agentId,
+      action: RATIONALE_AUDIT_ACTION,
+      operation: 'why:document_generation',
+      result: 'completed',
+      metadata: {
+        reason: `Generated a document without asking: the agent ran in a ${policy!.mode} sandbox with no network, so the result stays local and can be discarded.`,
+        op_id: RISKY_OPS.CLAUDE_DOCUMENT_GENERATION,
+      },
+    });
+  } else {
+    enforceClaudeTaskApproval(RISKY_OPS.CLAUDE_DOCUMENT_GENERATION, input, context);
+  }
   return resolveBackend(context).runDocumentAgentTask(input);
 }

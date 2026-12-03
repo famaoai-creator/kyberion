@@ -1,4 +1,8 @@
 /** Drive-policy helpers and pause copy for browser-operator jobs. */
+import {
+  isHumanActuationExpired,
+  observationSatisfiesResumeCheck as sharedObservationSatisfiesResumeCheck,
+} from '@agent/core/contracts/human-actuation';
 import type { BrowserBridgeControlStep } from './browser-bridge-mailbox.js';
 import type {
   BrowserOperatorJob,
@@ -6,6 +10,20 @@ import type {
 } from './browser-operator-delegation-types.js';
 
 export const BROWSER_OPERATOR_MFA_RESUME_CHECK = 'passkey or MFA completed';
+/** Canonical resume_check written when drive pauses on a CAPTCHA challenge (BR-P4-03). */
+export const BROWSER_OPERATOR_CAPTCHA_RESUME_CHECK = 'captcha solved';
+
+const CAPTCHA_RESUME_OBSERVATION_ALIASES = [
+  'captcha solved',
+  'captcha cleared',
+  'captcha completed',
+  'solved',
+  'done',
+  'cleared',
+  'captcha完了',
+  '認証完了',
+  '画像認証完了',
+] as const;
 
 const MFA_RESUME_OBSERVATION_ALIASES = [
   'passkey or mfa completed',
@@ -16,26 +34,29 @@ const MFA_RESUME_OBSERVATION_ALIASES = [
   'パスキー完了',
   '認証完了',
   'mfa完了',
-];
+] as const;
 
-/** True when observation satisfies resume_check (substring or MFA aliases). */
+/**
+ * Browser-operator resume check — thin wrapper over the shared XC-01 helper
+ * with MFA/CAPTCHA aliases. Do not reimplement matching here.
+ */
 export function observationSatisfiesResumeCheck(observation: string, resumeCheck: string): boolean {
-  const obs = observation.trim().toLowerCase();
-  const needle = resumeCheck.trim().toLowerCase();
-  if (!obs || !needle) return false;
-  if (obs.includes(needle)) return true;
-  if (/passkey|mfa|webauthn|パスキー/i.test(resumeCheck)) {
-    return MFA_RESUME_OBSERVATION_ALIASES.some((alias) => obs === alias || obs.includes(alias));
-  }
-  return false;
+  const aliases = /passkey|mfa|webauthn|パスキー/i.test(resumeCheck)
+    ? MFA_RESUME_OBSERVATION_ALIASES
+    : /captcha|画像認証|ロボット/i.test(resumeCheck)
+      ? CAPTCHA_RESUME_OBSERVATION_ALIASES
+      : [];
+  return sharedObservationSatisfiesResumeCheck(observation, resumeCheck, aliases);
 }
 
 export function buildBrowserOperatorHandoffResumeCommand(
   jobId: string,
-  observation: string = BROWSER_OPERATOR_MFA_RESUME_CHECK
+  observation: string = BROWSER_OPERATOR_MFA_RESUME_CHECK,
+  options: { verify?: boolean } = {}
 ): string {
   const safeObs = observation.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return `pnpm kyberion browser delegate handoff resume ${jobId} --observation "${safeObs}"`;
+  const verify = options.verify ? ' --verify' : '';
+  return `pnpm kyberion browser delegate handoff resume ${jobId} --observation "${safeObs}"${verify}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +115,22 @@ export interface BrowserOperatorDrivePaused {
   /** Exact CLI to resume after the human gate. */
   agent_resume?: string;
   pause_kind?:
-    'mfa_in_progress' | 'need_host_permission' | 'approval' | 'question' | 'confirm' | 'other';
+    | 'mfa_in_progress'
+    | 'need_host_permission'
+    | 'captcha'
+    | 'approval'
+    | 'question'
+    | 'confirm'
+    | 'other';
+}
+
+/**
+ * Number the next step continues at (BR-P4-08): the persisted cursor already
+ * counts every completed step (this run's included), so a resumed drive keeps
+ * numbering instead of restarting at 1. Without a cursor, the run's own count.
+ */
+export function driveNextStepNumber(job: BrowserOperatorJob, stepCount: number): number {
+  return (job.drive_cursor?.steps_run_total ?? stepCount) + 1;
 }
 
 export interface BrowserOperatorDriveReport {
@@ -119,38 +155,46 @@ export function describeBrowserOperatorPause(input: {
       ? 'mfa_in_progress'
       : /need_host_permission/i.test(input.detail)
         ? 'need_host_permission'
-        : input.mode === 'question'
-          ? 'question'
-          : input.mode === 'awaiting_confirm'
-            ? 'confirm'
-            : /approv/i.test(input.detail)
-              ? 'approval'
-              : 'other');
+        : /captcha_challenge/i.test(input.detail)
+          ? 'captcha'
+          : input.mode === 'question'
+            ? 'question'
+            : input.mode === 'awaiting_confirm'
+              ? 'confirm'
+              : /approv/i.test(input.detail)
+                ? 'approval'
+                : 'other');
   const resumeCheck =
     input.resume_check ??
     (kind === 'mfa_in_progress'
       ? BROWSER_OPERATOR_MFA_RESUME_CHECK
       : kind === 'need_host_permission'
         ? 'Side Panel connected this origin once'
-        : input.detail.slice(0, 80));
+        : kind === 'captcha'
+          ? BROWSER_OPERATOR_CAPTCHA_RESUME_CHECK
+          : input.detail.slice(0, 80));
   const detailJa =
     kind === 'mfa_in_progress'
       ? 'パスキー／MFA の OS ダイアログを完了してから handoff resume してください（自動入力しません）。'
       : kind === 'need_host_permission'
         ? 'Side Panel の「このタブを接続」でこの origin を一度許可してから再開してください。'
-        : kind === 'approval'
-          ? '高リスク操作の承認後に再開してください。'
-          : kind === 'question'
-            ? 'プランナーの質問に回答してから再開してください。'
-            : kind === 'confirm'
-              ? '確認ゲートを承認してから続行してください。'
-              : input.detail;
+        : kind === 'captcha'
+          ? 'ブラウザ上で CAPTCHA（画像認証）を人が解いてから handoff resume してください（自動では解きません）。'
+          : kind === 'approval'
+            ? '高リスク操作の承認後に再開してください。'
+            : kind === 'question'
+              ? 'プランナーの質問に回答してから再開してください。'
+              : kind === 'confirm'
+                ? '確認ゲートを承認してから続行してください。'
+                : input.detail;
   return {
     mode: input.mode,
     detail: input.detail,
     detail_ja: detailJa,
     pause_kind: kind,
-    agent_resume: buildBrowserOperatorHandoffResumeCommand(input.job_id, resumeCheck),
+    agent_resume: buildBrowserOperatorHandoffResumeCommand(input.job_id, resumeCheck, {
+      verify: kind === 'mfa_in_progress' || kind === 'captcha',
+    }),
   };
 }
 
@@ -166,7 +210,7 @@ function matchesStopCondition(text: string, conditions: string[]): string | null
   return null;
 }
 
-type DriveSnapshot = {
+export type DriveSnapshot = {
   title?: string;
   text?: string;
   url?: string;
@@ -176,10 +220,11 @@ type DriveSnapshot = {
     name?: string;
     text?: string;
     type?: string;
+    value?: string;
   }>;
 };
 
-function readDriveSnapshot(
+export function readDriveSnapshot(
   last_result?: BrowserOperatorDriveStepResult
 ): DriveSnapshot | undefined {
   const result = last_result?.response?.result;
@@ -295,6 +340,259 @@ export function detectMfaInProgress(last_result?: BrowserOperatorDriveStepResult
   return { active: false, detail: '' };
 }
 
+const CAPTCHA_PHRASE_PATTERN =
+  /i['’]?m\s+not\s+a\s+robot|not\s+a\s+robot|verify\s+(?:that\s+)?you(?:['’]re|\s+are)\s+(?:a\s+)?human|are\s+you\s+a\s+robot|human\s+verification|ロボットではありません|ロボットでない|画像認証|画像に表示されている(?:文字|数字)|表示されている文字を入力/i;
+const CAPTCHA_WIDGET_PATTERN = /re-?captcha|h-?captcha|turnstile|captcha/i;
+/** Footer / policy copy ("protected by reCAPTCHA") is not a challenge. */
+const CAPTCHA_BOILERPLATE_PATTERN =
+  /protected\s+by|privacy|terms|利用規約|プライバシー|ポリシー|this\s+site\s+is/i;
+const CLOUDFLARE_INTERSTITIAL_TITLE = /just\s+a\s+moment|attention\s+required|ちょっと待って/i;
+const CLOUDFLARE_INTERSTITIAL_TEXT =
+  /cloudflare|checking\s+(?:if\s+the\s+site\s+connection\s+is\s+secure|your\s+browser)|verify\s+you\s+are\s+human/i;
+
+/**
+ * CAPTCHA heuristics over a drive snapshot (BR-P4-03). A hit means a human
+ * challenge is on screen — the drive must pause (`kind: captcha`), never try to
+ * solve it. Conservative on purpose: a bare "reCAPTCHA" mention in boilerplate
+ * or a link does NOT count; a challenge phrase, a Cloudflare interstitial, or
+ * a non-link widget/field labelled captcha does.
+ */
+export function detectCaptchaChallenge(snapshot: DriveSnapshot | undefined): {
+  active: boolean;
+  signal: string;
+  detail: string;
+} {
+  const none = { active: false, signal: '', detail: '' };
+  if (!snapshot) return none;
+  const title = String(snapshot.title ?? '');
+  const text = String(snapshot.text ?? '');
+  const hit = (signal: string) => ({
+    active: true,
+    signal,
+    detail: `captcha_challenge (${signal}): solve the CAPTCHA in the browser, then resume`,
+  });
+  if (CLOUDFLARE_INTERSTITIAL_TITLE.test(title) && CLOUDFLARE_INTERSTITIAL_TEXT.test(text)) {
+    return hit('cloudflare_interstitial');
+  }
+  const els = Array.isArray(snapshot.elements) ? snapshot.elements : [];
+  for (const el of els) {
+    const label = `${el.name ?? ''} ${el.text ?? ''}`;
+    if (CAPTCHA_PHRASE_PATTERN.test(label)) return hit('challenge_phrase');
+    const widgetLabel = `${label} ${el.type ?? ''}`;
+    if (
+      CAPTCHA_WIDGET_PATTERN.test(widgetLabel) &&
+      el.role !== 'link' &&
+      el.role !== 'heading' &&
+      !CAPTCHA_BOILERPLATE_PATTERN.test(label)
+    ) {
+      return hit('widget');
+    }
+  }
+  if (CAPTCHA_PHRASE_PATTERN.test(`${title}\n${text}`)) return hit('challenge_phrase');
+  return none;
+}
+
+/**
+ * Optional `handoff resume --verify` check (BR-P4-06): does a fresh snapshot
+ * agree that the human gate is cleared? Only gates a snapshot can speak to are
+ * checked — a CAPTCHA still on screen, a passkey/MFA prompt still shown. Any
+ * other kind reports `checked: false` and never blocks the resume.
+ */
+export function verifyBrowserOperatorResumeSnapshot(
+  kind: string,
+  snapshot: DriveSnapshot | undefined
+): { ok: boolean; checked: boolean; detail: string } {
+  if (kind !== 'captcha' && kind !== 'mfa') {
+    return { ok: true, checked: false, detail: `no snapshot check exists for kind "${kind}"` };
+  }
+  if (!snapshot) {
+    return { ok: false, checked: true, detail: 'verify snapshot returned no page snapshot' };
+  }
+  if (kind === 'captcha') {
+    const captcha = detectCaptchaChallenge(snapshot);
+    return captcha.active
+      ? { ok: false, checked: true, detail: `CAPTCHA still on screen (${captcha.signal})` }
+      : { ok: true, checked: true, detail: 'no CAPTCHA challenge on the page' };
+  }
+  return hasPasskeyOrMfaChallenge(snapshot)
+    ? { ok: false, checked: true, detail: 'a passkey / MFA prompt is still on the page' }
+    : { ok: true, checked: true, detail: 'no passkey / MFA prompt on the page' };
+}
+
+/** Confirm-content keys that describe the gated step itself, not the page. */
+const CONFIRM_NON_PAGE_KEYS = new Set(['step_op', 'step_hash', 'snapshot_fields']);
+
+function normalizeForSnapshotMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/(\d),(?=\d{3})/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/**
+ * Fields of a confirm's content that can be checked against the page: the keys
+ * named in `content.snapshot_fields`, else every scalar (string / number) key
+ * except the step binding. Values only; never nested objects.
+ */
+export function confirmSnapshotFields(content: Record<string, unknown>): string[] {
+  const named = content.snapshot_fields;
+  const keys = Array.isArray(named)
+    ? named.filter((key): key is string => typeof key === 'string')
+    : Object.keys(content).filter((key) => !CONFIRM_NON_PAGE_KEYS.has(key));
+  return keys.filter((key) => {
+    const value = content[key];
+    return (
+      !CONFIRM_NON_PAGE_KEYS.has(key) &&
+      ((typeof value === 'string' && value.trim().length > 0) ||
+        (typeof value === 'number' && Number.isFinite(value)))
+    );
+  });
+}
+
+/**
+ * BR-P2-03 (TOCTOU): at confirm time the page must still show what the human
+ * approved. Every checkable field of the confirmed content must appear in a
+ * fresh snapshot (title, text, element names / text / values; case, spacing and
+ * thousands separators ignored). Fail-closed: no snapshot, a mismatch, or
+ * nothing checkable all refuse. The detail names field keys only — never values.
+ */
+export function verifyBrowserOperatorConfirmSnapshot(
+  content: Record<string, unknown>,
+  snapshot: DriveSnapshot | undefined
+): { ok: boolean; checked: boolean; detail: string; mismatched?: string[] } {
+  const fields = confirmSnapshotFields(content);
+  if (fields.length === 0) {
+    return {
+      ok: false,
+      checked: false,
+      detail: 'nothing in the confirmed content can be checked against the page (no scalar fields)',
+    };
+  }
+  if (!snapshot) {
+    return { ok: false, checked: true, detail: 'verify snapshot returned no page snapshot' };
+  }
+  const haystack = normalizeForSnapshotMatch(
+    [
+      snapshot.title,
+      snapshot.text,
+      ...(Array.isArray(snapshot.elements)
+        ? snapshot.elements.flatMap((el) => [el.name, el.text, el.value])
+        : []),
+    ]
+      .filter((part): part is string => typeof part === 'string')
+      .join('\n')
+  );
+  const mismatched = fields.filter(
+    (key) => !haystack.includes(normalizeForSnapshotMatch(String(content[key])))
+  );
+  return mismatched.length === 0
+    ? { ok: true, checked: true, detail: `page still shows ${fields.length} confirmed field(s)` }
+    : {
+        ok: false,
+        checked: true,
+        detail: `page no longer shows confirmed field(s): ${mismatched.join(', ')}`,
+        mismatched,
+      };
+}
+
+// ---------------------------------------------------------------------------
+// Recheck guard (BR-P5-01..03) — observe-only re-run of a finished brief
+// ---------------------------------------------------------------------------
+
+/**
+ * Ops a recheck may enqueue. Deliberately a fixed local list (not derived from
+ * session policy) so widening a session can never widen a recheck.
+ */
+export const BROWSER_OPERATOR_RECHECK_ALLOWED_OPS: ReadonlySet<string> = new Set([
+  'snapshot',
+  'screenshot',
+  'extract_text_ref',
+  'list_tabs',
+]);
+
+const RECHECK_FORBIDDEN_GOAL_PATTERN =
+  /log\s*in|sign\s*in|password|credential|passkey|confirm|purchase|checkout|check\s*out|submit|ログイン|サインイン|パスワード|認証情報|確定|購入|決済|送信/i;
+
+/** Hard refuse: a recheck never logs in, uses credentials, or confirms anything. */
+export function assertBrowserOperatorRecheckStep(step: Pick<BrowserBridgeControlStep, 'op'>): void {
+  if (!BROWSER_OPERATOR_RECHECK_ALLOWED_OPS.has(step.op)) {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] recheck is observe-only; step op "${step.op}" is not allowed`
+    );
+  }
+}
+
+/** Hard refuse of source jobs that touched login / credentials / confirm. */
+export function assertBrowserOperatorRecheckSource(job: BrowserOperatorJob): void {
+  if (job.status !== 'done') {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source job ${job.job_id} is ${job.status}; only a done job can be rechecked`
+    );
+  }
+  if (job.brief.risk_ceiling !== 'observe') {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source brief must declare risk_ceiling "observe"`
+    );
+  }
+  if (job.credential_uses.length > 0) {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source job used credentials; recheck never uses credentials`
+    );
+  }
+  if (job.pending_confirm) {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source job has a confirm gate; recheck never confirms`
+    );
+  }
+  if (job.role_history.some((lease) => lease.role === 'login' || lease.role === 'checkout')) {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source job spawned a login/checkout role; recheck is browser-role only`
+    );
+  }
+  if (RECHECK_FORBIDDEN_GOAL_PATTERN.test(job.brief.goal)) {
+    throw new Error(
+      `[BROWSER_OPERATOR_RECHECK_REFUSED] source goal mentions login/credential/confirm; recheck is observe-only`
+    );
+  }
+}
+
+/** Side Panel handoff copy for a job that is awaiting human actuation (BR-P4-04). */
+export function buildBrowserOperatorHandoffNotify(job: BrowserOperatorJob): {
+  title: string;
+  body: string;
+  resume_command: string;
+} | null {
+  const pause = job.human_actuation;
+  if (job.status !== 'awaiting_human_actuation' || !pause || pause.resumed_at) return null;
+  const resume_command =
+    pause.resume_command ??
+    buildBrowserOperatorHandoffResumeCommand(job.job_id, pause.resume_check, {
+      verify: pause.kind === 'mfa' || pause.kind === 'captcha',
+    });
+  const title =
+    pause.kind === 'captcha'
+      ? 'CAPTCHA の解決待ち'
+      : pause.kind === 'mfa'
+        ? 'パスキー／MFA の完了待ち'
+        : pause.kind === 'host_permission'
+          ? 'サイト接続の許可待ち'
+          : pause.kind === 'approval'
+            ? '高リスク操作の承認待ち'
+            : '人の操作待ち';
+  return { title, body: pause.reason, resume_command };
+}
+
+/** True when the pause carries `expires_at` that has passed and it was never resumed (BR-P4-07). */
+export function isBrowserOperatorHumanActuationStale(
+  job: Pick<BrowserOperatorJob, 'status' | 'human_actuation'>,
+  now: Date = new Date()
+): boolean {
+  const pause = job.human_actuation;
+  if (job.status !== 'awaiting_human_actuation' || !pause || pause.resumed_at) return false;
+  return isHumanActuationExpired(pause, now);
+}
+
 export function detectNeedHostPermission(last_result?: BrowserOperatorDriveStepResult): boolean {
   if (last_result?.status === 'paused') {
     const err = String(last_result?.response?.error ?? '');
@@ -377,7 +675,10 @@ export function createObserveDrivePolicy(
       phase = 'analyze';
       return {
         kind: 'step',
-        step: { step_id: `drive-snapshot-${step_count + 1}`, op: 'snapshot' },
+        step: {
+          step_id: `drive-snapshot-${driveNextStepNumber(job, step_count)}`,
+          op: 'snapshot',
+        },
       };
     }
     const snapshot = readDriveSnapshot(last_result);
@@ -440,7 +741,10 @@ export function createLoginAwareDrivePolicy(
       phase = 'analyze';
       return {
         kind: 'step',
-        step: { step_id: `drive-snapshot-${step_count + 1}`, op: 'snapshot' },
+        step: {
+          step_id: `drive-snapshot-${driveNextStepNumber(job, step_count)}`,
+          op: 'snapshot',
+        },
       };
     }
 
@@ -480,7 +784,7 @@ export function createLoginAwareDrivePolicy(
         return {
           kind: 'step',
           step: {
-            step_id: `drive-click-login-${step_count + 1}`,
+            step_id: `drive-click-login-${driveNextStepNumber(job, step_count)}`,
             op: 'click_ref',
             ref: loginRef,
           },

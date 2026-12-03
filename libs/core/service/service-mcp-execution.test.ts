@@ -7,15 +7,17 @@ const sdk = vi.hoisted(() => ({
   close: vi.fn(async () => undefined),
   stdioOptions: vi.fn(),
   httpOptions: vi.fn(),
+  clientOptions: vi.fn(),
 }));
-vi.mock('@modelcontextprotocol/sdk/client/index.js', () => ({
+vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {
+    constructor(_info: unknown, options: unknown) {
+      sdk.clientOptions(options);
+    }
     connect = sdk.connect;
     listTools = sdk.listTools;
     callTool = sdk.callTool;
   },
-}));
-vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
   StreamableHTTPClientTransport: class {
     constructor(url: URL, options: unknown) {
       sdk.httpOptions({ url: String(url), options });
@@ -23,7 +25,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
     close = sdk.close;
   },
 }));
-vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/client/stdio', () => ({
   StdioClientTransport: class {
     constructor(options: unknown) {
       sdk.stdioOptions(options);
@@ -276,6 +278,42 @@ describe('real MCP adapter with same-client live schema commit checks', () => {
     await expect(run()).rejects.toThrow('MCP_STARTUP_ALREADY_CONSUMED');
     expect(sdk.connect).toHaveBeenCalledOnce();
     expect(sdk.callTool).not.toHaveBeenCalled();
+  });
+  it('observes tools/list live for discovery and the pre-commit recheck, never from the SDK cache', async () => {
+    await invoke();
+    expect(sdk.listTools.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const [, options] of sdk.listTools.mock.calls as unknown as [unknown, unknown][])
+      expect(options).toEqual({ cacheMode: 'bypass' });
+  });
+
+  it('rejects an oversized discovery page before buffering or dispatching it', async () => {
+    sdk.listTools.mockResolvedValueOnce({ tools: Array.from({ length: 150_000 }, () => tools[0]) });
+    await expect(invoke()).rejects.toThrow('MCP_INTERFACE_REQUIRED');
+    expect(sdk.listTools).toHaveBeenCalledOnce();
+    expect(sdk.callTool).not.toHaveBeenCalled();
+  });
+
+  it('bounds the number of discovery pages before asking for another page', async () => {
+    let page = 0;
+    sdk.listTools.mockImplementation(async () => ({ tools: [], nextCursor: String(++page) }));
+    await expect(invoke()).rejects.toThrow('MCP_INTERFACE_REQUIRED');
+    expect(sdk.listTools).toHaveBeenCalledTimes(64);
+    expect(sdk.callTool).not.toHaveBeenCalled();
+  });
+
+  it('negotiates the protocol era on HTTP but never probes a governed stdio server', async () => {
+    await invoke();
+    expect(sdk.clientOptions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ versionNegotiation: { mode: 'auto' } })
+    );
+    sdk.clientOptions.mockClear();
+    // An 'auto' probe on stdio would spawn a second, unapproved copy of the command.
+    await withExternalOperationAuthority(
+      () => ({ agentId: 'mcp-worker', invocationId: 'mcp-list', hasHuman: true }),
+      () => executeMcp('reviewed-server', [], { action: 'list_tools' })
+    ).catch(() => undefined);
+    expect(sdk.clientOptions).toHaveBeenCalledTimes(1);
+    expect(sdk.clientOptions.mock.calls[0][0]).not.toHaveProperty('versionNegotiation');
   });
   it('discovers and rechecks before one authorized call on the same connected SDK client', async () => {
     await expect(invoke()).resolves.toEqual({ content: [{ type: 'text', text: 'sent' }] });

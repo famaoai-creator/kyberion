@@ -6,7 +6,7 @@ import { safeExistsSync } from '@agent/core/secure-io';
 import { pathResolver } from '@agent/core/path-resolver';
 import { escapeXml } from '@agent/core/foundation/text-escaping';
 import type {
-  PdfDesignProtocol,
+  PdfRenderProtocol,
   PdfPageLabel,
   PdfOutlineItem,
 } from '@agent/core/contracts/pdf-protocol';
@@ -368,7 +368,7 @@ export function openCjkFont(): FontKitFont | null {
   return opened as FontKitFont;
 }
 
-export function buildEmbeddedCjkFont(protocol: PdfDesignProtocol): EmbeddedCjkFont | null {
+export function buildEmbeddedCjkFont(protocol: PdfRenderProtocol): EmbeddedCjkFont | null {
   const font = openCjkFont();
   if (!font) return null;
   const subset = font.createSubset();

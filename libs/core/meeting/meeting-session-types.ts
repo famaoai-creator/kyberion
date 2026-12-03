@@ -95,6 +95,8 @@ export interface MeetingSessionState {
   error?: string;
   /** Bridge-emitted partial-state flag (Ops-3). */
   partial_state?: boolean;
+  /** True while the join is parked in the lobby / waiting room until a host admits the guest (MEET-03). */
+  lobby_pending?: boolean;
 }
 
 /**

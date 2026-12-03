@@ -160,6 +160,82 @@
       "reputational_class": "B",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "service_lifecycle",
+      "label": {
+        "ja": "Kyberion のサービスの起動・停止・再起動",
+        "en": "Starting, stopping and restarting Kyberion services"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "browser_interactive",
+      "label": {
+        "ja": "Claude によるブラウザの対話操作",
+        "en": "Interactive browser work by Claude"
+      },
+      "action_class": "internal_decision",
+      "reversible": false,
+      "amount_semantics": "none",
+      "reputational_class": "B",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "desktop_destructive_action",
+      "label": {
+        "ja": "デスクトップでの破壊的な操作",
+        "en": "Destructive actions on the desktop"
+      },
+      "action_class": "internal_decision",
+      "reversible": false,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "ingress_expose",
+      "label": {
+        "ja": "サービスの外部公開",
+        "en": "Exposing a service to the outside"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "C",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "organization_prioritization",
+      "label": {
+        "ja": "組織の優先順位の決定",
+        "en": "Setting an organization's priorities"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "organization_review",
+      "label": {
+        "ja": "組織のレビュー結果の決定",
+        "en": "Settling an organization review"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "requires_delegation": true
     }
   ]
 }

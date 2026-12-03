@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T17:50:49.806Z",
+  "generated_at": "2026-12-01T16:37:46.316Z",
   "generator_note": "Baseline of actuator extension-point surfaces for semver enforcement. See docs/developer/EXTENSION_POINTS.md. Update via `pnpm check:contract-semver -- --rebaseline`.",
   "actuators": [
     {
@@ -179,7 +179,7 @@
     },
     {
       "actuator_id": "meeting-actuator",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "ops": [
         "audit_speaker_fairness",
         "chat",
@@ -202,7 +202,7 @@
         "tutor_session"
       ],
       "contract_schema": "knowledge/product/schemas/meeting-action.schema.json",
-      "contract_schema_sha256": "2009ccd56b83dcf50a918cc8e112baed4836d62e81aa4398b7834021cfbb0a24"
+      "contract_schema_sha256": "b13ebb13a249ad4e5eab7d62d510c753e7f43f1a50c2d8071576a614a03dcc56"
     },
     {
       "actuator_id": "meeting-browser-driver",

@@ -15,12 +15,33 @@ vi.mock('@agent/core/organization/tenant-registry', () => ({
   listTenantProfileSlugs: vi.fn(() => ['acme', 'other-co']),
 }));
 vi.mock('@agent/core/organization/member-registry', () => ({ ensureOwnerMember: vi.fn() }));
+const activation = vi.hoisted(() => ({
+  pending: null as { agentId: string } | null,
+  activated: [] as string[],
+}));
+vi.mock('@agent/core/governance/charter-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/governance/charter-service')>()),
+  pendingPersonalActivation: vi.fn((signer: string) =>
+    signer === 'user:owner' ? activation.pending : null
+  ),
+  activatePersonalAgentAfterCharter: vi.fn((agentId: string) => {
+    activation.activated.push(agentId);
+  }),
+}));
 
 import * as pathResolver from '@agent/core/path-resolver';
 import { safeRmSync } from '@agent/core/secure-io';
+import { submitCharterProposal } from '@agent/core/governance/charter-proposal';
+import { findActiveCharter } from '@agent/core/governance/accountability-charter-registry';
 import {
+  PERSONAL_CHARTER_KEY,
+  acceptPendingProposal,
   actOnCharter,
+  actOnPersonalCharter,
   acceptCharterForViewer,
+  dismissPersonalProposal,
+  previewPendingProposal,
+  readPersonalCharterEntry,
   charterTenants,
   dismissCharterProposal,
   previewCharter,
@@ -267,6 +288,210 @@ describe('charter-server', () => {
         ok: true,
         dismissed: true,
       });
+    });
+  });
+  describe('signing a pending draft as proposed (agent drafts, personal scope)', () => {
+    const OWNER = { id: 'user:owner', display_name: 'Owner' };
+    const pushGrant = {
+      operation_id: 'vcs:push',
+      repository: 'https://github.com/famaoai-creator/kyberion',
+      branch_pattern: 'claude/*',
+    };
+    const agentDraft = (over: Record<string, unknown> = {}) =>
+      submitCharterProposal(
+        {
+          form: {
+            scope_kind: 'person',
+            tenant_slug: '',
+            per_action: 0,
+            per_day: 0,
+            per_month: 0,
+            max_loss_per_incident: 0,
+            expires_in_days: 30,
+            external_operations: [pushGrant],
+            ...over,
+          },
+          proposedBy: 'claude-code',
+          proposedByName: 'claude-code',
+          proposedByKind: 'agent',
+          note: 'push to claude/* without asking each time',
+          now: NOW,
+        },
+        opts()
+      );
+
+    it('the personal scope needs the installation owner from the gate', () => {
+      agentDraft();
+      expect(
+        previewPendingProposal(viewer('owner'), PERSONAL_CHARTER_KEY, null, opts(), NOW)
+      ).toMatchObject({
+        ok: false,
+        error: 'installation_owner_required',
+      });
+      expect(
+        acceptPendingProposal(
+          viewer('owner'),
+          PERSONAL_CHARTER_KEY,
+          'a'.repeat(64),
+          undefined,
+          opts(),
+          NOW
+        )
+      ).toMatchObject({ ok: false, error: 'installation_owner_required' });
+      expect(dismissPersonalProposal(null, opts(), NOW)).toMatchObject({ ok: false });
+      expect(actOnPersonalCharter(undefined, 'stop', opts(), NOW)).toMatchObject({ ok: false });
+    });
+
+    it('signs exactly what was proposed, keeping fields the form cannot edit', () => {
+      agentDraft();
+      const entry = readPersonalCharterEntry(OWNER, opts(), NOW);
+      expect(entry).toMatchObject({
+        tenant_slug: 'personal',
+        can_create: false,
+        can_sign_draft: true,
+      });
+      expect(entry.draft).toMatchObject({ proposed_by_kind: 'agent' });
+      const shown = previewPendingProposal(
+        viewer('owner'),
+        PERSONAL_CHARTER_KEY,
+        OWNER,
+        opts(),
+        NOW
+      );
+      if (!shown.ok) throw new Error(shown.error);
+      expect(shown.statement).toContain('vcs:push');
+      expect(shown.statement).toContain('claude/*');
+      // A digest that does not match what was shown is refused and writes nothing.
+      expect(
+        acceptPendingProposal(
+          viewer('owner'),
+          PERSONAL_CHARTER_KEY,
+          'b'.repeat(64),
+          OWNER,
+          opts(),
+          NOW
+        )
+      ).toMatchObject({ ok: false, error: 'statement_changed' });
+      expect(findActiveCharter({ kind: 'person' }, NOW, opts())).toBeNull();
+      const signed = acceptPendingProposal(
+        viewer('owner'),
+        PERSONAL_CHARTER_KEY,
+        shown.statement_sha256,
+        OWNER,
+        opts(),
+        NOW
+      );
+      expect(signed).toMatchObject({ ok: true });
+      const charter = findActiveCharter({ kind: 'person' }, NOW, opts());
+      expect(charter?.accountable.actor).toBe('user:owner');
+      expect(charter?.envelope.external_operations).toEqual([pushGrant]);
+      expect(readPersonalCharterEntry(OWNER, opts(), NOW)).toMatchObject({
+        draft: null,
+        can_stop: true,
+      });
+      expect(actOnPersonalCharter(OWNER, 'retire', opts(), NOW)).toMatchObject({ ok: true });
+    });
+
+    it('a tenant draft is signed as proposed by its owner only', () => {
+      proposeCharter(viewer('carol', ['acme']), form({ per_action: 9 }), 'x', opts(), NOW);
+      expect(previewPendingProposal(viewer('carol'), 'acme', null, opts(), NOW)).toMatchObject({
+        ok: false,
+        error: 'owner_required',
+      });
+      const shown = previewPendingProposal(viewer('owner'), 'acme', null, opts(), NOW);
+      if (!shown.ok) throw new Error(shown.error);
+      const accepted = acceptPendingProposal(
+        viewer('owner'),
+        'acme',
+        shown.statement_sha256,
+        null,
+        opts(),
+        NOW
+      );
+      expect(accepted.ok ? 'ok' : accepted.error).toBe('ok');
+      expect(previewPendingProposal(viewer('owner'), 'acme', null, opts(), NOW)).toMatchObject({
+        ok: false,
+        error: 'no_pending_draft',
+      });
+    });
+  });
+  describe('one signature also activates the provisioned personal identity', () => {
+    const OWNER = { id: 'user:owner', display_name: 'Owner' };
+    const draft = () =>
+      submitCharterProposal(
+        {
+          form: {
+            scope_kind: 'person',
+            tenant_slug: '',
+            per_action: 0,
+            per_day: 0,
+            per_month: 0,
+            max_loss_per_incident: 0,
+            expires_in_days: 30,
+          },
+          proposedBy: 'claude-code',
+          proposedByName: 'claude-code',
+          proposedByKind: 'agent',
+          now: NOW,
+        },
+        opts()
+      );
+    beforeEach(() => {
+      activation.pending = { agentId: 'nhi:person:owner:agent-1' };
+      activation.activated = [];
+    });
+
+    it('names the identity in the signed text and activates it only after acceptance', () => {
+      const head = findActiveCharter({ kind: 'person' }, NOW, opts());
+      if (head) actOnPersonalCharter(OWNER, 'retire', opts(), NOW);
+      draft();
+      const shown = previewPendingProposal(
+        viewer('owner'),
+        PERSONAL_CHARTER_KEY,
+        OWNER,
+        opts(),
+        NOW
+      );
+      if (!shown.ok) throw new Error(shown.error);
+      expect(shown.statement).toContain(
+        'activates the execution identity nhi:person:owner:agent-1'
+      );
+      expect(activation.activated).toEqual([]);
+      const signed = acceptPendingProposal(
+        viewer('owner'),
+        PERSONAL_CHARTER_KEY,
+        shown.statement_sha256,
+        OWNER,
+        opts(),
+        NOW
+      );
+      expect(signed).toMatchObject({ ok: true, activated_agent: 'nhi:person:owner:agent-1' });
+      expect(activation.activated).toEqual(['nhi:person:owner:agent-1']);
+      actOnPersonalCharter(OWNER, 'retire', opts(), NOW);
+    });
+
+    it('refuses when the identity changed between preview and acceptance', () => {
+      draft();
+      const shown = previewPendingProposal(
+        viewer('owner'),
+        PERSONAL_CHARTER_KEY,
+        OWNER,
+        opts(),
+        NOW
+      );
+      if (!shown.ok) throw new Error(shown.error);
+      activation.pending = { agentId: 'nhi:person:owner:agent-2' };
+      expect(
+        acceptPendingProposal(
+          viewer('owner'),
+          PERSONAL_CHARTER_KEY,
+          shown.statement_sha256,
+          OWNER,
+          opts(),
+          NOW
+        )
+      ).toMatchObject({ ok: false, error: 'statement_changed' });
+      expect(activation.activated).toEqual([]);
     });
   });
 });

@@ -9,7 +9,12 @@
 // ─── Layout Element ────────────────────────────────────────
 
 export interface PdfLayoutElement {
-  type: 'text' | 'image' | 'table' | 'heading';
+  /**
+   * Content elements (`text` / `image` / `table` / `heading`), and the graphics the
+   * parser reads from content streams: clipping rectangles (`clip`), stroked rules
+   * and cell borders (`border`) and filled / stroked rectangles (`rect`).
+   */
+  type: 'text' | 'image' | 'table' | 'heading' | 'clip' | 'border' | 'rect';
   x: number;
   y: number;
   width: number;
@@ -19,6 +24,13 @@ export interface PdfLayoutElement {
   fontName?: string;
   /** Text fill color [R,G,B] 0-1 (nonstroking `rg` at show-time), when captured. */
   color?: [number, number, number];
+  /** Graphics (`border` / `rect`): fill and stroke colour as RRGGBB hex. */
+  fillColor?: string;
+  strokeColor?: string;
+  /** Graphics: line width in points, when not 1. */
+  lineWidth?: number;
+  /** Graphics: fill (rect) or stroke (border) opacity, when below 1. */
+  opacity?: number;
   /** 0-based page index for multi-page documents; omitted = page 0. */
   page?: number;
 }
@@ -224,6 +236,26 @@ export interface PdfPage {
   imageOcr?: PdfImageOcr[];
   /** Images that were OCR candidates but could not be read */
   imageOcrSkipped?: Array<{ imagePath: string; reason: string }>;
+  /**
+   * Positioned OCR lines of a full-page image, in page points (top-down). Set by
+   * the PDF→PPTX full-page OCR overlay, which then places them as slide text.
+   */
+  ocrLines?: PdfOcrOverlayLine[];
+  /** OCR provider and overall confidence behind `ocrLines`. */
+  ocrProvider?: string;
+  ocrConfidence?: number;
+}
+
+export interface PdfOcrOverlayLine {
+  id: string;
+  type: 'heading' | 'text';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+  fontSize: number;
+  confidence: number;
 }
 
 export interface PdfImageOcr {
@@ -322,6 +354,44 @@ export interface PdfDesignProtocol {
   aesthetic?: PdfAesthetic;
   compositionOptions?: PdfCompositionOptions;
   renderOptions?: PdfRenderOptions;
+}
+
+// ─── Generator Input ───────────────────────────────────────
+
+/**
+ * A layout element as the generator reads it. Placed text needs only its
+ * position, text, size, colour and page; builders that do not measure text
+ * boxes leave `width` / `height` unset.
+ */
+export type PdfRenderElement = Omit<PdfLayoutElement, 'width' | 'height'> &
+  Partial<Pick<PdfLayoutElement, 'width' | 'height'>>;
+
+/**
+ * What `generateNativePdf` accepts. Every `PdfDesignProtocol` (what the
+ * readers produce) is one; builders may also omit the concatenated
+ * `content.text`, leave element boxes unmeasured and carry extra metadata
+ * (composition, branding, …) that the generator does not write.
+ */
+export interface PdfRenderProtocol extends Omit<
+  PdfDesignProtocol,
+  'content' | 'metadata' | 'aesthetic'
+> {
+  content?: {
+    text?: string;
+    pages: PdfPage[];
+  };
+  metadata?: {
+    title?: string;
+    author?: string;
+    subject?: string;
+    creator?: string;
+    producer?: string;
+    creationDate?: string;
+    modDate?: string;
+    pageCount?: number;
+    [key: string]: unknown;
+  };
+  aesthetic?: Omit<PdfAesthetic, 'elements'> & { elements?: PdfRenderElement[] };
 }
 
 // ─── P3 Types ───────────────────────────────────────

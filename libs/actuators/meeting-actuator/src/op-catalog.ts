@@ -31,6 +31,8 @@ const SESSION_PROPERTIES = {
   python_bin: { type: 'string' },
   screenshot_path: { type: 'string' },
   text: { type: 'string' },
+  speak_lease_id: { type: 'string' },
+  speaker_role: { type: 'string' },
   duration_sec: { type: 'number' },
   transcript_path: { type: 'string' },
   display_name: { type: 'string' },
@@ -181,7 +183,15 @@ function schemaFor(op: string): Record<string, unknown> {
     speak: () => {
       return {
         type: 'object',
-        properties: pick('platform', 'provider', 'text', 'mission_id', 'export_as'),
+        properties: pick(
+          'platform',
+          'provider',
+          'text',
+          'speak_lease_id',
+          'speaker_role',
+          'mission_id',
+          'export_as'
+        ),
         required: ['text'],
         additionalProperties: false,
       };

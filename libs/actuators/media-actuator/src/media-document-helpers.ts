@@ -27,7 +27,6 @@ import type { CreativeDesignTypography } from '@agent/core/creative-design-resol
 import * as path from 'node:path';
 
 export type MediaBriefCategory = 'presentation' | 'document' | 'spreadsheet' | 'diagram';
-export type ProtocolKind = 'pptx' | 'docx' | 'pdf' | 'xlsx';
 export interface MediaThemeLayer {
   colors?: Record<string, string>;
   fonts?: Record<string, string>;

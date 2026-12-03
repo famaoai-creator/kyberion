@@ -36,7 +36,10 @@ import { missionPathOrNull } from '@agent/core/mission-lookup';
 import { findMissionPath, pathResolver } from '@agent/core/path-resolver';
 import { assertSafeRepositoryPath, safeReadFileSnapshot } from '@agent/core/secure-io';
 import { EnergyVad } from '@agent/core/voice/voice-activity-detector';
-import { MeetingParticipationCoordinator } from '@agent/core/meeting/meeting-participation-coordinator';
+import {
+  MeetingParticipationCoordinator,
+  isMeetingHumanActuationRequired,
+} from '@agent/core/meeting/meeting-participation-coordinator';
 import {
   StubMeetingJoinDriver,
   getMeetingJoinDriver,
@@ -46,6 +49,10 @@ import {
   type MeetingJoinPlatform,
 } from '@agent/core/meeting/meeting-join-driver';
 import { savedSeamDefaultFor } from '@agent/core/seam-provider-selection';
+import {
+  HUMAN_ACTUATION_STATUS,
+  type HumanActuationPause,
+} from '@agent/core/contracts/human-actuation';
 
 const MEETING_JOIN_DRIVER_SEAM = 'meeting-join-driver';
 /** This CLI's fallback when neither --driver nor a saved seam default is set. */
@@ -124,6 +131,14 @@ class ReasoningBackendAgent implements ConversationAgent {
       return {};
     }
   }
+}
+
+export function formatMeetingHumanActuationPause(pause: HumanActuationPause): string[] {
+  return [
+    `⏸️  ${HUMAN_ACTUATION_STATUS}: ${pause.kind} — ${pause.reason}`,
+    ...(pause.resume_command ? [`   resume: ${pause.resume_command}`] : []),
+    `   then re-run meeting:participate (verify: ${pause.resume_check})`,
+  ];
 }
 
 export function extractFirstJson(text: string): Record<string, unknown> | null {
@@ -759,6 +774,15 @@ async function main(args: string[] = []): Promise<void> {
       }
     }
   } catch (err: any) {
+    if (isMeetingHumanActuationRequired(err)) {
+      // Missing consent is a pause, not a failure: report the resume command
+      // and leave the exit code at 0 (same posture as the browser CLI).
+      trace.addEvent('meeting_participate.awaiting_human_actuation', {
+        pause_kind: err.pause.kind,
+      });
+      for (const line of formatMeetingHumanActuationPause(err.pause)) logger.info(line);
+      return;
+    }
     trace.addEvent('meeting_participate.cli_error', {
       error: err?.message ?? String(err),
     });

@@ -1248,6 +1248,16 @@ const READ_ONLY_COMMANDS_WITHOUT_RUNTIME_BOOTSTRAP = new Set([
   'write',
   // Design diff distills two documents from disk; same cost profile.
   'diff',
+  // `now` reads identity, charter, halt and mission stores only.
+  'now',
+  // `why` appends one audit record; `explain` reads the audit chain and missions.
+  'why',
+  'explain',
+  // `goal` / `done` write one acceptance record through the governed mission module.
+  'goal',
+  'done',
+  // `charter propose|show` writes or reads one draft; acceptance stays on signed-in surfaces.
+  'charter',
   // Perception commands bind only the bridges they need (OCR / STT / ffmpeg).
   'see',
   'listen',

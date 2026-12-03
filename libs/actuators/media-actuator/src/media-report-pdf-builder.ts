@@ -1,6 +1,6 @@
 import { resolveDocumentContentsLabel } from '@agent/shared-media/document-contents-policy';
 import { resolveReportSectionTitle } from '@agent/shared-media/document-outline-label-policy';
-import { nowIso } from '@agent/core/foundation';
+import { isRecord, nowIso } from '@agent/core/foundation';
 import { measureTextWidthPt, wrapLine } from '@agent/shared-media/native-pptx-engine/text-metrics';
 import { normalizeStructuredSection } from './media-structured-content.js';
 import { appendStructuredPdfBlocks } from './media-structured-pdf.js';
@@ -9,21 +9,39 @@ import {
   buildReportNarrativeOutline,
   classifyRenderSemantic,
 } from './media-document-helpers.js';
+import type { PdfVectorElement } from '@agent/core/contracts/pdf-protocol';
 import {
   hexToPdfRgb,
+  type MediaReportPdfElement,
   type MediaReportPdfProtocol,
   type MediaReportPipelineDeps,
+  type ReportOutline,
+  toReportBrief,
+  type PdfRgb,
+  type ReportPdfLayout,
 } from './media-report-shared.js';
+import type { MediaBrief } from './media-brief-types.js';
+
+/** A theme colour from the theme root or its nested `theme` layer, as the hex string it holds. */
+function themeColor(
+  theme: { colors?: Record<string, string>; theme?: { colors?: unknown } } | null,
+  key: string
+): string | undefined {
+  const nested = theme?.theme?.colors;
+  const value: unknown = theme?.colors?.[key] || (isRecord(nested) ? nested[key] : undefined);
+  return typeof value === 'string' ? value : undefined;
+}
 
 /** Builds the PDF design protocol for a summary-report brief. */
 export function buildReportPdfProtocol(
   deps: MediaReportPipelineDeps,
   rootDir: string,
-  brief: any
+  source: MediaBrief
 ): MediaReportPdfProtocol {
-  const outline = buildReportNarrativeOutline(
+  const brief = toReportBrief(source);
+  const outline: ReportOutline = buildReportNarrativeOutline(
     rootDir,
-    brief,
+    source,
     deps.resolveDocumentCompositionPreset,
     (template, tokens, fallback = '') => {
       if (template === undefined || template === null) return fallback;
@@ -36,13 +54,13 @@ export function buildReportPdfProtocol(
       );
     }
   );
-  const { preset } = deps.resolveDocumentCompositionPreset(rootDir, brief);
+  const { preset } = deps.resolveDocumentCompositionPreset(rootDir, source);
   const { template, templateId } = deps.resolveDocumentLayoutTemplate(rootDir, {
     document_type: 'report',
     layout_template_id: brief.layout_template_id,
   });
   const activeTheme = deps.resolveNamedTheme(rootDir, preset?.recommended_theme);
-  const pdfLayout = template?.pdf || {};
+  const pdfLayout: ReportPdfLayout = template?.pdf || {};
   const tableStyle = pdfLayout.table || {};
   const tableWidth = Number(tableStyle.width || 490);
   const headerFill = hexToPdfRgb(
@@ -63,15 +81,15 @@ export function buildReportPdfProtocol(
   const themeAccent = String(activeTheme?.colors?.accent || template?.colors?.accent || '#2563eb');
   const themeBackground = String(activeTheme?.colors?.background || '#ffffff');
   const reportSectionTitle = resolveReportSectionTitle();
-  const vectors: any[] = [];
+  const vectors: PdfVectorElement[] = [];
   const contentsEntry = Array.isArray(outline.toc)
-    ? outline.toc.find((entry: any) => String(entry.section_id) === 'contents')
+    ? outline.toc.find((entry) => String(entry.section_id) === 'contents')
     : null;
   const bodySections = (() => {
     const sections = Array.isArray(brief.payload.sections) ? brief.payload.sections : [];
     const bodySectionOrder =
       Array.isArray(template?.body_sections) && template.body_sections.length > 0
-        ? template.body_sections.map((value: any) => String(value))
+        ? template.body_sections.map((value) => String(value))
         : ['title', 'summary', 'contents', 'section', 'callout', 'bullet', 'table'];
     const collected: string[] = [];
     const pushValue = (value: unknown) => {
@@ -123,7 +141,7 @@ export function buildReportPdfProtocol(
       if (entry === 'bullet') {
         for (const section of sections) {
           if (Array.isArray(section.bullets)) {
-            section.bullets.forEach((item: string) => pushValue(`- ${item}`));
+            section.bullets.forEach((item) => pushValue(`- ${String(item)}`));
           }
         }
         continue;
@@ -137,11 +155,11 @@ export function buildReportPdfProtocol(
               const rows = Array.isArray(table.rows) ? table.rows : [];
               if (columns.length > 0) {
                 pushValue(columns.join(' | '));
-                rows.forEach((row: any) => {
+                rows.forEach((row) => {
                   const values = Array.isArray(row)
                     ? row
-                    : columns.map((column: string) => row?.[column] ?? '');
-                  pushValue(values.map((value: any) => String(value ?? '')).join(' | '));
+                    : columns.map((column) => row?.[String(column)] ?? '');
+                  pushValue(values.map((value) => String(value ?? '')).join(' | '));
                 });
               }
             }
@@ -155,7 +173,7 @@ export function buildReportPdfProtocol(
 
   const titleX = pdfLayout.title_x || pdfLayout.margin_left || 48;
   const titleY = pdfLayout.title_y || 42;
-  const elements: any[] = [
+  const elements: MediaReportPdfElement[] = [
     // Eyebrow — small accent kicker above the document title.
     {
       type: 'text',
@@ -247,14 +265,8 @@ export function buildReportPdfProtocol(
     const pi = pageOfY(y);
     return pi === 0 ? y : y - pi * usableH + contentTopPt;
   };
-  const surfaceFillPdf = hexToPdfRgb(
-    (activeTheme as any)?.colors?.surface || (activeTheme as any)?.theme?.colors?.surface,
-    [0.94, 0.94, 0.96]
-  );
-  const mutedRgb = hexToPdfRgb(
-    (activeTheme as any)?.colors?.muted_text || (activeTheme as any)?.theme?.colors?.muted_text,
-    [0.3, 0.3, 0.3]
-  );
+  const surfaceFillPdf = hexToPdfRgb(themeColor(activeTheme, 'surface'), [0.94, 0.94, 0.96]);
+  const mutedRgb = hexToPdfRgb(themeColor(activeTheme, 'muted_text'), [0.3, 0.3, 0.3]);
 
   // Text wrapping — PDF text ops place raw strings with no line breaking,
   // so prose must be wrapped to the content width here. Reuse the deck's
@@ -264,7 +276,13 @@ export function buildReportPdfProtocol(
     measureTextWidthPt(String(text), fontSize);
   const wrapText = (text: string, maxWidth: number, fontSize: number): string[] =>
     wrapLine(String(text), maxWidth, fontSize);
-  const pushWrappedText = (text: string, x: number, fontSize: number, color?: any, indentW = 0) => {
+  const pushWrappedText = (
+    text: string,
+    x: number,
+    fontSize: number,
+    color?: PdfRgb,
+    indentW = 0
+  ) => {
     const lines = wrapText(text, tableWidth - (x - contentX) - indentW, fontSize);
     for (const line of lines) {
       elements.push({ type: 'text', x, y: cursorY, text: line, fontSize, color });
@@ -278,13 +296,12 @@ export function buildReportPdfProtocol(
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-');
     const sectionPlan = Array.isArray(outline.toc)
-      ? outline.toc.find((entry: any) => entry.section_id === sectionId)
+      ? outline.toc.find((entry) => entry.section_id === sectionId)
       : null;
     const semanticType =
       sectionPlan?.semantic_type ||
       classifyRenderSemantic(sectionPlan?.layout_key, sectionPlan?.media_kind);
-    const semanticTokens = deps.resolveSemanticComponentRule(rootDir, semanticType, 'pdf', 'body');
-    const pdfTokens = semanticTokens.pdf || semanticTokens;
+    const pdfTokens = deps.resolveSemanticComponentRule(rootDir, semanticType, 'pdf', 'body');
     const isAppendix = semanticType === 'appendix';
     const sectionHeaderColor =
       pdfTokens.header_color === 'secondary'
@@ -425,13 +442,13 @@ export function buildReportPdfProtocol(
           cursorY += pdfLayout.line_height || 16;
         }
         const columns = Array.isArray(table.columns)
-          ? table.columns.map((value: any) => String(value))
+          ? table.columns.map((value) => String(value))
           : [];
         const rows = Array.isArray(table.rows) ? table.rows : [];
         const columnCount1 =
           columns.length > 0
             ? columns.length
-            : Math.max(0, ...rows.map((r: any) => (Array.isArray(r) ? r.length : 1)));
+            : Math.max(0, ...rows.map((r) => (Array.isArray(r) ? r.length : 1)));
         if (columnCount1 > 0) {
           const tableX = pdfLayout.table_x || 56;
           const columnWidth = tableWidth / columnCount1;
@@ -442,12 +459,12 @@ export function buildReportPdfProtocol(
           // Wrap each cell to its column width — row height follows the
           // tallest cell so long values don't bleed into the next column.
           const cellPadX1 = 10;
-          const rowHeights1 = rows.map((row: any) => {
-            const values = Array.isArray(row) ? row : columns.map((c: string) => row?.[c] ?? '');
+          const rowHeights1 = rows.map((row) => {
+            const values = Array.isArray(row) ? row : columns.map((c) => row?.[c] ?? '');
             const maxLines = Math.max(
               1,
               ...values.map(
-                (v: any) =>
+                (v) =>
                   wrapText(String(v ?? ''), columnWidth - cellPadX1, pdfLayout.body_font_size || 10)
                     .length
               )
@@ -468,7 +485,7 @@ export function buildReportPdfProtocol(
               fillColor: headerFill,
               fillOpacity: 0.95,
             });
-            columns.forEach((column: string, index: number) => {
+            columns.forEach((column, index) => {
               elements.push({
                 type: 'text',
                 x: tableX + columnWidth * index + 4,
@@ -510,16 +527,14 @@ export function buildReportPdfProtocol(
           // Repeat the header row whenever a data row lands on a new page
           // band — the PDF equivalent of docx `tblHeader`.
           let headerBand = pageOfY(cursorY);
-          rows.forEach((row: any, rowIndex: number) => {
+          rows.forEach((row, rowIndex) => {
             if (hasHeader && pageOfY(cursorY) !== headerBand) {
               cursorY = Math.ceil(cursorY / usableH) * usableH;
               drawTableHeader();
               cursorY += rowHeight;
               headerBand = pageOfY(cursorY);
             }
-            const values = Array.isArray(row)
-              ? row
-              : columns.map((column: string) => row?.[column] ?? '');
+            const values = Array.isArray(row) ? row : columns.map((column) => row?.[column] ?? '');
             const thisRowH = rowHeights1[rowIndex] || rowHeight;
             if (showZebra && rowIndex % 2 === 1) {
               vectors.push({
@@ -545,7 +560,7 @@ export function buildReportPdfProtocol(
               strokeColor: gridStroke,
               lineWidth: 0.5,
             });
-            values.forEach((value: any, index: number) => {
+            values.forEach((value, index) => {
               const cellLines = wrapText(
                 String(value ?? ''),
                 columnWidth - cellPadX1,
@@ -574,14 +589,12 @@ export function buildReportPdfProtocol(
       const columns = table.columns;
       const rows = table.rows;
       const columnCount2 =
-        columns.length > 0
-          ? columns.length
-          : Math.max(0, ...rows.map((r: any) => (Array.isArray(r) ? r.length : 1)));
+        columns.length > 0 ? columns.length : Math.max(0, ...rows.map((r) => r.length));
       if (columnCount2 > 0) {
         const tableX = pdfLayout.table_x || 56;
         const colWidthsPt: number[] =
           Array.isArray(table.colWidths) && table.colWidths.length >= columnCount2
-            ? table.colWidths.map((w: any) =>
+            ? table.colWidths.map((w) =>
                 Math.max(40, Math.round(Number(w) * 72) || Math.floor(tableWidth / columnCount2))
               )
             : Array.from({ length: columnCount2 }, () => tableWidth / columnCount2);
@@ -591,12 +604,11 @@ export function buildReportPdfProtocol(
         if (hasHeader) ensureSpace(rowHeight + 8);
         const tableHeaderY = cursorY - 4;
         const cellPadX2 = 10;
-        const rowHeights2 = rows.map((row: any) => {
-          const values = Array.isArray(row) ? row : columns.map((c: string) => row?.[c] ?? '');
+        const rowHeights2 = rows.map((row) => {
           const maxLines = Math.max(
             1,
-            ...values.map(
-              (v: any, vi: number) =>
+            ...row.map(
+              (v, vi) =>
                 wrapText(
                   String(v ?? ''),
                   (colWidthsPt[vi] || tableWidth / columnCount2) - cellPadX2,
@@ -620,7 +632,7 @@ export function buildReportPdfProtocol(
             fillColor: headerFill,
             fillOpacity: 0.95,
           });
-          columns.forEach((column: string, index: number) => {
+          columns.forEach((column, index) => {
             const cx =
               tableX + colWidthsPt.slice(0, index).reduce((a: number, b: number) => a + b, 0);
             elements.push({
@@ -664,16 +676,13 @@ export function buildReportPdfProtocol(
           });
         }
         let headerBand = pageOfY(cursorY);
-        rows.forEach((row: any, rowIndex: number) => {
+        rows.forEach((row, rowIndex) => {
           if (hasHeader && pageOfY(cursorY) !== headerBand) {
             cursorY = Math.ceil(cursorY / usableH) * usableH;
             drawTableHeader();
             cursorY += rowHeight;
             headerBand = pageOfY(cursorY);
           }
-          const values = Array.isArray(row)
-            ? row
-            : columns.map((column: string) => row?.[column] ?? '');
           const thisRowH = rowHeights2[rowIndex] || rowHeight;
           vectors.push({
             shape: {
@@ -686,7 +695,7 @@ export function buildReportPdfProtocol(
             strokeColor: gridStroke,
             lineWidth: 0.5,
           });
-          values.forEach((value: any, index: number) => {
+          row.forEach((value, index) => {
             const cx =
               tableX + colWidthsPt.slice(0, index).reduce((a: number, b: number) => a + b, 0);
             const cellLines = wrapText(
@@ -753,7 +762,7 @@ export function buildReportPdfProtocol(
       recommendedTheme: preset?.recommended_theme || 'kyberion-standard',
       branding: preset?.branding || {},
       sectionSemantics: Array.isArray(outline.toc)
-        ? outline.toc.map((entry: any) => ({
+        ? outline.toc.map((entry) => ({
             section_id: entry.section_id,
             layout_key: entry.layout_key,
             media_kind: entry.media_kind,
@@ -769,17 +778,18 @@ export function buildReportPdfProtocol(
         // Vectors that straddle a page band are split into one clipped
         // segment per page (long table borders / grid rules survive the
         // break instead of disappearing from the continuation page).
-        const shapeBandRange = (shape: any): [number, number] => {
-          if (shape?.kind === 'line') {
+        const shapeBandRange = (shape: PdfVectorElement['shape']): [number, number] => {
+          if (shape.kind === 'line') {
             const lo = Math.min(shape.y1, shape.y2);
             const hi = Math.max(shape.y1, shape.y2);
             return [pageOfY(lo), pageOfY(hi)];
           }
-          const top = Number(shape?.y ?? 0);
-          const bottom = top + Number(shape?.height ?? 0);
+          // A path carries no box; it bands as a zero-height shape at the top.
+          const top = Number(shape.kind === 'rect' ? shape.y : 0);
+          const bottom = top + Number(shape.kind === 'rect' ? shape.height : 0);
           return [pageOfY(top), pageOfY(Math.max(top, bottom - 0.01))];
         };
-        const vectorOnPage = (v: any, pi: number): any | null => {
+        const vectorOnPage = (v: PdfVectorElement, pi: number): PdfVectorElement | null => {
           const shape = { ...v.shape };
           const bandTop = pi * usableH;
           const bandEnd = bandTop + usableH;
@@ -810,9 +820,9 @@ export function buildReportPdfProtocol(
           }
           return { ...v, shape };
         };
-        const vectorsByPage = new Map<number, any[]>();
+        const vectorsByPage = new Map<number, PdfVectorElement[]>();
         for (const v of vectors) {
-          const [pi0, pi1] = shapeBandRange(v?.shape);
+          const [pi0, pi1] = shapeBandRange(v.shape);
           for (let pi = pi0; pi <= pi1; pi += 1) {
             const scoped = vectorOnPage(v, pi);
             if (!scoped) continue;
@@ -821,14 +831,14 @@ export function buildReportPdfProtocol(
           }
         }
         const maxPage = Math.max(
-          ...elements.map((el: any) => pageOfY(Number(el.y ?? 0))),
+          ...elements.map((el) => pageOfY(Number(el.y ?? 0))),
           ...[...vectorsByPage.keys()],
           ...pageImages.map((img) => pageOfY(img.y)),
           0
         );
         for (const el of elements) {
           const pi = pageOfY(Number(el.y ?? 0));
-          (el as any).page = pi;
+          el.page = pi;
           el.y = toPageLocalY(Number(el.y ?? 0));
         }
         // Per-page footer: page number centered at the bottom margin.
@@ -854,7 +864,7 @@ export function buildReportPdfProtocol(
             fontSize: 9,
             color: mutedRgb,
             page: pi,
-          } as any);
+          });
           if (pi > 0) {
             // Running header so continuation pages keep document context.
             const headerTitle = String(brief.title || brief.payload?.title || '');
@@ -869,7 +879,7 @@ export function buildReportPdfProtocol(
               fontSize: 9,
               color: mutedRgb,
               page: pi,
-            } as any);
+            });
           }
         });
         return pageList;

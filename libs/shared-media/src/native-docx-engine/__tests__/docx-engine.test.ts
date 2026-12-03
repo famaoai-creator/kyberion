@@ -11,7 +11,8 @@ import AdmZip from 'adm-zip';
 import { pathResolver } from '@agent/core/index';
 import { generateNativeDocx } from '../engine.js';
 import { distillDocxDesign } from '@agent/core/media/docx-utils';
-import type { DocxDesignProtocol } from '@agent/core/contracts/docx-protocol';
+import { docxTableRows } from '@agent/core/contracts/docx-protocol';
+import type { DocxBlockContent, DocxDesignProtocol } from '@agent/core/contracts/docx-protocol';
 
 // ─── Helpers ────────────────────────────────────────────────
 
@@ -649,8 +650,8 @@ describe('Native DOCX Engine', () => {
       expect(rtTables.length).toBe(origTables.length);
       if (origTables.length > 0 && rtTables.length > 0) {
         expect(rtTables[0].table.rows.length).toBe(origTables[0].table.rows.length);
-        expect(rtTables[0].table.rows[0].cells.length).toBe(
-          origTables[0].table.rows[0].cells.length
+        expect(docxTableRows(rtTables[0].table.rows)[0].cells.length).toBe(
+          docxTableRows(origTables[0].table.rows)[0].cells.length
         );
       }
     });
@@ -841,10 +842,11 @@ describe('Native DOCX Engine', () => {
       expect(extracted.sections.length).toBe(1);
       // Intermediate section should be in paragraph pPr
       const sectBreakPara = extracted.body.find(
-        (b) => b.type === 'paragraph' && b.paragraph.pPr?.sectPr
+        (b): b is Extract<DocxBlockContent, { type: 'paragraph' }> =>
+          b.type === 'paragraph' && !!b.paragraph.pPr?.sectPr
       );
       expect(sectBreakPara).toBeDefined();
-      expect((sectBreakPara as any)!.paragraph.pPr!.sectPr!.pgSz?.orient).toBe('landscape');
+      expect(sectBreakPara?.paragraph.pPr?.sectPr?.pgSz?.orient).toBe('landscape');
     });
 
     it('should escape XML special characters in text', async () => {

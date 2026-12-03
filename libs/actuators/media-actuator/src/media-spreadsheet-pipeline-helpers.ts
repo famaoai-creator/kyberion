@@ -7,6 +7,8 @@ import {
   type MediaTheme,
 } from './media-document-helpers.js';
 import type { SemanticRenderTokenCatalog } from './media-layout-design-tokens.js';
+import type { DocumentLayoutTemplate } from './media-report-shared.js';
+import type { MediaBrief } from './media-brief-types.js';
 import { loadMediaSignalEntryPolicyCatalog } from '@agent/shared-media/media-signal-entry-policy';
 import { loadTrackerSheetPolicyCatalog } from '@agent/shared-media/tracker-sheet-policy';
 import { resolveSpreadsheetStyleIndex } from '@agent/shared-media/spreadsheet-style-policy';
@@ -26,8 +28,8 @@ export interface MediaSpreadsheetPipelineDeps {
   resolveDocumentCompositionPreset: DocumentCompositionPresetResolver;
   resolveDocumentLayoutTemplate: (
     rootDir: string,
-    brief: any
-  ) => { templateId: string; template: any };
+    brief: MediaBrief
+  ) => { templateId: string; template: DocumentLayoutTemplate };
   loadSemanticRenderTokenCatalog: (rootDir: string) => SemanticRenderTokenCatalog;
 }
 

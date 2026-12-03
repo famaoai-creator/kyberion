@@ -137,3 +137,50 @@ it('shows submitted references and the missing criterion in the review card', ()
   expect(html).toContain('証拠が提出されていません');
   expect(html).not.toContain('納品物を受け入れる');
 });
+
+describe('NeedsYouCard — browser-operator gate (APPR-05)', () => {
+  const render = (item: NeedsYouItem, onDecide = () => undefined) =>
+    renderToStaticMarkup(
+      createElement(NeedsYouCard, {
+        item,
+        locale: 'ja',
+        t: (key) => key,
+        busy: false,
+        onDecide,
+        onLater: () => undefined,
+        preview: { id: null, data: null, busy: false, error: null, toggle: () => undefined },
+      })
+    );
+  const gateItem = {
+    id: 'operator-gate:BOD-1',
+    reason: 'clarification',
+    title: { text: 'Check the donation page' },
+    requester: { label: { key: 'ia_inbox_requester_agent' }, agent: true },
+    overdue: false,
+    actions: ['later'],
+    group_size: 1,
+    operator_gate: {
+      job_id: 'BOD-1',
+      status: 'awaiting_human_actuation',
+      title: 'Check the donation page',
+      detail: 'captcha_challenge (widget): solve the CAPTCHA in the browser, then resume',
+      kind: 'captcha',
+      resume_command:
+        'pnpm kyberion browser delegate handoff resume BOD-1 --observation "captcha solved"',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    },
+  } as NeedsYouItem;
+
+  it('shows the pause and its copyable resume command, with no decision buttons', () => {
+    const html = render(gateItem);
+    expect(html).toContain('captcha_challenge (widget)');
+    expect(html).toContain('<code>pnpm kyberion browser delegate handoff resume BOD-1');
+    // The only control is "later": no approve / reject / continue / stop affordance.
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain('あとで');
+  });
+
+  it('does not fall back to the failure card copy', () => {
+    expect(render(gateItem)).not.toContain('exception');
+  });
+});

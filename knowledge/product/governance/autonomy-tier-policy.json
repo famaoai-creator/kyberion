@@ -2,7 +2,7 @@
   "$schema": "../schemas/autonomy-tier-policy.schema.json",
   "version": "1",
   "description": "HOTL autonomy tier profiles. Maps intent rules / autonomous actions / escalation classes to auto|notify|approve. Default profile leans autonomous (Human-On-The-Loop); industry deployments pre-configure stricter profiles. hard_gate is the maintainer floor — no profile may demote it below approve.",
-  "default_profile": "hotl_default",
+  "default_profile": "charter_first",
   "tenant_profiles": {},
   "hard_gate": {
     "description": "Subjects a profile can never demote below approve: secrets/auth/vault/governance-config writes, dangerous fallback patterns, and the action classes that guard secrets, tenant boundaries, data tiers, and governance itself. Profiles may only add to the approve set, never subtract from this one.",
@@ -24,8 +24,15 @@
     "baseline": {
       "description": "No overrides — reproduces the pre-profile (HITL) behavior exactly. Pin this profile to restore blocking approvals or to run regression tests written against legacy verdicts."
     },
+    "charter_first": {
+      "description": "Default (harness accountability kernel, 2026-12-02). Not asking every time comes only from a signed accountability charter: an intent the active charter covers runs without a per-action approval; outside a charter the base approval policy applies and silence never consents. Keeps hotl_default's autonomous-ops adjustments.",
+      "autonomous_ops": {
+        "removed_never_auto": ["dependency_major", "external_publish"],
+        "relaxed_escalations": ["score", "axis_max", "high_risk_path", "budget"]
+      }
+    },
     "hotl_default": {
-      "description": "Autonomous-first (HOTL): agents close the loop themselves. Elevated intents run under a bounded veto window (notify = delivery-confirmed, active-hours, silence=consent); only hard-gate subjects and business decision-rights escalations still block on a human.",
+      "description": "Opt-in only (KYBERION_AUTONOMY_PROFILE=hotl_default or a tenant_profiles entry). Elevated intents run under a bounded veto window (notify = delivery-confirmed, active-hours, silence=consent). Retired as the default on 2026-12-02 (harness accountability kernel, approval inventory step 4): silence executes without anyone having taken responsibility; prefer a signed accountability charter.",
       "notify_veto_window_minutes": 120,
       "approval_policy": {
         "rule_tiers": {

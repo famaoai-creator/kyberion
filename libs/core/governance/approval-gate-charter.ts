@@ -19,7 +19,6 @@ import { createHash } from 'node:crypto';
 import { loadCharterObservationPolicy } from './charter-decision-vocabulary.js';
 import { auditChain } from './audit-chain.js';
 import { recordGovernanceAction } from './governance-action-recorder.js';
-import { notifyOperator } from '../surface/operator-notifications.js';
 import { resolveApprovalPolicy, type ApprovalPolicyResolution } from './approval-policy.js';
 import {
   EXTERNAL_EFFECT_CLASSES,
@@ -117,6 +116,19 @@ export interface CharterGateRequest {
   now?: Date;
   /** Bind a durable payment intent to the charter that reserved it. */
   expectedCharterId?: string;
+}
+
+/**
+ * Operator notices are fire-and-forget; load the surface notifier on first use
+ * so the charter gate does not pull the surface/task graph into every caller's
+ * import graph (it closed a runtime cycle through task-session).
+ */
+function notifyOperatorLazily(
+  ...args: Parameters<typeof import('../surface/operator-notifications.js').notifyOperator>
+): Promise<unknown> {
+  return import('../surface/operator-notifications.js')
+    .then((m) => m.notifyOperator(...args))
+    .catch(() => undefined);
 }
 
 export function runCharterGate(input: CharterGateRequest): CharterGateOutcome {
@@ -217,7 +229,7 @@ function runCharterGateUnlocked(input: CharterGateRequest): CharterGateOutcome {
     });
     recordGovernanceAction(agentId, 'approval_gate', `${operationId}:allowed`, false);
     if (decision.decision === 'allow_notify') {
-      void notifyOperator('decision_digest', {
+      void notifyOperatorLazily('decision_digest', {
         title: `Charter budget near its limit (${active.charter_id})`,
         body: `${operationId} ran inside the charter; a budget is above 80%.`,
         correlation_id: `charter-near-limit:${active.charter_id}:${now.toISOString().slice(0, 10)}`,
@@ -229,7 +241,7 @@ function runCharterGateUnlocked(input: CharterGateRequest): CharterGateOutcome {
       (EXTERNAL_EFFECT_CLASSES as readonly string[]).includes(charter.action.action_class) &&
       shouldSampleCharterAudit(correlationId)
     ) {
-      void notifyOperator('decision_digest', {
+      void notifyOperatorLazily('decision_digest', {
         title: `Charter audit sample (${active.charter_id})`,
         body: `${operationId} (${charter.action.action_class}) ran unattended inside the charter; review the outcome if needed.`,
         correlation_id: `charter-sample:${active.charter_id}:${correlationId}`,

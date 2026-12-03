@@ -4,7 +4,7 @@ category: Architecture
 tags: [architecture, mcp, skills, actuators, governance, cowork]
 importance: 8
 author: Ecosystem Architect
-last_updated: 2026-11-12
+last_updated: 2026-12-02
 concepts: [mcp-facade, mcp-caller-identity, mcp-client]
 ---
 
@@ -20,6 +20,14 @@ Kyberion の inbound MCP（`mcp-server-cowork` / `pnpm mcp:server`）は、LLM �
 | **Outbound** | Kyberion → 外部 MCP | service-actuator `mode: mcp`。クライアントは `libs/core/service/service-engine-execution.ts` の `executeMcp`（stdio）/ `executeRemoteMcp`（HTTP）だけ。stdio サーバーの起動は承認が必要で、tool 呼び出しは発見した interface と照合した外部 operation として実行される |
 
 語彙を混ぜない。inbound の tool 名は常に `kyberion.*`。outbound クライアントは上の一つだけで、shared-network に別のクライアントは置かない。
+
+### 1.1 プロトコル版（2026-12-02 以降）
+
+SDK は v2 系（`@modelcontextprotocol/server` / `client`）。MCP 仕様 2025-11-25 と 2026-07-28 の両方を扱う。
+
+- **inbound stdio**: `serveStdio` が接続ごとに版を決める。2025-11-25 のクライアントは `initialize`、2026-07-28 のクライアントは `server/discover` で始まる。factory（`createKyberionMcpServer`）は接続ごとに新しいサーバーを作る（discover の試行用に一度余分に呼ばれることがある）。caller identity・catalog・承認の扱いは版によらず同じ。
+- **inbound HTTP**（`kyberion.request.*`）: [mcp-http-human-requests](./mcp-http-human-requests.md) の Transport 節。
+- **outbound**: HTTP（`executeRemoteMcp`）は `versionNegotiation: 'auto'` で、相手が 2026-07-28 を出せばそれを使い、出さなければ 2025 の handshake に戻る。stdio（`executeMcp`）は既定の legacy のまま。`auto` は stdio では同じコマンドをもう一つ起動して試すため、承認した起動を承認なしで増やしてしまう。
 
 ## 2. 三帯（bands）と tool の一覧
 
@@ -158,3 +166,5 @@ tool の実行主体（principal）・caller role・tenant は、MCP サーバ�
 ### 8.4 MCP が作る承認の surface ラベルは `api`
 
 `ensureMcpApproval` が作る承認 request は `requestedByContext.surface: 'api'` で記録される。承認 store の surface 値に MCP 専用の値は無い。保存先（`mcp-approval` channel）と correlation id（`mcp:` で始まる）で MCP 由来と判別できる。
+
+Governed remote tool discovery bypasses the SDK list cache at admission and before dispatch. Each observation limits pagination to 64 pages and 4,096 tools.

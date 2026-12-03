@@ -5,6 +5,7 @@ import { nowIso } from '../foundation/time.js';
 import { pathResolver } from '../path-resolver.js';
 import * as path from 'node:path';
 import { assertSafeRepositoryPath, safeExistsSync, safeLstat } from '../secure-io.js';
+import { clearHumanActuationGate } from '../surface/operator-gate-record.js';
 
 const VOICE_CONSENT_SCHEMA_PATH = pathResolver.knowledge(
   'product/schemas/voice-consent.schema.json'
@@ -223,6 +224,15 @@ export function evaluateMissionVoiceConsent(input: {
   }
 }
 
+function clearMeetingConsentGates(missionId: string): void {
+  try {
+    clearHumanActuationGate(`meeting-consent-voice-${missionId}`);
+    clearHumanActuationGate(`meeting-consent-recording-${missionId}`);
+  } catch {
+    // Advisory ledger only.
+  }
+}
+
 export function grantVoiceConsent(options: {
   missionId: string;
   operator: string;
@@ -261,6 +271,7 @@ export function grantVoiceConsent(options: {
     record.audit_event_id = audit_event_id;
     doc.write(record);
   }
+  clearMeetingConsentGates(options.missionId);
   return record;
 }
 

@@ -42,6 +42,9 @@ function bindAction(button, handler, options = {}) {
 
 const PRIMARY_TAB_STORAGE_KEY = 'browserBridgePrimaryTab';
 let lastGateNotice = '';
+// Structured inbox gates (APPR-04): kinds counted from request_kind / notify level /
+// approval gate_kind — never from notice text. Shown when no text gate is active.
+let structuredGateText = '';
 
 const elements = {
   connectionStatus: document.querySelector('#connection-status'),
@@ -1329,13 +1332,23 @@ function updateLiveGateBanner(message, kind = 'info') {
   const relevant = isHostPermissionGate(text) || isMfaOrHandoffGate(text);
   if (relevant) lastGateNotice = text;
   else if (!text || kind === 'success') lastGateNotice = '';
-  const shown = lastGateNotice;
+  const shown = lastGateNotice || structuredGateText;
   if (elements.liveGateBannerText) elements.liveGateBannerText.textContent = shown;
   elements.liveGateBanner?.classList.toggle('is-empty', !shown);
-  const hostGate = isHostPermissionGate(shown);
-  const mfaGate = isMfaOrHandoffGate(shown);
+  const hostGate = isHostPermissionGate(lastGateNotice);
+  const mfaGate = isMfaOrHandoffGate(lastGateNotice) || (!lastGateNotice && !!structuredGateText);
   if (elements.liveGateOpenLive) elements.liveGateOpenLive.hidden = !hostGate;
   if (elements.liveGateOpenInbox) elements.liveGateOpenInbox.hidden = !mfaGate;
+}
+
+/**
+ * Banner for the gates the inbox already holds (approval, browser-operator
+ * confirm, sign-in capture, handoff). Driven by structured kinds only; the
+ * 受信 button is an opt-in CTA — nothing here switches tabs.
+ */
+function updateStructuredGateBanner(requests, approvals) {
+  structuredGateText = InboxModel.gateBannerText(InboxModel.openGates(requests, approvals));
+  updateLiveGateBanner(lastGateNotice);
 }
 
 function showNotice(message, kind = 'info') {
@@ -1471,6 +1484,8 @@ function renderInbox(inbox, newIds = []) {
       : '承認待ちはありません。';
     if (inbox.approvalsUnavailable) elements.inboxApprovalsEmpty.hidden = false;
   }
+
+  updateStructuredGateBanner(requests, inbox.approvals || []);
 
   const fresh = requests.filter((item) => newIds.includes(item.request_id));
   if (fresh.length > 0) {

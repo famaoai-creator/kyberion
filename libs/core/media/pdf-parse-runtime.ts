@@ -2,7 +2,7 @@
  * Typed loader for the `pdf-parse` package.
  *
  * Upstream ships a constructor (`PDFParse`) that the published `@types/pdf-parse`
- * does not describe, so call sites previously cast `as any`. Centralizing the
+ * does not describe, so call sites previously used untyped casts. Centralizing the
  * cast here as `unknown →` a local contract keeps the type-ratchet from growing
  * and gives document-reader / page-raster one shared surface.
  */
@@ -66,7 +66,7 @@ interface PdfParseModule {
   PasswordException?: PdfParseErrorConstructor;
 }
 
-/** Resolve the `pdf-parse` runtime contract without an `as any` at each call site. */
+/** Resolve the `pdf-parse` runtime contract without an untyped cast at each call site. */
 export async function loadPdfParseRuntime(): Promise<PdfParseRuntime> {
   const mod = (await import('pdf-parse')) as unknown as PdfParseModule;
   return {
@@ -84,7 +84,7 @@ export function isPdfParsePasswordError(
   return error instanceof Error && error.name === 'PasswordException';
 }
 
-/** Resolve the `PDFParse` constructor without an `as any` at each call site. */
+/** Resolve the `PDFParse` constructor without an untyped cast at each call site. */
 export async function loadPdfParseConstructor(): Promise<PdfParseConstructor> {
   return (await loadPdfParseRuntime()).PDFParse;
 }

@@ -1,18 +1,36 @@
 import path from 'node:path';
-import AjvModule from 'ajv';
-import * as addFormatsModule from 'ajv-formats';
+import { createAjv } from '../foundation/ajv.js';
 import { compileSchemaFromPath } from '@agent/core/schema-loader';
 import { safeReadFile } from '@agent/core/secure-io';
 import { describe, expect, it } from 'vitest';
 
-const Ajv = (AjvModule as any).default ?? AjvModule;
-const addFormats = (addFormatsModule as any).default ?? addFormatsModule;
+/** The parts of a pipeline template these tests read. */
+interface TemplateStep {
+  id?: string;
+  op?: string;
+  produces?: { channel?: string };
+  params?: {
+    fragment?: string;
+    instruction?: string;
+    theme_from?: string;
+    web_theme_from?: string;
+    web_from?: string;
+    context?: Record<string, string> | string[];
+    then?: TemplateStep[];
+  };
+}
+
+function readTemplate(relativePath: string): { steps?: TemplateStep[] } {
+  return JSON.parse(
+    safeReadFile(path.resolve(process.cwd(), relativePath), { encoding: 'utf8' }) as string
+  );
+}
 
 describe('web theme pack schema', () => {
   it('validates the example web theme pack', () => {
     const root = process.cwd();
-    const ajv = new Ajv({ allErrors: true });
-    addFormats(ajv);
+    // Ajv defaults (createAjv's strict / union-type overrides undone); formats registered.
+    const ajv = createAjv({ allErrors: true, strict: undefined, allowUnionTypes: undefined });
     const validate = compileSchemaFromPath(
       ajv,
       path.resolve(root, 'knowledge/product/schemas/web-theme-pack.schema.json')
@@ -27,48 +45,32 @@ describe('web theme pack schema', () => {
   });
 
   it('threads the web design theme into the web concept pipeline', () => {
-    const pipeline = JSON.parse(
-      safeReadFile(
-        path.resolve(process.cwd(), 'knowledge/product/pipeline-templates/build-web-concept.json'),
-        { encoding: 'utf8' }
-      ) as string
-    );
-    const renderPreview = pipeline.steps?.find((step: any) => step.id === 'render_preview');
+    const pipeline = readTemplate('knowledge/product/pipeline-templates/build-web-concept.json');
+    const renderPreview = pipeline.steps?.find((step) => step.id === 'render_preview');
     const includeParams = renderPreview?.params || {};
+    const context = Array.isArray(includeParams.context) ? {} : (includeParams.context ?? {});
 
     expect(renderPreview?.op).toBe('core:include');
     expect(includeParams?.fragment).toBe('fragments/html-web-preview.json');
-    expect(includeParams?.context?.html_brief).toBe('{{concept_brief}}');
-    expect(includeParams?.context?.design_system_brief).toBe('{{design_theme}}');
-    expect(includeParams?.context?.output_path).toBe('{{output_path}}');
-    expect(String(includeParams?.context?.preview_label || '')).toBe('{{preview_label}}');
+    expect(context.html_brief).toBe('{{concept_brief}}');
+    expect(context.design_system_brief).toBe('{{design_theme}}');
+    expect(context.output_path).toBe('{{output_path}}');
+    expect(String(context.preview_label || '')).toBe('{{preview_label}}');
   });
 
   it('routes web imports through the web theme pack branch', () => {
-    const extractTheme = JSON.parse(
-      safeReadFile(
-        path.resolve(
-          process.cwd(),
-          'knowledge/product/pipeline-templates/extract-brand-theme.json'
-        ),
-        { encoding: 'utf8' }
-      ) as string
+    const extractTheme = readTemplate(
+      'knowledge/product/pipeline-templates/extract-brand-theme.json'
     );
-    const importHtml = JSON.parse(
-      safeReadFile(
-        path.resolve(
-          process.cwd(),
-          'knowledge/product/pipeline-templates/import-brand-from-html.json'
-        ),
-        { encoding: 'utf8' }
-      ) as string
+    const importHtml = readTemplate(
+      'knowledge/product/pipeline-templates/import-brand-from-html.json'
     );
 
     const webExtractSteps = extractTheme.steps?.[0]?.params?.then || [];
-    const webExtractStep = webExtractSteps.find((step: any) => step.id === 'synthesize_theme_web');
-    const webExtractSaveStep = webExtractSteps.find((step: any) => step.id === 'save_brand_web');
-    const webImportStep = importHtml.steps?.find((step: any) => step.id === 'synthesize_theme');
-    const webImportSaveStep = importHtml.steps?.find((step: any) => step.id === 'save_brand');
+    const webExtractStep = webExtractSteps.find((step) => step.id === 'synthesize_theme_web');
+    const webExtractSaveStep = webExtractSteps.find((step) => step.id === 'save_brand_web');
+    const webImportStep = importHtml.steps?.find((step) => step.id === 'synthesize_theme');
+    const webImportSaveStep = importHtml.steps?.find((step) => step.id === 'save_brand');
 
     expect(webExtractStep?.produces?.channel).toBe('active_web_theme');
     expect(webExtractStep?.params?.instruction).toContain('Web サイト');

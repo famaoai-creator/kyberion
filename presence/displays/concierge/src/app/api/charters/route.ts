@@ -4,12 +4,18 @@ import * as secureIo from '@agent/core/secure-io';
 import { requireConciergeMutationAccess } from '../../../lib/api-guard';
 import { resolveConciergeLocale } from '../../../lib/i18n';
 import {
+  PERSONAL_CHARTER_KEY,
   acceptCharterForViewer,
+  acceptPendingProposal,
   dismissCharterProposal,
+  dismissPersonalProposal,
   proposeCharter,
   previewCharter,
+  previewPendingProposal,
   readCharterOverview,
+  readPersonalCharterEntry,
 } from '../../../lib/charter-server';
+import { personalCharterOwner } from '../../../lib/charter-personal-owner';
 import { readRequestObject } from '../../../lib/request-input';
 import { conciergeErrorResponse, resolveConciergeViewer } from '../../../lib/viewer-context';
 import { resolveConciergeSelectedViewer } from '../../../lib/selected-tenant';
@@ -32,15 +38,26 @@ export function GET(req: NextRequest) {
   if (resolved.response) return resolved.response;
   try {
     const locale = resolveConciergeLocale(req.nextUrl.searchParams.get('locale') ?? undefined);
-    const overview = asContext(() =>
-      readCharterOverview(
+    // The personal view adds the installation owner's personal-scope charter.
+    const owner =
+      resolved.selection.mode === 'personal'
+        ? personalCharterOwner(resolved.viewer, req, 'read', 'charter.personal.read').owner
+        : undefined;
+    const overview = asContext(() => {
+      const base = readCharterOverview(
         resolved.context,
         req.nextUrl.searchParams.get('tenant'),
         {},
         new Date(),
         locale
-      )
-    );
+      );
+      return owner
+        ? {
+            ...base,
+            tenants: [...base.tenants, readPersonalCharterEntry(owner, {}, new Date(), locale)],
+          }
+        : base;
+    });
     return NextResponse.json(
       { ok: true, ...overview },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -72,14 +89,42 @@ export async function POST(req: NextRequest) {
       action !== 'preview' &&
       action !== 'accept' &&
       action !== 'propose' &&
-      action !== 'dismiss_proposal'
+      action !== 'dismiss_proposal' &&
+      action !== 'preview_proposal' &&
+      action !== 'accept_proposal'
     ) {
       return NextResponse.json(
-        { ok: false, error: 'action must be preview, accept, propose or dismiss_proposal' },
+        {
+          ok: false,
+          error:
+            'action must be preview, accept, propose, dismiss_proposal, preview_proposal or accept_proposal',
+        },
         { status: 400 }
       );
     }
+    // Personal-scope actions go through the installation-owner gate (writes audited).
+    let owner: ReturnType<typeof personalCharterOwner>['owner'];
+    if (body?.tenant_slug === PERSONAL_CHARTER_KEY) {
+      const mode = action === 'preview_proposal' ? 'read' : 'write';
+      const gate = personalCharterOwner(resolved.context, req, mode, `charter.personal.${action}`);
+      if (gate.response) return gate.response;
+      owner = gate.owner;
+    }
     const result = asContext(() => {
+      if (action === 'preview_proposal') {
+        return previewPendingProposal(resolved.context, body?.tenant_slug, owner);
+      }
+      if (action === 'accept_proposal') {
+        return acceptPendingProposal(
+          resolved.context,
+          body?.tenant_slug,
+          body?.statement_sha256,
+          owner
+        );
+      }
+      if (action === 'dismiss_proposal' && body?.tenant_slug === PERSONAL_CHARTER_KEY) {
+        return dismissPersonalProposal(owner);
+      }
       if (action === 'preview') return previewCharter(resolved.context, body?.form);
       if (action === 'propose') return proposeCharter(resolved.context, body?.form, body?.note);
       if (action === 'dismiss_proposal') {

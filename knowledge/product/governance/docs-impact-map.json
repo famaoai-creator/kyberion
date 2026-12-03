@@ -4,6 +4,19 @@
   "description": "Changed-path -> documented-surface map consumed by `pnpm check:docs-impact`. A rule names the doc paths a change of that shape is expected to reflect in; the check reports each doc as updated (also in the diff) or not_updated. Rules are advisory — a not_updated finding is closed by updating the doc or by recording why the surface does not apply.",
   "rules": [
     {
+      "change": "libs/shared-vision/src/browser-operator-*.ts",
+      "docs": [
+        "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+        "knowledge/product/orchestration/browser-operator-delegation-playbook.md"
+      ],
+      "note": "Browser-operator delegation, confirm gate, drive and recheck behavior"
+    },
+    {
+      "change": "libs/core/secret/sealed-material.ts",
+      "docs": ["knowledge/product/orchestration/muse-operator-phases-roadmap.md"],
+      "note": "Sealed-material ceremony: audit, masker registration, handle list/revoke"
+    },
+    {
       "change": "scripts/actuator/actuator_playground.ts",
       "docs": ["knowledge/product/orchestration/actuator-agent-usage.md"],
       "note": "Playground flags, session/gated recording, and agent-facing discovery guidance"

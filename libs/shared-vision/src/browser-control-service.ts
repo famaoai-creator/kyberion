@@ -21,6 +21,7 @@ import {
 } from '@agent/core/governance/approval-store-reader';
 import { approvalRequesterActorId } from '@agent/core/governance/approval-requester';
 import { resolveCliApprovalRequester } from '@agent/core/governance/cli-operator-principal';
+import { HIGH_RISK_OPERATIONS } from '@agent/core/browser/browser-extension-bridge';
 import {
   admitControlStep,
   appendBrowserControlJournal,
@@ -34,6 +35,11 @@ import {
   type BrowserControlSession,
   type PendingControlStep,
 } from './browser-control-sessions.js';
+import {
+  consumeBrowserOperatorStepConfirm,
+  explainBrowserOperatorStepConfirmGap,
+  loadBrowserOperatorJob,
+} from './browser-operator-delegation.js';
 import {
   awaitBrowserBridgeResponse,
   canonicalHttpOrigin,
@@ -219,6 +225,13 @@ export function enqueueSessionStep(input: {
   scope?: BrowserBridgeScope;
   ttl_ms?: number;
   /**
+   * Browser-operator job this step runs for (BR-P2-02). A gated (high-risk) op
+   * then needs the job's applied, unexpired, unconsumed confirm bound to this
+   * exact step — it replaces the per-step approval and is spent on enqueue.
+   * Without a covering confirm the step is denied, never escalated.
+   */
+  job_id?: string;
+  /**
    * Sealed fill value for `fill_ref`. Never written into mailbox JSON — only
    * the fill-secret side-channel + ephemeral native-host poll materialization.
    */
@@ -240,7 +253,19 @@ export function enqueueSessionStep(input: {
     fillSecret = step.value;
     step = { ...step, value: undefined, value_secret: true };
   }
-  const admission = admitControlStep(session_id, step);
+  let confirmedByJob = false;
+  if (input.job_id && HIGH_RISK_OPERATIONS.has(step.op as never)) {
+    const job = loadBrowserOperatorJob(input.job_id);
+    const gap = job
+      ? explainBrowserOperatorStepConfirmGap(job, step)
+      : `[BROWSER_OPERATOR_NOT_FOUND] job ${input.job_id} not found`;
+    if (gap) {
+      journalStep(session_id, 'step.denied.confirm_required', step, { detail: gap });
+      return { status: 'denied', reason: gap };
+    }
+    confirmedByJob = true;
+  }
+  const admission = admitControlStep(session_id, step, new Date(), { confirmedByJob });
   if (admission.ok === false) {
     journalStep(session_id, `step.denied.${admission.reason}`, step, {
       detail: admission.detail,
@@ -304,6 +329,15 @@ export function enqueueSessionStep(input: {
     return { status: 'denied', reason: admission.detail };
   }
   const { session } = admission;
+  if (confirmedByJob && input.job_id) {
+    try {
+      consumeBrowserOperatorStepConfirm({ job_id: input.job_id, step });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      journalStep(session_id, 'step.denied.confirm_required', step, { detail: reason });
+      return { status: 'denied', reason };
+    }
+  }
   const request = enqueueBrowserBridgeRequest(
     {
       request_kind: 'control_step',

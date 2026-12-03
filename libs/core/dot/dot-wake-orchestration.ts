@@ -28,6 +28,7 @@ import {
   type DueDotTrigger,
 } from './dot-runtime.js';
 import {
+  dotReasoningRole,
   resolveDotWakeBackend,
   type DotWakeBackend,
   type ResolveDotWakeBackendOptions,
@@ -77,7 +78,7 @@ function withCredentialNextStep(error: unknown, charter: DotCharter): unknown {
   )
     return error;
   const annotated = new Error(
-    `${message} | next: give tenant ${charter.scope.tenant_slug} an API-provider allocation the dot's route can use (${dotCredentialAssignCommand(charter)}) or extend an expiring one (pnpm kyberion reasoning credentials allocations --tenant ${charter.scope.tenant_slug}) | evidence: active/shared/runtime/grants/confidential/${charter.scope.tenant_slug}/`
+    `${message} | next: inspect the tenant credential registration and allocation for the configured backend, then assign a usable credential (${dotCredentialAssignCommand(charter)}) | evidence: active/shared/runtime/grants/confidential/${charter.scope.tenant_slug}/`
   );
   const partial = (error as { dotPartial?: unknown } | null)?.dotPartial;
   return partial ? Object.assign(annotated, { dotPartial: partial }) : annotated;
@@ -88,7 +89,7 @@ export function dotBoundTaskBackend(charter: DotCharter): DotWakeBackend {
   // A private chain built inside the claimed-task binding; the process-global
   // chain belongs to the operator identity and is never borrowed.
   return buildTaskReasoningBackend({
-    role: charter.authority.authority_role,
+    role: dotReasoningRole(charter),
     ...(charter.runtime.reasoning_backend
       ? { mode: charter.runtime.reasoning_backend as ReasoningBackendMode }
       : {}),
@@ -127,11 +128,16 @@ export async function runDotWakeWithGoalDriver(
       // malformed modes. No provider resolution happens for diagnostic wakes.
       resolveWakeExecution: async (current) => {
         if (mode.refusal) return { backendUnavailable: mode.refusal };
-        const backend =
-          deps.backend ??
-          (mode.bound
-            ? (taskBackend ?? dotBoundTaskBackend)(current)
-            : (await import('../reasoning/reasoning-backend.js')).getReasoningBackend());
+        let backend: DotWakeBackend;
+        try {
+          backend =
+            deps.backend ??
+            (mode.bound
+              ? (taskBackend ?? dotBoundTaskBackend)(current)
+              : (await import('../reasoning/reasoning-backend.js')).getReasoningBackend());
+        } catch (error) {
+          throw mode.bound ? withCredentialNextStep(error, current) : error;
+        }
         const resolution = resolveDotWakeBackend(current, backend, {
           injected: deps.backend !== undefined,
           ...(backendFor && !mode.bound ? { backendFor } : {}),
@@ -170,7 +176,9 @@ export async function runDotWakeWithGoalDriver(
         'wake',
         (signal) => {
           entered = true;
-          const signals = [signal, runtimeDeps.signal].filter((value): value is AbortSignal => !!value);
+          const signals = [signal, runtimeDeps.signal].filter(
+            (value): value is AbortSignal => !!value
+          );
           return wake({ bound: true, signal: AbortSignal.any(signals) });
         },
         standing

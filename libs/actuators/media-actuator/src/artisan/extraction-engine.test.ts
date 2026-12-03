@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateNativePptx, generateNativeXlsx } from '@agent/shared-media/media-contracts';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeMkdir, safeRmSync } from '@agent/core/secure-io';
-import type { PptxDesignProtocol, XlsxDesignProtocol } from '@agent/shared-media/media-contracts';
+import type { PptxDesignProtocol } from '@agent/core/contracts/pptx-protocol';
+import type { XlsxDesignProtocol } from '@agent/core/contracts/xlsx-protocol';
 import { extract } from './extraction-engine.js';
 
 function createTestPptxProtocol(): PptxDesignProtocol {
@@ -172,7 +173,9 @@ describe('artisan extraction engine raw preservation', () => {
         rawThemeXml: expect.any(String),
       })
     );
-    expect(pptx.layers.raw.slides[0]).toEqual(
+    const pptxRaw = pptx.layers.raw;
+    if (!pptxRaw || !('slides' in pptxRaw)) throw new Error('pptx raw layer has no slides');
+    expect(pptxRaw.slides[0]).toEqual(
       expect.objectContaining({
         rawSlideXml: expect.any(String),
       })

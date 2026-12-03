@@ -152,29 +152,49 @@ export function writeFocusedMissionId(missionFocusPath: string, missionId: strin
   safeWriteFile(safePath, JSON.stringify(validated, null, 2));
 }
 
-export function inspectMissionPrerequisites(): string[] {
-  const issues: string[] = [];
+/** The sovereign-identity issue alone, or null when the profile is complete. */
+function inspectMissionIdentityPrerequisite(): string | null {
   const profileRoot = resolveActiveProfileRoot();
   const requiredFiles = MISSION_IDENTITY_FILES.map((name) => path.join(profileRoot, name));
   const missingFiles = requiredFiles.filter((filePath) => !safeExistsSync(filePath));
   const installationIdentity = missingFiles.length ? probeMissionPrerequisiteIdentity() : undefined;
-  if (missingFiles.length > 0 && !installationIdentity?.ready) {
-    issues.push(
-      `CRITICAL: Sovereign profile incomplete. Missing: ${(installationIdentity?.missing_files ?? missingFiles.map((filePath) => path.basename(filePath))).join(', ')}. ` +
-        (installationIdentity?.next ??
-          'Please run "pnpm onboarding" (or complete customer onboarding) before creating missions.')
-    );
-  }
+  if (missingFiles.length === 0 || installationIdentity?.ready) return null;
+  return (
+    `CRITICAL: Sovereign profile incomplete. Missing: ${(installationIdentity?.missing_files ?? missingFiles.map((filePath) => path.basename(filePath))).join(', ')}. ` +
+    (installationIdentity?.next ??
+      'Please run "pnpm onboarding" (or complete customer onboarding) before creating missions.')
+  );
+}
+
+export function inspectMissionPrerequisites(): string[] {
+  const issues: string[] = [];
+  const identityIssue = inspectMissionIdentityPrerequisite();
+  if (identityIssue) issues.push(identityIssue);
   if (!safeExistsSync(pathResolver.rootResolve('node_modules'))) {
     issues.push("Missing dependencies. Run 'pnpm install' first.");
   }
   return issues;
 }
 
-export function checkPrerequisites(): void {
+/**
+ * Harness accountability kernel D2: a missing sovereign identity does not
+ * stop a public-tier mission — it starts in safe mode (reads, reversible
+ * changes; `pnpm kyberion now` reports `not_onboarded`). Personal and
+ * confidential tiers still require onboarding, and a missing install always
+ * fails. Without an options argument the check stays strict.
+ */
+export function checkPrerequisites(options: { tier?: string } = {}): void {
   logger.info('🛡️ Validating Sovereign Prerequisites...');
-  const issues = inspectMissionPrerequisites();
+  const identityIssue = inspectMissionIdentityPrerequisite();
+  const issues = inspectMissionPrerequisites().filter(
+    (issue) => !(identityIssue && issue === identityIssue && options.tier === 'public')
+  );
   if (issues.length) throw new Error(issues.join('\n'));
+  if (identityIssue && options.tier === 'public') {
+    logger.warn(
+      '[mission-state] Sovereign profile incomplete — starting this public-tier mission in safe mode (reads and reversible changes; escalate anything else) | next: `pnpm kyberion onboarding --json` names who becomes responsible | evidence: `pnpm kyberion now` mode_reason=not_onboarded'
+    );
+  }
   // When KYBERION_TENANT is set, confidential mission dirs are tenant-scoped
   // (`active/missions/confidential/{tenant}/`). Creating the bare confidential
   // prefix fails the tenant-segment path policy and breaks `mission kickoff`

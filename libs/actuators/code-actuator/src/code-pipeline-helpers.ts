@@ -1,11 +1,12 @@
 import {
+  isRecord,
   nowIso,
   parsePersistedPipelineStrategy,
   parseSafeJsonInput,
   parseSafeJsonObjectValue,
   readJson,
 } from '@agent/core/foundation';
-import type { AdfEngineContext } from '@agent/core/pipeline/adf-engine';
+import type { AdfEngineContext, AdfRunResult, AdfStep } from '@agent/core/pipeline/adf-engine';
 import { logger } from '@agent/core/core';
 import {
   safeReadFile,
@@ -247,42 +248,145 @@ export async function executePipeline(
   return result;
 }
 
+/** Params of one code op: an open record whose context-key fields are text. */
+type CodeOpParams = Record<string, unknown> & {
+  export_as?: string;
+  from?: string;
+  repo_path_from?: string;
+  requirements_from?: string;
+};
+type CodeResolve = (value: unknown) => unknown;
+const CODE_CONTEXT_KEYS = ['export_as', 'from', 'repo_path_from', 'requirements_from'] as const;
+
+/**
+ * Parses the params the engine hands an op. Absent params read as `{}`; a
+ * non-object, or a context-key field that is not text, is rejected — those
+ * name the context slot the op reads or writes.
+ */
+function parseCodeOpParams(op: string, raw: unknown): CodeOpParams {
+  if (raw === undefined || raw === null) return {};
+  if (!isRecord(raw)) {
+    throw new Error(
+      `[INVALID_OP_INPUT] code:${op} params must be an object | evidence: params=${Array.isArray(raw) ? 'array' : typeof raw}`
+    );
+  }
+  const params: CodeOpParams = { ...raw };
+  for (const key of CODE_CONTEXT_KEYS) {
+    const value = raw[key];
+    if (value === undefined || value === null || value === '') {
+      delete params[key];
+    } else if (typeof value === 'string') {
+      params[key] = value;
+    } else {
+      throw new Error(
+        `[INVALID_OP_INPUT] code:${op} ${key} must be a context key string | evidence: ${key}=${typeof value}`
+      );
+    }
+  }
+  return params;
+}
+
+function isAdfStepLike(value: unknown): value is AdfStep {
+  return isRecord(value) && typeof value.type === 'string' && typeof value.op === 'string';
+}
+
+/** A nested step list of a control op (`then` / `else` / `pipeline`). */
+function nestedSteps(op: string, key: string, value: unknown): AdfStep[] {
+  if (Array.isArray(value) && value.every(isAdfStepLike)) return value;
+  throw new Error(
+    `[INVALID_OP_INPUT] code:${op} ${key} must be a list of steps ({ type, op, params }) | evidence: ${key}=${Array.isArray(value) ? 'array with a non-step entry' : typeof value}`
+  );
+}
+
+/** Keys a json_update may not set: they rewrite the object's prototype instead of a field. */
+const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** The `updates` of json_update: a list of `{ key, value }` with a plain field key. */
+function parseJsonUpdates(op: string, value: unknown): Array<{ key: string; value: unknown }> {
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `[INVALID_OP_INPUT] code:${op} updates must be a list of { key, value } | evidence: updates=${typeof value}`
+    );
+  }
+  return value.map((entry, index) => {
+    const key = isRecord(entry) ? entry.key : undefined;
+    if (typeof key !== 'string' && typeof key !== 'number') {
+      throw new Error(
+        `[INVALID_OP_INPUT] code:${op} updates[${index}].key must be a field name | evidence: key=${typeof key}`
+      );
+    }
+    if (FORBIDDEN_JSON_KEYS.has(String(key))) {
+      throw new Error(
+        `[INVALID_OP_INPUT] code:${op} updates[${index}].key '${String(key)}' would rewrite the object prototype, not a field`
+      );
+    }
+    return { key: String(key), value: isRecord(entry) ? entry.value : undefined };
+  });
+}
+
+/**
+ * The semgrep `--config` value. Registry ids (`auto`, `p/…`, `r/…`) and
+ * http(s) URLs pass through (both fetch rules over the network — semgrep's
+ * own egress); a value that starts with `-` would be read as another flag and
+ * is rejected; anything else is a rules file that must sit inside the repository.
+ */
+function resolveSemgrepConfig(rootDir: string, value: unknown): string {
+  const config = String(value || 'auto').trim() || 'auto';
+  if (config.startsWith('-')) {
+    throw new Error(
+      `[INVALID_OP_INPUT] code:semgrep_scan config must not start with "-" — it would be parsed as a semgrep flag | evidence: config=${config.slice(0, 64)}`
+    );
+  }
+  if (config === 'auto' || /^(?:p|r|s)\//.test(config) || /^https?:\/\//.test(config)) {
+    return config;
+  }
+  return resolveCodeRepositoryPath(rootDir, config, 'semgrep_scan config');
+}
+
+/** The sandbox console of run_js: lines go to the shared logger, never raw stdout. */
+const RUN_JS_CONSOLE = {
+  log: (...args: unknown[]) => logger.info(`[JS-LOG] ${args.map(String).join(' ')}`),
+  error: (...args: unknown[]) => logger.error(`[JS-ERROR] ${args.map(String).join(' ')}`),
+};
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 async function opControl(
   op: string,
-  params: any,
-  ctx: any,
-  runSteps: (steps: any[], seedCtx?: any) => Promise<any>,
-  _resolve: (value: any) => any
-) {
-  const runNested = async (steps: any[], seedCtx: any) => {
+  rawParams: unknown,
+  ctx: AdfEngineContext,
+  runSteps: (steps: AdfStep[], seedCtx?: AdfEngineContext) => Promise<AdfRunResult>,
+  _resolve: CodeResolve
+): Promise<AdfEngineContext> {
+  const params = parseCodeOpParams(op, rawParams);
+  const runNested = async (steps: AdfStep[], seedCtx: AdfEngineContext) => {
     const res = await runSteps(steps, seedCtx);
     if (res.status === 'failed') {
       throw new Error(
-        res.results.find((entry: any) => entry.status === 'failed')?.error ||
-          'nested pipeline failed'
+        res.results.find((entry) => entry.status === 'failed')?.error || 'nested pipeline failed'
       );
     }
     return res.context;
   };
 
-  const handlers: Record<string, () => Promise<any>> = {
+  const handlers: Record<string, () => Promise<AdfEngineContext>> = {
     if: async () => {
       if (evaluateCondition(params.condition, ctx)) {
-        return await runNested(params.then, ctx);
+        return await runNested(nestedSteps(op, 'then', params.then), ctx);
       } else if (params.else) {
-        return await runNested(params.else, ctx);
+        return await runNested(nestedSteps(op, 'else', params.else), ctx);
       }
       return ctx;
     },
     while: async () => {
       let iterations = 0;
-      const maxIter = params.max_iterations || 100;
+      const requestedMax = Number(params.max_iterations);
+      const maxIter = Number.isFinite(requestedMax) && requestedMax > 0 ? requestedMax : 100;
+      const body = nestedSteps(op, 'pipeline', params.pipeline);
       while (evaluateCondition(params.condition, ctx) && iterations < maxIter) {
-        ctx = await runNested(params.pipeline, ctx);
+        ctx = await runNested(body, ctx);
         iterations++;
       }
       return ctx;
@@ -293,9 +397,15 @@ async function opControl(
   return handler();
 }
 
-async function opCapture(op: string, params: any, ctx: any, resolve: (value: any) => any) {
+async function opCapture(
+  op: string,
+  rawParams: unknown,
+  ctx: AdfEngineContext,
+  resolve: CodeResolve
+): Promise<AdfEngineContext> {
+  const params = parseCodeOpParams(op, rawParams);
   const rootDir = pathResolver.rootDir();
-  const handlers: Record<string, () => Promise<any>> = {
+  const handlers: Record<string, () => Promise<AdfEngineContext>> = {
     read_file: async () => {
       return {
         ...ctx,
@@ -315,7 +425,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: (value: any
           await retry(
             async () =>
               getAllFiles(resolveCodeRepositoryPath(rootDir, resolve(params.dir), 'glob_files'))
-                .filter((f) => !params.ext || f.endsWith(params.ext))
+                .filter((f) => !params.ext || f.endsWith(String(params.ext)))
                 .map((f) => path.relative(rootDir, f)),
             buildRetryOptions()
           ),
@@ -328,7 +438,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: (value: any
       return {
         ...ctx,
         [params.export_as || 'last_capture']: await retry(async () => {
-          const result = runGovernedShellScript('/bin/sh', resolve(params.cmd), {
+          const result = runGovernedShellScript('/bin/sh', String(resolve(params.cmd) ?? ''), {
             maxOutputMB: 10,
           });
           if (result.error) throw result.error;
@@ -341,7 +451,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: (value: any
     },
     discover_capabilities: async () => {
       const actuatorsRootDir = path.join(rootDir, 'libs/actuators');
-      const capabilities: any[] = [];
+      const capabilities: CodeCapabilityEntry[] = [];
       if (safeExistsSync(actuatorsRootDir)) {
         const actuatorDirs = await retry(
           async () =>
@@ -371,7 +481,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: (value: any
               resolve(params.target_dir),
               'semgrep_scan'
             );
-            const config = String(resolve(params.config) || 'auto');
+            const config = resolveSemgrepConfig(rootDir, resolve(params.config));
             const args = ['--config', config, target, '--json'];
             const result = runGovernedCommand('semgrep', args, { maxOutputMB: 10 });
             if (result.error) {
@@ -487,7 +597,15 @@ async function opCapture(op: string, params: any, ctx: any, resolve: (value: any
   return handler();
 }
 
-function discoverProviderCliCapabilities(): any[] {
+/** One entry of discover_capabilities / discover_skills. */
+interface CodeCapabilityEntry {
+  name: string;
+  path: string;
+  category: string;
+  [field: string]: unknown;
+}
+
+function discoverProviderCliCapabilities(): CodeCapabilityEntry[] {
   const registry = loadCapabilityRegistry();
   return scanProviderCapabilities(registry, undefined, { includeUnavailable: false }).map(
     (capability) => ({
@@ -504,7 +622,7 @@ function discoverProviderCliCapabilities(): any[] {
   );
 }
 
-function discoverGovernedSkills(): any[] {
+function discoverGovernedSkills(): CodeCapabilityEntry[] {
   const skillIndexPath = assertSafeRepositoryPath(
     pathResolver.knowledge('product/orchestration/global_skill_index.json'),
     { allowMissingLeaf: true }
@@ -526,20 +644,29 @@ function discoverGovernedSkills(): any[] {
       capability_count: entry.capability_count ?? 0,
       catalog: 'global_skill_index',
     }));
-  } catch (err: any) {
-    logger.warn(`[CODE_DISCOVERY] Failed to read global_skill_index.json: ${err?.message || err}`);
+  } catch (err: unknown) {
+    logger.warn(`[CODE_DISCOVERY] Failed to read global_skill_index.json: ${errorMessage(err)}`);
     return [];
   }
 }
 
-async function opTransform(op: string, params: any, ctx: any, resolve: (value: any) => any) {
-  const handlers: Record<string, () => Promise<any>> = {
+async function opTransform(
+  op: string,
+  rawParams: unknown,
+  ctx: AdfEngineContext,
+  resolve: CodeResolve
+): Promise<AdfEngineContext> {
+  const params = parseCodeOpParams(op, rawParams);
+  const handlers: Record<string, () => Promise<AdfEngineContext>> = {
     regex_replace: async () => {
       return {
         ...ctx,
         [params.export_as || 'last_transform']: String(
           ctx[params.from || 'last_capture'] || ''
-        ).replace(new RegExp(params.pattern, 'g'), resolve(params.template)),
+        ).replace(
+          new RegExp(typeof params.pattern === 'string' ? params.pattern : '', 'g'),
+          String(resolve(params.template) ?? '')
+        ),
       };
     },
     json_update: async () => {
@@ -550,9 +677,9 @@ async function opTransform(op: string, params: any, ctx: any, resolve: (value: a
         ),
         'code json_update input'
       );
-      params.updates.forEach((u: any) => {
-        json[u.key] = resolve(u.value);
-      });
+      for (const update of parseJsonUpdates(op, params.updates)) {
+        json[update.key] = resolve(update.value);
+      }
       return {
         ...ctx,
         [params.export_as || 'last_transform']: JSON.stringify(json, null, 2) + '\n',
@@ -560,9 +687,14 @@ async function opTransform(op: string, params: any, ctx: any, resolve: (value: a
     },
     run_js: async () => {
       assertUnsafeJsAllowed();
-      const sandbox = { Buffer, process: { env: { ...process.env } }, console, ctx: { ...ctx } };
+      const sandbox = {
+        Buffer,
+        process: { env: { ...process.env } },
+        console: RUN_JS_CONSOLE,
+        ctx: { ...ctx },
+      };
       vm.createContext(sandbox);
-      await new vm.Script(resolve(params.code)).runInContext(sandbox);
+      await new vm.Script(String(resolve(params.code) ?? '')).runInContext(sandbox);
       return { ...sandbox.ctx };
     },
     impact_analysis: async () => {
@@ -576,7 +708,10 @@ async function opTransform(op: string, params: any, ctx: any, resolve: (value: a
             params.requirements !== undefined
               ? resolve(params.requirements)
               : ctx[params.requirements_from || 'requirements_draft'],
-          output_path: resolve(params.output_path),
+          output_path:
+            params.output_path === undefined
+              ? undefined
+              : String(resolve(params.output_path) ?? ''),
         }),
       };
     },
@@ -700,8 +835,9 @@ export async function impactAnalysisOp(input: {
     summary: String(parsed.summary || '').trim(),
     files: Array.isArray(parsed.files)
       ? parsed.files
-          .filter((entry): entry is { path: string; change: string } =>
-            Boolean(entry && typeof entry === 'object' && (entry as any).path)
+          .filter(
+            (entry): entry is { path: string; change: string } =>
+              isRecord(entry) && Boolean(entry.path)
           )
           .map((entry) => ({ path: String(entry.path), change: String(entry.change || '') }))
       : [],
@@ -721,9 +857,15 @@ export async function impactAnalysisOp(input: {
   return result;
 }
 
-async function opApply(op: string, params: any, ctx: any, resolve: (value: any) => any) {
+async function opApply(
+  op: string,
+  rawParams: unknown,
+  ctx: AdfEngineContext,
+  resolve: CodeResolve
+): Promise<void> {
+  const params = parseCodeOpParams(op, rawParams);
   const rootDir = pathResolver.rootDir();
-  const handlers: Record<string, () => Promise<any>> = {
+  const handlers: Record<string, () => Promise<void>> = {
     write_file: async () => handlers['write_artifact']!(),
     write_artifact: async () => {
       const spec = resolveWriteArtifactSpec(params, ctx, resolve);

@@ -19,6 +19,15 @@ import type { WorkflowPhaseSpec } from './mission-workflow-catalog.js';
  */
 export type HumanDecidedByRole = Extract<MemberRole, 'owner' | 'approver' | 'viewer'>;
 
+export interface MissionAcceptanceVerdictRecord {
+  verdict: 'accepted' | 'accepted_with_edits' | 'reworked' | 'rejected';
+  at: string;
+  recorded_by: string;
+  source: 'human' | 'relayed';
+  decided_by?: HumanDecidedBy;
+  note?: string;
+}
+
 export interface HumanDecidedBy {
   kind: 'human';
   /** `user:<member-id>` — never a bare id (plan §2.5 principle 1). */
@@ -62,6 +71,12 @@ export interface MissionState {
     success_condition?: string;
     outcome_ids?: string[];
   };
+  /**
+   * Harness accountability kernel P3: the requester's verdicts on what was
+   * delivered, oldest first (`mission-acceptance.ts`). `silent` is derived,
+   * never recorded; `source: relayed` means no human member was named.
+   */
+  acceptance_verdicts?: MissionAcceptanceVerdictRecord[];
   tenant_id?: string;
   /** Organization scope associated with the mission (legacy top-level field). */
   organization_id?: string;

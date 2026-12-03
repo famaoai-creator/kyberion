@@ -1,6 +1,6 @@
 import { constants, createPublicKey, verify, type KeyObject, type webcrypto } from 'node:crypto';
 import { parseSafeJsonInput, parseSafeJsonObjectValue } from '@agent/core/foundation/safe-json';
-import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
 
 export type McpAccessTokenAlgorithm = 'RS256' | 'ES256';
 
@@ -366,7 +366,7 @@ export function createMcpAccessTokenVerifier(
         });
       } catch {
         // Never expose the bearer token, claims, kid, or crypto/parser details.
-        throw new InvalidTokenError('Invalid MCP access token');
+        throw new OAuthError(OAuthErrorCode.InvalidToken, 'Invalid MCP access token');
       }
     },
   });

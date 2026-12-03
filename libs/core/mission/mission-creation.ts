@@ -172,8 +172,12 @@ export function assertFactoryProjectDeliveryMissionScope(input: {
   organizationId?: string;
   projectId?: string;
 }): void {
-  if (input.tier !== 'confidential' || !normalizeTenantSlug(input.tenantSlug) ||
-    !input.organizationId || !input.projectId)
+  if (
+    input.tier !== 'confidential' ||
+    !normalizeTenantSlug(input.tenantSlug) ||
+    !input.organizationId ||
+    !input.projectId
+  )
     throw new Error('Factory Project delivery requires an exact confidential Project scope.');
 }
 
@@ -225,7 +229,10 @@ export async function createMission(args: {
   const tenantSlug = normalizeTenantSlug(rawTenantSlug);
   if (requiresFactoryProjectDelivery)
     assertFactoryProjectDeliveryMissionScope({
-      tier, tenantSlug, organizationId, projectId: relationships.project?.project_id,
+      tier,
+      tenantSlug,
+      organizationId,
+      projectId: relationships.project?.project_id,
     });
   if (tier === 'confidential' && !tenantSlug) {
     const policy = getRegisteredEnvText('KYBERION_TENANT_SCOPE_REQUIRED') || 'strict';
@@ -740,7 +747,7 @@ export async function startMission(args: {
   });
 
   if (state) transitionStatus(state.status, 'active');
-  checkPrerequisites();
+  checkPrerequisites({ tier: finalTier });
 
   logger.info(`🚀 Activating Mission: ${upperId} (Tier: ${finalTier})...`);
 
@@ -749,6 +756,7 @@ export async function startMission(args: {
   // best-effort: the mission is active, and a rethrow would leave it active
   // while reporting failure — a retry would then hit `active → active`.
   let activated = false;
+  let intentBaselineFromStart = false;
   try {
     if (!state) {
       await createMission({
@@ -790,6 +798,54 @@ export async function startMission(args: {
         }
       }
     } else {
+      // A planned mission (`create` without --goal, then `start --goal`) has no
+      // intent baseline yet: record the agreed goal now, exactly as `create`
+      // would have. An existing baseline is never overwritten here — changing
+      // an agreed goal goes through the approval-mediated scope-approve flow.
+      const resumeHandoff = intentGoal ? consumeIntentGoalHandoff(intentGoal) : null;
+      if (resumeHandoff && !state.intent) {
+        const intentGoalFields = {
+          source_text: resumeHandoff.source_text,
+          summary: resumeHandoff.goal?.summary,
+          success_condition: resumeHandoff.goal?.success_condition,
+        };
+        state.intent = {
+          source_text: resumeHandoff.source_text,
+          goal_summary: resumeHandoff.goal?.summary,
+          success_condition: resumeHandoff.goal?.success_condition,
+          outcome_ids: resumeHandoff.outcome_ids,
+        };
+        state.outcome_contract = inferMissionOutcomeContract({
+          missionId: upperId,
+          missionType: state.mission_type,
+          visionRef: state.vision_ref,
+          intentGoal: intentGoalFields,
+        });
+        if (resumeHandoff.correlation_id && !state.correlation_id)
+          state.correlation_id = resumeHandoff.correlation_id;
+        if (resumeHandoff.origin_intent_id && !state.origin_intent_id)
+          state.origin_intent_id = resumeHandoff.origin_intent_id;
+        if (resumeHandoff.origin_utterance_ref && !state.origin_utterance_ref)
+          state.origin_utterance_ref = resumeHandoff.origin_utterance_ref;
+        state.history.push({
+          ts: nowIso(),
+          event: 'INTENT_BASELINE',
+          note: 'Agreed goal recorded at start (mission was created without one).',
+        });
+        intentBaselineFromStart = true;
+      } else if (resumeHandoff && state.intent) {
+        const requested = resumeHandoff.goal?.summary?.trim() || resumeHandoff.source_text?.trim();
+        const current = state.intent.goal_summary?.trim() || state.intent.source_text?.trim();
+        const requestedCondition = resumeHandoff.goal?.success_condition?.trim();
+        if (
+          requested !== current ||
+          (requestedCondition && requestedCondition !== state.intent.success_condition?.trim())
+        ) {
+          logger.warn(
+            `[mission-creation] start --goal ignored for ${upperId} — the mission already has an agreed goal | next: change it through \`pnpm mission scope-approve ${upperId} --goal … --request-approval\` | evidence: mission-state.json intent.goal_summary`
+          );
+        }
+      }
       if (!state.outcome_contract) {
         state.outcome_contract = inferMissionOutcomeContract({
           missionId: upperId,
@@ -891,7 +947,9 @@ export async function startMission(args: {
         state?.intent?.source_text ||
         visionRef ||
         `Start mission ${upperId} (${state?.mission_type ?? missionType})`,
-      source: 'mission_state',
+      // A goal agreed at this start keeps user provenance, like `create`, so
+      // the drift gate protects it.
+      source: intentBaselineFromStart ? 'user_prompt' : 'mission_state',
       extraction: 'canonical_only',
       traceRef: state?.correlation_id,
     });

@@ -29,9 +29,22 @@ afterEach(() => {
 });
 
 describe('autonomy-tier-profile', () => {
-  it('selects the shipped default profile (hotl_default) when nothing is configured', () => {
+  it('selects the shipped default profile (charter_first) when nothing is configured', () => {
     const active = activeAutonomyProfile();
-    expect(active?.id).toBe('hotl_default');
+    expect(active?.id).toBe('charter_first');
+  });
+
+  it('charter_first never turns silence into consent: no intent is demoted to notify', () => {
+    for (const ruleId of [
+      'service-mutation',
+      'claude-browser-interactive',
+      'claude-document-generation',
+      'customer-outbound-send',
+      'vcs-publish',
+      'feature-expansion-release',
+    ]) {
+      expect(resolveIntentTier(ruleId)).toBeUndefined();
+    }
   });
 
   it('env override beats default_profile; unknown names degrade to base', () => {
@@ -46,7 +59,7 @@ describe('autonomy-tier-profile', () => {
     // exercised through the env path (tenant lookup code path is covered by
     // the type contract — see resolveAutonomousOpsAdjustments tenant test).
     const active = activeAutonomyProfile('acme');
-    expect(active?.id).toBe('hotl_default');
+    expect(active?.id).toBe('charter_first');
   });
 
   it('hard-gate intents can never be demoted below approve by any profile', () => {

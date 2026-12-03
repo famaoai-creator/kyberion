@@ -52,6 +52,7 @@ import {
 import type { ApprovalRequestRecord } from '@agent/core/governance/approval-store';
 import { resolveTenant } from '@agent/core/organization/tenant-registry';
 import { pathResolver } from '@agent/core/path-resolver';
+import { BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL } from '@agent/core/surface/gate-notice';
 import {
   assertSafeRepositoryPath,
   safeExistsSync,
@@ -254,6 +255,12 @@ export interface BrowserBridgeApprovalSummary {
   expires_at?: string;
   /** The only way to decide: an authenticated human on the approval path. */
   approve_command: string;
+  /**
+   * Structured gate kind for the Side Panel banner (APPR-04): set for the
+   * approval of a browser-operator confirm, from the record's channel — the
+   * panel never infers it from the title.
+   */
+  gate_kind?: 'browser_operator_confirm';
 }
 
 export interface EnqueueBrowserBridgeRequestInput {
@@ -735,6 +742,36 @@ export function peekBrowserControlFillSecret(requestId: string): string | null {
   if (!safeExistsSync(file)) return null;
   const parsed = readJsonIfPresent<{ value?: string }>(file);
   return typeof parsed?.value === 'string' ? parsed.value : null;
+}
+
+/** An outbound fill secret is consumed within a step's timeout; older ones are leftovers. */
+export const BROWSER_CONTROL_FILL_SECRET_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * Delete outbound fill secrets older than `maxAgeMs` — leftovers of a step that
+ * never polled or a crashed run. Captured-secret files (`secrets/`) are left
+ * alone: they wait for the operator to drain them. Returns the number removed.
+ * BR-P3-07.
+ */
+export function sweepBrowserControlFillSecrets(
+  now: Date = new Date(),
+  maxAgeMs: number = BROWSER_CONTROL_FILL_SECRET_MAX_AGE_MS
+): number {
+  let removed = 0;
+  const dir = pathResolver.rootResolve(BROWSER_CONTROL_FILL_SECRET_ROOT);
+  if (!safeExistsSync(dir)) return 0;
+  for (const name of safeReaddir(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const file = path.join(dir, name);
+    try {
+      if (now.getTime() - safeLstat(file).mtimeMs <= maxAgeMs) continue;
+      safeUnlink(file);
+      removed += 1;
+    } catch {
+      /* best-effort scrub */
+    }
+  }
+  return removed;
 }
 
 /** Read + delete outbound fill secret (after execute / respond). */
@@ -1315,6 +1352,11 @@ export function requestBrowserBridgeCredentialCapture(input: {
   if (!purpose) {
     throw new BrowserBridgeMailboxError('invalid_input', 'purpose is required');
   }
+  // The captured card is bound to this job (BR-P3-05); a malformed id would
+  // only surface after the operator typed the password, so refuse it here.
+  if (input.job_id && !/^BOD-[0-9a-f-]{36}$/u.test(input.job_id)) {
+    throw new BrowserBridgeMailboxError('invalid_input', 'job_id must be a BOD-… job id');
+  }
   return enqueueBrowserBridgeRequest({
     request_kind: 'credential_capture',
     payload: {
@@ -1392,6 +1434,9 @@ export function registerBrowserBridgeCredentialCapture(input: {
       username,
       password,
       created_by: input.created_by ?? current.requested_by.actor_id,
+      ...(payload.job_id ? { bound_job_id: payload.job_id } : {}),
+      // The capture request's tenant scope carries over to the sealed card (BR-P3-02).
+      ...(current.scope.tenant_slug ? { tenant_slug: current.scope.tenant_slug } : {}),
       now,
     });
     const response: BrowserBridgeResponseRecord = {
@@ -1502,5 +1547,9 @@ export function listPendingApprovalsForBridge(
       requested_at: record.requestedAt,
       ...(record.expiresAt ? { expires_at: record.expiresAt } : {}),
       approve_command: `pnpm kyberion approvals --approve ${record.id}`,
+      ...(record.channel === BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL ||
+      record.storageChannel === BROWSER_OPERATOR_CONFIRM_APPROVAL_CHANNEL
+        ? { gate_kind: 'browser_operator_confirm' as const }
+        : {}),
     }));
 }

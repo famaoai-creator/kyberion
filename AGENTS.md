@@ -59,13 +59,15 @@ The work loop is: **capture intent → agree on the goal before changing anythin
 
 **On session start**, run `pnpm pipeline --input pipelines/baseline-check.json` and branch on the report's `status`:
 
-| status             | action                                                                              |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `needs_recovery`   | → ② Recovery                                                                        |
-| `needs_onboarding` | → ① Onboarding                                                                      |
-| `needs_attention`  | → ③ Alignment, but surface the failed layer to the user first                       |
-| `all_clear`        | → ③ Alignment                                                                       |
-| `fatal_error`      | Pipeline itself failed — report to the user and halt; enter no phase until resolved |
+| status             | action                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `needs_recovery`   | → ② Recovery                                                                                                                   |
+| `needs_onboarding` | → ① Onboarding when a human is present; otherwise continue public-tier work in `safe` mode (`pnpm kyberion now`) and report it |
+| `needs_attention`  | → ③ Alignment, but surface the failed layer to the user first                                                                  |
+| `all_clear`        | → ③ Alignment                                                                                                                  |
+| `fatal_error`      | Pipeline itself failed — report to the user and halt; enter no phase until resolved                                            |
+
+**Before substantive work**, run `pnpm kyberion now --json` (humans type `pnpm kyberion now`). It reports who is responsible, whether you are `chartered`, in `safe` mode or `halted`, and the acceptance condition to confirm. In `safe` mode keep to reads and reversible changes and escalate anything else; in `halted` mode only read. Record each non-obvious decision when you make it with `pnpm kyberion why "<reason>"`; `pnpm kyberion explain` turns those records, the audit chain and mission state into the account a human asks for. Before starting, get one acceptance condition in the requester's own words (`pnpm kyberion goal "<condition>"`); after delivery, record their verdict with `pnpm kyberion done ok|tweak|redo|no --decided-by user:<id>` — silence is not acceptance. When `now` asks for a charter, draft the narrowest one that covers the work with `pnpm kyberion charter propose` and let the human sign it once; a draft grants nothing. → [harness accountability kernel](./knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)
 
 1. **Onboarding** — set up environment & identity: `pnpm install → build → surfaces reconcile → onboard`, then resolve tenant / organization context and pass the activation gate before first work. → [onboarding.md](./knowledge/product/governance/phases/onboarding.md) · [onboarding-flow.md](./knowledge/product/governance/onboarding-flow.md)
 2. **Recovery** — restore prior state, resume from the suspension point. → [recovery.md](./knowledge/product/governance/phases/recovery.md)

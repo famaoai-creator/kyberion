@@ -220,6 +220,52 @@ describe('meeting_preflight', () => {
     });
   });
 
+  it('maps missing voice consent to operator_action_required (warn), not a failure', async () => {
+    const pause = {
+      kind: 'voice_consent',
+      reason: 'voice-consent.json missing',
+      resume_check: 'voice-consent.json consent=granted',
+      resume_command: 'pnpm meeting:consent grant --mission MSN-MEETING-TEST --operator <handle>',
+      requested_at: '2026-12-01T00:00:00.000Z',
+    };
+    mocks.checkSpeakConsent.mockReturnValue({
+      allowed: false,
+      reason: 'voice-consent.json missing',
+      pause,
+    });
+    const { runMeetingPreflight } = await import('./meeting_preflight.js');
+
+    const report = await runMeetingPreflight({ missionId: 'MSN-MEETING-TEST', platform: 'darwin' });
+
+    const consent = report.items.find((item) => item.id === 'voice.consent');
+    expect(consent).toMatchObject({
+      status: 'operator_action_required',
+      fix: pause.resume_command,
+      reason_code: 'VOICE_CONSENT_REQUIRED',
+      data: { human_actuation: pause },
+    });
+    expect(report.ready).toBe(false);
+    expect(report.readiness.checks.find((check) => check.id === 'voice.consent')).toMatchObject({
+      severity: 'warn',
+      next: pause.resume_command,
+    });
+    expect(report.readiness.status).toBe('warn');
+    expect(report.readiness.next_steps).toContain(pause.resume_command);
+  });
+
+  it('keeps a true voice consent denial (no pause) as fail', async () => {
+    mocks.checkSpeakConsent.mockReturnValue({
+      allowed: false,
+      reason: "voice-consent.json present but consent != 'granted' (got 'revoked')",
+    });
+    const { runMeetingPreflight } = await import('./meeting_preflight.js');
+
+    const report = await runMeetingPreflight({ missionId: 'MSN-MEETING-TEST', platform: 'darwin' });
+
+    expect(report.items.find((item) => item.id === 'voice.consent')?.status).toBe('fail');
+    expect(report.readiness.status).toBe('fail');
+  });
+
   it('prints remediation fixes and exits non-zero when the checks fail', async () => {
     mocks.collectDoctorReport.mockResolvedValueOnce({
       summaries: [

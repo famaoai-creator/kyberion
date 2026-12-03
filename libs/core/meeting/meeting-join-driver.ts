@@ -19,6 +19,14 @@ import type {
 } from './meeting-session-types.js';
 import { abortableAudioChunks } from './meeting-session-types.js';
 import { nowIso } from '../foundation/time.js';
+import {
+  createHumanActuationPause,
+  type HumanActuationPause,
+} from '../contracts/human-actuation.js';
+import {
+  clearHumanActuationGate,
+  recordHumanActuationGate,
+} from '../surface/operator-gate-record.js';
 import type { AudioBus } from '../voice/audio-bus.js';
 import { coreSeamCatalog, createSeam, createSeamLifecycle } from '../seam.js';
 import { resolveSeamDefaultProvider } from '../provider/seam-provider-selection.js';
@@ -140,6 +148,98 @@ export function validateMeetingTarget(
     );
   }
   return { ...target, platform };
+}
+
+/* ------------------------------------------------------------------ *
+ * Lobby / waiting-room admission (MEET-03)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Deterministic text signals that a join is parked in the waiting room until
+ * a host admits the guest. Matched against pre/post-join page text or a join
+ * result message; a match never carries the text forward (only the signal id).
+ */
+const MEETING_LOBBY_SIGNALS: ReadonlyArray<{ id: string; pattern: RegExp }> = [
+  { id: 'waiting_for_host', pattern: /waiting\s+for\s+(the\s+)?host/i },
+  { id: 'waiting_room', pattern: /waiting\s+room|in\s+the\s+lobby/i },
+  {
+    id: 'someone_will_let_you_in',
+    pattern: /(someone|the\s+host|the\s+meeting\s+host)[^.\n]{0,40}(will|should)\s+let\s+you\s+in/i,
+  },
+  { id: 'asking_to_join', pattern: /asking\s+to\s+(be\s+let\s+in|join)/i },
+  {
+    id: 'waiting_for_admission',
+    pattern: /waiting\s+(to\s+be\s+admitted|for\s+(someone|the\s+host)\s+to\s+(let|admit))/i,
+  },
+  { id: 'ja_waiting_room', pattern: /待機室|ホストが[^。\n]{0,12}(許可|承認|入室)/ },
+];
+
+export interface MeetingLobbyDetection {
+  waiting: boolean;
+  /** Id of the first matching signal (never the page text). */
+  signal?: string;
+}
+
+/** True when `text` (page body / join message) says the guest is waiting for a host. */
+export function detectMeetingLobbyWait(text: string | undefined | null): MeetingLobbyDetection {
+  const haystack = typeof text === 'string' ? text : '';
+  if (!haystack.trim()) return { waiting: false };
+  for (const signal of MEETING_LOBBY_SIGNALS) {
+    if (signal.pattern.test(haystack)) return { waiting: true, signal: signal.id };
+  }
+  return { waiting: false };
+}
+
+/** Default lifetime of a lobby wait pause before it reads as stale. */
+export const MEETING_LOBBY_PAUSE_TTL_MS = 15 * 60_000;
+
+/**
+ * Concierge gate id for a lobby_admission pause. Singleton — status/join/listen
+ * may carry different platform/display_name params than the original join, so
+ * a keyed id would leave the banner after the advertised `meeting:status` CTA.
+ */
+export function meetingLobbyGateId(
+  _input: { platform?: string; displayName?: string } = {}
+): string {
+  return 'meeting-lobby';
+}
+
+/** Clear a previously recorded lobby gate once the guest is admitted / not waiting. */
+export function clearMeetingLobbyGate(
+  input: { platform?: string; displayName?: string } = {},
+  clearedAt: Date = new Date()
+): void {
+  try {
+    clearHumanActuationGate(meetingLobbyGateId(input), clearedAt);
+  } catch {
+    // Advisory ledger only.
+  }
+}
+
+/** The `lobby_admission` pause: a host must admit the guest; no Kyberion action can. */
+export function buildMeetingLobbyPause(
+  input: { platform?: string; displayName?: string; requestedAt?: Date } = {}
+): HumanActuationPause {
+  const who = input.displayName?.trim() || 'Kyberion';
+  const where = input.platform && input.platform !== 'auto' ? ` (${input.platform})` : '';
+  const pause = createHumanActuationPause({
+    kind: 'lobby_admission',
+    reason: `Waiting for the host to admit ${who} to the meeting${where}`,
+    resume_check: `${who} is admitted (the waiting-room notice is gone and ${who} is in the participant list)`,
+    resume_command: `Ask the host to admit "${who}", then re-run the meeting join (or \`meeting:status\`) to confirm`,
+    ttl_ms: MEETING_LOBBY_PAUSE_TTL_MS,
+    ...(input.requestedAt ? { requested_at: input.requestedAt } : {}),
+  });
+  try {
+    recordHumanActuationGate({
+      id: meetingLobbyGateId(input),
+      pause,
+      source: 'meeting-lobby',
+    });
+  } catch {
+    // Gate ledger is advisory; never block the pause itself.
+  }
+  return pause;
 }
 
 /* ------------------------------------------------------------------ *

@@ -29,7 +29,7 @@ bridge uses the same native WAV runner.
 
 The Mission CLI binds the selected tenant for lifecycle commands and their cleanup. The shared authorization registry and operation preflight resolve operations, resources, and egress before execution — `libs/core/governance/egress-policy.ts` decides whether a host may be reached (deny/warn/allow); a `tenant_slug`-scoped call additionally enforces declared destinations under `scoped_modes.tenant: "enforce"`. The approval store records decisions from the terminal and Concierge, and the Grant store verifies and consumes the decision when issuing a Grant. Policy denial and warning audit records across the governed enforcement sites (secure-io, egress, shell-command hooks, operation-policy gate, subagent-capability enforcement) share one validated envelope and normalized verdict vocabulary (`allow`/`deny`/`require_approval`/`defer`/`inform`) from `libs/core/governance/policy-decision.ts`. The [scope governance design](../knowledge/product/architecture/scope-governance-plane.md) describes where each check runs.
 
-`libs/core/governance/autonomous-loop-readiness.ts` reports operational blockers and learning warnings with a prioritized diagnostic. Within one process, callers can opt into a reasoning data-use restriction in `libs/core/reasoning/reasoning-egress-scope.ts`. The endpoint gate applies it across nested calls, and `libs/core/mission/mission-llm.ts` refuses direct profiles while that restriction is active.
+`libs/core/governance/charter-proposal.ts` stores a pending charter draft per scope (personal tier for the personal scope, the tenant's confidential tier otherwise) from an approver or an agent (`pnpm kyberion charter propose`); a draft carries no authority. `libs/core/mission/mission-acceptance.ts` records the requester's acceptance condition (`pnpm kyberion goal`) and verdicts (`pnpm kyberion done`) on the mission, never replacing an agreed condition. `libs/core/governance/operator-account.ts` builds `pnpm kyberion explain` (what was asked, decided and done, and what is open) from the audit chain and mission state, and the audit record `pnpm kyberion why` appends; it adds no store. `libs/core/governance/operator-now.ts` builds the `pnpm kyberion now` projection: the responsible human, the charter mode (`chartered` / `safe` / `halted`), the work in progress with its acceptance condition, and the next thing to ask the human for. `libs/core/governance/autonomous-loop-readiness.ts` reports operational blockers and learning warnings with a prioritized diagnostic. Within one process, callers can opt into a reasoning data-use restriction in `libs/core/reasoning/reasoning-egress-scope.ts`. The endpoint gate applies it across nested calls, and `libs/core/mission/mission-llm.ts` refuses direct profiles while that restriction is active.
 
 The CLI lifecycle guidance in `scripts/setup/setup-ask-guidance.ts` connects
 ambiguous requests to domain guides. `setup-ask-judgment.ts` can highlight
@@ -294,6 +294,7 @@ The operations console does not directly own mission state. It delegates to:
 
 ### 5. Service binding and channel delivery
 
+- `libs/core/information-assets/catalog.ts` and `catalog-management.ts` manage scoped collecting locations and inventory entries. `information-classes.ts` resolves product and tenant classes and projects the operator report. The [information assets runbook](../knowledge/product/governance/information-assets-runbook.md) covers the CLI.
 - `libs/core/information-assets/collector.ts` (typed read-only collectors: `provider-gmail.ts`, `provider-calendar.ts` for Google Calendar meeting prep / follow-up windows, `provider-code-work.ts`; capture admission in `libs/core/service/service-capture-admission.ts`)
 - `libs/core/information-assets/work-preparation.ts` + `work-types.ts` (recipe preparation; provider-derived matter and source facts on every intake artifact)
 - `libs/core/information-assets/commitments.ts` (Commitment Loop: read-only projection of completed intake artifacts into owed / waiting commitments and the morning digest, `pnpm organization information-assets commitments`)
@@ -433,6 +434,11 @@ This list is the major groups only — the full, generated catalog of all actuat
 ### `libs/shared-*`
 
 Workspace packages shared across actuators and surfaces: `libs/shared-media` (media primitives), `libs/shared-nerve` (reflex engine and nerve-system helpers), `libs/shared-network` (network primitives), `libs/shared-vision` (vision helpers), `libs/shared-ui` (Kyberion UI kit: React components and A2UI renderer for the `kyberion-base` catalog, plus a vanilla renderer).
+
+The DOCX distiller in `libs/core/media/docx-utils.ts` builds the editable protocol.
+The native writer in `libs/shared-media/src/native-docx-engine/` rebuilds the DOCX
+package with preserved source parts. Text-only document reads use a smaller projection
+of the same protocol for body text, diagram labels, and image markers.
 
 ### Channel and service boundary
 

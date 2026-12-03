@@ -989,6 +989,100 @@ describe('resolveGrant', () => {
   });
 });
 
+describe('browser.control.observe standing grant (BR-P5-05)', () => {
+  const observeDraft: GrantDraft = {
+    capability: 'browser.control.observe',
+    tenant_slug: 'acme',
+    purpose: 'unattended observe-only rechecks of the pricing page',
+    ttl_days: 7,
+  };
+
+  it('is a tenant-scoped external_io standing capability with a tenant-only remedy', () => {
+    const none = resolveGrant({
+      capability: 'browser.control.observe',
+      context: { tenant_slug: 'acme' },
+    });
+    expect(none.allowed).toBe(false);
+    expect(none.reason).toMatch(/no browser\.control\.observe standing grant covers this tenant/);
+    expect(none.remedy).toMatch(
+      /grants grant --capability browser\.control\.observe --tenant acme --purpose/
+    );
+    expect(none.remedy).not.toMatch(/--meeting/);
+    // Unbound tenant: nothing to match against.
+    expect(resolveGrant({ capability: 'browser.control.observe', context: {} }).reason).toMatch(
+      /no tenant in context/
+    );
+    // Granting needs a human approval (external_io).
+    expect(() => grantStandingDirect(observeDraft)).toThrow(/approval/);
+  });
+
+  it('an approved grant resolves for its tenant only and stops when revoked or expired', () => {
+    const record = approvedGrant(observeDraft);
+    expect(verifyGrantBasis(record)).toBe(true);
+    const resolveFor = (tenant: string, now?: Date) =>
+      resolveGrant({
+        capability: 'browser.control.observe',
+        context: { tenant_slug: tenant, ...(now ? { now } : {}) },
+      });
+    expect(resolveFor('acme')).toMatchObject({
+      allowed: true,
+      source: 'standing',
+      grant_id: record.grant_id,
+    });
+    expect(resolveFor('other-tenant').allowed).toBe(false);
+    expect(resolveFor('acme', new Date(record.expires_at)).reason).toMatch(/expired/);
+    revokeGrant(record.grant_id, { by: HUMAN_ACTOR, reason: 'rotate', tenant_slug: 'acme' });
+    expect(resolveFor('acme').reason).toMatch(/revoked/);
+  });
+});
+
+describe('browser.credential.cross_job standing grant (BR-P3-06)', () => {
+  const draft: GrantDraft = {
+    capability: 'browser.credential.cross_job',
+    tenant_slug: 'acme',
+    purpose: 'let the nightly pricing job reuse the card captured for the login job',
+    ttl_days: 7,
+  };
+
+  it('is tenant-scoped, needs a human approval, and has a tenant-only remedy', () => {
+    const none = resolveGrant({
+      capability: 'browser.credential.cross_job',
+      context: { tenant_slug: 'acme' },
+    });
+    expect(none.allowed).toBe(false);
+    expect(none.remedy).toMatch(
+      /grants grant --capability browser\.credential\.cross_job --tenant acme --purpose/
+    );
+    expect(none.remedy).not.toMatch(/--meeting/);
+    expect(
+      resolveGrant({ capability: 'browser.credential.cross_job', context: {} }).reason
+    ).toMatch(/no tenant in context/);
+    expect(() => grantStandingDirect(draft)).toThrow(/approval/);
+  });
+
+  it('an approved grant resolves for its tenant only and stops when revoked', () => {
+    const record = approvedGrant(draft);
+    const resolveFor = (tenant: string) =>
+      resolveGrant({
+        capability: 'browser.credential.cross_job',
+        context: { tenant_slug: tenant },
+      });
+    expect(resolveFor('acme')).toMatchObject({
+      allowed: true,
+      source: 'standing',
+      grant_id: record.grant_id,
+    });
+    expect(resolveFor('other-tenant').allowed).toBe(false);
+    // It never doubles as the observe grant, and vice versa.
+    expect(
+      resolveGrant({ capability: 'browser.control.observe', context: { tenant_slug: 'acme' } })
+        .allowed
+    ).toBe(false);
+    revokeGrant(record.grant_id, { by: HUMAN_ACTOR, reason: 'rotate', tenant_slug: 'acme' });
+    expect(resolveFor('acme').reason).toMatch(/revoked/);
+  });
+});
+
 describe('recordGrantMissionBinding', () => {
   it('records a binding once per grant in the mission evidence', () => {
     writeMission();

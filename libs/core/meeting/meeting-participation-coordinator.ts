@@ -55,6 +55,21 @@ import {
 import { recordGrantMissionBinding, resolveStandingGrant } from '../governance/grant-resolver.js';
 import { missionPathOrNull } from '../mission/mission-lookup.js';
 import { resolveIdentityContext } from '../authority.js';
+import type { HumanActuationPause } from '../contracts/human-actuation.js';
+import {
+  MeetingHumanActuationRequired,
+  buildMeetingConsentPause,
+  isMeetingHumanActuationRequired,
+} from './meeting-consent-pause.js';
+
+// One public subpath for consent gating: pause helpers ride with the gate.
+export {
+  MeetingHumanActuationRequired,
+  buildMeetingConsentPause,
+  buildMeetingConsentResumeCommand,
+  isMeetingHumanActuationRequired,
+  type MeetingConsentPurpose,
+} from './meeting-consent-pause.js';
 
 export interface ConversationAgent {
   /**
@@ -165,6 +180,22 @@ function readMissionTenant(missionId: string): { tenant?: string; reason?: strin
   return { tenant };
 }
 
+export interface MeetingParticipationConsentResult {
+  allowed: boolean;
+  reason?: string;
+  grant_id?: string;
+  /** What to run so the check passes (standing-grant request command). */
+  remedy?: string;
+  /** Why the mission voice consent failed (see evaluateMissionVoiceConsent). */
+  code?: MissionVoiceConsentResult['code'];
+  /**
+   * Set only when the sole gap is a consent record nobody has granted yet:
+   * the caller should pause for the operator (awaiting_human_actuation)
+   * instead of reporting a policy denial.
+   */
+  pause?: HumanActuationPause;
+}
+
 /**
  * Fail-closed participation consent. `voice` (speaking) needs the mission's
  * voice-consent.json — never a standing grant. `recording` accepts the
@@ -184,15 +215,7 @@ export function checkMeetingParticipationConsent(input: {
    * Readiness checks pass false: they ask, they do not use.
    */
   record_binding?: boolean;
-}): {
-  allowed: boolean;
-  reason?: string;
-  grant_id?: string;
-  /** What to run so the check passes (standing-grant request command). */
-  remedy?: string;
-  /** Why the mission voice consent failed (see evaluateMissionVoiceConsent). */
-  code?: MissionVoiceConsentResult['code'];
-} {
+}): MeetingParticipationConsentResult {
   if (getRegisteredEnvText('KYBERION_SUDO') === 'true') return { allowed: true };
   const missionId = normalizeOptionalString(input.mission_id);
   const consent = evaluateMissionVoiceConsent({
@@ -201,14 +224,29 @@ export function checkMeetingParticipationConsent(input: {
     purpose: input.purpose,
   });
   if (consent.allowed) return { allowed: true };
+  // Only a consent record that is simply absent is a pause: the operator can
+  // grant it. Revoked / expired / malformed / foreign-tenant records, a
+  // rejected path, and a missing mission stay true denials. A pause is an
+  // attribute of this result, never a replacement for `allowed: false`.
+  const withPause = <T extends { allowed: false; reason?: string }>(denial: T): T => {
+    if (consent.code !== 'missing' || !missionId) return denial;
+    return {
+      ...denial,
+      pause: buildMeetingConsentPause({
+        purpose: input.purpose,
+        missionId,
+        reason: denial.reason ?? consent.reason ?? `${input.purpose} consent is not granted`,
+      }),
+    };
+  };
   // Speaking never falls back to a standing grant; a rejected mission path
   // never falls back to anything.
   if (input.purpose !== 'recording' || consent.code === 'path_rejected') {
-    return {
-      allowed: false,
+    return withPause({
+      allowed: false as const,
       reason: consent.reason,
       ...(consent.code ? { code: consent.code } : {}),
-    };
+    });
   }
   const callerTenant = normalizeOptionalString(input.tenant_slug);
   const ambientTenant = normalizeOptionalString(resolveIdentityContext().tenantSlug);
@@ -221,12 +259,17 @@ export function checkMeetingParticipationConsent(input: {
       allowed: false as const,
       reason: `${consent.reason}; standing grant: ${why}`,
     });
-    if (!mission.tenant) return denyGrant(mission.reason ?? `mission ${missionId} has no tenant`);
+    if (!mission.tenant) {
+      // Unbound mission: no standing grant can apply, but the operator can
+      // still grant mission-scoped consent, so a missing record is a pause.
+      return withPause(denyGrant(mission.reason ?? `mission ${missionId} has no tenant`));
+    }
     for (const [label, other] of [
       ['caller', callerTenant],
       ['ambient', ambientTenant],
     ] as const) {
       if (other && other !== mission.tenant) {
+        // Cross-tenant: deny-unless-brokered — never a pause.
         return denyGrant(
           `mission ${missionId} belongs to tenant ${mission.tenant}, not the ${label} tenant ${other}`
         );
@@ -243,11 +286,11 @@ export function checkMeetingParticipationConsent(input: {
   });
   if (!grant.allowed || !grant.grant_id) {
     const remedy = grant.remedy ? ` | or: ${grant.remedy}` : '';
-    return {
-      allowed: false,
+    return withPause({
+      allowed: false as const,
       reason: `${consent.reason}; standing grant: ${grant.reason ?? 'not found'}${remedy}`,
       ...(grant.remedy ? { remedy: grant.remedy } : {}),
-    };
+    });
   }
   if (missionId && input.record_binding !== false) {
     try {
@@ -339,6 +382,24 @@ export class MeetingParticipationCoordinator {
           ...(target.series_id ? { series_id: target.series_id } : {}),
         },
       });
+      if (!consent.allowed && consent.pause) {
+        // Nobody has granted consent yet: pause for the operator, do not deny.
+        this.deps.trace?.addEvent('meeting_participation.recording_awaiting_human_actuation', {
+          pause_kind: consent.pause.kind,
+          ...(consent.pause.resume_command ? { resume_command: consent.pause.resume_command } : {}),
+        });
+        closeTrace('ok');
+        this.recordAudit(
+          'meeting_participation.recording_awaiting_human_actuation',
+          target,
+          'completed',
+          consent.reason
+        );
+        throw new MeetingHumanActuationRequired(
+          consent.pause,
+          `[meeting-participation] ${consent.reason}`
+        );
+      }
       if (!consent.allowed) {
         this.deps.trace?.addEvent('meeting_participation.recording_denied', {
           ...(consent.reason ? { reason: consent.reason } : {}),
@@ -574,6 +635,12 @@ export class MeetingParticipationCoordinator {
         ended_by_timeout: endedByTimeout,
       });
     } catch (err: any) {
+      if (isMeetingHumanActuationRequired(err)) {
+        // Voice consent went missing mid-run: the session still leaves cleanly
+        // (finally block) and the pause already carries the resume command.
+        closeTrace('ok');
+        throw err;
+      }
       this.deps.trace?.addEvent('meeting_participation.error', {
         error: err?.message ?? String(err),
       });
@@ -640,6 +707,22 @@ export class MeetingParticipationCoordinator {
         tenant_slug: options.tenant_slug,
         purpose: 'voice',
       });
+      if (!consent.allowed && consent.pause) {
+        this.deps.trace?.addEvent('meeting_participation.speak_awaiting_human_actuation', {
+          pause_kind: consent.pause.kind,
+          ...(consent.pause.resume_command ? { resume_command: consent.pause.resume_command } : {}),
+        });
+        this.recordAudit(
+          'meeting_participation.speak_awaiting_human_actuation',
+          target,
+          'completed',
+          consent.reason
+        );
+        throw new MeetingHumanActuationRequired(
+          consent.pause,
+          `[meeting-participation] ${consent.reason}`
+        );
+      }
       if (!consent.allowed) {
         this.deps.trace?.addEvent('meeting_participation.speak_denied', {
           ...(consent.reason ? { reason: consent.reason } : {}),
@@ -696,7 +779,7 @@ export class MeetingParticipationCoordinator {
   private recordAudit(
     action: string,
     target: MeetingTarget,
-    result: 'allowed' | 'error' | 'denied',
+    result: 'allowed' | 'error' | 'denied' | 'completed',
     reason?: string
   ): void {
     try {

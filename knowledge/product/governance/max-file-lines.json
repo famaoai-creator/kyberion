@@ -19,9 +19,19 @@
       "target": "Extract lifecycle sections (checkpoint/resume, evidence/review, purge/archive) into dedicated mission-maintenance-* modules until under 1500 non-empty lines"
     },
     {
+      "file": "libs/shared-vision/src/browser-operator-delegation.ts",
+      "reason": "Job store, role leases, confirm gate, human actuation, credential use / login run, drive loop and recheck (authority, backoff, suspension) remain collocated while the Muse phases land; they share the job record helpers (saveJob, requireOpenJob, normalizeJob)",
+      "target": "Export the job-record helpers from a browser-operator-job-store module, then move recheck (authority, backoff, suspension) and login run into dedicated browser-operator-* modules until under 1500 non-empty lines"
+    },
+    {
       "file": "libs/core/reasoning/reasoning-backend.ts",
       "reason": "Failover, role-aware and advisory-permission plumbing remain collocated in one backend module; the file was 3 lines under the cap before the advisory-tier work landed",
       "target": "Extract RoleAwareReasoningBackend and the advisory-permission plumbing into a reasoning-role-aware / reasoning-advisory module until under 1500 non-empty lines"
+    },
+    {
+      "file": "scripts/pipeline/pipeline-execution-part-execution.ts",
+      "reason": "runStepsInternal keeps every control op handler inline (1443 lines); the file only passed while unformatted — formatting alone puts it at the limit, so any change (here: the charter path of core:await_decision, already extracted to await-decision-charter-step.ts) crosses it",
+      "target": "Extract the core:await_decision handler (request building, resume, timeout escalation) into its own module, then the other inline control ops, until under 1500 non-empty lines"
     }
   ]
 }

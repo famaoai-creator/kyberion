@@ -42,7 +42,27 @@ import { diffPptxPackages, inspectPptxPackage } from './pptx-package.js';
 import * as path from 'node:path';
 
 import { cloneJsonValue, loadJsonValue } from './media-layout-runtime.js';
-import { parseMediaBridgeResponse, parsePdfSplitBridgeResponse } from './media-bridge-response.js';
+import {
+  parseMediaBridgeResponse,
+  parsePdfSplitBridgeResponse,
+  type MediaBridgeResponse,
+} from './media-bridge-response.js';
+import type { PdfDesignProtocol } from '@agent/core/contracts/pdf-protocol';
+import type { PptxDesignProtocol, PptxSlide } from '@agent/core/contracts/pptx-protocol';
+import type { OcrResult } from '@agent/core/contracts/ocr-types';
+import type { ExtractedSlide } from '@agent/shared-media/media-contracts';
+import { isPptxDesignLike, type MediaPipelineContext } from './media-pipeline-context.js';
+import type { OcrRoutingMode } from '@agent/core/contracts/ocr-types';
+import {
+  optionalText,
+  optionalTextList,
+  parseMediaOpParams,
+  parseDesignDefaults,
+  parseOcrParam,
+  parseTierParam,
+  type MediaOpParams,
+  type MediaResolve,
+} from './media-op-params.js';
 
 function assertInProjectRoot(filePath: string, label: string): string {
   const rootDir = pathResolver.rootDir();
@@ -53,13 +73,13 @@ function assertInProjectRoot(filePath: string, label: string): string {
   return assertSafeRepositoryPath(filePath, { allowMissingLeaf: true });
 }
 
-function resolvePdfPath(value: any, resolve: Function, label: string): string {
+function resolvePdfPath(value: unknown, resolve: MediaResolve, label: string): string {
   const rootDir = pathResolver.rootDir();
   const resolved = path.resolve(rootDir, String(resolve(value) || '').trim());
   return assertInProjectRoot(resolved, label);
 }
 
-function resolveMediaInputPath(value: any, resolve: Function, label: string): string {
+function resolveMediaInputPath(value: unknown, resolve: MediaResolve, label: string): string {
   const rootDir = pathResolver.rootDir();
   const requested = String(resolve(value) || '').trim();
   if (!requested) throw new Error(`${label}: path is required`);
@@ -68,13 +88,13 @@ function resolveMediaInputPath(value: any, resolve: Function, label: string): st
   });
 }
 
-function resolvePdfOutPath(params: any, resolve: Function, command: string): string {
+function resolvePdfOutPath(params: MediaOpParams, resolve: MediaResolve, command: string): string {
   return params.out
     ? resolvePdfPath(params.out, resolve, `pdf_${command} out`)
     : pathResolver.sharedTmp(`pdf-ops/${command}-${Date.now()}.pdf`);
 }
 
-function resolvePdfOutDir(params: any, resolve: Function, prefix: string): string {
+function resolvePdfOutDir(params: MediaOpParams, resolve: MediaResolve, prefix: string): string {
   return params.out_dir
     ? resolvePdfPath(params.out_dir, resolve, 'pdf_split out_dir')
     : pathResolver.sharedTmp(`pdf-pages/${prefix}-${Date.now()}`);
@@ -94,7 +114,7 @@ function runPdfOpsBridge(
   cliArgs: string[],
   passwords: Record<string, string | undefined>,
   timeoutMs?: number
-): any {
+): MediaBridgeResponse {
   const rootDir = pathResolver.rootDir();
   const bridge = pathResolver.rootResolve(
     'libs/actuators/media-actuator/scripts/pdf_ops_bridge.py'
@@ -114,7 +134,7 @@ function runPdfOpsBridge(
       `pdf_${command}: failed to launch "${pythonBin}" (${execResult.error.message}). Ensure Python 3 is installed, or set KYBERION_PYTHON_BIN / KYBERION_PYTHON.`
     );
   }
-  let parsed: any = {};
+  let parsed: MediaBridgeResponse = { ok: false };
   try {
     parsed = parseMediaBridgeResponse(
       parseSafeJsonInput(
@@ -123,7 +143,7 @@ function runPdfOpsBridge(
       )
     );
   } catch {
-    parsed = {};
+    parsed = { ok: false };
   }
   if (execResult.status !== 0 || !parsed.ok) {
     const detail =
@@ -133,6 +153,11 @@ function runPdfOpsBridge(
     throw new Error(`pdf_${command} failed: ${detail}`);
   }
   return parsed;
+}
+
+/** The output path the PDF bridge reports, or `fallback` when it reports none. */
+function bridgeOutPath(result: MediaBridgeResponse, fallback: string): string {
+  return typeof result.out === 'string' && result.out ? result.out : fallback;
 }
 
 const PDF_PYPDF_OPS = new Set([
@@ -162,13 +187,34 @@ function resolvePdfBridgePythonBin(): string {
 }
 interface DocumentOcrOptions {
   language?: string;
-  mode?: 'fast' | 'accurate' | 'balanced' | 'local_only' | 'privacy_first';
+  mode?: OcrRoutingMode;
 }
 
 /** Key joining distilled design slides to extracted slides: the slide part name. */
-function pptxSlideKey(slide: any, index: number): string {
+function pptxSlideKey(slide: { id?: unknown }, index: number): string {
   return typeof slide?.id === 'string' && slide.id ? slide.id : `slide${index + 1}.xml`;
 }
+
+/** One OCR'd image of a slide. */
+interface PptxImageOcrResult {
+  provider: string;
+  confidence: number;
+  text: string;
+  lines?: OcrResult['lines'];
+  imagePath: string;
+  rasterizedPath?: string;
+}
+
+/** The OCR fields joined onto a slide (absent when the slide has no images). */
+interface PptxSlideOcr {
+  ocr_text?: string;
+  ocr_results?: PptxImageOcrResult[];
+  ocr_provider?: string;
+  ocr_confidence?: number;
+  ocr_skipped?: Array<{ imagePath: string; reason: string }>;
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * OCR every image on every slide. Vector images (EMF/WMF — pasted Excel
@@ -177,20 +223,20 @@ function pptxSlideKey(slide: any, index: number): string {
  * `ocr_skipped` so a missing figure never reads as a slide without one.
  */
 async function collectPptxImageOcr(
-  design: any,
+  design: PptxDesignProtocol,
   options: DocumentOcrOptions = {}
-): Promise<Map<string, any>> {
-  const bySlide = new Map<string, any>();
-  const slides = Array.isArray(design?.slides) ? design.slides : [];
+): Promise<Map<string, PptxSlideOcr>> {
+  const bySlide = new Map<string, PptxSlideOcr>();
+  const slides = Array.isArray(design.slides) ? design.slides : [];
   for (const [index, slide] of slides.entries()) {
     const imagePaths: string[] = Array.from(
       new Set(
         (Array.isArray(slide?.elements) ? slide.elements : [])
-          .filter((element: any) => element?.type === 'image' && element?.imagePath)
-          .map((element: any) => String(element.imagePath))
+          .filter((element) => element?.type === 'image' && element?.imagePath)
+          .map((element) => String(element.imagePath))
       )
     );
-    const results: any[] = [];
+    const results: PptxImageOcrResult[] = [];
     const skipped: Array<{ imagePath: string; reason: string }> = [];
     for (const imagePath of imagePaths) {
       let ocrPath = imagePath;
@@ -221,10 +267,10 @@ async function collectPptxImageOcr(
             ...(ocrPath !== imagePath ? { rasterizedPath: ocrPath } : {}),
           });
         }
-      } catch (error: any) {
-        skipped.push({ imagePath, reason: String(error?.message || error) });
+      } catch (error) {
+        skipped.push({ imagePath, reason: errorMessage(error) });
         logger.warn(
-          `[MEDIA_CAPTURE] PPTX image OCR failed on slide ${index + 1}: ${error.message}`
+          `[MEDIA_CAPTURE] PPTX image OCR failed on slide ${index + 1}: ${errorMessage(error)}`
         );
       }
     }
@@ -248,43 +294,42 @@ async function collectPptxImageOcr(
 }
 
 async function augmentPptxDesignWithImageOcr(
-  design: any,
+  design: PptxDesignProtocol,
   options: DocumentOcrOptions = {}
-): Promise<any> {
+): Promise<PptxDesignProtocol & { slides: Array<PptxSlide & { ocr?: PptxSlideOcr }> }> {
   const cloned = cloneJsonValue(design);
   const ocrBySlide = await collectPptxImageOcr(design, options);
-  for (const [index, slide] of (cloned.slides || []).entries()) {
-    const ocr = ocrBySlide.get(pptxSlideKey(slide, index));
-    if (ocr) slide.ocr = ocr;
-  }
-  return cloned;
+  return {
+    ...cloned,
+    slides: (cloned.slides || []).map((slide, index) => {
+      const ocr = ocrBySlide.get(pptxSlideKey(slide, index));
+      return ocr ? { ...slide, ocr } : slide;
+    }),
+  };
 }
 /** OCR each PDF page's placed images — delegated to the shared document reader. */
 async function augmentPdfDesignWithImageOcr(
-  design: any,
+  design: PdfDesignProtocol,
   options: DocumentOcrOptions & { min_area_ratio?: number } = {}
-): Promise<any> {
+): Promise<PdfDesignProtocol> {
   const cloned = cloneJsonValue(design);
   await ocrPdfDesignImages(cloned, {
     ...(options.language ? { ocrLanguage: options.language } : {}),
-    ...(options.mode ? { ocrMode: options.mode as any } : {}),
+    ...(options.mode ? { ocrMode: options.mode } : {}),
     ...(options.min_area_ratio !== undefined ? { minAreaRatio: options.min_area_ratio } : {}),
   });
   return cloned;
 }
 
-function pdfOcrOptions(params: any): (DocumentOcrOptions & { min_area_ratio?: number }) | null {
-  if (params.ocr !== true && params.ocr?.enabled !== true) return null;
-  return {
-    language: params.ocr?.language,
-    mode: params.ocr?.mode,
-    min_area_ratio: params.ocr?.min_area_ratio,
-  };
-}
-
-async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
+async function opCapture(
+  op: string,
+  rawParams: unknown,
+  ctx: MediaPipelineContext,
+  resolve: MediaResolve
+): Promise<MediaPipelineContext> {
+  const params = parseMediaOpParams(op, rawParams);
   const rootDir = pathResolver.rootDir();
-  const handlers: Record<string, () => Promise<any>> = {
+  const handlers: Record<string, () => Promise<MediaPipelineContext>> = {
     json_read: async () => {
       const sourcePath = resolveMediaInputPath(params.path, resolve, 'json_read');
       const parsed = loadJsonValue(sourcePath);
@@ -294,12 +339,9 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       const sourcePath = resolveMediaInputPath(params.path, resolve, 'pptx_extract');
       const assetsDir = pathResolver.sharedTmp(`actuators/media-actuator/assets_${Date.now()}`);
       const design = await pptxUtils.distillPptxDesign(sourcePath, assetsDir);
-      const ocrEnabled = params.ocr === true || params.ocr?.enabled === true;
-      const output = ocrEnabled
-        ? await augmentPptxDesignWithImageOcr(design, {
-            language: params.ocr?.language,
-            mode: params.ocr?.mode,
-          })
+      const ocr = parseOcrParam(op, params.ocr);
+      const output = ocr
+        ? await augmentPptxDesignWithImageOcr(design, { language: ocr.language, mode: ocr.mode })
         : design;
       return {
         ...ctx,
@@ -309,15 +351,16 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
     },
     pptx_slide_text: async () => {
       const sourcePath = resolveMediaInputPath(params.path, resolve, 'pptx_slide_text');
-      let slides: any[] = extractPptxSlides(sourcePath);
-      if (params.ocr === true || params.ocr?.enabled === true) {
+      let slides: Array<ExtractedSlide & PptxSlideOcr> = extractPptxSlides(sourcePath);
+      const ocr = parseOcrParam(op, params.ocr);
+      if (ocr) {
         const assetsDir = pathResolver.sharedTmp(
           `actuators/media-actuator/ocr_assets_${Date.now()}`
         );
         const design = await pptxUtils.distillPptxDesign(sourcePath, assetsDir);
         const ocrBySlide = await collectPptxImageOcr(design, {
-          language: params.ocr?.language,
-          mode: params.ocr?.mode,
+          language: ocr.language,
+          mode: ocr.mode,
         });
         // Join on the slide part name: extracted slides are in presentation
         // order while the distilled design follows file numbering.
@@ -366,16 +409,15 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       }
       const designKey = String(resolve(params.design_from) || 'last_pptx_design');
       const baseProtocol = ctx[designKey];
-      if (!baseProtocol || !Array.isArray(baseProtocol.slides)) {
+      if (!isPptxDesignLike(baseProtocol)) {
         throw new Error(
           `pptx_render_check: no PptxDesignProtocol at ctx.${designKey} — the authored boxes are the reference the render is compared with | next: pass design_from = the context key pptx_render rendered | evidence: design_from=${designKey}`
         );
       }
+      const designDefaults = parseDesignDefaults(op, params.design_defaults);
       const protocol =
-        params.design_defaults !== undefined
-          ? { ...baseProtocol, designDefaults: params.design_defaults }
-          : baseProtocol;
-      const tier = String(resolve(params.tier) || 'public');
+        designDefaults !== undefined ? { ...baseProtocol, designDefaults } : baseProtocol;
+      const tier = parseTierParam(op, resolve(params.tier), 'public');
       const missionId = params.mission_id ? String(resolve(params.mission_id)) : undefined;
       const tenantSlug = params.tenant_slug ? String(resolve(params.tenant_slug)) : undefined;
       const workDir = params.work_dir
@@ -395,7 +437,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         sourcePath,
         label: 'pptx-render-check',
         ...(workDir ? { workDir } : {}),
-        tier: tier as any,
+        tier,
         ...(tenantSlug ? { tenantSlug } : {}),
         ...(missionId ? { missionId } : {}),
       });
@@ -407,8 +449,8 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
             safeReadFile(converted.pdfPath, { encoding: null }) as Buffer
           );
           rendered = compareRenderedTextRuns(boxes, runs, skipped.length);
-        } catch (error: any) {
-          unavailableReason = `could not read the rendered PDF: ${error?.message || error}`;
+        } catch (error) {
+          unavailableReason = `could not read the rendered PDF: ${errorMessage(error)}`;
         }
       }
       if (!rendered) {
@@ -469,7 +511,12 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       const diff = diffPptxPackages(
         safeReadFile(beforePath, { encoding: null }) as Buffer,
         safeReadFile(afterPath, { encoding: null }) as Buffer,
-        { parts: params.parts !== undefined ? resolve(params.parts) : undefined }
+        {
+          parts:
+            params.parts !== undefined
+              ? optionalTextList(op, 'parts', resolve(params.parts))
+              : undefined,
+        }
       );
       return { ...ctx, [params.export_as || 'pptx_package_diff']: diff };
     },
@@ -483,8 +530,14 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         params.values_only === true || params.sheet !== undefined || params.range !== undefined;
       const output = wantProjection
         ? projectXlsxDesign(xlsxDesign, {
-            sheet: params.sheet !== undefined ? resolve(params.sheet) : undefined,
-            range: params.range !== undefined ? resolve(params.range) : undefined,
+            sheet:
+              params.sheet !== undefined
+                ? optionalText(op, 'sheet', resolve(params.sheet))
+                : undefined,
+            range:
+              params.range !== undefined
+                ? optionalText(op, 'range', resolve(params.range))
+                : undefined,
             valuesOnly: params.values_only !== false,
             skipZero: params.skip_zero === true,
           })
@@ -502,17 +555,18 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       return { ...ctx, [params.export_as || 'last_docx_design']: docxDesign };
     },
     pdf_extract: async () => {
+      // Checked before any work: a mistyped OCR mode must not fall through to egress routing.
+      const ocrOptions = parseOcrParam(op, params.ocr);
       const pdfPath = resolveMediaInputPath(params.path, resolve, 'pdf_extract');
       let pdfDesign = await distillPdfDesign(pdfPath, { aesthetic: params.aesthetic !== false });
       try {
         const extractedText = await mediaPdfHelpers.extractCleanerPdfText(pdfPath);
         pdfDesign = mediaPdfHelpers.mergeCleanerPdfText(pdfDesign, extractedText);
-      } catch (error: any) {
+      } catch (error) {
         logger.warn(
-          `[MEDIA_CAPTURE] pdf_extract cleaner text fallback unavailable: ${error.message}`
+          `[MEDIA_CAPTURE] pdf_extract cleaner text fallback unavailable: ${(error as Error).message}`
         );
       }
-      const ocrOptions = pdfOcrOptions(params);
       if (ocrOptions) pdfDesign = await augmentPdfDesignWithImageOcr(pdfDesign, ocrOptions);
       return { ...ctx, [params.export_as || 'last_pdf_design']: pdfDesign };
     },
@@ -564,7 +618,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
           `pdf_split: failed to launch "${pythonBin}" (${execResult.error.message}). Ensure Python 3 is installed, or set KYBERION_PYTHON_BIN / KYBERION_PYTHON.`
         );
       }
-      let parsed: any = {};
+      let parsed: MediaBridgeResponse = { ok: false };
       try {
         parsed = parsePdfSplitBridgeResponse(
           parseSafeJsonInput(
@@ -573,7 +627,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
           )
         );
       } catch {
-        parsed = {};
+        parsed = { ok: false };
       }
       if (execResult.status !== 0 || !parsed.ok) {
         const detail =
@@ -588,13 +642,15 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_pages']: {
           count: parsed.count ?? pages.length,
-          out_dir: pathResolver.toRepoRelative(parsed.out_dir || outDirAbs),
+          out_dir: pathResolver.toRepoRelative(
+            typeof parsed.out_dir === 'string' && parsed.out_dir ? parsed.out_dir : outDirAbs
+          ),
           pages,
         },
       };
     },
     pdf_merge: async () => {
-      const inputs = (Array.isArray(params.inputs) ? params.inputs : []).map((p: any) =>
+      const inputs = (Array.isArray(params.inputs) ? params.inputs : []).map((p: unknown) =>
         resolvePdfPath(p, resolve, 'pdf_merge input')
       );
       if (inputs.length < 2) {
@@ -611,7 +667,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_merge']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
         },
       };
     },
@@ -630,7 +686,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_extract']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
           pages: result.pages,
         },
       };
@@ -650,7 +706,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_delete_pages']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
           deleted: result.deleted,
         },
       };
@@ -670,7 +726,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_reorder']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
           order: result.order,
         },
       };
@@ -700,7 +756,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_rotate']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
           rotated: result.rotated,
           angle: result.angle,
         },
@@ -721,7 +777,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_unlocked']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
         },
       };
     },
@@ -746,7 +802,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_encrypted']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
         },
       };
     },
@@ -780,7 +836,9 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_metadata']: {
           metadata: result.metadata,
-          ...(result.out ? { out: pathResolver.toRepoRelative(result.out) } : {}),
+          ...(typeof result.out === 'string' && result.out
+            ? { out: pathResolver.toRepoRelative(result.out) }
+            : {}),
           ...(result.count !== undefined ? { count: result.count } : {}),
         },
       };
@@ -812,7 +870,7 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
         ...ctx,
         [params.export_as || 'pdf_stamp']: {
           count: result.count,
-          out: pathResolver.toRepoRelative(result.out || outAbs),
+          out: pathResolver.toRepoRelative(bridgeOutPath(result, outAbs)),
           stamped: result.stamped,
         },
       };
@@ -823,8 +881,10 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       // params: { path: string, export_as?: string }
       // If a pre-extracted protocol exists in context via params.from, use that directly.
       const exportKey = params.export_as || 'last_document_digest';
-      if (params.from && ctx[params.from]) {
-        const md = protocolToMarkdown(ctx[params.from]);
+      const fromKey = params.from ? String(params.from) : '';
+      const fromProtocol = fromKey ? ctx[fromKey] : undefined;
+      if (fromProtocol) {
+        const md = protocolToMarkdown(fromProtocol);
         return { ...ctx, [exportKey]: md };
       }
       const filePath = resolveMediaInputPath(params.path, resolve, 'document_digest');
@@ -837,11 +897,11 @@ async function opCapture(op: string, params: any, ctx: any, resolve: Function) {
       // shared document reader — same path as `pnpm kyberion read` / ingest.
       const format = inferDocumentFormat(filePath);
       if (!format) throw new Error(`document_digest: unsupported format "${ext}"`);
-      const ocr = pdfOcrOptions(params);
+      const ocr = parseOcrParam(op, params.ocr);
       const result = await readDocument(filePath, format, {
         ocr: Boolean(ocr),
         ...(ocr?.language ? { ocrLanguage: ocr.language } : {}),
-        ...(ocr?.mode ? { ocrMode: ocr.mode as any } : {}),
+        ...(ocr?.mode ? { ocrMode: ocr.mode } : {}),
       });
       return {
         ...ctx,

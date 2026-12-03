@@ -39,6 +39,24 @@ export const PERMISSION_SETTINGS_PANE: Record<PermissionWarmupKind, string> = {
   screen_recording: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
 };
 
+/** System Settings panes for the desktop-control TCC grants (DESK-01 / DESK-05). */
+export const DESKTOP_CONTROL_SETTINGS_PANE = {
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+  screen_recording: PERMISSION_SETTINGS_PANE.screen_recording,
+  automation: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation',
+} as const;
+
+export type DesktopControlPermissionKey = keyof typeof DESKTOP_CONTROL_SETTINGS_PANE;
+
+/**
+ * `resume_check` string for a TCC human-actuation pause. Shared by the
+ * actuator (which emits and re-probes it) and `permissions doctor` (which
+ * reports it as evidence) so the two cannot drift.
+ */
+export function macosPermissionResumeCheck(key: DesktopControlPermissionKey): string {
+  return `macos_permission:${key}=granted`;
+}
+
 const STATES: readonly string[] = [
   'granted',
   'denied',

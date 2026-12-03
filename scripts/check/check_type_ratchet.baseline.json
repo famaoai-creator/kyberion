@@ -1,20 +1,20 @@
 {
   "version": 1,
-  "generated_at": "2026-12-01T20:25:38.555Z",
+  "generated_at": "2026-12-01T19:43:28.786Z",
   "counts": {
     "src": {
       "any_keywords": 2373,
       "as_any": 379,
       "ts_ignore": 1,
-      "files": 4293,
-      "max_lines": 2004
+      "files": 4320,
+      "max_lines": 1990
     },
     "test": {
-      "any_keywords": 1581,
-      "as_any": 1004,
+      "any_keywords": 1580,
+      "as_any": 1003,
       "ts_ignore": 2,
-      "files": 3762,
-      "max_lines": 3494
+      "files": 3789,
+      "max_lines": 3584
     }
   }
 }

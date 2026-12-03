@@ -95,6 +95,8 @@ export type ParsedArgs = {
   unknownFlags: string[];
   everySeconds?: number;
   requestApproval?: boolean;
+  /** Approve a delegable decision under the tenant's charter (organization_decision_charter.ts). */
+  underCharter?: boolean;
   /** A human-approved organization write approval to use once (organization_write_approval.ts). */
   approvalRequestId?: string;
   promotedRef?: string;
@@ -193,6 +195,7 @@ export function parseArgs(args: string[]): ParsedArgs {
     '--option': { kind: 'push', field: 'options' },
     '--chosen-option': { kind: 'value', field: 'chosenOption' },
     '--request-approval': { kind: 'flag', field: 'requestApproval' },
+    '--under-charter': { kind: 'flag', field: 'underCharter' },
     '--approval-request-id': { kind: 'value', field: 'approvalRequestId' },
     '--promoted-ref': { kind: 'value', field: 'promotedRef' },
     '--rationale': { kind: 'value', field: 'rationale' },
@@ -315,7 +318,7 @@ export function usage(): string {
     '  pnpm organization service state set --organization-id <id> --tier <tier> [--tenant-slug <slug>] --service-id <id> --health-status <healthy|degraded|critical|unknown> [--reconcile-status <current|stale|missing_source|conflict|unknown>] [--freshness-seconds <n>] [--confidence <0..1>] [--source-timestamp <iso>]',
     '  pnpm organization cadence add --organization-id <id> --tier <tier> [--tenant-slug <slug>] --cadence-id <id> --name <name> --cadence-type <daily|weekly|biweekly|monthly|quarterly|annual|ad_hoc> --schedule <text> --owner-role <role> [--record-status <s>]',
     '  pnpm organization decision add --organization-id <id> --tier <tier> [--tenant-slug <slug>] --decision-id <id> --cadence-id <id> --title <title> --decision-owner <role> --due-at <iso> --option <o>... [--decision-type <t>] [--requested-by <role>] [--chosen-option <o>] [--rationale <text>] [--follow-up-ref <ref>]... [--record-status <s>]',
-    '  pnpm organization decision transition --organization-id <id> --tier <tier> [--tenant-slug <slug>] --decision-id <id> --record-status <status> [--chosen-option <o>] [--rationale <text>] [--approval-ref <channel:id>] [--request-approval] [--follow-up-ref <ref>]... --dry-run|--apply',
+    '  pnpm organization decision transition --organization-id <id> --tier <tier> [--tenant-slug <slug>] --decision-id <id> --record-status <status> [--chosen-option <o>] [--rationale <text>] [--approval-ref <channel:id>] [--request-approval] [--under-charter] [--follow-up-ref <ref>]... --dry-run|--apply',
     '  pnpm organization incident add --organization-id <id> --tier <tier> [--tenant-slug <slug>] --incident-id <id> --title <title> --severity <level> --owner-role <role> --impact-summary <text> [--service-id <id>] [--operation-id <id>] --dry-run|--apply',
     '  pnpm organization incident transition --organization-id <id> --tier <tier> [--tenant-slug <slug>] --incident-id <id> --record-status <status> [--impact-summary <text>] [--mitigation-mission-id <id>] [--post-incident-review-ref <ref>] --dry-run|--apply',
     '  pnpm organization project attach --organization-id <id> --project-id <id> [--tier <tier>] [--tenant-slug <slug>]',
@@ -338,6 +341,7 @@ export function usage(): string {
     '  - decision lifecycle: proposed -> pending_approval -> approved -> implemented (side branches:',
     '    proposed/pending_approval -> deferred -> pending_approval; pending_approval -> rejected [terminal]).',
     '    New decisions always start as proposed; approving requires --rationale and --approval-ref <channel:id>.',
+    '    A prioritization or review decision may instead be approved with --under-charter when the tenant charter names it.',
     '    Already pending_approval with no open request? Repeat the transition with --request-approval',
     '    --chosen-option <o> to open a new approval request without changing status.',
     '  - project create with --organization-id attaches the project automatically; a separate project attach',

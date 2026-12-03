@@ -5,7 +5,7 @@
  * All three tools delegate to `@agent/core/knowledge/memory-loop-session` using
  * server-resolved `context.scope` (clients cannot widen tenant or tier).
  */
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { formatWireError } from '@agent/core/contracts/wire-error';
 import {

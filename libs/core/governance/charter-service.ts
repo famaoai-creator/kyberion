@@ -1,5 +1,6 @@
 import type { MemberRole } from '../organization/member-registry.js';
 import {
+  EXTERNAL_OPERATION_DELEGATION,
   describeInvalidExternalOperationGrants,
   parseExternalOperationGrants,
   type ExternalOperationGrant,
@@ -53,6 +54,9 @@ import {
   type AccountabilityReport,
 } from './accountability-report.js';
 import { sha256Hex } from '../foundation/hash.js';
+import { withExecutionContext } from '../authority.js';
+import { activateProvisionedAgentIdentity } from '../agent/agent-identity.js';
+import { inspectInstalledPersonalRuntime } from '../organization/personal-runtime-identity.js';
 
 /** The accountable human's own kill switch: always declared, raised from the surface. */
 export const MANUAL_STOP_TRIPWIRE = 'manual-stop';
@@ -356,6 +360,8 @@ export function renderAcceptanceStatement(input: {
   displayName: string;
   now: Date;
   vocabulary?: CharterDecisionVocabulary;
+  /** Extra signed clauses appended after both language blocks (e.g. identity activation). */
+  extraClauses?: string[];
 }): string {
   const { form, accountableId, displayName, now } = input;
   const vocabulary = input.vocabulary ?? loadCharterDecisionVocabulary();
@@ -423,7 +429,8 @@ export function renderAcceptanceStatement(input: {
     ].join('\n');
   };
   // Both languages are part of the signed text: the digest binds exactly what was shown.
-  return `${block('ja')}\n\n${block('en')}`;
+  const extra = (input.extraClauses ?? []).filter((clause) => clause.trim().length > 0);
+  return [block('ja'), block('en'), ...extra].join('\n\n');
 }
 
 export function statementDigest(statement: string): string {
@@ -500,6 +507,37 @@ export function envelopeFromForm(
   };
 }
 
+const REPUTATIONAL_CLASSES: readonly ReputationalClass[] = ['A', 'B', 'C', 'D'];
+
+/**
+ * The lowest reputational class the named operations and decisions need. A
+ * lower class would deny each of them at use. Necessary, not sufficient: the
+ * other envelope elements (data tier, money) still apply.
+ */
+export function requiredReputationalClass(
+  input: {
+    operation_ids: readonly string[];
+    delegated_decisions: readonly string[];
+    allow_customer_outbound: boolean;
+  },
+  vocabulary: CharterDecisionVocabulary = loadCharterDecisionVocabulary()
+): ReputationalClass {
+  const needed: ReputationalClass[] = [
+    ...input.operation_ids.map(
+      (id) => EXTERNAL_OPERATION_DELEGATION[id]?.reputational_class ?? ('B' as const)
+    ),
+    ...input.delegated_decisions.map(
+      (type) => findCharterDecision(type, vocabulary)?.reputational_class ?? ('A' as const)
+    ),
+    ...(input.allow_customer_outbound ? (['B'] as const) : []),
+  ];
+  return needed.reduce<ReputationalClass>(
+    (max, cls) =>
+      REPUTATIONAL_CLASSES.indexOf(cls) > REPUTATIONAL_CLASSES.indexOf(max) ? cls : max,
+    'A'
+  );
+}
+
 export interface AcceptFromFormInput {
   form: CharterForm;
   /** The authenticated human (an owner of `form.tenant_slug`). */
@@ -512,6 +550,8 @@ export interface AcceptFromFormInput {
   replaces?: string;
   now?: Date;
   idNonce?: string;
+  /** Extra clauses that were part of the statement shown (bound by the same digest). */
+  extraClauses?: string[];
 }
 
 export function acceptCharterFromForm(
@@ -529,6 +569,7 @@ export function acceptCharterFromForm(
     accountableId: input.acceptedBy.id,
     displayName: input.displayName,
     now,
+    ...(input.extraClauses ? { extraClauses: input.extraClauses } : {}),
   });
   if (statementDigest(statement) !== input.statementSha256) {
     throw new Error(
@@ -651,4 +692,36 @@ export function viewCharter(
     report,
     report_text: renderAccountabilityReportText(report, { locale }),
   };
+}
+
+/**
+ * Harness accountability kernel P4 — one signature, one responsibility.
+ *
+ * A personal charter only takes effect for an agent whose identity is active.
+ * The onboarding-authority flow already activates a provisioned identity in
+ * the same approval that accepts its charter; signing a personal charter on a
+ * surface does the same, and says so in the signed text: the clause names the
+ * exact identity, so a change between preview and acceptance changes the
+ * digest and is refused. Only the identity's accountable human — the
+ * installation owner — can sign it; suspended or retired identities are never
+ * reactivated here.
+ */
+export function pendingPersonalActivation(signerId: string): { agentId: string } | null {
+  const installed = inspectInstalledPersonalRuntime();
+  if (!installed.ready || installed.agentActive) return null;
+  if (installed.ownerId !== signerId) return null;
+  return { agentId: installed.agentId };
+}
+
+export function personalActivationClause(agentId: string): string {
+  // Both languages are signed, like the rest of the statement.
+  return [
+    t('decision:charter_statement_activates', { agent: agentId }, 'ja'),
+    t('decision:charter_statement_activates', { agent: agentId }, 'en'),
+  ].join('\n');
+}
+
+/** Run only after the charter that named this identity was accepted. */
+export function activatePersonalAgentAfterCharter(agentId: string): void {
+  withExecutionContext('mission_controller', () => activateProvisionedAgentIdentity(agentId));
 }

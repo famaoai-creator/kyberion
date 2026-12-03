@@ -4,7 +4,7 @@ category: Orchestration
 tags: [orchestration, media-actuator, ingest-actuator, pdf, pptx, xlsx, docx, ocr, ingest]
 importance: 8
 author: Ecosystem Architect
-last_updated: 2026-11-21
+last_updated: 2026-12-02
 role_affinity: [ecosystem_architect, knowledge_steward, researcher, analyst, mission_controller]
 phase_affinity: [alignment, execution]
 ---
@@ -63,6 +63,10 @@ the ingest ceremony is the only sanctioned way into
   `tier: 'confidential'` or `tier: 'personal'` and retain the OCR result in that tier.
   Remote OCR requires an explicit `training_use` (`zero_retention` or
   `training_eligible`), a tenant slug, and normal tenant egress approval.
+  When OCR is enabled, `mode` must be one of `fast`, `accurate`, `balanced`, `local_only`,
+  `privacy_first`; any other value (e.g. `local-only`) fails the op before OCR runs
+  instead of routing as the permissive default. A wrongly typed `language` or
+  `min_area_ratio` fails the same way.
 - PDFs whose text layer cannot be mapped to Unicode (subset CID fonts without
   `/ToUnicode` — typical of Quartz/macOS "Print → PDF" CJK documents) are first
   decoded deterministically: the descendant font's CIDSystemInfo ordering
@@ -120,7 +124,9 @@ accept a path or raw bytes.
 - Formats: `docx`, `pdf`, `xlsx`, `pptx`, `html`, `slack_thread`, `markdown`, `text`
   (inferred from the extension).
 - `--ocr` (pptx, pdf, docx): OCR embedded images locally and add them to the card
-  as `Image text (OCR — unverified)` blocks (docx: in place of each image marker).
+  as `Image text (OCR — unverified)` blocks (docx: in place of each live image marker).
+  DOCX text reads retain diagram labels and image markers without expanding attachments.
+  OCR and image export process images shown in the extracted text.
   Use it for "slides pasted into Word" documents — their text is all in images.
 - docx/xlsx go through the same native readers as `document_digest`; mammoth /
   exceljs are only a fallback when the native reader rejects a file.

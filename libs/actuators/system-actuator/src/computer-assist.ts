@@ -1,4 +1,5 @@
 import { getReasoningBackend } from '@agent/core/reasoning/reasoning-backend';
+import { HUMAN_ACTUATION_STATUS } from '@agent/core/contracts/human-actuation';
 import type { ComputerInteractionAction, SystemAction } from './system-action-helpers.js';
 
 const MAX_GOAL_CHARS = 2_000;
@@ -164,6 +165,20 @@ function parseProposal(value: unknown): ProposedAction {
   return proposal;
 }
 
+/** A human gate (e.g. TCC) is a pause the loop must surface, not a failure to retry. */
+function pausedForHuman(result: unknown): boolean {
+  return (
+    Boolean(result) &&
+    typeof result === 'object' &&
+    (result as Record<string, unknown>).status === HUMAN_ACTUATION_STATUS
+  );
+}
+
+function assistStatus(result: unknown): string {
+  if (pausedForHuman(result)) return HUMAN_ACTUATION_STATUS;
+  return executionFailed(result) ? 'failed' : 'succeeded';
+}
+
 function executionFailed(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
   const record = result as Record<string, unknown>;
@@ -230,7 +245,7 @@ export async function executeComputerAssist(
       options: { max_steps: 1, timeout_ms: 15_000 },
     });
     return {
-      status: executionFailed(result) ? 'failed' : 'succeeded',
+      status: assistStatus(result),
       proposed_action: { type: op, ...params },
       result,
       next_observation_required: true,
@@ -266,7 +281,7 @@ export async function executeComputerAssist(
     action,
   });
   return {
-    status: executionFailed(result) ? 'failed' : 'succeeded',
+    status: assistStatus(result),
     proposed_action: action,
     result,
     next_observation_required: true,

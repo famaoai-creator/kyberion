@@ -9445,10 +9445,25 @@
         "ja": "マイク・カメラ・画面収録の許可状態を表示",
         "qps-ploc": "⟦Şħőẇ ɱïƈřőṗħőñė, ƈȧɱėřȧ ȧñḓ şƈřėėñ řėƈőřḓïñɠ ṗėřɱïşşïőñ şŧȧŧė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
       },
+      "cli_cmd_operator_cli_permissions_doctor": {
+        "en": "Check desktop-control and capture permissions (exits 1 on a denied grant)",
+        "ja": "デスクトップ操作・キャプチャの許可を診断(拒否があれば終了コード 1)",
+        "qps-ploc": "⟦Ƈħėƈķ ḓėşķŧőṗ-ƈőñŧřőŀ ȧñḓ ƈȧṗŧůřė ṗėřɱïşşïőñş (ėẋïŧş 1 őñ ȧ ḓėñïėḓ ɠřȧñŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
       "cli_cmd_operator_cli_permissions_warmup": {
         "en": "Request undetermined OS permissions (microphone by default)",
         "ja": "未決定の OS 許可を要求(既定はマイク)",
         "qps-ploc": "⟦Řėɋůėşŧ ůñḓėŧėřɱïñėḓ ŐŞ ṗėřɱïşşïőñş (ɱïƈřőṗħőñė ƀẏ ḓėƒȧůŀŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "cli_cmd_operator_cli_permissions_login_lease": {
+        "en": "Spawn or release a desktop login role lease (authority only, no secret)",
+        "ja": "デスクトップのログイン役リースを発行・解除(権限のみで秘密は含まない)",
+        "qps-ploc": "⟦Şṗȧẇñ őř řėŀėȧşė ȧ ḓėşķŧőṗ ŀőɠïñ řőŀė ŀėȧşė (ȧůŧħőřïŧẏ őñŀẏ, ñő şėƈřėŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "cli_cmd_operator_cli_permissions_speak_lease": {
+        "en": "Spawn or release the meeting speak lease for a mission",
+        "ja": "ミッションの会議発話リースを発行・解除",
+        "qps-ploc": "⟦Şṗȧẇñ őř řėŀėȧşė ŧħė ɱėėŧïñɠ şṗėȧķ ŀėȧşė ƒőř ȧ ɱïşşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
       },
       "cli_cmd_operator_cli_watch": {
         "en": "Summarize a video",
@@ -10135,6 +10150,16 @@
         "ja": "非表示入力でシークレットを登録",
         "qps-ploc": "⟦Ïñŧřőḓůƈė ȧ şėƈřėŧ ŧħřőůɠħ ȧ ħïḓḓėñ ṗřőɱṗŧ ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
+      "cli_cmd_script_secret_handles_list": {
+        "en": "List sealed-material handles (no values)",
+        "ja": "封印済みマテリアルのハンドルを一覧表示(値は表示しない)",
+        "qps-ploc": "⟦Ŀïşŧ şėȧŀėḓ-ɱȧŧėřïȧŀ ħȧñḓŀėş (ñő ṽȧŀůėş) ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "cli_cmd_script_secret_handles_revoke": {
+        "en": "Revoke a sealed-material handle",
+        "ja": "封印済みマテリアルのハンドルを失効",
+        "qps-ploc": "⟦Řėṽőķė ȧ şėȧŀėḓ-ɱȧŧėřïȧŀ ħȧñḓŀė ŀőřėɱ ïṗşů⟧"
+      },
       "cli_cmd_script_secret_status": {
         "en": "Show secret status",
         "ja": "シークレットの状態を表示",
@@ -10560,6 +10585,11 @@
         "ja": "ランタイムサーフェスを管理",
         "qps-ploc": "⟦Ɱȧñȧɠė řůñŧïɱė şůřƒȧƈėş ŀőřėɱ ï⟧"
       },
+      "cli_cmd_script_surfaces_doctor": {
+        "en": "Check Slack / iMessage surface readiness (binding, connection, allowlist)",
+        "ja": "Slack / iMessage サーフェスの準備状況を確認（バインド・接続・許可リスト）",
+        "qps-ploc": "⟦Ƈħėƈķ Şŀȧƈķ / ïⱮėşşȧɠė şůřƒȧƈė řėȧḓïñėşş (ƀïñḓïñɠ, ƈőññėƈŧïőñ, ȧŀŀőẇŀïşŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
       "cli_cmd_script_config_mission": {
         "en": "Run a configuration mission",
         "ja": "設定ミッションを実行",
@@ -10655,6 +10685,11 @@
         "ja": "未配信アラートを確認",
         "qps-ploc": "⟦Ŧřïȧɠė ůñḓėŀïṽėřėḓ ȧŀėřŧş ŀőřėɱ ïṗ⟧"
       },
+      "cli_cmd_script_voice_doctor": {
+        "en": "Check voice readiness (runtime, profile, microphone, consent)",
+        "ja": "音声の準備状況を確認（ランタイム・プロファイル・マイク・同意）",
+        "qps-ploc": "⟦Ƈħėƈķ ṽőïƈė řėȧḓïñėşş (řůñŧïɱė, ṗřőƒïŀė, ɱïƈřőṗħőñė, ƈőñşėñŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
       "cli_cmd_script_voice_conversation_turn": {
         "en": "Run one realtime voice conversation turn",
         "ja": "リアルタイム音声会話を 1 ターン実行",
@@ -10734,6 +10769,21 @@
         "en": "Drive persistent PTY sessions through the terminal daemon",
         "ja": "永続 PTY セッションをターミナルデーモン経由で操作",
         "qps-ploc": "⟦Ḓřïṽė ṗėřşïşŧėñŧ ṖŦẎ şėşşïőñş ŧħřőůɠħ ŧħė ŧėřɱïñȧŀ ḓȧėɱőñ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
+      "cli_cmd_script_terminal_doctor": {
+        "en": "Check terminal daemon readiness (pidfile, socket, ping)",
+        "ja": "ターミナルデーモンの準備状況を確認（pidfile・ソケット・ping）",
+        "qps-ploc": "⟦Ƈħėƈķ ŧėřɱïñȧŀ ḓȧėɱőñ řėȧḓïñėşş (ṗïḓƒïŀė, şőƈķėŧ, ṗïñɠ) ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "cli_cmd_script_terminal_resume": {
+        "en": "Clear a terminal secret-prompt pause after the prompt is gone",
+        "ja": "パスワードプロンプトが消えたら端末の一時停止を解除する",
+        "qps-ploc": "⟦Ƈŀėȧř ȧ ŧėřɱïñȧŀ şėƈřėŧ-ṗřőɱṗŧ ṗȧůşė ȧƒŧėř ŧħė ṗřőɱṗŧ ïş ɠőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "cli_cmd_script_terminal_secret_stage": {
+        "en": "Stage a one-time PTY secret into the sealed side-channel",
+        "ja": "PTY 用の秘密を密封サイドチャネルに一度だけ投入する",
+        "qps-ploc": "⟦Şŧȧɠė ȧ őñė-ŧïɱė ṖŦẎ şėƈřėŧ ïñŧő ŧħė şėȧŀėḓ şïḓė-ƈħȧññėŀ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
       },
       "cli_cmd_script_chronos_dev": {
         "en": "Run the dev server of the Chronos redirect app (the operations console is Concierge /ops)",
@@ -11609,6 +11659,361 @@
         "en": "Publish the generated weekly curation report as a chore(knowledge) PR via the governed pr create path",
         "ja": "生成済みの週次キュレーションレポートを governed pr create 経路で chore(knowledge) PR として公開",
         "qps-ploc": "⟦Ṗůƀŀïşħ ŧħė ɠėñėřȧŧėḓ ẇėėķŀẏ ƈůřȧŧïőñ řėṗőřŧ ȧş ȧ ƈħőřė(ķñőẇŀėḓɠė) ṖŘ ṽïȧ ŧħė ɠőṽėřñėḓ ṗř ƈřėȧŧė ṗȧŧħ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧ⟧"
+      },
+      "cli_cmd_operator_cli_now": {
+        "en": "Show who is responsible, what the agent may do now, and the current goal",
+        "ja": "責任者・いまできること・作業中のゴールを表示",
+        "qps-ploc": "⟦Şħőẇ ẇħő ïş řėşṗőñşïƀŀė, ẇħȧŧ ŧħė ȧɠėñŧ ɱȧẏ ḓő ñőẇ, ȧñḓ ŧħė ƈůřřėñŧ ɠőȧŀ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "now_title": {
+        "en": "Now ({time})",
+        "ja": "いまの状況（{time}）",
+        "qps-ploc": "⟦Ñőẇ ({time}) ŀőř⟧"
+      },
+      "now_responsible_charter": {
+        "en": "Responsible: {actor} — signed a charter",
+        "ja": "責任者: {actor}（憲章に署名済み）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: {actor} — şïɠñėḓ ȧ ƈħȧřŧėř ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_responsible_identity": {
+        "en": "Responsible: {name} — onboarded identity, no charter signed",
+        "ja": "責任者: {name}（登録された身元。憲章はまだありません）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: {name} — őñƀőȧřḓėḓ ïḓėñŧïŧẏ, ñő ƈħȧřŧėř şïɠñėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_responsible_none": {
+        "en": "Responsible: nobody yet — onboarding has not run",
+        "ja": "責任者: まだいません（オンボーディング未実施）",
+        "qps-ploc": "⟦Řėşṗőñşïƀŀė: ñőƀőḓẏ ẏėŧ — őñƀőȧřḓïñɠ ħȧş ñőŧ řůñ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "now_mode_chartered": {
+        "en": "Mode: chartered — work inside the charter runs without asking; anything outside it is escalated",
+        "ja": "モード: 憲章あり — 憲章の範囲内は確認なしで進め、範囲外は確認を求めます",
+        "qps-ploc": "⟦Ɱőḓė: ƈħȧřŧėřėḓ — ẇőřķ ïñşïḓė ŧħė ƈħȧřŧėř řůñş ẇïŧħőůŧ ȧşķïñɠ; ȧñẏŧħïñɠ őůŧşïḓė ïŧ ïş ėşƈȧŀȧŧėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "now_mode_safe": {
+        "en": "Mode: safe — reads and reversible changes only; external effects and spending need a decision",
+        "ja": "モード: 安全モード — 読み取りと取り消せる変更だけ進めます。外部への操作と支出は確認が必要です",
+        "qps-ploc": "⟦Ɱőḓė: şȧƒė — řėȧḓş ȧñḓ řėṽėřşïƀŀė ƈħȧñɠėş őñŀẏ; ėẋŧėřñȧŀ ėƒƒėƈŧş ȧñḓ şṗėñḓïñɠ ñėėḓ ȧ ḓėƈïşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "now_mode_halted_operations": {
+        "en": "Mode: halted — all operations are stopped; only reads are allowed",
+        "ja": "モード: 停止中 — 全体停止中のため、読み取りだけ行います",
+        "qps-ploc": "⟦Ɱőḓė: ħȧŀŧėḓ — ȧŀŀ őṗėřȧŧïőñş ȧřė şŧőṗṗėḓ; őñŀẏ řėȧḓş ȧřė ȧŀŀőẇėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "now_mode_halted_tripwire": {
+        "en": "Mode: halted — a charter tripwire fired; only the responsible human can clear it",
+        "ja": "モード: 停止中 — 憲章の停止条件に触れました。解除できるのは責任者だけです",
+        "qps-ploc": "⟦Ɱőḓė: ħȧŀŧėḓ — ȧ ƈħȧřŧėř ŧřïṗẇïřė ƒïřėḓ; őñŀẏ ŧħė řėşṗőñşïƀŀė ħůɱȧñ ƈȧñ ƈŀėȧř ïŧ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ⟧"
+      },
+      "now_charters_none": {
+        "en": "Charter: none",
+        "ja": "憲章: なし",
+        "qps-ploc": "⟦Ƈħȧřŧėř: ñőñė ŀőřė⟧"
+      },
+      "now_charter_line": {
+        "en": "Charter {charter} ({scope}, until {expires}): {remaining}/{per_day} {currency} left today; external: {effects}; irreversible: {irreversible}",
+        "ja": "憲章 {charter}（{scope}、{expires} まで）: 本日の残り {remaining}/{per_day} {currency}、外部操作 {effects}、取り消せない操作 {irreversible}",
+        "qps-ploc": "⟦Ƈħȧřŧėř {charter} ({scope}, ůñŧïŀ {expires}): {remaining}/{per_day} {currency} ŀėƒŧ ŧőḓȧẏ; ėẋŧėřñȧŀ: {effects}; ïřřėṽėřşïƀŀė: {irreversible} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñ⟧"
+      },
+      "now_charter_tripwires": {
+        "en": "  Stopped by: {items}",
+        "ja": "  停止条件: {items}",
+        "qps-ploc": "⟦  Şŧőṗṗėḓ ƀẏ: {items} ŀőřėɱ ⟧"
+      },
+      "now_scope_person": {
+        "en": "personal",
+        "ja": "個人",
+        "qps-ploc": "⟦ṗėřşőñȧŀ ŀőř⟧"
+      },
+      "now_scope_organization": {
+        "en": "organization {tenant}",
+        "ja": "組織 {tenant}",
+        "qps-ploc": "⟦őřɠȧñïẑȧŧïőñ {tenant} ŀőřėɱ ⟧"
+      },
+      "now_scope_run_manifest": {
+        "en": "pipeline approval in {tenant}",
+        "ja": "{tenant} のパイプライン承認",
+        "qps-ploc": "⟦ṗïṗėŀïñė ȧṗṗřőṽȧŀ ïñ {tenant} ŀőřėɱ ïṗş⟧"
+      },
+      "now_effects_none": {
+        "en": "none",
+        "ja": "なし",
+        "qps-ploc": "⟦ñőñė ŀőř⟧"
+      },
+      "now_work_none": {
+        "en": "Work: nothing in progress",
+        "ja": "作業中: なし",
+        "qps-ploc": "⟦Ẇőřķ: ñőŧħïñɠ ïñ ṗřőɠřėşş ŀőřėɱ ïṗ⟧"
+      },
+      "now_work_line": {
+        "en": "Work: {mission}",
+        "ja": "作業中: {mission}",
+        "qps-ploc": "⟦Ẇőřķ: {mission} ŀőřė⟧"
+      },
+      "now_work_goal": {
+        "en": "  Goal: {goal}",
+        "ja": "  ゴール: {goal}",
+        "qps-ploc": "⟦  Ɠőȧŀ: {goal} ŀőřė⟧"
+      },
+      "now_acceptance_human": {
+        "en": "  Acceptance (your words): {criteria}",
+        "ja": "  受け入れ条件（あなたの言葉）: {criteria}",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė (ẏőůř ẇőřḓş): {criteria} ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "now_acceptance_unconfirmed": {
+        "en": "  Acceptance (not confirmed by you): {criteria}",
+        "ja": "  受け入れ条件（あなたの確認なし）: {criteria}",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė (ñőŧ ƈőñƒïřɱėḓ ƀẏ ẏőů): {criteria} ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "now_acceptance_missing": {
+        "en": "  Acceptance: none yet",
+        "ja": "  受け入れ条件: まだありません",
+        "qps-ploc": "⟦  Ȧƈƈėṗŧȧñƈė: ñőñė ẏėŧ ŀőřėɱ ï⟧"
+      },
+      "now_next_title": {
+        "en": "Next:",
+        "ja": "次にすること:",
+        "qps-ploc": "⟦Ñėẋŧ: ŀőř⟧"
+      },
+      "now_next_clear_halt": {
+        "en": "Ask the responsible human whether to resume",
+        "ja": "再開してよいか責任者に確認する",
+        "qps-ploc": "⟦Ȧşķ ŧħė řėşṗőñşïƀŀė ħůɱȧñ ẇħėŧħėř ŧő řėşůɱė ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "now_next_onboard": {
+        "en": "Run onboarding so someone is responsible",
+        "ja": "オンボーディングして責任者を決める",
+        "qps-ploc": "⟦Řůñ őñƀőȧřḓïñɠ şő şőɱėőñė ïş řėşṗőñşïƀŀė ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_next_propose_charter": {
+        "en": "Draft a charter for the human to sign; until then stay in safe mode",
+        "ja": "人に署名してもらう憲章の案を作る。それまでは安全モードで進める",
+        "qps-ploc": "⟦Ḓřȧƒŧ ȧ ƈħȧřŧėř ƒőř ŧħė ħůɱȧñ ŧő şïɠñ; ůñŧïŀ ŧħėñ şŧȧẏ ïñ şȧƒė ɱőḓė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "now_next_ask_acceptance": {
+        "en": "Ask for one acceptance condition for {mission} in the human's own words",
+        "ja": "{mission} の受け入れ条件を、人の言葉で1つ決めてもらう",
+        "qps-ploc": "⟦Ȧşķ ƒőř őñė ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ƒőř {mission} ïñ ŧħė ħůɱȧñ'ş őẇñ ẇőřḓş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "now_next_proceed": {
+        "en": "Proceed",
+        "ja": "そのまま進める",
+        "qps-ploc": "⟦Ṗřőƈėėḓ ŀőř⟧"
+      },
+      "cli_cmd_operator_cli_why": {
+        "en": "Record why you made a decision, in one line",
+        "ja": "判断した理由を1行で記録",
+        "qps-ploc": "⟦Řėƈőřḓ ẇħẏ ẏőů ɱȧḓė ȧ ḓėƈïşïőñ, ïñ őñė ŀïñė ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "cli_cmd_operator_cli_explain": {
+        "en": "Explain what was asked, decided and done in a period or mission",
+        "ja": "期間やミッションで、頼まれたこと・判断・やったことを説明",
+        "qps-ploc": "⟦Ėẋṗŀȧïñ ẇħȧŧ ẇȧş ȧşķėḓ, ḓėƈïḓėḓ ȧñḓ ḓőñė ïñ ȧ ṗėřïőḓ őř ɱïşşïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "explain_title": {
+        "en": "What happened ({since} – {until} UTC)",
+        "ja": "何をしていたか（{since}〜{until} UTC）",
+        "qps-ploc": "⟦Ẇħȧŧ ħȧṗṗėñėḓ ({since} – {until} ŮŦƇ) ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "explain_requests_title": {
+        "en": "Asked:",
+        "ja": "頼まれたこと:",
+        "qps-ploc": "⟦Ȧşķėḓ: ŀőř⟧"
+      },
+      "explain_rationale_title": {
+        "en": "Decisions and why:",
+        "ja": "判断と理由:",
+        "qps-ploc": "⟦Ḓėƈïşïőñş ȧñḓ ẇħẏ: ŀőřėɱ⟧"
+      },
+      "explain_none": {
+        "en": "none",
+        "ja": "なし",
+        "qps-ploc": "⟦ñőñė ŀőř⟧"
+      },
+      "explain_activity_title": {
+        "en": "Done:",
+        "ja": "やったこと:",
+        "qps-ploc": "⟦Ḓőñė: ŀőř⟧"
+      },
+      "explain_activity_tools": {
+        "en": "{count} tool calls ({tools})",
+        "ja": "ツール操作 {count} 件（{tools}）",
+        "qps-ploc": "⟦{count} ŧőőŀ ƈȧŀŀş ({tools}) ŀőřėɱ ïṗş⟧"
+      },
+      "explain_activity_files": {
+        "en": "Files changed: {files}",
+        "ja": "変更したファイル: {files}",
+        "qps-ploc": "⟦Ƒïŀėş ƈħȧñɠėḓ: {files} ŀőřėɱ ï⟧"
+      },
+      "explain_more": {
+        "en": "and {count} more",
+        "ja": "ほか {count} 件",
+        "qps-ploc": "⟦ȧñḓ {count} ɱőřė ŀőřėɱ⟧"
+      },
+      "explain_mission_line": {
+        "en": "Mission {mission} ({status})",
+        "ja": "ミッション {mission}（{status}）",
+        "qps-ploc": "⟦Ɱïşşïőñ {mission} ({status}) ŀőřėɱ ïṗş⟧"
+      },
+      "explain_mission_goal": {
+        "en": "Goal: {goal}",
+        "ja": "ゴール: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ: {goal} ŀőř⟧"
+      },
+      "explain_remaining_title": {
+        "en": "Still open:",
+        "ja": "残っていること:",
+        "qps-ploc": "⟦Şŧïŀŀ őṗėñ: ŀőř⟧"
+      },
+      "explain_remaining_open_tasks": {
+        "en": "{mission}: {count} open tasks",
+        "ja": "{mission}: 未完了のタスク {count} 件",
+        "qps-ploc": "⟦{mission}: {count} őṗėñ ŧȧşķş ŀőřėɱ ïṗş⟧"
+      },
+      "explain_remaining_acceptance": {
+        "en": "{mission}: acceptance not confirmed by you",
+        "ja": "{mission}: 受け入れ条件があなたに確認されていない",
+        "qps-ploc": "⟦{mission}: ȧƈƈėṗŧȧñƈė ñőŧ ƈőñƒïřɱėḓ ƀẏ ẏőů ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "explain_remaining_no_rationale": {
+        "en": "No decision rationale was recorded — record them with kyberion why",
+        "ja": "判断の理由が記録されていない（kyberion why で残す）",
+        "qps-ploc": "⟦Ñő ḓėƈïşïőñ řȧŧïőñȧŀė ẇȧş řėƈőřḓėḓ — řėƈőřḓ ŧħėɱ ẇïŧħ ķẏƀėřïőñ ẇħẏ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "why_recorded": {
+        "en": "Recorded: {reason}",
+        "ja": "記録しました: {reason}",
+        "qps-ploc": "⟦Řėƈőřḓėḓ: {reason} ŀőřėɱ⟧"
+      },
+      "cli_cmd_operator_cli_goal": {
+        "en": "Record what \"done\" means, in the requester's own words",
+        "ja": "「完了」の条件を、頼んだ人の言葉で記録",
+        "qps-ploc": "⟦Řėƈőřḓ ẇħȧŧ \"ḓőñė\" ɱėȧñş, ïñ ŧħė řėɋůėşŧėř'ş őẇñ ẇőřḓş ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "cli_cmd_operator_cli_done": {
+        "en": "Record the requester's verdict on what was delivered",
+        "ja": "届いたものへの、頼んだ人の判定を記録",
+        "qps-ploc": "⟦Řėƈőřḓ ŧħė řėɋůėşŧėř'ş ṽėřḓïƈŧ őñ ẇħȧŧ ẇȧş ḓėŀïṽėřėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "goal_recorded": {
+        "en": "Acceptance condition for {mission}: {condition}",
+        "ja": "{mission} の受け入れ条件: {condition}",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ƒőř {mission}: {condition} ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "goal_unchanged": {
+        "en": "Already recorded for {mission}: {condition}",
+        "ja": "{mission} には記録済みです: {condition}",
+        "qps-ploc": "⟦Ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {condition} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "done_recorded_human": {
+        "en": "Recorded for {mission}: {verdict}",
+        "ja": "{mission} に記録しました: {verdict}",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř {mission}: {verdict} ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "done_recorded_relayed": {
+        "en": "Recorded for {mission}: {verdict} (relayed — no human named; add --decided-by user:<id>)",
+        "ja": "{mission} に記録しました: {verdict}（伝聞。判断した人の指定なし。--decided-by user:<id> で指定）",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř {mission}: {verdict} (řėŀȧẏėḓ — ñő ħůɱȧñ ñȧɱėḓ; ȧḓḓ --ḓėƈïḓėḓ-ƀẏ ůşėř:<ïḓ>) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "verdict_accepted": {
+        "en": "accepted",
+        "ja": "受け取った",
+        "qps-ploc": "⟦ȧƈƈėṗŧėḓ ŀőř⟧"
+      },
+      "verdict_accepted_with_edits": {
+        "en": "accepted after edits",
+        "ja": "手直しして受け取った",
+        "qps-ploc": "⟦ȧƈƈėṗŧėḓ ȧƒŧėř ėḓïŧş ŀőřėɱ ⟧"
+      },
+      "verdict_reworked": {
+        "en": "sent back for rework",
+        "ja": "やり直しになった",
+        "qps-ploc": "⟦şėñŧ ƀȧƈķ ƒőř řėẇőřķ ŀőřėɱ ⟧"
+      },
+      "verdict_rejected": {
+        "en": "rejected",
+        "ja": "受け取らなかった",
+        "qps-ploc": "⟦řėĵėƈŧėḓ ŀőř⟧"
+      },
+      "verdict_awaiting": {
+        "en": "delivered, waiting for your verdict",
+        "ja": "納品済み・あなたの判定待ち",
+        "qps-ploc": "⟦ḓėŀïṽėřėḓ, ẇȧïŧïñɠ ƒőř ẏőůř ṽėřḓïƈŧ ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "verdict_silent": {
+        "en": "delivered, no verdict for 3 days (silence is not acceptance)",
+        "ja": "納品済み・3日間判定なし（沈黙は受け入れではありません）",
+        "qps-ploc": "⟦ḓėŀïṽėřėḓ, ñő ṽėřḓïƈŧ ƒőř 3 ḓȧẏş (şïŀėñƈė ïş ñőŧ ȧƈƈėṗŧȧñƈė) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_verdict": {
+        "en": "  Verdict: {verdict}",
+        "ja": "  判定: {verdict}",
+        "qps-ploc": "⟦  Ṽėřḓïƈŧ: {verdict} ŀőřėɱ ⟧"
+      },
+      "now_verdict_relayed": {
+        "en": "  Verdict (relayed): {verdict}",
+        "ja": "  判定（伝聞）: {verdict}",
+        "qps-ploc": "⟦  Ṽėřḓïƈŧ (řėŀȧẏėḓ): {verdict} ŀőřėɱ ïṗşů⟧"
+      },
+      "now_next_ask_verdict": {
+        "en": "Ask for a verdict on {mission}: ok, tweak, redo or no",
+        "ja": "{mission} について、受け取るか（ok / tweak / redo / no）を聞く",
+        "qps-ploc": "⟦Ȧşķ ƒőř ȧ ṽėřḓïƈŧ őñ {mission}: őķ, ŧẇėȧķ, řėḓő őř ñő ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "explain_remaining_verdict": {
+        "en": "{mission}: delivered, waiting for a verdict",
+        "ja": "{mission}: 納品済み・判定待ち",
+        "qps-ploc": "⟦{mission}: ḓėŀïṽėřėḓ, ẇȧïŧïñɠ ƒőř ȧ ṽėřḓïƈŧ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "explain_remaining_silent": {
+        "en": "{mission}: no verdict for 3 days — silence is not acceptance",
+        "ja": "{mission}: 3日間判定なし（沈黙は受け入れではない）",
+        "qps-ploc": "⟦{mission}: ñő ṽėřḓïƈŧ ƒőř 3 ḓȧẏş — şïŀėñƈė ïş ñőŧ ȧƈƈėṗŧȧñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "goal_summary_recorded": {
+        "en": "Goal for {mission}: {goal}",
+        "ja": "{mission} のゴール: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ƒőř {mission}: {goal} ŀőřėɱ ïṗ⟧"
+      },
+      "goal_summary_unchanged": {
+        "en": "Goal already recorded for {mission}: {goal}",
+        "ja": "{mission} のゴールは記録済みです: {goal}",
+        "qps-ploc": "⟦Ɠőȧŀ ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {goal} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "cli_cmd_operator_cli_charter": {
+        "en": "Draft the charter the agent needs, for the accountable human to sign once",
+        "ja": "AIが必要な憲章の案を作り、責任者に一度だけ署名してもらう",
+        "qps-ploc": "⟦Ḓřȧƒŧ ŧħė ƈħȧřŧėř ŧħė ȧɠėñŧ ñėėḓş, ƒőř ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ ŧő şïɠñ őñƈė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "charter_proposal_title": {
+        "en": "Charter draft ({scope}) by {by} — it grants nothing until the accountable human signs",
+        "ja": "憲章の案（{scope}）作成: {by} — 責任者が署名するまで何も許可しません",
+        "qps-ploc": "⟦Ƈħȧřŧėř ḓřȧƒŧ ({scope}) ƀẏ {by} — ïŧ ɠřȧñŧş ñőŧħïñɠ ůñŧïŀ ŧħė ȧƈƈőůñŧȧƀŀė ħůɱȧñ şïɠñş ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈő⟧"
+      },
+      "charter_proposal_why": {
+        "en": "Why: {why}",
+        "ja": "理由: {why}",
+        "qps-ploc": "⟦Ẇħẏ: {why} ŀőř⟧"
+      },
+      "charter_proposal_sign": {
+        "en": "To sign: Concierge › Settings › Organization and members › Accountability charter (the personal view for a personal draft) › \"Read the statement for this draft as proposed\", then agree.",
+        "ja": "署名: Concierge › 設定 › 組織とメンバー › 責任者憲章（個人の案は個人ビューで）›「この案の文面をそのまま確認する」で文面を読み、同意してください。",
+        "qps-ploc": "⟦Ŧő şïɠñ: Ƈőñƈïėřɠė › Şėŧŧïñɠş › Őřɠȧñïẑȧŧïőñ ȧñḓ ɱėɱƀėřş › Ȧƈƈőůñŧȧƀïŀïŧẏ ƈħȧřŧėř (ŧħė ṗėřşőñȧŀ ṽïėẇ ƒőř ȧ ṗėřşőñȧŀ ḓřȧƒŧ) › \"Řėȧḓ ŧħė şŧȧŧėɱėñŧ ƒőř ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ\", ŧħėñ ȧɠřėė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "charter_proposal_none": {
+        "en": "No charter draft is waiting.",
+        "ja": "署名待ちの憲章の案はありません。",
+        "qps-ploc": "⟦Ñő ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ. ŀőřėɱ ïṗş⟧"
+      },
+      "now_next_delegate_repeated": {
+        "en": "{operation} asked for approval {requests} times in 30 days — draft a delegation the human signs once: {command}",
+        "ja": "{operation} の承認が30日で{requests}回求められています。人が一度だけ署名する委任の案を作る: {command}",
+        "qps-ploc": "⟦{operation} ȧşķėḓ ƒőř ȧṗṗřőṽȧŀ {requests} ŧïɱėş ïñ 30 ḓȧẏş — ḓřȧƒŧ ȧ ḓėŀėɠȧŧïőñ ŧħė ħůɱȧñ şïɠñş őñƈė: {command} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
+      },
+      "now_next_await_charter": {
+        "en": "A {scope} charter draft is waiting for the human's signature; stay in safe mode until then",
+        "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
+        "qps-ploc": "⟦Ȧ {scope} ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ ƒőř ŧħė ħůɱȧñ'ş şïɠñȧŧůřė; şŧȧẏ ïñ şȧƒė ɱőḓė ůñŧïŀ ŧħėñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       }
     },
     "recorder": {
@@ -19273,6 +19678,36 @@
         "ja": "進める",
         "qps-ploc": "⟦Ɠő ŧő ïŧ ŀőř⟧"
       },
+      "setup.surfaces_ready_title": {
+        "en": "Messaging surfaces",
+        "ja": "メッセージングサーフェス",
+        "qps-ploc": "⟦Ɱėşşȧɠïñɠ şůřƒȧƈėş ŀőřėɱ⟧"
+      },
+      "setup.surfaces_ready_description": {
+        "en": "Slack and iMessage readiness from `pnpm surfaces doctor`. Next steps stay as copyable commands.",
+        "ja": "`pnpm surfaces doctor` による Slack / iMessage の準備状況です。次の一手はコピーできるコマンドのまま出します。",
+        "qps-ploc": "⟦Şŀȧƈķ ȧñḓ ïⱮėşşȧɠė řėȧḓïñėşş ƒřőɱ `ṗñṗɱ şůřƒȧƈėş ḓőƈŧőř`. Ñėẋŧ şŧėṗş şŧȧẏ ȧş ƈőṗẏȧƀŀė ƈőɱɱȧñḓş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "setup.surfaces_ready_next": {
+        "en": "Next steps",
+        "ja": "次の一手",
+        "qps-ploc": "⟦Ñėẋŧ şŧėṗş ŀőř⟧"
+      },
+      "setup.surfaces_ready_overall": {
+        "en": "Overall",
+        "ja": "全体",
+        "qps-ploc": "⟦Őṽėřȧŀŀ ŀőř⟧"
+      },
+      "setup.surfaces_ready_unreachable": {
+        "en": "Surfaces doctor could not be read here. Run the CLI instead.",
+        "ja": "ここでは surfaces doctor を読めませんでした。CLI で確認してください。",
+        "qps-ploc": "⟦Şůřƒȧƈėş ḓőƈŧőř ƈőůŀḓ ñőŧ ƀė řėȧḓ ħėřė. Řůñ ŧħė ƇĿÏ ïñşŧėȧḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "gate_notice_command_copied": {
+        "en": "Copied resume command",
+        "ja": "再開コマンドをコピーしました",
+        "qps-ploc": "⟦Ƈőṗïėḓ řėşůɱė ƈőɱɱȧñḓ ŀőřėɱ ⟧"
+      },
       "home.files_show": {
         "en": "Download files",
         "ja": "ファイルをダウンロード",
@@ -21413,6 +21848,46 @@
         "ja": "あなた待ちで判断する",
         "qps-ploc": "⟦Ḓėƈïḓė ïñ Ñėėḓş ẏőů ŀőřėɱ ⟧"
       },
+      "gate_notice_region_label": {
+        "en": "Notices waiting for you",
+        "ja": "あなたを待っているお知らせ",
+        "qps-ploc": "⟦Ñőŧïƈėş ẇȧïŧïñɠ ƒőř ẏőů ŀőřėɱ ï⟧"
+      },
+      "gate_notice_onboarding_title": {
+        "en": "Setup is not finished yet",
+        "ja": "セットアップがまだ完了していません",
+        "qps-ploc": "⟦Şėŧůṗ ïş ñőŧ ƒïñïşħėḓ ẏėŧ ŀőřėɱ ïṗ⟧"
+      },
+      "gate_notice_onboarding_body": {
+        "en": "You can keep working here. Finish setup whenever you are ready.",
+        "ja": "この画面での作業はそのまま続けられます。準備ができたときに設定を完了してください。",
+        "qps-ploc": "⟦Ẏőů ƈȧñ ķėėṗ ẇőřķïñɠ ħėřė. Ƒïñïşħ şėŧůṗ ẇħėñėṽėř ẏőů ȧřė řėȧḓẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "gate_notice_onboarding_cta": {
+        "en": "Continue setup",
+        "ja": "セットアップを続ける",
+        "qps-ploc": "⟦Ƈőñŧïñůė şėŧůṗ ŀőřė⟧"
+      },
+      "gate_notice_browser_confirm_title": {
+        "en": "{count} browser action waiting for your confirmation",
+        "ja": "ブラウザ操作の確認が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ȧƈŧïőñ ẇȧïŧïñɠ ƒőř ẏőůř ƈőñƒïřɱȧŧïőñ ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "gate_notice_credential_capture_title": {
+        "en": "{count} browser sign-in waiting for you",
+        "ja": "ブラウザのサインイン入力が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř şïɠñ-ïñ ẇȧïŧïñɠ ƒőř ẏőů ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "gate_notice_handoff_title": {
+        "en": "{count} browser task waiting for you to step in",
+        "ja": "ブラウザ作業の人手対応が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ŧȧşķ ẇȧïŧïñɠ ƒőř ẏőů ŧő şŧėṗ ïñ ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "gate_notice_browser_question_title": {
+        "en": "{count} browser task has a question for you",
+        "ja": "ブラウザ作業からの質問が {count} 件あなたを待っています",
+        "qps-ploc": "⟦{count} ƀřőẇşėř ŧȧşķ ħȧş ȧ ɋůėşŧïőñ ƒőř ẏőů ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
       "ia_inbox_elsewhere_lead": {
         "en": "Decisions are made in one place, Needs you. This view only browses.",
         "ja": "判断は「あなた待ち」の1か所で行います。この画面は閲覧用です。",
@@ -22592,6 +23067,21 @@
         "en": "3. Link SSO & company",
         "ja": "3. SSO・会社設定",
         "qps-ploc": "⟦3. Ŀïñķ ŞŞŐ & ƈőɱṗȧñẏ ŀőřėɱ ⟧"
+      },
+      "setup.charter_draft_review": {
+        "en": "Read the statement for this draft as proposed",
+        "ja": "この案の文面をそのまま確認する",
+        "qps-ploc": "⟦Řėȧḓ ŧħė şŧȧŧėɱėñŧ ƒőř ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "setup.charter_draft_sign": {
+        "en": "Agree to this draft as proposed",
+        "ja": "この案のまま同意する",
+        "qps-ploc": "⟦Ȧɠřėė ŧő ŧħïş ḓřȧƒŧ ȧş ṗřőṗőşėḓ ŀőřėɱ ïṗşů⟧"
+      },
+      "setup.charter_draft_signed": {
+        "en": "The charter is in force. The draft was signed exactly as proposed.",
+        "ja": "憲章が有効になりました。案のとおりに署名されました。",
+        "qps-ploc": "⟦Ŧħė ƈħȧřŧėř ïş ïñ ƒőřƈė. Ŧħė ḓřȧƒŧ ẇȧş şïɠñėḓ ėẋȧƈŧŀẏ ȧş ṗřőṗőşėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
       }
     },
     "onboarding": {
@@ -39916,6 +40406,11 @@
         "en": "object",
         "ja": "異議",
         "qps-ploc": "⟦őƀĵėƈŧ ŀőř⟧"
+      },
+      "charter_statement_activates": {
+        "en": "This signature also activates the execution identity {agent}. Suspended or retired identities cannot be reactivated here.",
+        "ja": "この署名により、実行用の身元 {agent} も有効にする。停止・退役した身元はここでは再開できない。",
+        "qps-ploc": "⟦Ŧħïş şïɠñȧŧůřė ȧŀşő ȧƈŧïṽȧŧėş ŧħė ėẋėƈůŧïőñ ïḓėñŧïŧẏ {agent}. Şůşṗėñḓėḓ őř řėŧïřėḓ ïḓėñŧïŧïėş ƈȧññőŧ ƀė řėȧƈŧïṽȧŧėḓ ħėřė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓ⟧"
       }
     },
     "surface_login": {

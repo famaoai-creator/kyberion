@@ -164,6 +164,11 @@
       "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
     },
     {
+      "file": "presence/displays/concierge/src/app/gate-notice-banner.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
       "file": "presence/displays/concierge/src/app/conversation-dock.tsx",
       "reason": "client-surface",
       "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
@@ -270,6 +275,11 @@
     },
     {
       "file": "presence/displays/concierge/src/app/settings/sections/OrgReadinessPane.tsx",
+      "reason": "client-surface",
+      "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
+    },
+    {
+      "file": "presence/displays/concierge/src/app/settings/sections/SurfacesReadinessPane.tsx",
       "reason": "client-surface",
       "note": "Browser-executed module on the concierge surface; fetches target the surface’s own API origin"
     },

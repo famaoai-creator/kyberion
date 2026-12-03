@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/concept-registry.schema.json",
   "manifest_version": 1,
-  "last_reviewed": "2026-11-13",
+  "last_reviewed": "2026-12-01",
   "purpose": "One registered definition, canonical document, glossary entry and owner per high-confusion Kyberion term. A term or alias may belong to exactly one entry; a homonym is declared through `senses`. The concept-registry gate (scripts/check/check_concept_registry.ts) enforces this file against docs/GLOSSARY.md, docs/documentation-source-map.json and doc_status frontmatter. Workflow: knowledge/product/governance/concept-registry-workflow.md.",
   "terms": [
     {
@@ -652,13 +652,27 @@
       }
     },
     {
+      "id": "information-class",
+      "term": "Information Class",
+      "aliases": ["情報の分類"],
+      "category": "scope",
+      "definition": "What a piece of information is (invoice, minutes, customer personal data, ...), with its default importance, tier ceiling, personal-data presence and ingest permission. Product base classes are data; tenants narrow them with a broader link. Importance feeds risk judgement, never authorization. Not an information asset type, which names the business recipe run on a class.",
+      "glossary_anchor": "information-class",
+      "canonical_doc": "docs/GLOSSARY.md#information-class",
+      "owner_modules": ["libs/core/information-assets/information-classes.ts"],
+      "not_to_confuse_with": ["asset", "tier", "domain-ontology"]
+    },
+    {
       "id": "outcome",
       "term": "Outcome",
       "category": "execution",
       "definition": "The intended result of work, expressed as a requested result and success criteria.",
       "glossary_anchor": "outcome",
       "canonical_doc": "knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result",
-      "owner_modules": ["libs/core/task/outcome-contract.ts"],
+      "owner_modules": [
+        "libs/core/task/outcome-contract.ts",
+        "libs/core/mission/mission-acceptance.ts"
+      ],
       "not_to_confuse_with": ["result", "artifact"]
     },
     {
@@ -711,7 +725,12 @@
       "definition": "The user-facing account of an outcome, outputs, verification evidence, delivery state and remaining work.",
       "glossary_anchor": "result",
       "canonical_doc": "knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result",
-      "owner_modules": ["libs/core/task/outcome-result.ts", "libs/core/task/task-session.ts"],
+      "owner_modules": [
+        "libs/core/task/outcome-result.ts",
+        "libs/core/task/task-session.ts",
+        "libs/core/governance/operator-account.ts",
+        "libs/core/mission/mission-acceptance.ts"
+      ],
       "not_to_confuse_with": ["outcome", "artifact", "delivery"]
     },
     {
@@ -803,6 +822,24 @@
       "not_to_confuse_with": ["grant", "work-item", "routing-decision"]
     },
     {
+      "id": "accountability-charter",
+      "term": "Accountability Charter",
+      "category": "governance",
+      "definition": "A standing declaration by an accountable human of the authority envelope and loss appetite the agent may act within; actions inside it run without per-action approval, actions outside it escalate, and work without one runs in safe mode.",
+      "glossary_anchor": "accountability-charter",
+      "canonical_doc": "docs/GLOSSARY.md#accountability-charter",
+      "owner_modules": [
+        "libs/core/governance/accountability-charter.ts",
+        "libs/core/governance/accountability-charter-registry.ts"
+      ],
+      "not_to_confuse_with": ["grant", "approval-request", "run-manifest"],
+      "lifecycle": {
+        "state": "transitioning",
+        "decision": "knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md",
+        "plan": "docs/developer/improvement-plans-2026-12/HARNESS_ACCOUNTABILITY_KERNEL_DESIGN_2026-12-02.ja.md"
+      }
+    },
+    {
       "id": "run-manifest",
       "term": "Run Manifest",
       "aliases": ["Effect Manifest"],
@@ -825,6 +862,36 @@
       "canonical_doc": "knowledge/product/architecture/pipeline-run-manifest-model.md",
       "owner_modules": ["libs/core/pipeline/run-principal.ts"],
       "not_to_confuse_with": ["member-role", "credential-custody"]
+    },
+    {
+      "id": "human-actuation",
+      "term": "Human Actuation",
+      "category": "governance",
+      "definition": "A first-class pause where an operator must act outside the agent (CAPTCHA, MFA, OS permission, consent) before work resumes; not a failure.",
+      "glossary_anchor": "human-actuation",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/contracts/human-actuation.ts"],
+      "not_to_confuse_with": ["approval-request", "grant"]
+    },
+    {
+      "id": "readiness-report",
+      "term": "Operator Readiness Report",
+      "category": "surface",
+      "definition": "A shared ok|warn|fail doctor projection for operator surfaces (bridge, permissions, voice, terminal, chat bridges) with remediating next steps.",
+      "glossary_anchor": "operator-readiness-report",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/contracts/readiness-report.ts"],
+      "not_to_confuse_with": ["grant"]
+    },
+    {
+      "id": "sealed-handle",
+      "term": "Sealed Handle",
+      "category": "governance",
+      "definition": "An opaque reference to secret material that can be opened only inside an onMaterial sink; plaintext never returns on the caller's stack.",
+      "glossary_anchor": "sealed-handle",
+      "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
+      "owner_modules": ["libs/core/secret/sealed-material.ts"],
+      "not_to_confuse_with": ["grant", "lease"]
     }
   ]
 }

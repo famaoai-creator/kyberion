@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withExecutionContext } from '@agent/core/authority';
 import * as secureIo from '@agent/core/secure-io';
 import { requireConciergeMutationAccess } from '../../../../lib/api-guard';
-import { actOnCharter } from '../../../../lib/charter-server';
+import {
+  PERSONAL_CHARTER_KEY,
+  actOnCharter,
+  actOnPersonalCharter,
+} from '../../../../lib/charter-server';
+import { personalCharterOwner } from '../../../../lib/charter-personal-owner';
 import { readRequestObject } from '../../../../lib/request-input';
 import { conciergeErrorResponse, resolveConciergeViewer } from '../../../../lib/viewer-context';
 
@@ -32,9 +37,22 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    let owner: ReturnType<typeof personalCharterOwner>['owner'];
+    if (body?.tenant_slug === PERSONAL_CHARTER_KEY) {
+      const gate = personalCharterOwner(
+        resolved.context,
+        req,
+        'write',
+        `charter.personal.tripwire.${action}`
+      );
+      if (gate.response) return gate.response;
+      owner = gate.owner;
+    }
     const result = withExecutionContext('sovereign_concierge', () =>
       secureIo.withSensitivePathMediation(() =>
-        actOnCharter(resolved.context, body?.tenant_slug, action)
+        body?.tenant_slug === PERSONAL_CHARTER_KEY
+          ? actOnPersonalCharter(owner, action)
+          : actOnCharter(resolved.context, body?.tenant_slug, action)
       )
     );
     if (!result.ok) {

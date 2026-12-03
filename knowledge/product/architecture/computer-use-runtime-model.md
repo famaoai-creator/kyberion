@@ -193,6 +193,37 @@ recovery, and the Chrome-extension recorded-ref failures (`STALE_REF`,
 `AMBIGUOUS_TARGET`, `TARGET_MISMATCH`). Unclassified failures on mutating
 actions default to `unknown` / `unknown` — never auto-retried.
 
+A macOS TCC denial is a human gate, not a failure. A denied Accessibility /
+Screen Recording / Automation grant (`macos_accessibility_denied`,
+`screen_recording_unavailable`, agent-desktop `PERM_DENIED`) comes back from
+`system-actuator` as `status: awaiting_human_actuation` with
+`code: TCC_{ACCESSIBILITY|SCREEN_RECORDING|AUTOMATION}_DENIED`,
+`disposition: not_delivered / safe`, `recovery.strategy:
+grant_permission_then_resume`, and the shared `HumanActuationPause`
+(`libs/core/contracts/human-actuation.ts`) under `human_actuation` with
+`pause_kind: tcc_*`. Its `resume_check` (`macos_permission:<key>=granted`) is
+re-probed — never prompted — by `recheckTccPause`
+(`libs/actuators/system-actuator/src/system-computer-outcome.ts`), and
+`pnpm kyberion permissions doctor` reports the same checks as a shared
+readiness report (exit 1 when a desktop-control grant is denied).
+`*_accessibility_unavailable` (the probe could not read the state) stays an
+error: there is nothing for a human to grant.
+
+`type_into_focused_input` also accepts `sealed_handle` (a `SMAT-…` handle
+from `libs/core/secret/sealed-material.ts`) instead of `text`: the handle is
+opened inside the typing sink only, scoped to `desktop:<focused application>`,
+typed by keystroke by default (no clipboard), and the result carries only the
+handle id. An unopenable handle is `POLICY_DENIED` / `not_delivered`.
+
+A handle sealed with `scope.role: "login"` is the desktop analogue of the
+browser login role: it opens only under a live **desktop login lease**
+(`DLL-…`, `libs/actuators/system-actuator/src/desktop-login-lease.ts`) for the
+focused application, passed as `login_lease_id`. The lease holds no secret —
+it is short-lived, per-application authority; a missing, expired, released or
+wrong-application lease is refused (`[DESKTOP_LOGIN_LEASE_*]`,
+`POLICY_DENIED` / `not_delivered`) before anything is typed, and the open is
+pinned to role `login`. Gate logic: `desktop-sealed-fill.ts`.
+
 `delivered_verified` is reached where a cheap postcondition readback exists:
 `activate_application` polls the frontmost app, `activate_tab_by_*` re-reads
 the front window's active tab, `close_tab_by_*` re-lists tabs for absence,

@@ -32,6 +32,22 @@
       "description": "Speak synthesized voice into a meeting. Never standing: the mission-scoped voice-consent.json only.",
       "adapter": "voice_consent"
     },
+    "browser.control.observe": {
+      "kind": "standing_grant",
+      "description": "Run scheduled / unattended observe-only rechecks of finished browser-operator jobs for the bound tenant (`browser delegate recheck --automatic` with no TTY). Observe ceiling only: login, credentials and confirm never ride on this grant, and a recheck still refuses anything outside the job's allowed origins.",
+      "scope_keys": ["tenant_slug"],
+      "external_io": true,
+      "max_ttl_days": 30,
+      "mission_binding": "none"
+    },
+    "browser.credential.cross_job": {
+      "kind": "standing_grant",
+      "description": "Let a browser-operator login credential card captured for one job be used by another job of the same tenant (`browser delegate credential allow <BCRD> --job <BOD>`). Re-checked on every cross-job use, so revoking the grant stops it. The password never leaves the sealed card; the grant widens which job may open it, not what the job may do.",
+      "scope_keys": ["tenant_slug"],
+      "external_io": true,
+      "max_ttl_days": 30,
+      "mission_binding": "none"
+    },
     "os.microphone": {
       "kind": "os_permission",
       "description": "macOS microphone permission of the probing host app.",

@@ -2,7 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { generateNativePdf } from '../engine.js';
 import { pickCjkFontSource } from '../primitives.js';
 import { distillPdfDesign } from '@agent/core/media/pdf-utils';
-import type { PdfDesignProtocol, PdfRenderOptions } from '@agent/core/contracts/pdf-protocol';
+import type {
+  PdfDesignProtocol,
+  PdfRenderOptions,
+  PdfRenderProtocol,
+} from '@agent/core/contracts/pdf-protocol';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as zlib from 'node:zlib';
@@ -57,7 +61,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'Compressed', title: 'C' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: true }
     );
@@ -71,7 +75,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'Uncompressed content test', title: 'U' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, xmpMetadata: false }
     );
@@ -87,7 +91,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'こんにちは世界', title: 'Unicode' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, unicode: true, embed_cjk_font: false }
     );
@@ -127,7 +131,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         aesthetic: {
           elements: [{ type: 'text', x: 123, y: 456, text: 'PrecisePosition', fontSize: 10 }],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -164,7 +168,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -198,7 +202,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'XMP test', title: 'XMP Document' },
         metadata: { title: 'XMP Document', author: 'Kyberion', subject: 'Testing' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, xmpMetadata: true }
     );
@@ -218,7 +222,7 @@ describe('Native PDF 2.0 Engine - Binary Generation', () => {
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'XMP utf8', title: '取締役会資料' },
         metadata: { title: '取締役会資料', author: '監査部' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, xmpMetadata: true }
     );
@@ -427,7 +431,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'No XMP', title: 'No XMP' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, xmpMetadata: false }
     );
@@ -552,7 +556,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -586,7 +590,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -675,7 +679,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'Object stream test', title: 'ObjStm' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: true, objectStreams: true }
     );
@@ -696,7 +700,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           body: 'Object stream extraction test',
           title: 'ObjStm Extract',
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: true, objectStreams: true }
     );
@@ -719,7 +723,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           { startIndex: 0, style: 'roman-lower' },
           { startIndex: 2, style: 'decimal', startValue: 1 },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -753,7 +757,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             children: [{ title: 'Section 2.1', pageIndex: 1, top: 700 }],
           },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -794,7 +798,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -830,7 +834,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -875,7 +879,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -910,7 +914,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             description: 'Source data',
           },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -938,7 +942,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             content: 'BT /F1 10 Tf 10 25 Td (Logo Content) Tj ET',
           },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -965,7 +969,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             { tag: 'Figure', alt: 'A descriptive image' },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -1017,7 +1021,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           ],
           needAppearances: true,
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -1059,7 +1063,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, embed_cjk_font: false }
     );
@@ -1085,7 +1089,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           { name: 'Watermark', visible: false, intent: 'View' },
           { name: 'Comments', visible: true },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -1107,7 +1111,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'Web optimized PDF' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false, linearize: true }
     );
@@ -1182,7 +1186,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
         version: '1.0.0',
         generatedAt: new Date().toISOString(),
         source: { format: 'markdown', body: 'MAC protected document' },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -1208,7 +1212,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           location: 'Tokyo',
           pageIndex: 0,
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
@@ -1261,7 +1265,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
             },
           ],
         },
-      } as any,
+      } satisfies PdfRenderProtocol,
       distillOut,
       { compress: false }
     );
@@ -1293,7 +1297,7 @@ trailer<< /Size 7 /Root 1 0 R /Info 6 0 R >>
           { name: 'Introduction', pageIndices: [0, 1], metadata: { Author: 'Alice' } },
           { name: 'Appendix', pageIndices: [2] },
         ],
-      } as any,
+      } satisfies PdfRenderProtocol,
       OUT,
       { compress: false }
     );
