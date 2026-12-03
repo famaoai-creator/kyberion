@@ -1928,6 +1928,10 @@
       "types": "./dist/governance/charter-proposal.d.ts",
       "default": "./dist/governance/charter-proposal.js"
     },
+    "./governance/relayed-charter": {
+      "types": "./dist/governance/relayed-charter.d.ts",
+      "default": "./dist/governance/relayed-charter.js"
+    },
     "./governance/charter-service": {
       "types": "./dist/governance/charter-service.d.ts",
       "default": "./dist/governance/charter-service.js"

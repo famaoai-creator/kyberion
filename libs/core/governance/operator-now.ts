@@ -5,6 +5,7 @@ import {
   charterAcceptsDelegation,
   type ApprovalDelegationDemand,
 } from './approval-delegation-demand.js';
+import { isAgentRelayedCharter } from './relayed-charter-evidence.js';
 import type { CharterScope } from '../foundation/charter-scope.js';
 import type {
   Charter,
@@ -130,6 +131,8 @@ export interface OperatorNowCharterView {
   external_effects: Array<{ effect: ExternalEffectClass; policy: ExternalEffectPolicy }>;
   irreversible: IrreversiblePolicy;
   tripwires_hit: string[];
+  /** Agreed in chat through the agent (relayed-charter.ts), not signed on a surface. */
+  agent_relayed: boolean;
 }
 
 export interface OperatorNowWorkView {
@@ -184,6 +187,7 @@ function charterView(source: OperatorNowCharterSource): OperatorNowCharterView {
     external_effects: effects,
     irreversible: charter.envelope.irreversible,
     tripwires_hit: [...usage.tripwires_hit].sort(),
+    agent_relayed: isAgentRelayedCharter(charter),
   };
 }
 
@@ -416,6 +420,7 @@ export function renderOperatorNowText(
         locale
       )
     );
+    if (c.agent_relayed) lines.push(t('cli:now_charter_relayed', undefined, locale));
     if (c.tripwires_hit.length > 0) {
       lines.push(t('cli:now_charter_tripwires', { items: c.tripwires_hit.join(', ') }, locale));
     }

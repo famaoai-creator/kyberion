@@ -553,6 +553,11 @@ export interface AcceptFromFormInput {
   idNonce?: string;
   /** Extra clauses that were part of the statement shown (bound by the same digest). */
   extraClauses?: string[];
+  /**
+   * Overrides the recorded authority evidence. Only relayed-charter.ts sets it,
+   * to mark a charter agreed through the agent (`agent-relayed:`).
+   */
+  authorityEvidenceRef?: string;
 }
 
 export function acceptCharterFromForm(
@@ -597,9 +602,10 @@ export function acceptCharterFromForm(
           authority_basis: {
             kind: 'owner',
             evidence_ref:
-              form.scope_kind === 'person'
+              input.authorityEvidenceRef ??
+              (form.scope_kind === 'person'
                 ? `personal-profile-owner:${memberId}`
-                : `member-registry:${memberId}:owner@${form.tenant_slug}`,
+                : `member-registry:${memberId}:owner@${form.tenant_slug}`),
           },
           expires_at: new Date(now.getTime() + form.expires_in_days * 86_400_000).toISOString(),
           deputies: form.deputies,

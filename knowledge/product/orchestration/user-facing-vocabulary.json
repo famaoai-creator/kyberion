@@ -12014,6 +12014,21 @@
         "en": "A {scope} charter draft is waiting for the human's signature; stay in safe mode until then",
         "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
         "qps-ploc": "⟦Ȧ {scope} ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ ƒőř ŧħė ħůɱȧñ'ş şïɠñȧŧůřė; şŧȧẏ ïñ şȧƒė ɱőḓė ůñŧïŀ ŧħėñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "now_charter_relayed": {
+        "en": "  Agreed in chat through the agent (weakest assurance); sign in Concierge to replace it.",
+        "ja": "  チャットでエージェント経由で同意したもの(最も弱い確認)。Concierge で署名すれば置き換わる。",
+        "qps-ploc": "⟦  Ȧɠřėėḓ ïñ ƈħȧŧ ŧħřőůɠħ ŧħė ȧɠėñŧ (ẇėȧķėşŧ ȧşşůřȧñƈė); şïɠñ ïñ Ƈőñƈïėřɠė ŧő řėṗŀȧƈė ïŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "charter_relayed_agree": {
+        "en": "To agree from this session: read the statement above, then tell the agent you agree to digest {digest}. The agent records it with `pnpm kyberion charter accept-relayed --statement-sha256 {digest}`.",
+        "ja": "このセッションで同意する場合: 上の文面を読み、ダイジェスト {digest} に同意するとエージェントに伝えてください。エージェントが `pnpm kyberion charter accept-relayed --statement-sha256 {digest}` で記録します。",
+        "qps-ploc": "⟦Ŧő ȧɠřėė ƒřőɱ ŧħïş şėşşïőñ: řėȧḓ ŧħė şŧȧŧėɱėñŧ ȧƀőṽė, ŧħėñ ŧėŀŀ ŧħė ȧɠėñŧ ẏőů ȧɠřėė ŧő ḓïɠėşŧ {digest}. Ŧħė ȧɠėñŧ řėƈőřḓş ïŧ ẇïŧħ `ṗñṗɱ ķẏƀėřïőñ ƈħȧřŧėř ȧƈƈėṗŧ-řėŀȧẏėḓ --şŧȧŧėɱėñŧ-şħȧ256 {digest}`. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "charter_relayed_accepted": {
+        "en": "Relayed charter {charter} is in force until {expires} (weakest assurance; personal scope, reversible work only).",
+        "ja": "中継の憲章 {charter} は {expires} まで有効(最も弱い確認。個人の範囲・取り消せる作業のみ)。",
+        "qps-ploc": "⟦Řėŀȧẏėḓ ƈħȧřŧėř {charter} ïş ïñ ƒőřƈė ůñŧïŀ {expires} (ẇėȧķėşŧ ȧşşůřȧñƈė; ṗėřşőñȧŀ şƈőṗė, řėṽėřşïƀŀė ẇőřķ őñŀẏ). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
       }
     },
     "recorder": {
@@ -40411,6 +40426,11 @@
         "en": "This signature also activates the execution identity {agent}. Suspended or retired identities cannot be reactivated here.",
         "ja": "この署名により、実行用の身元 {agent} も有効にする。停止・退役した身元はここでは再開できない。",
         "qps-ploc": "⟦Ŧħïş şïɠñȧŧůřė ȧŀşő ȧƈŧïṽȧŧėş ŧħė ėẋėƈůŧïőñ ïḓėñŧïŧẏ {agent}. Şůşṗėñḓėḓ őř řėŧïřėḓ ïḓėñŧïŧïėş ƈȧññőŧ ƀė řėȧƈŧïṽȧŧėḓ ħėřė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓ⟧"
+      },
+      "charter_statement_relayed": {
+        "en": "This charter was agreed in chat in the remote session {session} and relayed by the agent. Nothing proves the person agreed (weakest assurance), so it is limited to the personal scope, reversible work, no money, no external operations, and one day, and it never replaces a charter signed on a surface.",
+        "ja": "この憲章は、リモートのセッション {session} でチャットにより同意し、エージェントが中継したものである。本人が同意した証明はない(最も弱い確認)ため、個人の範囲・取り消せる作業・支出なし・外部操作なし・1日までに限り、画面で署名した憲章を置き換えない。",
+        "qps-ploc": "⟦Ŧħïş ƈħȧřŧėř ẇȧş ȧɠřėėḓ ïñ ƈħȧŧ ïñ ŧħė řėɱőŧė şėşşïőñ {session} ȧñḓ řėŀȧẏėḓ ƀẏ ŧħė ȧɠėñŧ. Ñőŧħïñɠ ṗřőṽėş ŧħė ṗėřşőñ ȧɠřėėḓ (ẇėȧķėşŧ ȧşşůřȧñƈė), şő ïŧ ïş ŀïɱïŧėḓ ŧő ŧħė ṗėřşőñȧŀ şƈőṗė, řėṽėřşïƀŀė ẇőřķ, ñő ɱőñėẏ, ñő ėẋŧėřñȧŀ őṗėřȧŧïőñş, ȧñḓ őñė ḓȧẏ, ȧñḓ ïŧ ñėṽėř řėṗŀȧƈėş ȧ ƈħȧřŧėř şïɠñėḓ őñ ȧ şůřƒȧƈė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřė⟧"
       }
     },
     "surface_login": {

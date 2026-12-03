@@ -1,9 +1,20 @@
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as pathResolver from '@agent/core/path-resolver';
 import { safeRmSync } from '@agent/core/secure-io';
-import { CHARTER_USAGE, runCharterCommand } from './cli-charter.js';
+vi.mock('@agent/core/governance/charter-service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/governance/charter-service')>()),
+  // The host's installed runtime must not be activated or change the statement.
+  pendingPersonalActivation: () => null,
+  activatePersonalAgentAfterCharter: vi.fn(),
+}));
+vi.mock('@agent/core/governance/relayed-charter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/governance/relayed-charter')>()),
+  relayedCharterOwnerId: () => 'user:owner',
+}));
+
+import { CHARTER_USAGE, remoteSessionRef, runCharterCommand } from './cli-charter.js';
 
 const NOW = new Date('2026-12-02T10:00:00.000Z');
 
@@ -97,5 +108,77 @@ describe('runCharterCommand', () => {
     const out: string[] = [];
     await runCharterCommand([], (text) => out.push(text), { rootDir });
     expect(out[0]).toBe(CHARTER_USAGE);
+  });
+});
+
+describe('relayed charter (remote session)', () => {
+  let rootDir = '';
+  const saved: Record<string, string | undefined> = {};
+  beforeAll(() => {
+    rootDir = path.join(
+      pathResolver.rootDir(),
+      'active',
+      'shared',
+      'tmp',
+      `cli-charter-relayed-${randomUUID()}`
+    );
+    for (const key of ['KYBERION_BASE_ROLE', 'MISSION_ROLE']) saved[key] = process.env[key];
+    process.env.KYBERION_BASE_ROLE = 'ecosystem_architect';
+    process.env.MISSION_ROLE = 'mission_controller';
+  });
+  afterAll(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (rootDir) safeRmSync(rootDir, { recursive: true, force: true });
+  });
+
+  it('reads the remote session only from the adapter environment', () => {
+    expect(remoteSessionRef({})).toBeNull();
+    expect(remoteSessionRef({ CLAUDE_CODE_REMOTE: 'true' })).toBeNull();
+    expect(
+      remoteSessionRef({ CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1' })
+    ).toBe('claude-code:cse_1');
+  });
+
+  it('refuses relayed agreement outside a remote session', async () => {
+    const deps = { locale: 'en' as const, now: NOW, rootDir, remoteSession: null };
+    await expect(runCharterCommand(['propose', '--relayed'], () => {}, deps)).rejects.toThrow(
+      /only for a remote session/
+    );
+    await expect(
+      runCharterCommand(['accept-relayed', '--statement-sha256', 'a'.repeat(64)], () => {}, deps)
+    ).rejects.toThrow(/only for a remote session/);
+  });
+
+  it('drafts a one-day personal charter, then records the agreed digest as relayed', async () => {
+    const deps = { locale: 'en' as const, now: NOW, rootDir, remoteSession: 'claude-code:cse_t' };
+    await expect(
+      runCharterCommand(['propose', '--relayed', '--tenant', 'acme'], () => {}, deps)
+    ).rejects.toThrow(/personal scope only/);
+    await expect(
+      runCharterCommand(['propose', '--relayed', '--decision', 'external_reply'], () => {}, deps)
+    ).rejects.toThrow(/too wide/);
+    const out: string[] = [];
+    await runCharterCommand(
+      ['propose', '--relayed', '--decision', 'internal_document_approval', '--json'],
+      (text) => out.push(text),
+      deps
+    );
+    const shown = JSON.parse(out.at(-1)!) as { statement: string; statement_sha256: string };
+    expect(shown.statement).toContain('claude-code:cse_t');
+    await expect(
+      runCharterCommand(['accept-relayed', '--statement-sha256', 'b'.repeat(64)], () => {}, deps)
+    ).rejects.toThrow(/statement changed/);
+    const charter = (await runCharterCommand(
+      ['accept-relayed', '--statement-sha256', shown.statement_sha256],
+      () => {},
+      deps
+    )) as { accountable: { authority_basis: { evidence_ref: string }; expires_at: string } };
+    expect(charter.accountable.authority_basis.evidence_ref).toBe(
+      'agent-relayed:claude-code:cse_t'
+    );
+    expect(Date.parse(charter.accountable.expires_at) - NOW.getTime()).toBe(86_400_000);
   });
 });
