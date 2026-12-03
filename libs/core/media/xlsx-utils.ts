@@ -40,7 +40,8 @@ import {
 // ─── XML Helpers ─────────────────────────────────────────────
 
 function getAttr(xml: string, attr: string): string | undefined {
-  const re = new RegExp(`${attr}="([^"]*)"`, 'i');
+  // Whole attribute names only: `s` must not match the tail of `spans="1:17"`.
+  const re = new RegExp(`(?:^|[\\s<])${attr}="([^"]*)"`, 'i');
   const m = xml.match(re);
   return m ? m[1] : undefined;
 }
@@ -68,6 +69,12 @@ function richTextFromItem(xml: string): string {
     return plain;
   }
   return decodeSheetText(getTagContent(xml, 't') ?? getTagContent(xml, 'x:t'));
+}
+
+/** The opening tag of an element (`<c r="A1" t="s">`), so child attributes are not read as its own. */
+function openTag(xml: string): string {
+  const end = xml.indexOf('>');
+  return end >= 0 ? xml.slice(0, end + 1) : xml;
 }
 
 function getTagFull(xml: string, tag: string): string | undefined {
@@ -535,6 +542,38 @@ async function extractWorksheet(
   const sheetPr = getTagFull(xml, 'sheetPr') || getTagFull(xml, 'x:sheetPr');
   if (sheetPr) ws.sheetPrXml = sheetPr;
 
+  const sheetFormatPr = getTagFull(xml, 'sheetFormatPr') || getTagFull(xml, 'x:sheetFormatPr');
+  if (sheetFormatPr) ws.sheetFormatPrXml = sheetFormatPr;
+
+  // Worksheet-level <phoneticPr> sits after </sheetData>; cells never contain one.
+  const afterData = xml.slice(Math.max(0, xml.search(/<\/(?:[\w.-]+:)?sheetData\s*>/)));
+  const phoneticPr = getTagFull(afterData, 'phoneticPr') || getTagFull(afterData, 'x:phoneticPr');
+  if (phoneticPr) ws.phoneticPrXml = phoneticPr;
+
+  // Worksheet-level <extLst> is the last child: it carries x14 data validations
+  // (list dropdowns that reference other sheets), sparklines and the like.
+  const worksheetEnd = afterData.match(/<\/((?:[\w.-]+:)?)worksheet\s*>\s*$/);
+  if (worksheetEnd) {
+    const prefix = worksheetEnd[1];
+    const beforeEnd = afterData.slice(0, worksheetEnd.index).trimEnd();
+    const tags = /<(\/?)((?:[\w.-]+:)?)extLst(?=[\s/>])[^<>]*>/g;
+    let depth = 0;
+    let start = 0;
+    for (const tag of beforeEnd.matchAll(tags)) {
+      if (tag[2] !== prefix) continue;
+      if (tag[1]) {
+        depth--;
+        const end = tag.index + tag[0].length;
+        if (depth === 0 && end === beforeEnd.length) {
+          ws.extensions = beforeEnd.slice(start, end);
+        }
+      } else if (!tag[0].endsWith('/>')) {
+        if (depth === 0) start = tag.index;
+        depth++;
+      }
+    }
+  }
+
   // Sheet view — preserve full <sheetViews> wrapper for faithful round-trip
   const svWrap = getTagFull(xml, 'sheetViews') || getTagFull(xml, 'x:sheetViews');
   const svTag = getTagFull(xml, 'sheetView') || getTagFull(xml, 'x:sheetView');
@@ -766,7 +805,8 @@ function extractColDef(xml: string, ws: XlsxWorksheet) {
 }
 
 function extractRow(xml: string, sharedStrings: string[], date1904 = false): XlsxRow | null {
-  const rNum = getAttr(xml, 'r');
+  const rowTag = openTag(xml);
+  const rNum = getAttr(rowTag, 'r');
   if (!rNum) return null;
 
   const row: XlsxRow = {
@@ -774,13 +814,13 @@ function extractRow(xml: string, sharedStrings: string[], date1904 = false): Xls
     cells: [],
   };
 
-  const ht = getAttr(xml, 'ht');
+  const ht = getAttr(rowTag, 'ht');
   if (ht) row.height = parseFloat(ht);
-  if (getAttr(xml, 'customHeight') === '1') row.customHeight = true;
-  if (getAttr(xml, 'hidden') === '1') row.hidden = true;
-  const outlineLevel = getAttr(xml, 'outlineLevel');
+  if (getAttr(rowTag, 'customHeight') === '1') row.customHeight = true;
+  if (getAttr(rowTag, 'hidden') === '1') row.hidden = true;
+  const outlineLevel = getAttr(rowTag, 'outlineLevel');
   if (outlineLevel) row.outlineLevel = parseInt(outlineLevel);
-  const s = getAttr(xml, 's');
+  const s = getAttr(rowTag, 's');
   if (s) row.styleIndex = parseInt(s);
 
   // Cells
@@ -795,13 +835,15 @@ function extractRow(xml: string, sharedStrings: string[], date1904 = false): Xls
 }
 
 function extractCell(xml: string, sharedStrings: string[], date1904 = false): XlsxCell | null {
-  const ref = getAttr(xml, 'r');
+  const cellTag = openTag(xml);
+  const ref = getAttr(cellTag, 'r');
   if (!ref) return null;
 
   const cell: XlsxCell = { ref };
-  const t = getAttr(xml, 't');
+  // Read t/s from <c> itself: `<f t="shared">` inside must not become the cell type.
+  const t = getAttr(cellTag, 't');
   if (t) cell.type = t;
-  const s = getAttr(xml, 's');
+  const s = getAttr(cellTag, 's');
   if (s) cell.styleIndex = parseInt(s);
 
   // Value
@@ -836,6 +878,17 @@ function extractCell(xml: string, sharedStrings: string[], date1904 = false): Xl
   // Formula
   const fContent = getTagContent(xml, 'f') || getTagContent(xml, 'x:f');
   if (fContent) cell.formula = decodeSheetText(fContent);
+  // Shared/array formulas: keep t/ref/si so dependents (`<f t="shared" si="0"/>`) survive.
+  const fTag = getTagFull(xml, 'f') || getTagFull(xml, 'x:f');
+  if (fTag) {
+    const fOpen = openTag(fTag);
+    const ft = getAttr(fOpen, 't');
+    if (ft && ft !== 'normal') cell.formulaType = ft;
+    const fref = getAttr(fOpen, 'ref');
+    if (fref) cell.formulaRef = fref;
+    const si = getAttr(fOpen, 'si');
+    if (si !== undefined && si !== '') cell.formulaSharedIndex = parseInt(si);
+  }
 
   // Inline string (plain `<t>` or rich `<r><t>` runs)
   if (t === 'inlineStr') {
@@ -1249,8 +1302,6 @@ export async function distillXlsxDesign(source: string | Buffer): Promise<XlsxDe
     /^xl\/theme\//,
     /^xl\/workbook\.xml$/,
     /^xl\/_rels\/workbook\.xml\.rels$/,
-    /^\[Content_Types\]\.xml$/,
-    /^_rels\/\.rels$/,
     /^docProps\//,
     /^xl\/tables\//,
   ];

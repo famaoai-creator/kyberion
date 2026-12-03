@@ -189,6 +189,12 @@ export interface XlsxCell {
   type?: XlsxOpenEnum<'s' | 'n' | 'b' | 'e' | 'str' | 'inlineStr' | 'd'>;
   value?: string | number | boolean;
   formula?: string;
+  /** `<f t>`: 'shared' / 'array' / 'dataTable' (absent = normal formula). */
+  formulaType?: XlsxOpenEnum<'normal' | 'shared' | 'array' | 'dataTable'>;
+  /** `<f ref>`: range a shared/array master formula covers. */
+  formulaRef?: string;
+  /** `<f si>`: shared-formula group index (master and dependents). */
+  formulaSharedIndex?: number;
   richText?: XlsxTextRun[];
   styleIndex?: number; // Index into styles array
   // Raw XML preservation
@@ -391,6 +397,11 @@ export interface XlsxWorksheet {
   legacyDrawingRId?: string;
   // Raw XML preservation
   sheetPrXml?: string;
+  /** Raw `<sheetFormatPr>` (default row height / dyDescent). */
+  sheetFormatPrXml?: string;
+  /** Raw worksheet-level `<phoneticPr>` (Japanese furigana settings). */
+  phoneticPrXml?: string;
+  /** Raw worksheet `<extLst>` (x14 data validations, sparklines, …). */
   extensions?: string;
 }
 

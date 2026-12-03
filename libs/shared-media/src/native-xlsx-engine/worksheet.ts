@@ -42,8 +42,13 @@ function cellXml(cell: XlsxCell, sstMap?: Map<string, number>): string {
 
   // Build inner content
   let inner = '';
-  if (cell.formula) {
-    inner += `<f>${escXml(cell.formula)}</f>`;
+  const fAttrs =
+    (cell.formulaType && cell.formulaType !== 'normal' ? ` t="${cell.formulaType}"` : '') +
+    (cell.formulaRef ? ` ref="${escapeXlsxAttr(cell.formulaRef)}"` : '') +
+    (cell.formulaSharedIndex !== undefined ? ` si="${cell.formulaSharedIndex}"` : '');
+  if (cell.formula || fAttrs) {
+    // A shared-formula dependent carries no text: `<f t="shared" si="0"/>`.
+    inner += cell.formula ? `<f${fAttrs}>${escXml(cell.formula)}</f>` : `<f${fAttrs}/>`;
     if (cell.value !== undefined) inner += `<v>${escXml(String(cell.value))}</v>`;
   } else if (effectiveType === 'inlineStr') {
     inner += `<is><t xml:space="preserve">${escapeXlsxText(String(cell.value ?? ''))}</t></is>`;
@@ -166,7 +171,7 @@ export function generateWorksheet(
     }
   }
 
-  xml += '<sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/>';
+  xml += sheet.sheetFormatPrXml || '<sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/>';
 
   // Columns
   if (sheet.columns.length > 0) {
@@ -200,24 +205,8 @@ export function generateWorksheet(
     xml += '</mergeCells>';
   }
 
-  // Hyperlinks (GridCraft sheet_write)
-  if (sheet.hyperlinks && sheet.hyperlinks.length > 0) {
-    xml += '<hyperlinks>';
-    for (const link of sheet.hyperlinks) {
-      xml += `<hyperlink ref="${escapeXlsxAttr(link.ref)}"`;
-      const rId = options?.hyperlinkRIds?.get(link.ref);
-      if (rId) {
-        xml += ` r:id="${rId}"`;
-      } else if (link.location) {
-        xml += ` location="${escapeXlsxAttr(link.location)}"`;
-      } else if (!link.external) {
-        xml += ` location="${escapeXlsxAttr(link.target)}"`;
-      }
-      if (link.tooltip) xml += ` tooltip="${escapeXlsxAttr(link.tooltip)}"`;
-      xml += '/>';
-    }
-    xml += '</hyperlinks>';
-  }
+  // Phonetic properties (furigana) — schema order: right after mergeCells
+  if (sheet.phoneticPrXml) xml += sheet.phoneticPrXml;
 
   // Conditional formatting
   for (const cf of sheet.conditionalFormats) {
@@ -258,6 +247,25 @@ export function generateWorksheet(
       }
     }
     xml += '</dataValidations>';
+  }
+
+  // Hyperlinks (GridCraft sheet_write)
+  if (sheet.hyperlinks && sheet.hyperlinks.length > 0) {
+    xml += '<hyperlinks>';
+    for (const link of sheet.hyperlinks) {
+      xml += `<hyperlink ref="${escapeXlsxAttr(link.ref)}"`;
+      const rId = options?.hyperlinkRIds?.get(link.ref);
+      if (rId) {
+        xml += ` r:id="${rId}"`;
+      } else if (link.location) {
+        xml += ` location="${escapeXlsxAttr(link.location)}"`;
+      } else if (!link.external) {
+        xml += ` location="${escapeXlsxAttr(link.target)}"`;
+      }
+      if (link.tooltip) xml += ` tooltip="${escapeXlsxAttr(link.tooltip)}"`;
+      xml += '/>';
+    }
+    xml += '</hyperlinks>';
   }
 
   // Page setup

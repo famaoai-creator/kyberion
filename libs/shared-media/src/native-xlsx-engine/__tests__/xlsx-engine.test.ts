@@ -435,4 +435,147 @@ describe('Native XLSX Engine', () => {
       expect(distilled.sheets[0].drawing?.elements?.[0]?.text).toBe('Callout text');
     });
   });
+
+  // ═══════════════════════════════════════════════════════════
+  // Excel-authored package round-trip (no "repair" prompt)
+  // ═══════════════════════════════════════════════════════════
+  describe('Excel-authored package round-trip', () => {
+    const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const NS_PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
+
+    /** A minimal package shaped like the ones Excel / Google Sheets write. */
+    function excelLikePackage(): Buffer {
+      const zip = new AdmZip();
+      const add = (name: string, xml: string) => zip.addFile(name, Buffer.from(xml, 'utf8'));
+      add(
+        '[Content_Types].xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/><Override PartName="/xl/metadata" ContentType="application/binary"/><Override ContentType="application/vnd.ms-office.docmark+xml" PartName="/docMetadata/docMark.xml"/></Types>`
+      );
+      add(
+        '_rels/.rels',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId4" Type="http://schemas.microsoft.com/office/2026/09/relationships/docMark" Target="docMetadata/docMark.xml"/></Relationships>`
+      );
+      add(
+        'docMetadata/docMark.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><docMark/>`
+      );
+      add(
+        'xl/workbook.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheets><sheet name="Lists" sheetId="1" r:id="rId1"/><sheet name="Entry" sheetId="2" r:id="rId2"/></sheets></workbook>`
+      );
+      add(
+        'xl/_rels/workbook.xml.rels',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS_REL}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${NS_REL}/styles" Target="styles.xml"/><Relationship Id="rId4" Type="${NS_REL}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId5" Type="${NS_REL}/calcChain" Target="calcChain.xml"/><Relationship Id="rId6" Type="http://customschemas.google.com/relationships/workbookmetadata" Target="metadata"/></Relationships>`
+      );
+      add(
+        'xl/styles.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS_MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>`
+      );
+      add(
+        'xl/sharedStrings.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="${NS_MAIN}" count="2" uniqueCount="2"><si><t>あり</t></si><si><t>なし</t></si></sst>`
+      );
+      add(
+        'xl/worksheets/sheet1.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS_MAIN}"><sheetData><row r="1" spans="1:1"><c r="A1" t="s"><v>0</v></c></row><row r="2" spans="1:1"><c r="A2" t="s"><v>1</v></c></row></sheetData></worksheet>`
+      );
+      add(
+        'xl/worksheets/sheet2.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"><sheetFormatPr defaultRowHeight="15" customHeight="1" x14ac:dyDescent="0.15"/><sheetData>` +
+          `<row r="1" spans="1:2" ht="20" customHeight="1"><c r="A1"><v>1</v></c><c r="B1" s="1" t="s"><v>0</v></c></row>` +
+          `<row r="2" spans="1:2"><c r="A2"><f t="shared" ref="A2:A3" si="0">A1+1</f><v>2</v></c></row>` +
+          `<row r="3" spans="1:2"><c r="A3"><f t="shared" si="0"/><v>3</v></c></row>` +
+          `</sheetData><phoneticPr fontId="1"/><pageMargins left="0" right="0" top="0" bottom="0" header="0" footer="0"/>` +
+          `<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>Lists!$A$1:$A$2</xm:f></x14:formula1><xm:sqref>B1:B3</xm:sqref></x14:dataValidation></x14:dataValidations><extLst><ext uri="nested"/></extLst></ext></extLst></worksheet>`
+      );
+      add(
+        'xl/calcChain.xml',
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><calcChain xmlns="${NS_MAIN}"><c r="A2" i="2"/></calcChain>`
+      );
+      add('xl/metadata', 'opaque google metadata');
+      return zip.toBuffer();
+    }
+
+    let out: Map<string, string>;
+    let distilled: XlsxDesignProtocol;
+
+    beforeAll(async () => {
+      distilled = await distillXlsxDesign(excelLikePackage());
+      const outPath = path.join(tmpDir, 'excel-like-roundtrip.xlsx');
+      await generateNativeXlsx(distilled, outPath);
+      out = extractXlsx(outPath);
+    });
+
+    it('reads cell type and style from <c>, not from the <f> or <row spans> inside', () => {
+      const entry = distilled.sheets[1];
+      const a2 = entry.rows[1].cells[0];
+      expect(a2.type).toBeUndefined();
+      expect(a2).toMatchObject({
+        formula: 'A1+1',
+        formulaType: 'shared',
+        formulaRef: 'A2:A3',
+        formulaSharedIndex: 0,
+      });
+      expect(entry.rows[2].cells[0]).toMatchObject({
+        formulaType: 'shared',
+        formulaSharedIndex: 0,
+      });
+      expect(entry.rows[0].styleIndex).toBeUndefined();
+      expect(entry.rows[0].height).toBe(20);
+    });
+
+    it('writes shared formulas back with t/ref/si and never an invalid cell type', () => {
+      const sheet = out.get('xl/worksheets/sheet2.xml')!;
+      expect(sheet).not.toMatch(/<c [^>]*t="shared"/);
+      expect(sheet).toContain('<f t="shared" ref="A2:A3" si="0">A1+1</f>');
+      expect(sheet).toContain('<c r="A3"><f t="shared" si="0"/><v>3</v></c>');
+      expect(sheet).not.toMatch(/<row r="1"[^>]* s="/);
+    });
+
+    it('keeps x14 dropdowns, phoneticPr and sheetFormatPr in schema order', () => {
+      const sheet = out.get('xl/worksheets/sheet2.xml')!;
+      expect(sheet).toContain('<x14:dataValidation type="list"');
+      expect(sheet).toContain('<xm:f>Lists!$A$1:$A$2</xm:f>');
+      expect(sheet).toContain('<extLst><ext uri="nested"/></extLst></ext></extLst>');
+      expect(sheet).toContain('customHeight="1" x14ac:dyDescent="0.15"');
+      const order = ['</sheetData>', '<phoneticPr', '<pageMargins', '<extLst>', '</worksheet>'].map(
+        (t) => sheet.indexOf(t)
+      );
+      expect(order.every((pos, i) => pos >= 0 && (i === 0 || pos > order[i - 1]))).toBe(true);
+    });
+
+    it('drops parts the regenerated workbook no longer references (calcChain, Google metadata)', () => {
+      expect(out.has('xl/calcChain.xml')).toBe(false);
+      expect(out.has('xl/metadata')).toBe(false);
+      expect(out.get('[Content_Types].xml')).not.toContain('calcChain');
+    });
+
+    it('keeps an extra root relationship and declares its content type', () => {
+      expect(out.has('docMetadata/docMark.xml')).toBe(true);
+      expect(out.get('_rels/.rels')).toContain('Target="docMetadata/docMark.xml"');
+      expect(out.get('[Content_Types].xml')).toContain(
+        '<Override PartName="/docMetadata/docMark.xml" ContentType="application/vnd.ms-office.docmark+xml"/>'
+      );
+    });
+
+    it('declares a content type for every part in the package', () => {
+      const ct = out.get('[Content_Types].xml')!;
+      const defaults = [...ct.matchAll(/<Default Extension="([^"]+)"/g)].map((m) =>
+        m[1].toLowerCase()
+      );
+      for (const name of out.keys()) {
+        if (name === '[Content_Types].xml') continue;
+        const base = path.posix.basename(name);
+        const ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1).toLowerCase() : '';
+        expect(ct.includes(`PartName="/${name}"`) || defaults.includes(ext), name).toBe(true);
+      }
+    });
+
+    it('uses the registered xr6 namespace on workbook.xml', () => {
+      expect(out.get('xl/workbook.xml')).toContain(
+        'xmlns:xr6="http://schemas.microsoft.com/office/spreadsheetml/2016/revision6"'
+      );
+    });
+  });
 });

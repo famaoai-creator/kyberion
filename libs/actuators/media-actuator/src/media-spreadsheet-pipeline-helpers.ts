@@ -139,6 +139,9 @@ export function normalizeXlsxDesignProtocol(protocol: any): XlsxDesignProtocol {
     sheets: sheets.map((rawSheet: any, index: number) => {
       const sheet = buildSmartTableSheet(rawSheet, index);
       return {
+        // Keep every extracted field (comments, hyperlinks, legacyDrawingRId,
+        // sheetFormatPrXml, phoneticPrXml, …); only the fields below are coerced.
+        ...sheet,
         id: String(sheet?.id || `sheet${index + 1}`),
         name: String(sheet?.name || `Sheet ${index + 1}`),
         state: sheet?.state,

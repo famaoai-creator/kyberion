@@ -20,6 +20,7 @@ import { generateDrawing, collectDrawingImageRels } from './drawing.js';
 import { generateTable } from './table.js';
 import { generateCommentsXml, generateVmlDrawing } from './comments.js';
 import { escapeXlsxAttr } from '@agent/core/media/xlsx-xstring';
+import { injectReachableRawParts } from './raw-parts.js';
 
 // Re-use PPTX engine's theme generator (DrawingML theme is identical)
 import { generateTheme } from '@agent/core/media/native-pptx-engine/theme';
@@ -205,10 +206,28 @@ ${titleXml}<dcterms:created xsi:type="dcterms:W3CDTF">${protocol.generatedAt || 
       });
     }
 
+    // When the sheet's rels are synthesized, the source rel ids (printerSettings on
+    // <pageSetup r:id>) no longer exist — drop the reference instead of pointing it
+    // at whichever new relationship took that id.
+    const synthesizingRels =
+      hyperlinkRIds.size > 0 ||
+      commentIdx > 0 ||
+      (!protocol.rawParts?.[`xl/worksheets/_rels/sheet${sheetNum}.xml.rels`] &&
+        sheetExtras.length > 0);
+    const sheetForXml =
+      synthesizingRels && sheet.pageSetup?.rawXml?.includes('r:id=')
+        ? {
+            ...sheet,
+            pageSetup: {
+              ...sheet.pageSetup,
+              rawXml: sheet.pageSetup.rawXml.replace(/\sr:id="[^"]*"/g, ''),
+            },
+          }
+        : sheet;
     zip.addFile(
       `xl/worksheets/sheet${sheetNum}.xml`,
       Buffer.from(
-        generateWorksheet(sheet, drawingRId, sstMap, tableRIds, {
+        generateWorksheet(sheetForXml, drawingRId, sstMap, tableRIds, {
           hyperlinkRIds,
           legacyDrawingRId,
         }),
@@ -219,10 +238,7 @@ ${titleXml}<dcterms:created xsi:type="dcterms:W3CDTF">${protocol.generatedAt || 
     // Sheet rels: prefer rawParts version (preserves VML/comment/printerSettings refs)
     // unless we are synthesizing comments/hyperlinks ourselves.
     const sheetRelsPath = `xl/worksheets/_rels/sheet${sheetNum}.xml.rels`;
-    const synthesizeRels =
-      hyperlinkRIds.size > 0 ||
-      commentIdx > 0 ||
-      (!protocol.rawParts?.[sheetRelsPath] && sheetExtras.length > 0);
+    const synthesizeRels = synthesizingRels;
     if (protocol.rawParts?.[sheetRelsPath] && !synthesizeRels) {
       zip.addFile(sheetRelsPath, Buffer.from(protocol.rawParts[sheetRelsPath], 'base64'));
     } else if (sheetExtras.length > 0) {
@@ -291,15 +307,10 @@ ${titleXml}<dcterms:created xsi:type="dcterms:W3CDTF">${protocol.generatedAt || 
     }
   });
 
-  // 7. Inject rawParts (VML drawings, comments, printerSettings, calcChain, etc.)
-  if (protocol.rawParts) {
-    for (const [entryName, base64Data] of Object.entries(protocol.rawParts)) {
-      // Skip entries we already generated
-      if (!zip.getEntry(entryName)) {
-        zip.addFile(entryName, Buffer.from(base64Data, 'base64'));
-      }
-    }
-  }
+  // 7. Carry raw parts (VML drawings, printerSettings, docMark, …) that are still
+  // referenced, with their content types. Unreferenced ones (calcChain, Google
+  // `xl/metadata`) are dropped: Excel repairs packages that keep them.
+  injectReachableRawParts(zip, protocol.rawParts);
 
   // Write ZIP to output
   if (!safeExistsSync(dir)) safeMkdir(dir, { recursive: true });
