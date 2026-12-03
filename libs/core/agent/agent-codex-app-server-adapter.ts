@@ -68,7 +68,7 @@ export function resolveCodexTaskIsolationArgs(
 ): string[] {
   const readServers = (overrides: string[]): Array<{ name: string; enabled?: boolean }> => {
     const result = safeExecResult(binary, [...overrides, 'mcp', 'list', '--json'], {
-      env,
+      env: { ...env, SYSTEM_ROLE: undefined },
       cwd,
       timeoutMs: 5000,
     });
@@ -469,10 +469,14 @@ export class CodexAppServerAdapter implements AgentAdapter {
     logger.info('[UAA] Codex App Server booting (cwd: ' + cwd + ')');
     this.runtimeResourceId = 'codex-app-server:' + cwd;
     this.codexBinary = this.options.hostedMcp?.bin ?? resolveCodexBinary(process.env);
-    const childEnv = safeChildEnv({
-      ...process.env,
-      CODEX_HOME: resolveCodexHome(this.options.codexProfile, process.env),
-    }) as NodeJS.ProcessEnv;
+    // Codex is a provider child and never inherits a Kyberion service role.
+    const childEnv = {
+      ...safeChildEnv({
+        ...process.env,
+        CODEX_HOME: resolveCodexHome(this.options.codexProfile, process.env),
+      }),
+      SYSTEM_ROLE: undefined,
+    };
     const versionResult = safeExecResult(this.codexBinary, ['--version'], {
       env: childEnv,
       cwd,
