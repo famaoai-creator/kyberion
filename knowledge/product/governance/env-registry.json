@@ -2041,6 +2041,15 @@
       "documented": true
     },
     {
+      "name": "KYBERION_HOST_SESSION",
+      "category": "runtime",
+      "type": "string",
+      "required": false,
+      "description": "Hook-injected host session binding for approval decisions (devin:<slug>). Injected by the PreToolUse hook into the rewritten exec input env because Devin exports no session id to commands; read back by hostSessionFromEnv. Never set by hand.",
+      "documented": true,
+      "subsystem": "governance"
+    },
+    {
       "name": "KYBERION_HUMAN_REQUEST_CONFIG",
       "category": "path",
       "type": "path",
