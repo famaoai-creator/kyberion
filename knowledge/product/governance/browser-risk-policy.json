@@ -1,0 +1,84 @@
+{
+  "$schema": "../schemas/browser-risk-policy.schema.json",
+  "$schema_note": "Risk-based gates for browser delegation. Convenience first: in-mandate steps run unattended; humans are asked only at the points listed here. Consumed by the task-mandate layer (see knowledge/product/architecture/browser-task-mandate.md once written).",
+  "version": 1,
+  "default_profile": "convenience",
+  "profiles": {
+    "convenience": {
+      "mandate": {
+        "approval_surface": "side_panel",
+        "approve_once_per_task": true,
+        "grant_host_permissions_with_mandate": true,
+        "max_ttl_minutes": 60
+      },
+      "in_mandate_auto": {
+        "navigation_within_allowed_origins": true,
+        "follow_opened_tabs_from_bound_tab": true,
+        "intermediate_form_submit": true,
+        "read_and_extract": true
+      },
+      "step_up_on": [
+        "origin_outside_mandate",
+        "amount_above_mandate_max",
+        "payee_not_in_mandate",
+        "new_payee_added",
+        "beneficiary_or_withdrawal_account_change",
+        "credential_or_passcode_entry",
+        "three_ds_or_otp_challenge",
+        "captcha",
+        "prompt_injection_suspected"
+      ],
+      "final_commit": {
+        "human_confirm_required": true,
+        "bind_to": ["origin", "payee", "amount", "fee", "currency", "action_target"],
+        "re_read_before_commit": true,
+        "invalidate_on_page_change": true,
+        "confirm_count_per_task": 1
+      },
+      "human_actuation_only": [
+        "card_number_entry",
+        "card_security_code",
+        "passkey_or_mfa",
+        "captcha"
+      ],
+      "agent_must_not": ["read_card_number", "type_card_number", "read_password", "type_password"]
+    },
+    "financial_strict": {
+      "extends": "convenience",
+      "mandate": {
+        "max_ttl_minutes": 30
+      },
+      "step_up_on_extra": [
+        "any_new_origin_not_declared_in_mandate",
+        "any_redirect_hop_not_declared_in_mandate",
+        "new_payee_even_within_mandate"
+      ],
+      "final_commit": {
+        "human_confirm_required": true,
+        "bind_to": [
+          "origin",
+          "payee",
+          "amount",
+          "fee",
+          "currency",
+          "action_target",
+          "account_last4"
+        ],
+        "confirm_count_per_task": 1
+      },
+      "monitoring": {
+        "watch_mode_pause_on_focus_loss": true,
+        "reauth_interval_minutes": 60
+      },
+      "regulatory_refs": [
+        "PSD2 RTS 2018/389 Art.5 (dynamic linking to amount and payee)",
+        "PSD2 RTS 2018/389 Art.13 (trusted beneficiaries require SCA)",
+        "PSD2 RTS 2018/389 Art.18 (TRA exemption revoked on anomaly)",
+        "FSA phishing-resistant MFA guidance (securities 2025-10, banking 2026-02)",
+        "NIST SP 800-63B-4 (reauthentication interval, no blind push approval)",
+        "FISC security controls (immutable audit logging)",
+        "METI Credit Card Security Guidelines 6.0 (EMV 3-D Secure, no raw PAN retention)"
+      ]
+    }
+  }
+}

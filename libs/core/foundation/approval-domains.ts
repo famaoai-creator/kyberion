@@ -98,6 +98,9 @@ export const APPROVAL_DOMAINS: Readonly<Record<string, ApprovalDomainSpec>> = {
   'browser-operator-confirm': {
     decision: 'browser-operator checkout content-hash confirm (irreversible step gate)',
   },
+  'browser-mandate': {
+    decision: 'browser task mandate: one human approval for an origin set, payees, amount and TTL',
+  },
   operator: { decision: 'operator-directed approvals (dot executor, mission admission)' },
   slack: { decision: 'slack-surfaced approvals' },
   inbox: { decision: 'inbox-surfaced approvals' },

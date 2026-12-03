@@ -55,6 +55,7 @@
 - [Benchmark-Driven Harness Evolution](./product/architecture/benchmark-driven-harness-evolution.md) (public | Ecosystem Architect)
 - [Browser Actuator v3](./product/architecture/browser-actuator-v3.md) (public | ecosystem_architect)
 - [Browser Execution Substrate — How To](./product/architecture/browser-execution-substrate-howto.md) (public | ecosystem_architect)
+- [Browser Task Mandate — risk-based delegation for browser control](./product/architecture/browser-task-mandate.md) (public | ecosystem_architect)
 - [CEO UX](./product/architecture/ceo-ux.md) (public | Ecosystem Architect)
 - [CLI Harness Coordination Model](./product/architecture/cli-harness-coordination-model.md) (public | Ecosystem Architect)
 - [Canonical Entity Scope Hierarchy](./product/architecture/entity-scope-hierarchy.md) (public | Unknown)

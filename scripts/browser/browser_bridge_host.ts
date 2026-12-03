@@ -68,6 +68,7 @@ import {
 } from '@agent/core/knowledge/memory-promotion-queue';
 import { resolveCliOperatorIdentity } from '@agent/core/governance/cli-operator-principal';
 import { withExecutionContext, withExecutionContextAsync } from '@agent/core/authority';
+import { listMandatesResponse } from './browser_bridge_mandate_view.js';
 import { touchBrowserBridgeHostHeartbeat } from '@agent/shared-vision/browser-bridge-readiness';
 import {
   BrowserBridgeMailboxError,
@@ -1678,6 +1679,7 @@ export function handle(message: any): HostResponse | Promise<HostResponse> {
     watch_mailbox: () => handleWatchMailbox(),
     send_page: () => handleSendPage(message),
     submit_inspection: () => handleSubmitInspection(message),
+    list_mandates: () => listMandatesResponse(),
   };
   const handler =
     handlers[message?.type] ??

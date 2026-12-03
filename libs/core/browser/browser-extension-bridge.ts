@@ -10,6 +10,7 @@ import type { ApprovalGateCharterInput } from '../governance/approval-gate-chart
 import { charterInputForBrowserExtension } from '../governance/charter-call-site.js';
 import { currentScope } from '../scope-context.js';
 import { pathResolver } from '../path-resolver.js';
+import { hasCardIssuerPrefix, passesLuhn } from '../governance/pii-scrubber.js';
 import {
   assertSafeRepositoryPath,
   safeLstat,
@@ -1129,12 +1130,23 @@ export function isSafeStructuralDomPath(value: string): boolean {
  * rather than reject: the data still flows, minus PII shapes.
  */
 export function redactObservationText(value: string): string {
-  return String(value)
-    .replace(/[^\s@]{1,64}@[^\s@.]{1,63}(?:\.[^\s@.]{1,63})+/g, '[redacted-email]')
-    .replace(/\b(?:\d[ -]?){13,16}\b/g, '[redacted-card]')
-    .replace(/(?:\+?\d{1,3}[-\s]?)?\(?\d{2,4}\)?[-\s]?\d{2,4}[-\s]?\d{3,4}\b/g, '[redacted-phone]')
-    .replace(/〒?\s?\d{3}-\d{4}\b/g, '[redacted-postal]')
-    .replace(/\b\d{12,}\b/g, '[redacted-number]');
+  return (
+    String(value)
+      .replace(/[^\s@]{1,64}@[^\s@.]{1,63}(?:\.[^\s@.]{1,63})+/g, '[redacted-email]')
+      // Card candidates must pass issuer-prefix + Luhn (same validator as the
+      // governed CREDIT_CARD rule) so order / transaction ids are not mislabelled.
+      .replace(/\b(?:\d[ -]?){13,16}\b/g, (match) =>
+        hasCardIssuerPrefix(match) && passesLuhn(match) ? '[redacted-card]' : match
+      )
+      // A phone needs a leading + or separators between its digit groups; bare
+      // digit runs (transaction ids etc.) are left to the long-number rule below.
+      .replace(
+        /(?<![\d+])(?:\+\d{1,3}[-\s]?(?:\(\d{1,4}\)|\d{1,4})[-\s]?\d{2,4}[-\s]?\d{3,4}|(?:\(\d{2,4}\)|\d{2,4})[-\s]\d{2,4}[-\s]\d{3,4})(?!\d)/g,
+        '[redacted-phone]'
+      )
+      .replace(/〒?\s?\d{3}-\d{4}\b/g, '[redacted-postal]')
+      .replace(/\b\d{12,}\b/g, '[redacted-number]')
+  );
 }
 
 export function validateBrowserExtensionObservation(

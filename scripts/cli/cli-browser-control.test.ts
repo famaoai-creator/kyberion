@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { hashControlStep } from '@agent/shared-vision/browser-control-sessions';
 import { runBrowserControlCommand } from './cli-browser-control.js';
 
 // The service/recording modules are mocked at the boundary — these tests pin
@@ -10,7 +11,12 @@ const service = vi.hoisted(() => ({
   completeStepApproval: vi.fn(),
   drainStepSecrets: vi.fn(() => null),
   endBrowserControlSession: vi.fn(),
-  enqueueSessionStep: vi.fn(() => ({ status: 'queued', request_id: 'req-1' })),
+  enqueueSessionStep: vi.fn(
+    (_input?: unknown): { status: string; request_id?: string; approval_request_id?: string } => ({
+      status: 'queued',
+      request_id: 'req-1',
+    })
+  ),
   loadPendingStep: vi.fn(),
   mintSessionIfApproved: vi.fn(),
   requestBrowserControlSession: vi.fn(),
@@ -20,7 +26,33 @@ vi.mock('@agent/shared-vision/browser-control-service', () => service);
 const sessions = vi.hoisted(() => ({
   listBrowserControlSessions: vi.fn(() => []),
 }));
-vi.mock('@agent/shared-vision/browser-control-sessions', () => sessions);
+vi.mock('@agent/shared-vision/browser-control-sessions', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@agent/shared-vision/browser-control-sessions')>();
+  return { ...actual, ...sessions };
+});
+
+const mandates = vi.hoisted(() => ({
+  requestBrowserTaskMandate: vi.fn(),
+  getBrowserTaskMandate: vi.fn(),
+  listActiveBrowserTaskMandates: vi.fn((): unknown[] => []),
+  mintSessionForMandate: vi.fn(),
+  revokeBrowserTaskMandate: vi.fn(),
+}));
+vi.mock('@agent/shared-vision/browser-task-mandate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@agent/shared-vision/browser-task-mandate')>();
+  return { ...actual, ...mandates };
+});
+
+// Real confirm-gap logic (hash binding, expiry, role) — only job discovery is stubbed.
+const delegation = vi.hoisted(() => ({
+  findActiveBrowserOperatorJobForSession: vi.fn((): unknown => null),
+}));
+vi.mock('@agent/shared-vision/browser-operator-delegation', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@agent/shared-vision/browser-operator-delegation')>();
+  return { ...actual, ...delegation };
+});
 
 const recording = vi.hoisted(() => ({
   exportBrowserControlRecording: vi.fn(),
@@ -91,6 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   execCalls.args.length = 0;
   service.drainStepSecrets.mockReturnValue(null);
+  delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(null);
   service.enqueueSessionStep.mockReturnValue({ status: 'queued', request_id: 'req-1' });
   service.awaitStepResult.mockResolvedValue({
     status: 'completed',
@@ -376,5 +409,182 @@ describe('browser control doctor / pending diagnostics', () => {
     await expect(runBrowserControlCommand(['host-retarget'], () => {})).rejects.toThrow(
       /--extension-id/
     );
+  });
+});
+
+describe('browser control step verbs bound to a browser-operator job', () => {
+  const sessionId = 'BCS-11111111-2222-3333-4444-555555555555';
+  const stepArgs = ['submit', 'ref-1', '--session', sessionId, '--step-id', 'step-submit-1'];
+  const boundStep = { step_id: 'step-submit-1', op: 'submit_form', ref: 'ref-1' };
+
+  function jobWithConfirm(
+    overrides: { step?: Record<string, unknown>; applied?: boolean; expiresAt?: string } = {}
+  ) {
+    return {
+      job_id: 'BOD-1',
+      session_id: sessionId,
+      status: 'running',
+      active_role: 'checkout',
+      pending_confirm: {
+        approval_request_id: 'APR-1',
+        content: { step_hash: hashControlStep(overrides.step ?? boundStep) },
+        ...(overrides.applied === false ? {} : { applied_at: '2026-12-03T00:00:00.000Z' }),
+        expires_at: overrides.expiresAt ?? '2999-01-01T00:00:00.000Z',
+      },
+    };
+  }
+
+  it('passes job_id when an applied confirm covers the exact step', async () => {
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(jobWithConfirm());
+    await runBrowserControlCommand(stepArgs, capture().print);
+    expect(service.enqueueSessionStep).toHaveBeenCalledWith(
+      expect.objectContaining({ session_id: sessionId, job_id: 'BOD-1', step: boundStep })
+    );
+  });
+
+  it('keeps the per-step approval when the session has no confirm', async () => {
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(null);
+    service.enqueueSessionStep.mockReturnValue({
+      status: 'approval_required',
+      approval_request_id: 'APR-9',
+    });
+    const out = capture();
+    await runBrowserControlCommand([...stepArgs, '--json'], out.print);
+    expect(service.enqueueSessionStep.mock.calls[0]?.[0]).not.toHaveProperty('job_id');
+    expect(out.lines.join('\n')).toContain('approval_required');
+  });
+
+  it('does not bypass approval for a job without a pending confirm', async () => {
+    const job = { ...jobWithConfirm(), pending_confirm: undefined };
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(job);
+    await runBrowserControlCommand(stepArgs, capture().print);
+    expect(service.enqueueSessionStep.mock.calls[0]?.[0]).not.toHaveProperty('job_id');
+  });
+
+  it('does not bypass approval when the confirm covers a different step', async () => {
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(
+      jobWithConfirm({ step: { step_id: 'other', op: 'submit_form', ref: 'ref-2' } })
+    );
+    await runBrowserControlCommand(stepArgs, capture().print);
+    expect(service.enqueueSessionStep.mock.calls[0]?.[0]).not.toHaveProperty('job_id');
+  });
+
+  it('does not bypass approval for an unapplied or expired confirm', async () => {
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(
+      jobWithConfirm({ applied: false })
+    );
+    await runBrowserControlCommand(stepArgs, capture().print);
+    delegation.findActiveBrowserOperatorJobForSession.mockReturnValue(
+      jobWithConfirm({ expiresAt: '2000-01-01T00:00:00.000Z' })
+    );
+    await runBrowserControlCommand(stepArgs, capture().print);
+    for (const call of service.enqueueSessionStep.mock.calls) {
+      expect(call[0]).not.toHaveProperty('job_id');
+    }
+  });
+});
+
+describe('browser control mandate', () => {
+  it('rejects a non-http(s) origin before requesting any approval', async () => {
+    await expect(
+      runBrowserControlCommand(
+        ['mandate', 'request', '--origins', 'https://a.example.com,not-an-origin'],
+        capture().print
+      )
+    ).rejects.toThrow(/not a canonical http\(s\) origin/);
+    expect(mandates.requestBrowserTaskMandate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bad --profile and a non-numeric --max-amount', async () => {
+    await expect(
+      runBrowserControlCommand(
+        ['mandate', 'request', '--origins', 'https://a.example.com', '--profile', 'yolo'],
+        capture().print
+      )
+    ).rejects.toThrow(/--profile/);
+    await expect(
+      runBrowserControlCommand(
+        ['mandate', 'request', '--origins', 'https://a.example.com', '--max-amount', '12.5'],
+        capture().print
+      )
+    ).rejects.toThrow(/--max-amount/);
+    expect(mandates.requestBrowserTaskMandate).not.toHaveBeenCalled();
+  });
+
+  it('requests one approval for all origins and prints the human command', async () => {
+    mandates.requestBrowserTaskMandate.mockReturnValue({
+      mandate_id: 'MND-11111111-2222-3333-4444-555555555555',
+      approval_request_id: 'APR-9',
+      origins: ['https://a.example.com', 'https://b.example.com'],
+      expires_at: '2026-12-03T10:00:00.000Z',
+    });
+    const out = capture();
+    await runBrowserControlCommand(
+      [
+        'mandate',
+        'request',
+        '--origins',
+        'https://a.example.com/x,https://b.example.com',
+        '--payees',
+        'Acme, Beta',
+        '--max-amount',
+        '5000',
+      ],
+      out.print
+    );
+    expect(mandates.requestBrowserTaskMandate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        origins: ['https://a.example.com', 'https://b.example.com'],
+        payees: ['Acme', 'Beta'],
+        max_amount_jpy: 5000,
+        risk_profile: 'convenience',
+      })
+    );
+    const text = out.lines.join('\n');
+    expect(text).toContain('pnpm kyberion approvals --approve APR-9 --new-window');
+    expect(text).toContain('委任サイトを一括許可');
+  });
+
+  it('open mints a session for an in-mandate origin and queues open_tab without a new approval', async () => {
+    const mandate = {
+      mandate_id: 'MND-11111111-2222-3333-4444-555555555555',
+      status: 'active',
+      origins: ['https://a.example.com'],
+      expires_at: '2999-01-01T00:00:00.000Z',
+      approval_request_id: 'APR-9',
+    };
+    mandates.getBrowserTaskMandate.mockReturnValue(mandate);
+    mandates.mintSessionForMandate.mockReturnValue(mintedSession);
+    await runBrowserControlCommand(
+      ['mandate', 'open', mandate.mandate_id, 'https://a.example.com/home'],
+      capture().print
+    );
+    expect(mandates.mintSessionForMandate).toHaveBeenCalledWith(
+      expect.objectContaining({ mandate_id: mandate.mandate_id, origin: 'https://a.example.com' })
+    );
+    expect(service.requestBrowserControlSession).not.toHaveBeenCalled();
+    expect(service.enqueueSessionStep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session_id: mintedSession.session_id,
+        step: expect.objectContaining({ op: 'open_tab', url: 'https://a.example.com/home' }),
+      })
+    );
+  });
+
+  it('open refuses an origin outside the mandate', async () => {
+    mandates.getBrowserTaskMandate.mockReturnValue({
+      mandate_id: 'MND-11111111-2222-3333-4444-555555555555',
+      status: 'active',
+      origins: ['https://a.example.com'],
+      expires_at: '2999-01-01T00:00:00.000Z',
+      approval_request_id: 'APR-9',
+    });
+    await expect(
+      runBrowserControlCommand(
+        ['mandate', 'open', 'MND-11111111-2222-3333-4444-555555555555', 'https://evil.example.com'],
+        capture().print
+      )
+    ).rejects.toThrow(/not in mandate/);
+    expect(mandates.mintSessionForMandate).not.toHaveBeenCalled();
   });
 });

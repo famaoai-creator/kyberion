@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "browser-risk-policy.schema.json",
+  "title": "Browser risk policy",
+  "description": "Risk-based gates for browser delegation: convenience by default, stricter financial profile. See knowledge/product/architecture/browser-task-mandate.md.",
+  "type": "object",
+  "required": ["version", "default_profile", "profiles"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "$schema_note": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "default_profile": { "type": "string", "enum": ["convenience", "financial_strict"] },
+    "profiles": {
+      "type": "object",
+      "required": ["convenience", "financial_strict"],
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "extends": { "type": "string" },
+          "mandate": {
+            "type": "object",
+            "properties": {
+              "max_ttl_minutes": { "type": "integer", "minimum": 1, "maximum": 120 }
+            }
+          },
+          "step_up_on": { "type": "array", "items": { "type": "string" } },
+          "step_up_on_extra": { "type": "array", "items": { "type": "string" } },
+          "human_actuation_only": { "type": "array", "items": { "type": "string" } },
+          "agent_must_not": { "type": "array", "items": { "type": "string" } },
+          "final_commit": { "type": "object" },
+          "monitoring": { "type": "object" },
+          "regulatory_refs": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

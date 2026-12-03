@@ -65,6 +65,7 @@ function routeMessage(message, sender) {
   if (type === 'bridge:submit-inspection') return submitInspection(message.pairingCode);
   if (type === 'bridge:get-send-draft') return getSendDraft();
   if (type === 'bridge:probe-webmcp') return probeConnectedTabWebMcp();
+  if (type === 'bridge:list-mandates') return listMandates();
   return withStateLock(() => handleMessage(message, sender));
 }
 
@@ -73,6 +74,7 @@ const SIDE_PANEL_ONLY_MESSAGE_TYPES = new Set([
   'bridge:submit-inspection',
   'bridge:get-send-draft',
   'bridge:probe-webmcp',
+  'bridge:list-mandates',
 ]);
 
 // The Side Panel is an extension page: it has no `sender.tab` and its URL is
@@ -90,6 +92,15 @@ function isSidePanelSender(sender) {
     Boolean(expected) &&
     (url === expected || url.startsWith(`${expected}?`) || url.startsWith(`${expected}#`))
   );
+}
+
+// Read-only: asks the native host which approved, unexpired browser-task
+// mandates exist so the Side Panel can request their origins in one gesture.
+// Never approves anything — approval stays in the terminal.
+async function listMandates() {
+  const response = await callNativeHost({ type: 'list_mandates' }, 15_000);
+  if (!response?.ok) throw new Error(response?.error || '委任の一覧を取得できませんでした。');
+  return { mandates: Array.isArray(response.mandates) ? response.mandates : [] };
 }
 
 async function handleTabUpdate(tabId, changeInfo, tab) {

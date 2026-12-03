@@ -42,6 +42,10 @@
       "types": "./dist/browser-control-sessions.d.ts",
       "default": "./dist/browser-control-sessions.js"
     },
+    "./browser-task-mandate": {
+      "types": "./dist/browser-task-mandate.d.ts",
+      "default": "./dist/browser-task-mandate.js"
+    },
     "./browser-operator-delegation": {
       "types": "./dist/browser-operator-delegation.d.ts",
       "default": "./dist/browser-operator-delegation.js"

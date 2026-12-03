@@ -22,6 +22,10 @@ const resolveProcedure = vi.hoisted(() =>
   vi.fn(async (intent: string) => ({ status: 'no_match', intent }))
 );
 
+const listActiveMandates = vi.hoisted(() => vi.fn((): unknown[] => []));
+vi.mock('@agent/shared-vision/browser-task-mandate', () => ({
+  listActiveBrowserTaskMandates: listActiveMandates,
+}));
 vi.mock('../ingest.js', () => ({ main: ingestMain }));
 vi.mock('@agent/core/knowledge/procedure-registry', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -330,5 +334,49 @@ describe('store_artifact', () => {
         data_b64: 'A'.repeat(1_000_000),
       })
     ).toMatchObject({ ok: false, code: 'invalid_input' });
+  });
+});
+
+describe('list_mandates', () => {
+  it('returns a small read-only view of active mandates (no approval internals)', async () => {
+    listActiveMandates.mockReturnValueOnce([
+      {
+        mandate_id: 'MND-11111111-2222-3333-4444-555555555555',
+        label: 'invoice run',
+        origins: ['https://portal.example.com', 'https://www.example.com'],
+        expires_at: '2026-12-03T01:00:00.000Z',
+        max_amount_jpy: 5000,
+        payees: ['Acme'],
+        risk_profile: 'convenience',
+        approval_request_id: 'APR-SECRET',
+        requested_by: { actor_id: 'agent:test' },
+        status: 'active',
+      },
+    ]);
+    const reply = (await handle({ type: 'list_mandates' })) as unknown as {
+      ok: boolean;
+      mandates: Array<Record<string, unknown>>;
+    };
+    expect(reply.ok).toBe(true);
+    expect(reply.mandates).toEqual([
+      {
+        mandate_id: 'MND-11111111-2222-3333-4444-555555555555',
+        label: 'invoice run',
+        origins: ['https://portal.example.com', 'https://www.example.com'],
+        expires_at: '2026-12-03T01:00:00.000Z',
+        max_amount_jpy: 5000,
+        payees: ['Acme'],
+        risk_profile: 'convenience',
+      },
+    ]);
+  });
+
+  it('wraps failures instead of throwing', async () => {
+    listActiveMandates.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    const reply = (await handle({ type: 'list_mandates' })) as { ok: boolean; error?: string };
+    expect(reply.ok).toBe(false);
+    expect(reply.error).toBeTruthy();
   });
 });

@@ -701,6 +701,12 @@ A governed request for a decision on a specific action or effect. The Approval S
 
 A versioned entry in the Decision Ledger for a choice about an item and key within a case. Its basis identifies the sources and versions used by the decider.
 
+### Browser Task Mandate
+
+<a id="browser-task-mandate"></a>
+
+A human-approved grant for one browser task: a fixed list of exact origins, optional payees and a maximum amount, valid for a bounded time. Approving it once replaces one approval per origin. Sessions minted from it (`BCS-*`) still pin one origin each. The approval is decided at the terminal; the Side Panel only grants Chrome host access for the approved origins. See [browser-task-mandate](../knowledge/product/architecture/browser-task-mandate.md). Not to be confused with the [Factory Delivery Envelope](#factory-delivery-envelope) (a standing delivery mandate) or a [Grant](#grant).
+
 ### Approval Actuator
 
 A narrow actuator for creating, loading, deciding, and listing human approval requests without mixing that state machine into gateways or generic file operations.

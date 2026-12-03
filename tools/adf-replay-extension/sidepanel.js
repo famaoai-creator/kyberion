@@ -56,6 +56,9 @@ const elements = {
   liveGateOpenLive: document.querySelector('#live-gate-open-live'),
   liveGateOpenInbox: document.querySelector('#live-gate-open-inbox'),
   connectButton: document.querySelector('#connect-button'),
+  mandateGrantBlock: document.querySelector('#mandate-grant-block'),
+  mandateGrantButton: document.querySelector('#mandate-grant-button'),
+  mandateGrantStatus: document.querySelector('#mandate-grant-status'),
   disconnectButton: document.querySelector('#disconnect-button'),
   startRecordingButton: document.querySelector('#start-recording-button'),
   resumeRecordingButton: document.querySelector('#resume-recording-button'),
@@ -319,6 +322,110 @@ bindAction(elements.connectButton, () => withHostPermission('bridge:connect-acti
   busyLabel: '接続中…',
   busyNotice: 'タブに接続しています…',
 });
+
+// ---------------------------------------------------------------------------
+// 委任サイトを一括許可: one Side Panel click grants Chrome host access for every
+// origin of the approved, unexpired task mandates. Approval itself stays in the
+// terminal (pnpm kyberion approvals); this only requests Chrome host permissions.
+// Contract: native host `list_mandates` -> { ok, mandates: [{ mandate_id, label,
+// origins: string[], expires_at, risk_profile }] } (approved + unexpired only).
+// ---------------------------------------------------------------------------
+let cachedMandateOrigins = [];
+let cachedMandateLabel = '';
+let mandateGrantInFlight = false;
+let mandateListInFlight = false;
+let mandateGrantResult = '';
+
+function renderMandateGrant() {
+  const count = cachedMandateOrigins.length;
+  if (!elements.mandateGrantBlock) return;
+  elements.mandateGrantBlock.hidden = count === 0;
+  if (count > 0) {
+    elements.mandateGrantStatus.textContent =
+      mandateGrantResult || `${cachedMandateLabel}: ${count} サイト`;
+  }
+}
+
+async function refreshMandates() {
+  if (!elements.mandateGrantBlock || mandateListInFlight) return;
+  mandateListInFlight = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'bridge:list-mandates' });
+    const mandates = response?.ok && Array.isArray(response.mandates) ? response.mandates : [];
+    cachedMandateOrigins = [
+      ...new Set(
+        mandates.flatMap((mandate) =>
+          (Array.isArray(mandate?.origins) ? mandate.origins : []).filter(
+            (origin) => typeof origin === 'string'
+          )
+        )
+      ),
+    ];
+    cachedMandateLabel =
+      mandates.length === 1 ? `委任 ${mandates[0].mandate_id}` : `委任 ${mandates.length} 件`;
+  } catch {
+    cachedMandateOrigins = [];
+    cachedMandateLabel = '';
+  } finally {
+    mandateListInFlight = false;
+  }
+  renderMandateGrant();
+}
+
+// Not routed through bindAction/invoke: chrome.permissions.request must be the
+// first async-capable call made synchronously inside the click handler.
+elements.mandateGrantButton?.addEventListener('click', () => {
+  if (mandateGrantInFlight) return;
+  const patterns = permissionPatterns(cachedMandateOrigins);
+  if (patterns.length === 0) {
+    mandateGrantResult = '許可対象の委任サイトはありません。';
+    renderMandateGrant();
+    showNotice('許可対象の委任サイトはありません。', 'info');
+    return;
+  }
+  mandateGrantInFlight = true;
+  mandateGrantResult = '';
+  elements.mandateGrantButton.disabled = true;
+  // User gesture: request is issued synchronously, before any await.
+  const request = chrome.permissions.request({ origins: patterns });
+  void finishMandateGrant(request, patterns);
+});
+
+async function finishMandateGrant(request, patterns) {
+  let granted = false;
+  try {
+    granted = await request;
+  } catch {
+    granted = false;
+  }
+  try {
+    if (!granted) {
+      mandateGrantResult = 'サイトへのアクセスが許可されませんでした。';
+      renderMandateGrant();
+      showNotice(
+        '委任サイトへのアクセスが許可されませんでした。もう一度押して許可してください。',
+        'error'
+      );
+      return;
+    }
+    mandateGrantResult = `${patterns.length} サイトへのアクセスを許可しました。`;
+    renderMandateGrant();
+    showNotice(`委任サイト ${patterns.length} 件へのアクセスを許可しました。`, 'success');
+    // Connect the active tab only when it belongs to a granted origin.
+    const activePatterns = permissionPatterns(await activeTabOrigins());
+    if (activePatterns.length > 0 && activePatterns.every((p) => patterns.includes(p))) {
+      await withHostPermission('bridge:connect-active-tab');
+    }
+    await refresh();
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error), 'error');
+  } finally {
+    mandateGrantInFlight = false;
+    elements.mandateGrantButton.disabled = false;
+    renderMandateGrant();
+  }
+}
+
 bindAction(elements.disconnectButton, () => invoke('bridge:disconnect'));
 bindAction(elements.startRecordingButton, () => withHostPermission('bridge:start-recording'), {
   busyLabel: '開始中…',
@@ -601,7 +708,12 @@ refresh();
 
 void refreshBuiltInAiStatus();
 
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refreshMandates();
+});
+
 async function refresh() {
+  void refreshMandates();
   const response = await chrome.runtime.sendMessage({ type: 'bridge:get-state' });
   if (!response?.ok)
     return showNotice(response?.error || 'Browser Bridge の状態を取得できません。', 'error');

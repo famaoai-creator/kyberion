@@ -745,9 +745,17 @@ function applySelection(element, selection) {
   if (!selection) return { status: 'error', detail: 'selection がありません' };
   if (selection.kind === 'toggle') {
     if (element instanceof HTMLInputElement) {
-      element.checked = Boolean(selection.checked);
-      element.dispatchEvent(new Event('input', { bubbles: true }));
-      element.dispatchEvent(new Event('change', { bubbles: true }));
+      const requested = Boolean(selection.checked);
+      // Go through a real click so page onclick/click listeners run (e.g. agreement
+      // pages that enable "next" from onclick). click() toggles a checkbox, so only
+      // click when the state differs; a radio can only be checked, never unchecked.
+      if (element.checked !== requested) element.click();
+      if (element.checked !== requested) {
+        // click prevented / radio uncheck: fall back to setting state directly.
+        element.checked = requested;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     } else {
       element.setAttribute('aria-checked', String(Boolean(selection.checked)));
       element.click();

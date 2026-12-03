@@ -149,6 +149,9 @@ async function createHarness() {
           updateListener = listener;
         },
       },
+      // Popup tracking (mandate follow): registered at load, no-op in these tests.
+      onCreated: { addListener: () => undefined },
+      onRemoved: { addListener: () => undefined },
       query: vi.fn(async () => [tab]),
       get: vi.fn(async (tabId: number) =>
         tabId === tab.id ? { ...tab, status: 'complete' } : null

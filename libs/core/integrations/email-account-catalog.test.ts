@@ -3,6 +3,7 @@ import {
   listEmailAccountProviders,
   registerEmailAccountProvider,
   isGmailAuthStatusReady,
+  evaluateGmailAuthStatus,
   type EmailAccountDescriptor,
 } from './email-account-catalog.js';
 
@@ -38,8 +39,36 @@ describe('email-account-catalog', () => {
     expect(listEmailAccountProviders().some((entry) => entry.id === descriptor.id)).toBe(false);
   });
 
+  it('reports ready only when the token is valid', () => {
+    expect(
+      evaluateGmailAuthStatus('{"encrypted_credentials_exists":true,"token_valid":true}')
+    ).toMatchObject({ ready: true, code: 'ready' });
+  });
+
+  it('is not ready when credentials exist but the token is invalid_grant', () => {
+    const result = evaluateGmailAuthStatus(
+      '{"encrypted_credentials_exists":true,"token_valid":false,"token_error":"invalid_grant: Bad Request"}'
+    );
+    expect(result).toMatchObject({ ready: false, code: 'token_invalid' });
+    expect(result.reason).toMatch(/invalid_grant/);
+    expect(
+      evaluateGmailAuthStatus('{"encrypted_credentials_exists":true,"token_valid":false}')
+    ).toMatchObject({ ready: false, code: 'token_invalid' });
+  });
+
+  it('is not ready with token_unverified when only the credential file exists', () => {
+    for (const raw of [
+      '{"encrypted_credentials_exists":true}',
+      '{"auth_method":"oauth","token_cache_exists":true,"token_valid":null}',
+    ]) {
+      const result = evaluateGmailAuthStatus(raw);
+      expect(result).toMatchObject({ ready: false, code: 'token_unverified' });
+      expect(result.reason).toMatch(/token_unverified/);
+    }
+  });
+
   it('fails closed for malformed or prototype-bearing Gmail auth status', () => {
-    expect(isGmailAuthStatusReady('{"auth_method":"oauth"}')).toBe(true);
+    expect(isGmailAuthStatusReady('{"auth_method":"oauth","token_valid":true}')).toBe(true);
     expect(isGmailAuthStatusReady('{"auth_method":"none"}')).toBe(false);
     expect(isGmailAuthStatusReady('{bad json')).toBe(false);
     expect(

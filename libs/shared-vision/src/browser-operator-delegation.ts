@@ -294,6 +294,20 @@ export function listBrowserOperatorJobs(): BrowserOperatorJob[] {
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
+/**
+ * The open (non-terminal) browser-operator job bound to a control session, or
+ * `null`. When several are bound, the most recently updated wins.
+ */
+export function findActiveBrowserOperatorJobForSession(
+  sessionId: string
+): BrowserOperatorJob | null {
+  const open = listBrowserOperatorJobs()
+    .map(normalizeJob)
+    .filter((job) => job.session_id === sessionId && !TERMINAL.has(job.status));
+  if (open.length === 0) return null;
+  return open.reduce((latest, job) => (job.updated_at > latest.updated_at ? job : latest));
+}
+
 export function submitBrowserOperatorJob(input: {
   brief: unknown;
   requested_by: { actor_id: string; mission_id?: string };

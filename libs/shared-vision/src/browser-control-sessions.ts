@@ -54,6 +54,8 @@ export interface BrowserControlSession {
   /** sha256 hashes of individually approved high-risk step payloads. */
   approved_step_hashes: string[];
   label?: string;
+  /** Set when the session was minted under a task mandate (browser-task-mandate.ts). */
+  mandate_id?: string;
 }
 
 const SESSION_ID_PATTERN = /^BCS-[0-9a-f-]{36}$/u;
@@ -95,6 +97,7 @@ export function mintBrowserControlSession(input: {
   requested_by: { actor_id: string; mission_id?: string };
   approval_request_id: string;
   label?: string;
+  mandate_id?: string;
   ttl_ms?: number;
   now?: Date;
 }): BrowserControlSession {
@@ -112,6 +115,7 @@ export function mintBrowserControlSession(input: {
     approval_request_id: input.approval_request_id,
     approved_step_hashes: [],
     ...(input.label ? { label: input.label } : {}),
+    ...(input.mandate_id ? { mandate_id: input.mandate_id } : {}),
   };
   saveSession(session);
   return session;

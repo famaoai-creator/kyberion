@@ -892,6 +892,21 @@
       "canonical_doc": "knowledge/product/orchestration/muse-operator-phases-roadmap.md",
       "owner_modules": ["libs/core/secret/sealed-material.ts"],
       "not_to_confuse_with": ["grant", "lease"]
+    },
+    {
+      "id": "browser-task-mandate",
+      "term": "Browser Task Mandate",
+      "category": "governance",
+      "definition": "A human-approved grant that covers one browser task across a fixed set of exact origins, payees and an amount ceiling, so the task needs one approval instead of one per origin. Sessions minted from it are still single-origin.",
+      "glossary_anchor": "browser-task-mandate",
+      "canonical_doc": "knowledge/product/architecture/browser-task-mandate.md",
+      "owner_modules": ["libs/shared-vision/src/browser-task-mandate.ts"],
+      "not_to_confuse_with": [
+        "factory-delivery-envelope",
+        "grant",
+        "approval-request",
+        "accountability-charter"
+      ]
     }
   ]
 }

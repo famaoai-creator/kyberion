@@ -45,4 +45,21 @@ describe('browser extension observations', () => {
     expect(redacted).toContain('[redacted-email]');
     expect(redacted).not.toContain('090-1234-5678');
   });
+
+  it('redacts only Luhn-valid card numbers', () => {
+    const card = redactObservationText('card 4111 1111 1111 1111 end');
+    expect(card).toContain('[redacted-card]');
+    expect(card).not.toContain('4111');
+    const nonLuhn = redactObservationText('ref 1234567890123456 end');
+    expect(nonLuhn).not.toContain('[redacted-card]');
+    expect(nonLuhn).not.toContain('[redacted-phone]');
+  });
+
+  it('treats phones as separated or +-prefixed, not bare digit runs', () => {
+    expect(redactObservationText('tel 090-1234-5678')).toBe('tel [redacted-phone]');
+    expect(redactObservationText('tel 03-1234-5678')).toBe('tel [redacted-phone]');
+    expect(redactObservationText('tel +81 90 1234 5678')).toBe('tel [redacted-phone]');
+    expect(redactObservationText('txn 2026120337288')).not.toContain('[redacted-phone]');
+    expect(redactObservationText('txn 0901234567')).not.toContain('[redacted-phone]');
+  });
 });

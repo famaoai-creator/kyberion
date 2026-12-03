@@ -7,6 +7,9 @@
  *                       then open a bound tab (waits for the approval by default).
  *                       `--approval <id>` resumes an existing session approval
  *                       — minting stays bound to the approved origin+ceiling
+ *   mandate request|status|revoke|open
+ *                       One approval for a set of origins (task mandate); `mandate open
+ *                       <MND> <url>` mints a session per origin with no new approval
  *   sessions            List sessions and their status
  *   close <session>     Revoke a session
  *   tabs|tab <tab_id>|navigate <url>|snapshot|screenshot|click <ref>|
@@ -23,7 +26,7 @@
  *                       Reinstall the native host so KYBERION_ROOT points at
  *                       this checkout (fixes the common dogfood root mismatch)
  *
- *     common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--json]
+ *     common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--step-id <id>] [--json]
  *
  * Consent model: the session approval IS the consent for low-risk steps;
  * high-risk ops escalate to a per-step approval (resume after
@@ -41,7 +44,22 @@ import {
   mintSessionIfApproved,
   requestBrowserControlSession,
 } from '@agent/shared-vision/browser-control-service';
-import { listBrowserControlSessions } from '@agent/shared-vision/browser-control-sessions';
+import {
+  explainBrowserOperatorStepConfirmGap,
+  findActiveBrowserOperatorJobForSession,
+} from '@agent/shared-vision/browser-operator-delegation';
+import {
+  listBrowserControlSessions,
+  type BrowserControlSession,
+} from '@agent/shared-vision/browser-control-sessions';
+import {
+  getBrowserTaskMandate,
+  listActiveBrowserTaskMandates,
+  mandateAllowsOrigin,
+  mintSessionForMandate,
+  requestBrowserTaskMandate,
+  revokeBrowserTaskMandate,
+} from '@agent/shared-vision/browser-task-mandate';
 import {
   exportBrowserControlRecording,
   listExportedRecordings,
@@ -89,10 +107,19 @@ export const BROWSER_CONTROL_USAGE = `Usage: pnpm kyberion browser control <verb
           [--intent <csv>] [--approve-all]
                         Export (if session) then run the governed
                         promote-procedure path; needs an approved review
+  mandate request --origins <a,b,c> [--label <t>] [--ttl-min N] [--max-amount N]
+          [--payees a,b] [--profile convenience|financial_strict]
+  mandate status <MND-…> | mandate revoke <MND-…>
+  mandate open <MND-…> <url> [--label <t>]
+                        One approval covers every listed origin; \`open\` mints a
+                        session for the URL's origin without a new approval
+  mandate follow <MND-…> --tab <tabId> --session <BCS-…> [--json]
+                        Attach a popup/new tab (see \`tabs\`: popup_from_session) to a
+                        fresh session for its origin — only if the mandate covers it
   doctor [--json]       Diagnose host/extension readiness for this checkout
   host-retarget --extension-id <chrome-extension-id>
                         Point the native host at this checkout's host.js
-    common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--json]
+    common: [--session <BCS-…>] [--mission <id>] [--timeout-sec N] [--step-id <id>] [--json]
 
   Page-touching ops (snapshot/screenshot/click/fill/extract/download/upload)
   need the per-origin grant once: Side Panel "connect this tab" on a tab of
@@ -198,7 +225,12 @@ function timeoutMs(parsed: ParsedArgs): number {
 
 function buildStep(parsed: ParsedArgs): BrowserBridgeControlStep {
   const [verb, ...rest] = parsed.positionals;
-  const step: BrowserBridgeControlStep = { step_id: nextStepId(), op: 'snapshot' };
+  // `--step-id` lets the operator replay the exact step a browser-operator
+  // confirm was bound to (its step_hash covers step_id).
+  const step: BrowserBridgeControlStep = {
+    step_id: str(parsed.options, 'step-id') ?? nextStepId(),
+    op: 'snapshot',
+  };
   const need = (index: number, what: string): string => {
     const value = rest[index];
     if (!value) fail(`${verb} needs ${what}`);
@@ -360,6 +392,29 @@ async function waitForApproval(approvalRequestId: string, timeout: number): Prom
   fail(`timed out waiting for approval ${approvalRequestId}`);
 }
 
+/** Queue an open_tab step on a freshly minted session and wait for its result. */
+async function openTabInSession(
+  session: BrowserControlSession,
+  url: string,
+  actor: { actor_id: string; mission_id?: string },
+  parsed: ParsedArgs,
+  print: (line: string) => void,
+  label?: string
+): Promise<void> {
+  const queued = withExecutionContext(
+    'sovereign_concierge',
+    () =>
+      enqueueSessionStep({
+        session_id: session.session_id,
+        step: { step_id: nextStepId(), op: 'open_tab', url, ...(label ? { label } : {}) },
+        actor,
+      }),
+    'sovereign'
+  );
+  if (queued.status !== 'queued') fail(`open_tab denied: ${JSON.stringify(queued)}`);
+  await deliverResult(session.session_id, queued.request_id, parsed, print);
+}
+
 async function deliverResult(
   sessionId: string,
   requestId: string,
@@ -447,6 +502,248 @@ function runHostRetarget(parsed: ParsedArgs, print: (line: string) => void): voi
     parsed.options.json === true,
     print
   );
+}
+
+function csvOption(parsed: ParsedArgs, key: string): string[] | undefined {
+  return str(parsed.options, key)
+    ?.split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+function positiveIntOption(parsed: ParsedArgs, key: string): number | undefined {
+  const raw = str(parsed.options, key);
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) fail(`--${key} must be a positive integer`);
+  return value;
+}
+
+/**
+ * `mandate follow`: bind a popup tab to a new session for ITS origin, without a
+ * new approval, but only when an active mandate covers that origin. The origin
+ * is read from the live tab (list_tabs on the source session), never from the
+ * caller; `mintSessionForMandate` is the single gate for mandate membership.
+ */
+async function runMandateFollow(
+  parsed: ParsedArgs,
+  mandateId: string | undefined,
+  print: (line: string) => void
+): Promise<void> {
+  if (!mandateId) fail('mandate follow needs <MND-…>');
+  const tabId = Number(str(parsed.options, 'tab'));
+  if (!Number.isInteger(tabId)) fail('mandate follow needs --tab <tabId> (see `tabs`)');
+  const sourceSessionId = str(parsed.options, 'session');
+  if (!sourceSessionId)
+    fail('mandate follow needs --session <BCS-…> (the session of the opener tab)');
+  let mandate: ReturnType<typeof getBrowserTaskMandate> = null;
+  try {
+    mandate = getBrowserTaskMandate(mandateId);
+  } catch {
+    mandate = null;
+  }
+  if (!mandate) fail(`mandate ${mandateId} not found`);
+  if (!listActiveBrowserTaskMandates().some((m) => m.mandate_id === mandateId)) {
+    fail(`mandate ${mandateId} is ${mandate.status}`);
+  }
+  const source = listBrowserControlSessions().find((s) => s.session_id === sourceSessionId);
+  if (!source || source.status !== 'active') {
+    fail(`session ${sourceSessionId} is not an active browser-control session`);
+  }
+  if (source.mandate_id !== mandateId) {
+    fail(`session ${sourceSessionId} does not belong to mandate ${mandateId}`);
+  }
+  const actor = actorOf(parsed);
+
+  const listed = withExecutionContext(
+    'sovereign_concierge',
+    () =>
+      enqueueSessionStep({
+        session_id: sourceSessionId,
+        step: { step_id: nextStepId(), op: 'list_tabs' },
+        actor,
+      }),
+    'sovereign'
+  );
+  if (listed.status !== 'queued') fail(`list_tabs denied: ${JSON.stringify(listed)}`);
+  const listRecord = await withExecutionContextAsync(
+    'sovereign_concierge',
+    () => awaitStepResult(sourceSessionId, listed.request_id, { timeoutMs: timeoutMs(parsed) }),
+    'sovereign'
+  );
+  if (listRecord.status !== 'completed') {
+    fail(`list_tabs ${listRecord.status}: ${listRecord.response?.error ?? ''}`.trim());
+  }
+  const tabs = (listRecord.response?.result as { tabs?: Array<{ id?: number; url?: string }> })
+    ?.tabs;
+  const tab = Array.isArray(tabs) ? tabs.find((t) => t.id === tabId) : undefined;
+  if (!tab) fail(`tab ${tabId} not found in list_tabs`);
+  const origin = canonicalHttpOrigin(String(tab.url ?? ''));
+  if (!origin) fail(`tab ${tabId} has no http(s) origin (url: ${tab.url ?? ''})`);
+
+  let session: BrowserControlSession;
+  try {
+    session = mintSessionForMandate({ mandate_id: mandateId, origin, actor });
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  print(`session ${session.session_id} active on ${session.origin} (mandate ${mandateId})`);
+
+  const queued = withExecutionContext(
+    'sovereign_concierge',
+    () =>
+      enqueueSessionStep({
+        session_id: session.session_id,
+        step: { step_id: nextStepId(), op: 'select_tab', tab_id: tabId },
+        actor,
+      }),
+    'sovereign'
+  );
+  if (queued.status !== 'queued') fail(`select_tab denied: ${JSON.stringify(queued)}`);
+  await deliverResult(session.session_id, queued.request_id, parsed, print);
+  print(`Next: pnpm kyberion browser control snapshot --session ${session.session_id}`);
+}
+
+async function runMandateVerb(parsed: ParsedArgs, print: (line: string) => void): Promise<void> {
+  const json = parsed.options.json === true;
+  const [, sub, mandateId, url] = parsed.positionals;
+
+  if (sub === 'request') {
+    const rawOrigins = csvOption(parsed, 'origins');
+    if (!rawOrigins?.length) fail('mandate request needs --origins <a,b,c>');
+    const origins: string[] = [];
+    for (const raw of rawOrigins) {
+      const origin = canonicalHttpOrigin(raw);
+      if (!origin) fail(`--origins: "${raw}" is not a canonical http(s) origin`);
+      if (!origins.includes(origin)) origins.push(origin);
+    }
+    const profile = str(parsed.options, 'profile') ?? 'convenience';
+    if (profile !== 'convenience' && profile !== 'financial_strict') {
+      fail('--profile must be convenience|financial_strict');
+    }
+    let requested: ReturnType<typeof requestBrowserTaskMandate>;
+    try {
+      requested = requestBrowserTaskMandate({
+        origins,
+        label: str(parsed.options, 'label'),
+        ttl_min: positiveIntOption(parsed, 'ttl-min'),
+        max_amount_jpy: positiveIntOption(parsed, 'max-amount'),
+        payees: csvOption(parsed, 'payees'),
+        risk_profile: profile,
+        actor: actorOf(parsed),
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
+    const human_action = `pnpm kyberion approvals --approve ${requested.approval_request_id} --new-window`;
+    const sidePanelNote =
+      'After approval, open the Kyberion Side Panel and click 「委任サイトを一括許可」 once.'; // i18n-exempt: quotes the Side Panel button label verbatim so the operator can find it
+    if (json) {
+      printResult(
+        {
+          status: 'approval_pending',
+          mandate_id: requested.mandate_id,
+          approval_request_id: requested.approval_request_id,
+          origins: requested.origins,
+          expires_at: requested.expires_at,
+          human_action,
+          side_panel: sidePanelNote,
+          agent_resume: `pnpm kyberion browser control mandate open ${requested.mandate_id} <url>`,
+        },
+        true,
+        print
+      );
+      return;
+    }
+    print(`mandate ${requested.mandate_id} requested (expires ${requested.expires_at})`);
+    print(`approval ${requested.approval_request_id}`);
+    print(`Human: ${human_action}`);
+    print(sidePanelNote);
+    print(`Agent: pnpm kyberion browser control mandate open ${requested.mandate_id} <url>`);
+    return;
+  }
+
+  if (sub === 'status' || sub === 'revoke' || sub === 'open') {
+    if (!mandateId) fail(`mandate ${sub} needs <MND-…>`);
+  }
+
+  if (sub === 'status') {
+    let mandate: ReturnType<typeof getBrowserTaskMandate> = null;
+    try {
+      mandate = getBrowserTaskMandate(mandateId);
+    } catch {
+      mandate = null;
+    }
+    if (!mandate) fail(`mandate ${mandateId} not found`);
+    printResult(
+      {
+        mandate_id: mandate.mandate_id,
+        status: mandate.status,
+        origins: mandate.origins,
+        expires_at: mandate.expires_at,
+        risk_profile: mandate.risk_profile,
+        approval_request_id: mandate.approval_request_id,
+        ...(mandate.label ? { label: mandate.label } : {}),
+        ...(mandate.payees ? { payees: mandate.payees } : {}),
+        ...(mandate.max_amount_jpy ? { max_amount_jpy: mandate.max_amount_jpy } : {}),
+      },
+      json,
+      print
+    );
+    return;
+  }
+
+  if (sub === 'revoke') {
+    let revoked: ReturnType<typeof revokeBrowserTaskMandate> = null;
+    try {
+      revoked = revokeBrowserTaskMandate(mandateId);
+    } catch {
+      revoked = null;
+    }
+    if (!revoked) fail(`mandate ${mandateId} not found`);
+    printResult({ status: 'revoked', mandate_id: revoked.mandate_id }, json, print);
+    return;
+  }
+
+  if (sub === 'open') {
+    if (!url) fail('mandate open needs <url>');
+    const origin = canonicalHttpOrigin(url);
+    if (!origin) fail('mandate open: <url> must be an http(s) URL');
+    let mandate: ReturnType<typeof getBrowserTaskMandate> = null;
+    try {
+      mandate = getBrowserTaskMandate(mandateId);
+    } catch {
+      mandate = null;
+    }
+    if (!mandate) fail(`mandate ${mandateId} not found`);
+    if (!mandateAllowsOrigin(mandate, origin)) {
+      fail(
+        mandate.status === 'active'
+          ? `origin ${origin} is not in mandate ${mandateId} (${mandate.origins.join(', ')})`
+          : `mandate ${mandateId} is ${mandate.status}` +
+              (mandate.status === 'pending'
+                ? ` — human: pnpm kyberion approvals --approve ${mandate.approval_request_id} --new-window`
+                : '')
+      );
+    }
+    const actor = actorOf(parsed);
+    let session: BrowserControlSession;
+    try {
+      session = mintSessionForMandate({ mandate_id: mandateId, origin, actor });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
+    print(`session ${session.session_id} active on ${session.origin} (mandate ${mandateId})`);
+    await openTabInSession(session, url, actor, parsed, print, str(parsed.options, 'label'));
+    return;
+  }
+
+  if (sub === 'follow') {
+    await runMandateFollow(parsed, mandateId, print);
+    return;
+  }
+
+  fail('mandate needs a sub-verb: request|status|revoke|open|follow');
 }
 
 export async function runBrowserControlCommand(
@@ -560,18 +857,12 @@ export async function runBrowserControlCommand(
     });
     if (!minted.session) fail(`session not minted (approval ${minted.status})`);
     print(`session ${minted.session.session_id} active on ${minted.session.origin}`);
-    const queued = withExecutionContext(
-      'sovereign_concierge',
-      () =>
-        enqueueSessionStep({
-          session_id: minted.session.session_id,
-          step: { step_id: nextStepId(), op: 'open_tab', url: url ?? origin },
-          actor,
-        }),
-      'sovereign'
-    );
-    if (queued.status !== 'queued') fail(`open_tab denied: ${JSON.stringify(queued)}`);
-    await deliverResult(minted.session.session_id, queued.request_id, parsed, print);
+    await openTabInSession(minted.session, url ?? origin, actor, parsed, print);
+    return;
+  }
+
+  if (verb === 'mandate') {
+    await runMandateVerb(parsed, print);
     return;
   }
 
@@ -789,9 +1080,26 @@ export async function runBrowserControlCommand(
   const sessionId = resolveSessionId(parsed);
   const step = buildStep(parsed);
   const actor = actorOf(parsed);
+  // A session bound to a browser-operator job whose applied, unexpired confirm
+  // covers this exact step already carries the human's approval — hand the job
+  // to the service so it spends that confirm instead of raising a second,
+  // per-step approval. Anything else keeps the per-step approval path.
+  const boundJob = findActiveBrowserOperatorJobForSession(sessionId);
+  const jobId =
+    boundJob &&
+    explainBrowserOperatorStepConfirmGap(boundJob, step) === null &&
+    boundJob.pending_confirm
+      ? boundJob.job_id
+      : undefined;
   const outcome = withExecutionContext(
     'sovereign_concierge',
-    () => enqueueSessionStep({ session_id: sessionId, step, actor }),
+    () =>
+      enqueueSessionStep({
+        session_id: sessionId,
+        step,
+        actor,
+        ...(jobId ? { job_id: jobId } : {}),
+      }),
     'sovereign'
   );
   if (outcome.status === 'approval_required') {
