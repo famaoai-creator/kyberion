@@ -317,6 +317,7 @@ function describeGrantTarget(grant: ExternalOperationGrant): string {
     'browser:extension_execute': (g) => `${g.operation} on ${g.origin}`,
     'browser:open_tab': navLabel,
     'tenant:attest_provider': (g) => `${g.tenant_slug}/${g.provider}`,
+    'service:lifecycle': (g) => `${g.operation} service ${g.service}`,
     'service:slack:preset:post_message': (g) =>
       g.channel ? `channel: ${g.channel}` : 'ANY channel',
     'meeting:join': meetingLabel,

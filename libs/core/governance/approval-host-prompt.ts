@@ -30,6 +30,9 @@ import { auditChain, type AuditEntry } from './audit-chain.js';
 import { computeApprovalPresentedDigest } from './approval-presentation.js';
 import type { ApprovalRecord, ApprovalRequestRecord } from './approval-store.js';
 
+// The same dialog confirms acceptance statements (`kyberion done|goal --decided-by`).
+export * from './acceptance-host-prompt.js';
+
 export const APPROVAL_HOST_PROMPT_ACTION = 'approval_host_prompt';
 /** How long a shown dialog stays usable for its decision. */
 export const APPROVAL_HOST_PROMPT_TTL_MS = 5 * 60_000;

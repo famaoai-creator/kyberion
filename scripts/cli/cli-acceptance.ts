@@ -11,11 +11,24 @@
  *
  * A verdict names its human with `--decided-by user:<member-id>`; without it
  * the verdict is recorded as `relayed` (an agent reporting what it heard).
+ * Inside an agent session the agent could type any name, so `--decided-by`
+ * holds only when the person allowed this exact statement in the host's own
+ * permission dialog (acceptance-host-prompt.ts); otherwise it is refused.
  */
 import { withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
 import { t, type VocabularyKey } from '@agent/core/t';
 import { listActiveMissions } from '@agent/core/mission/mission-state';
+import { detectCliAgentPrincipal } from '@agent/core/governance/cli-operator-principal';
+import {
+  hostSessionFromEnv,
+  ACCEPTANCE_VERDICT_WORDS,
+  acceptanceStatementFromArgv,
+  findAcceptanceHostPrompt,
+  markAcceptanceHostPromptUsed,
+  type AcceptanceCommand,
+  type AcceptanceHostPromptTicket,
+} from '@agent/core/governance/approval-host-prompt';
 import {
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
@@ -44,12 +57,7 @@ Record the requester's verdict on what was delivered:
 Silence is never acceptance: no verdict stays "no verdict", then "silent".
   --decided-by  The human who gave the verdict; without it the verdict is "relayed"`;
 
-const VERDICTS: Record<string, AcceptanceVerdict> = {
-  ok: 'accepted',
-  tweak: 'accepted_with_edits',
-  redo: 'reworked',
-  no: 'rejected',
-};
+const VERDICTS: Record<string, AcceptanceVerdict> = ACCEPTANCE_VERDICT_WORDS;
 
 const VERDICT_LABEL_KEYS: Record<AcceptanceVerdict, VocabularyKey> = {
   accepted: 'cli:verdict_accepted',
@@ -121,6 +129,40 @@ function fail(error: unknown): never {
   throw new ScriptExitError(1, error instanceof Error ? error.message : String(error));
 }
 
+interface HostProofDeps {
+  env?: NodeJS.ProcessEnv;
+  findHostPrompt?: typeof findAcceptanceHostPrompt;
+  markUsed?: typeof markAcceptanceHostPromptUsed;
+}
+
+/**
+ * In an agent session, the ticket the host's dialog left for this exact
+ * statement; refuses `--decided-by` without one. Undefined outside an agent
+ * session or without `--decided-by`.
+ */
+function requireHostPrompt(
+  command: AcceptanceCommand,
+  argv: string[],
+  args: ParsedArgs,
+  deps: HostProofDeps
+): AcceptanceHostPromptTicket | undefined {
+  const env = deps.env ?? process.env;
+  if (!args.decidedBy || !detectCliAgentPrincipal(env)) return undefined;
+  const hostSession = hostSessionFromEnv(env);
+  const ticket = (deps.findHostPrompt ?? findAcceptanceHostPrompt)({
+    statement: acceptanceStatementFromArgv(command, argv),
+    hostSession,
+  });
+  if (ticket) return ticket;
+  throw new ScriptExitError(
+    1,
+    `[APPROVAL_HUMAN_PROOF_REQUIRED] --decided-by refused — this runs in an agent session and no host permission dialog confirmed it ` +
+      `| next: run the same command again so the host shows its permission dialog and the person taps Allow, ` +
+      `drop --decided-by to record it as relayed, or have the person run it from their own terminal ` +
+      `| evidence: kyberion ${command}, decided-by ${args.decidedBy.id}, host session ${hostSession || 'none'}`
+  );
+}
+
 export async function runGoalCommand(
   argv: string[],
   print: (text: string) => void,
@@ -129,7 +171,7 @@ export async function runGoalCommand(
     activeMissions?: () => string[];
     record?: typeof recordMissionAcceptanceCondition;
     recordGoal?: typeof recordMissionGoalBaseline;
-  } = {}
+  } & HostProofDeps = {}
 ) {
   const args = parseArgs(argv, GOAL_USAGE);
   if (args.help) {
@@ -138,6 +180,7 @@ export async function runGoalCommand(
   }
   if (args.positional.length === 0) throw new ScriptExitError(1, GOAL_USAGE);
   const missionId = resolveMission(args.values.get('--mission'), deps.activeMissions);
+  const hostPrompt = requireHostPrompt('goal', argv, args, deps);
   const summary = args.values.get('--summary');
   const lines: string[] = [];
   let goalResult: Awaited<ReturnType<typeof recordMissionGoalBaseline>> | undefined;
@@ -168,6 +211,11 @@ export async function runGoalCommand(
       ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
     })
   ).catch(fail);
+  if (hostPrompt && args.decidedBy)
+    (deps.markUsed ?? markAcceptanceHostPromptUsed)(hostPrompt, {
+      missionId,
+      decidedBy: args.decidedBy.id,
+    });
   lines.push(
     t(
       result.changed ? 'cli:goal_recorded' : 'cli:goal_unchanged',
@@ -190,7 +238,7 @@ export async function runDoneCommand(
     locale?: SupportedLocale;
     activeMissions?: () => string[];
     record?: typeof recordMissionAcceptanceVerdict;
-  } = {}
+  } & HostProofDeps = {}
 ) {
   const args = parseArgs(argv, DONE_USAGE);
   if (args.help) {
@@ -201,6 +249,7 @@ export async function runDoneCommand(
   const verdict = word ? VERDICTS[word] : undefined;
   if (!verdict || args.positional.length > 1) throw new ScriptExitError(1, DONE_USAGE);
   const missionId = resolveMission(args.values.get('--mission'), deps.activeMissions);
+  const hostPrompt = requireHostPrompt('done', argv, args, deps);
   const record = deps.record ?? recordMissionAcceptanceVerdict;
   const note = args.values.get('--note');
   const result = await withExecutionContext('mission_controller', () =>
@@ -212,6 +261,11 @@ export async function runDoneCommand(
       ...(note ? { note } : {}),
     })
   ).catch(fail);
+  if (hostPrompt && args.decidedBy)
+    (deps.markUsed ?? markAcceptanceHostPromptUsed)(hostPrompt, {
+      missionId,
+      decidedBy: args.decidedBy.id,
+    });
   print(
     args.json
       ? JSON.stringify({ mission_id: missionId, ...result }, null, 2)

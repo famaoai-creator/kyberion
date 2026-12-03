@@ -90,7 +90,7 @@ describe('runDoneCommand', () => {
     await runDoneCommand(
       ['tweak', '--mission', 'msn-a', '--decided-by', 'user:owner', '--note', 'headings'],
       (text) => out.push(text),
-      { locale: 'en', record: record as never }
+      { locale: 'en', record: record as never, env: {} }
     );
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -128,5 +128,47 @@ describe('runDoneCommand', () => {
     const out: string[] = [];
     await runDoneCommand(['--help'], (text) => out.push(text));
     expect(out[0]).toBe(DONE_USAGE);
+  });
+});
+
+describe('--decided-by inside an agent session', () => {
+  const agentEnv = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'S1' } as NodeJS.ProcessEnv;
+  const argv = ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner'];
+  const recorded = async () => ({
+    verdict: 'accepted',
+    at: 'x',
+    recorded_by: 'agent',
+    source: 'human',
+  });
+
+  it('is refused without a host permission dialog for this statement', async () => {
+    const record = vi.fn(recorded);
+    await expect(
+      runDoneCommand(argv, () => {}, {
+        env: agentEnv,
+        record: record as never,
+        findHostPrompt: () => null,
+      })
+    ).rejects.toThrow(/APPROVAL_HUMAN_PROOF_REQUIRED/u);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('names the human when the person allowed it, and uses the ticket once', async () => {
+    const ticket = { auditId: 'audit-1' } as never;
+    const find = vi.fn(() => ticket);
+    const markUsed = vi.fn();
+    await runDoneCommand(argv, () => {}, {
+      env: agentEnv,
+      record: vi.fn(recorded) as never,
+      findHostPrompt: find,
+      markUsed,
+    });
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostSession: 'S1',
+        statement: expect.objectContaining({ command: 'done', positional: ['ok'] }),
+      })
+    );
+    expect(markUsed).toHaveBeenCalledWith(ticket, { missionId: 'MSN-A', decidedBy: 'user:owner' });
   });
 });

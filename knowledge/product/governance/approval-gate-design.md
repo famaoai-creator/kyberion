@@ -197,6 +197,17 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
     未確認: Cursor が `ask` を自動実行モードでも必ず人に出すか、クラウドエージェントの Web・モバイルで応答画面が
     出るか、フックの `conversation_id` とシェルの `CURSOR_CONVERSATION_ID` が同じ値か（違えば CLI が拒否するだけ）。
     クラウドでは `.cursor/hooks.json` は開始時に読まれるので、追加後は新しいセッションが要る。
+  - **受け入れの記録も同じダイアログ（2026-12-03 owner 決定）**: `kyberion done|goal … --decided-by user:<id>` は
+    人の判定・受け入れ条件として記録されるため、agent のセッション内では agent が名前を書いただけでは足りない。
+    Claude Code の PreToolUse フック（`libs/core/provider/acceptance-decision-prompt.ts`）がコマンドの語から
+    ミッション・判定または条件・メモ・判断した人を読み取ってカードにし、文の正規形（語順と `--json` などの
+    出力指定を除いたもの）のダイジェストをチケット（`acceptance_host_prompt`、5 分）として監査チェーンに記録して
+    `ask` を返す。CLI（`scripts/cli/cli-acceptance.ts`）は agent のセッションで `--decided-by` があるとき、
+    自分の argv から同じダイジェストを作り、同じホストセッションの新しい未使用チケットがあるときだけ人の名前で
+    記録し、`acceptance_host_prompt_used` を残してチケットを使用済みにする。チケットが無ければ
+    `[APPROVAL_HUMAN_PROOF_REQUIRED]` で拒否する（伝え聞いた判定として残すなら `--decided-by` を外す）。
+    agent のセッション外（人の端末）では従来どおり。Cursor のフックは承認コマンドだけを matcher で受けるので、
+    Cursor のセッションでは `--decided-by` は拒否される。
   - この identity を使う依頼の作成元: `pnpm onboarding llm attest … --request-approval`（provider
     attestation）、`pnpm kyberion project-trust request`、`pnpm kyberion hooks trust`（external hooks）、
     `kyberion secret introduce`、mission の `scope-approve --request-approval` と `reconcile-work`、

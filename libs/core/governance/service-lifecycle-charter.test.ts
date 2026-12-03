@@ -26,7 +26,7 @@ describe('delegateServiceLifecycle', () => {
   const saved: Record<string, string | undefined> = {};
   const opts = () => ({ rootDir });
 
-  function signPersonalCharter(decisions: string[]) {
+  function signPersonalCharter(decisions: string[], externalOperations: unknown[] = []) {
     const parsed = parseCharterForm({
       scope_kind: 'person',
       tenant_slug: '',
@@ -36,6 +36,7 @@ describe('delegateServiceLifecycle', () => {
       max_loss_per_incident: 0,
       expires_in_days: 30,
       delegated_decisions: decisions,
+      ...(externalOperations.length ? { external_operations: externalOperations } : {}),
     });
     if (!parsed.ok) throw new Error(parsed.error);
     const statement = renderAcceptanceStatement({
@@ -98,6 +99,33 @@ describe('delegateServiceLifecycle', () => {
   it('keeps the confirmation when the charter does not name service_lifecycle', () => {
     const charter = signPersonalCharter([]);
     expect(ask()).toMatchObject({ delegated: false });
+    retireCharter(charter, humanActor('owner'), 'test', opts(), NOW);
+  });
+
+  it('lets a charter name one service and operation instead of every service', () => {
+    const charter = signPersonalCharter(
+      [],
+      [{ operation_id: 'service:lifecycle', service: 'presence-studio', operation: 'restart' }]
+    );
+    expect(ask()).toMatchObject({ delegated: true, charterId: charter.charter_id });
+    expect(
+      delegateServiceLifecycle({
+        scope: { kind: 'person' },
+        serviceName: 'chronos-mirror',
+        operation: 'restart',
+        now: NOW,
+        pathOptions: opts(),
+      })
+    ).toMatchObject({ delegated: false });
+    expect(
+      delegateServiceLifecycle({
+        scope: { kind: 'person' },
+        serviceName: 'presence-studio',
+        operation: 'stop',
+        now: NOW,
+        pathOptions: opts(),
+      })
+    ).toMatchObject({ delegated: false });
     retireCharter(charter, humanActor('owner'), 'test', opts(), NOW);
   });
 

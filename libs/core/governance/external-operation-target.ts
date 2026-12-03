@@ -43,6 +43,7 @@ export type CharterExternalOperationTarget =
       attested_by: string;
     }
   | { operation_id: 'service:slack:preset:post_message'; channel?: string }
+  | { operation_id: 'service:lifecycle'; service: string; operation: ServiceLifecycleOperation }
   | {
       operation_id: 'email:send';
       backend: string;
@@ -173,6 +174,19 @@ export const BROWSER_EXTENSION_DELEGABLE_OPERATIONS = [
 ] as const;
 export type BrowserExtensionDelegableOperation =
   (typeof BROWSER_EXTENSION_DELEGABLE_OPERATIONS)[number];
+
+/**
+ * A local service a charter may start, stop or restart by name (one service,
+ * one operation per grant) — narrower than delegating `service_lifecycle`,
+ * which covers every service.
+ */
+export const SERVICE_LIFECYCLE_OPERATIONS = ['start', 'stop', 'restart'] as const;
+export type ServiceLifecycleOperation = (typeof SERVICE_LIFECYCLE_OPERATIONS)[number];
+const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+
+function isServiceLifecycleOperation(value: unknown): value is ServiceLifecycleOperation {
+  return (SERVICE_LIFECYCLE_OPERATIONS as readonly unknown[]).includes(value);
+}
 
 function isBrowserExtensionDelegableOperation(
   value: unknown
@@ -310,6 +324,20 @@ export const EXTERNAL_OPERATION_DELEGATION: Record<string, DelegationTargetSpec>
       return { operation_id: 'browser:extension_execute', origin, operation: effect.operation };
     },
     reputational_class: 'B',
+  },
+  'service:lifecycle': {
+    fields: ['operation', 'service'],
+    buildTarget: (effect) =>
+      typeof effect.service === 'string' &&
+      SERVICE_NAME.test(effect.service) &&
+      isServiceLifecycleOperation(effect.operation)
+        ? {
+            operation_id: 'service:lifecycle',
+            service: effect.service,
+            operation: effect.operation,
+          }
+        : undefined,
+    reputational_class: 'A',
   },
   'tenant:attest_provider': {
     fields: ['attested_by', 'basis', 'plan', 'provider', 'tenant_slug', 'training_use'],
@@ -753,6 +781,11 @@ export function parseExternalOperationGrant(
   if (
     op === 'browser:extension_execute' &&
     !isBrowserExtensionDelegableOperation(normalized.operation)
+  )
+    return undefined;
+  if (
+    op === 'service:lifecycle' &&
+    (!isServiceLifecycleOperation(normalized.operation) || !SERVICE_NAME.test(normalized.service!))
   )
     return undefined;
   return { operation_id: op, ...normalized } as CharterExternalOperationTarget;

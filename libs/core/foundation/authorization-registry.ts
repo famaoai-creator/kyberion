@@ -541,6 +541,15 @@ const OPERATIONS: Readonly<Record<string, RegistryEntry>> = {
       reputational_class: 'A',
     },
   },
+  // --- Local service lifecycle, named per service (delegable via grant) ---
+  'service:lifecycle': {
+    effectClass: 'system_control',
+    authority: { kind: 'admission', boundary: 'internal' },
+    delegable: {
+      fields: ['operation', 'service'],
+      reputational_class: 'A',
+    },
+  },
   // --- Tenant attestation (delegable via ExternalOperationGrant) ---
   'tenant:attest_provider': {
     effectClass: 'external_mutation',
