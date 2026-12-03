@@ -7,7 +7,7 @@ import {
   WINDOWS_SPEAK_SCRIPT,
   WINDOWS_WAV_PLAYBACK_SCRIPT,
 } from './virtual/windows-desktop-media.js';
-import { windowsCaptureProcessName } from './virtual/windows-os-automation.js';
+import { windowsWindowSelectorEnv } from './virtual/windows-os-automation.js';
 import { resolveFfmpegBin, resolveFfprobeBin } from './tool/tool-binary-resolvers.js';
 import { createLogger } from './logger.js';
 
@@ -203,10 +203,7 @@ class WindowsDriver implements OSDriver {
   }
 
   async captureNamedWindow(outputPath: string, target: WindowCaptureTarget): Promise<void> {
-    await this.capture(outputPath, 'named_window', {
-      ...target,
-      application: windowsCaptureProcessName(target.application),
-    });
+    await this.capture(outputPath, 'named_window', target);
   }
 
   private async capture(
@@ -220,7 +217,7 @@ class WindowsDriver implements OSDriver {
       {
         WINDOWS_DESKTOP_CAPTURE_MODE: mode,
         WINDOWS_DESKTOP_CAPTURE_FORMAT: format,
-        ...(target ? { WINDOWS_DESKTOP_CAPTURE_TARGET: JSON.stringify(target) } : {}),
+        ...(target ? windowsWindowSelectorEnv(target) : {}),
       },
       { maxOutputMB: 48 }
     );

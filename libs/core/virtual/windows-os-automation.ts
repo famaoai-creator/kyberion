@@ -6,6 +6,7 @@ import type { FocusedInputState } from './apple-event-bridge.js';
 import { escapeXml } from '../foundation/text-escaping.js';
 import { powerShellStdinArgs, windowsPowerShellEnv } from './windows-powershell.js';
 import { WINDOWS_CAPTURE_SCRIPT } from './windows-desktop-media.js';
+import type { WindowCaptureTarget } from '../platform.js';
 
 const PS = 'powershell.exe';
 export const WINDOWS_APP_LAUNCH_ENV = 'KYBERION_WINDOWS_APP_LAUNCH';
@@ -129,13 +130,24 @@ function windowsApplicationProcessName(application: string): string {
   return WINDOWS_APPLICATION_PROCESS_ALIASES[normalized] || normalized;
 }
 
-export function windowsCaptureProcessName(application: string): string {
+function windowsCaptureProcessName(application: string): string {
   const name = application.trim();
   if (/\.exe$/i.test(name)) return name.slice(0, -4);
   const alias = name.replace(/ +/g, '').toLowerCase();
   return name.includes(' ') && Object.hasOwn(WINDOWS_APPLICATION_PROCESS_ALIASES, alias)
     ? WINDOWS_APPLICATION_PROCESS_ALIASES[alias]
     : name;
+}
+
+export function windowsWindowSelectorEnv(
+  target: Pick<WindowCaptureTarget, 'application'> & Partial<WindowCaptureTarget>
+): Record<string, string> {
+  return {
+    WINDOWS_DESKTOP_CAPTURE_TARGET: JSON.stringify({
+      ...target,
+      application: windowsCaptureProcessName(target.application),
+    }),
+  };
 }
 
 function run(script: string): string {
@@ -526,15 +538,14 @@ export function getScreenSize(): { width: number; height: number } {
   }
 }
 export function getWindowList(appName: string): string[] {
-  const application = windowsCaptureProcessName(appName);
-  if (!application) return [];
+  if (!appName.trim()) return [];
   const result = safeExecResult(PS, powerShellStdinArgs(), {
     timeoutMs: 10_000,
     maxOutputMB: 2,
     env: {
       ...windowsPowerShellEnv(),
       WINDOWS_DESKTOP_CAPTURE_MODE: 'list_windows',
-      WINDOWS_DESKTOP_CAPTURE_TARGET: JSON.stringify({ application }),
+      ...windowsWindowSelectorEnv({ application: appName }),
       SYSTEM_ROLE: undefined,
     },
     input:
