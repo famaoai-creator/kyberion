@@ -980,8 +980,9 @@ describe('Browser Bridge mailbox inbox (受信)', () => {
     ]);
     await harness.send({ type: 'bridge:poll-inbox' });
     const call = respondCalls(harness).at(-1);
-    expect(call.result.tabs.map((tab: any) => tab.id)).toEqual([3, 1, 2, 4]);
-    expect(call.result.tabs.filter((tab: any) => tab.popup_from_session)).toEqual([
+    const tabs: Array<{ id: number; popup_from_session?: boolean }> = call.result.tabs;
+    expect(tabs.map((tab) => tab.id)).toEqual([3, 1, 2, 4]);
+    expect(tabs.filter((tab) => tab.popup_from_session)).toEqual([
       expect.objectContaining({ id: 3 }),
     ]);
   });
