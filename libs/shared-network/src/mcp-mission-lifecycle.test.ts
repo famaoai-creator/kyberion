@@ -220,6 +220,50 @@ describe('governed mission lifecycle MCP tools', () => {
     );
     expect(ports.execute).not.toHaveBeenCalled();
   });
+  it('runs under a charter decision without reserving an approval record', async () => {
+    const ports = deps();
+    ports.approve.mockReturnValue({
+      allowed: true,
+      status: 'approved',
+      charter_id: 'chr-1',
+    } as never);
+    const result = await executeMcpMissionLifecycle(
+      'record_evidence',
+      { mission_id: 'MSN-MCP-TOOLS', task_id: 'review-task', note: 'evidence' },
+      reviewerContext,
+      ports
+    );
+    expect(result).toMatchObject({ status: 'executed', charter_id: 'chr-1' });
+    expect(ports.execute).toHaveBeenCalledWith(
+      expect.arrayContaining(['--expected-snapshot', 'mission-and-artifact-snapshot']),
+      expect.anything()
+    );
+    expect(ports.reserve).not.toHaveBeenCalled();
+    expect(ports.settle).not.toHaveBeenCalled();
+
+    // The snapshot the charter decided on must still hold at execution.
+    ports.execute.mockClear();
+    ports.snapshot.mockReturnValueOnce('decided-on').mockReturnValue('changed-since');
+    await expect(
+      executeMcpMissionLifecycle(
+        'record_evidence',
+        { mission_id: 'MSN-MCP-TOOLS', task_id: 'review-task', note: 'evidence' },
+        reviewerContext,
+        ports
+      )
+    ).rejects.toThrow('MCP_MISSION_STALE_APPROVAL');
+    expect(ports.execute).not.toHaveBeenCalled();
+
+    // An explicit human approval reference always takes the reserved path.
+    ports.snapshot.mockReturnValue('mission-and-artifact-snapshot');
+    await executeMcpMissionLifecycle(
+      'distill',
+      { mission_id: 'MSN-MCP-TOOLS', approval_ref: 'approval-lifecycle' },
+      context,
+      ports
+    );
+    expect(ports.reserve).toHaveBeenCalledOnce();
+  });
   it('retains the durable reservation when controller effects are uncertain', async () => {
     const ports = deps();
     ports.execute.mockRejectedValue(new Error('timeout after possible commit'));

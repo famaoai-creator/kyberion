@@ -261,6 +261,45 @@
       "reputational_class": "B",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "mcp_mission_create",
+      "label": {
+        "ja": "MCP 経由のミッション作成(セッション承認で身元が確認されたエージェント)",
+        "en": "Creating a mission through MCP (agent identity proven by a session admission)"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "mcp_mission_progress",
+      "label": {
+        "ja": "MCP 経由のミッション進行(証跡の記録・レビュー・検証・蒸留。身元が確認されたエージェント)",
+        "en": "Progressing a mission through MCP (evidence, review, verify, distill; attested agent)"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
+    },
+    {
+      "decision_type": "mcp_mission_finish",
+      "label": {
+        "ja": "MCP 経由のミッション完了(身元が確認されたエージェント)",
+        "en": "Finishing a mission through MCP (attested agent)"
+      },
+      "action_class": "internal_decision",
+      "reversible": false,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }
