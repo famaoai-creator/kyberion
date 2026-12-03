@@ -5,6 +5,7 @@ import { approvalUsabilityRefusal } from '../governance/approval-linked-usabilit
 import { createApprovalRequest } from '../governance/approval-request-create.js';
 import { evaluateApprovalUsability } from '../governance/approval-separation-of-duties.js';
 import { loadApprovalRequest } from '../governance/approval-store-reader.js';
+import { decideUnderCharter } from '../governance/delegated-decision-charter.js';
 import { issueChronosMissionFromProposal } from '../surface/surface-mission-proposals.js';
 import { loadArtifactRecord, saveArtifactRecord } from '../workforce/artifact-record.js';
 import { getWorkItem, updateWorkItem } from '../workforce/work-coordination.js';
@@ -119,6 +120,32 @@ export function withLiveMissionStatus(room: DiscussionRoomState): DiscussionRoom
   };
 }
 
+/** Decision type a tenant charter names to start missions from accepted discussions. */
+export const DISCUSSION_MISSION_START_DECISION = 'discussion_mission_start';
+
+function discussionMissionCharter(
+  room: DiscussionRoomState,
+  scope: ReturnType<typeof discussionMissionScope>,
+  actor: string
+) {
+  if (!scope.tenant_slug || !room.decision) return null;
+  return decideUnderCharter({
+    decisionType: DISCUSSION_MISSION_START_DECISION,
+    scope: { kind: 'organization', tenant_slug: scope.tenant_slug },
+    operationId: `discussion:mission_start:${room.id}`,
+    intentId: 'discussion:mission_start',
+    payload: {
+      room_id: room.id,
+      goal: room.goal,
+      decision: room.decision.summary,
+      tier: scope.tier,
+      ...(scope.organization_id ? { organization_id: scope.organization_id } : {}),
+      ...(scope.project_id ? { project_id: scope.project_id } : {}),
+    },
+    agentId: actor,
+  });
+}
+
 export interface IssueMissionResult {
   mission_id: string;
   orchestration_status: 'queued' | 'failed';
@@ -147,15 +174,20 @@ export async function issueMissionForDiscussion(
     record?.status === 'approved' || record?.status === 'applied' || record?.status === 'failed';
   const sodRefusal = decided ? approvalUsabilityRefusal(record, 'discussion_mission') : undefined;
   if (sodRefusal) throw new DiscussionUserError(sodRefusal);
-  if (approvalStatus(room) !== 'approved') {
+  const scope = discussionMissionScope(room);
+  // A tenant charter that names `discussion_mission_start` answers for a
+  // request no human has decided yet; a rejected request stays rejected.
+  const charter =
+    approvalStatus(room) === 'pending' ? discussionMissionCharter(room, scope, actor) : null;
+  if (!charter && approvalStatus(room) !== 'approved') {
     throw new DiscussionUserError('The mission start has not been approved yet');
   }
-  const scope = discussionMissionScope(room);
   if (
-    !record?.scope ||
-    (['tenant_slug', 'organization_id', 'project_id', 'tier'] as const).some(
-      (key) => scope[key] !== record.scope?.[key]
-    )
+    !charter &&
+    (!record?.scope ||
+      (['tenant_slug', 'organization_id', 'project_id', 'tier'] as const).some(
+        (key) => scope[key] !== record.scope?.[key]
+      ))
   ) {
     throw new DiscussionUserError(
       'The approved mission scope no longer matches this discussion. Request a new approval.'
@@ -195,6 +227,7 @@ export async function issueMissionForDiscussion(
     type: 'mission_started',
     mission_id: issued.missionId,
     actor,
+    ...(charter ? { charter_id: charter.charterId } : {}),
   });
   linkMissionToOutputs(room, issued.missionId);
   return { mission_id: issued.missionId, orchestration_status: issued.orchestrationStatus };

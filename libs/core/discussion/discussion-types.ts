@@ -272,7 +272,7 @@ export type DiscussionEvent = EventBase &
       }
     | { type: 'reopened'; actor: string; note: string; extra_rounds: number }
     | { type: 'mission_requested'; approval_id: string; approval_channel: string; actor: string }
-    | { type: 'mission_started'; mission_id: string; actor: string }
+    | { type: 'mission_started'; mission_id: string; actor: string; charter_id?: string }
     | {
         type: 'goal_patched';
         /** The facilitator reply this patch came with; superseding that reply rolls the patch back. */

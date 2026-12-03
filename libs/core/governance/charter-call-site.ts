@@ -159,6 +159,50 @@ export function charterInputForServiceLifecycle(
 }
 
 /**
+ * Service start / stop / restart named per service: the charter grants
+ * `{operation_id: 'service:lifecycle', service, operation}` in
+ * `external_operations`, which covers only that service and operation.
+ * Reversible (a stopped service starts again). Undefined when the scope's
+ * charter does not grant this exact target.
+ */
+export function charterInputForNamedServiceLifecycle(
+  input: { scope: CharterScope; agentId?: string; service: string; operation: string },
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): ApprovalGateCharterInput | undefined {
+  const target = parseExternalOperationGrant({
+    operation_id: 'service:lifecycle',
+    service: input.service,
+    operation: input.operation,
+  });
+  if (!target) return undefined;
+  const charter = findActiveCharter(input.scope, now, options);
+  if (!charter) return undefined;
+  if (
+    !(charter.envelope.external_operations ?? []).some((grant) =>
+      externalOperationGrantMatches(grant, target)
+    )
+  )
+    return undefined;
+  const workerNhiId = isOrganizationCharterScope(input.scope)
+    ? buildNhiId(input.scope.tenant_slug, null, workerSlug(input.agentId))
+    : buildTenantlessNhiId(workerSlug(input.agentId));
+  return {
+    scope: input.scope,
+    action: {
+      actor: agentActor(workerNhiId, charter.accountable.actor),
+      action_class: 'target_scoped_external_operation',
+      external_operation: target,
+      reversible: true,
+      estimated_loss: 0,
+      reputational_class: 'A',
+      blast_radius: { systems: 1 },
+    },
+    ...(options.rootDir ? { pathOptions: options } : {}),
+  };
+}
+
+/**
  * A named delegable decision under the scope's active charter, or undefined.
  * The vocabulary entry decides the action class, reversibility and
  * reputational class; the charter must name the type for it to pass.

@@ -3,6 +3,7 @@ import type { CharterPathOptions } from './accountability-charter-registry.js';
 import { runCharterGate } from './approval-gate-charter.js';
 import {
   SERVICE_LIFECYCLE_DECISION_TYPE,
+  charterInputForNamedServiceLifecycle,
   charterInputForServiceLifecycle,
 } from './charter-call-site.js';
 
@@ -15,6 +16,8 @@ import {
  * `service_lifecycle` by name, the charter gate decides instead: inside the
  * charter the change runs without asking and is recorded in the charter
  * ledger; a tripwire stops it; anything else falls back to the confirmation.
+ * A charter can also name one service and operation instead of every service
+ * (`external_operations` grant `service:lifecycle`); that grant is tried first.
  * Fails closed: unreadable charter state means "no delegation here".
  */
 export type ServiceLifecycleDelegation =
@@ -33,11 +36,22 @@ export function delegateServiceLifecycle(args: {
   const now = args.now ?? new Date();
   let outcome: ReturnType<typeof runCharterGate>;
   try {
-    const charter = charterInputForServiceLifecycle(
-      { scope: args.scope, agentId: args.agentId },
-      args.pathOptions ?? {},
-      now
-    );
+    const charter =
+      charterInputForNamedServiceLifecycle(
+        {
+          scope: args.scope,
+          agentId: args.agentId,
+          service: args.serviceName,
+          operation: args.operation,
+        },
+        args.pathOptions ?? {},
+        now
+      ) ??
+      charterInputForServiceLifecycle(
+        { scope: args.scope, agentId: args.agentId },
+        args.pathOptions ?? {},
+        now
+      );
     if (!charter) {
       return {
         delegated: false,

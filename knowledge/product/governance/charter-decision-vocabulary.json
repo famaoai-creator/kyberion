@@ -300,6 +300,19 @@
       "reputational_class": "A",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "discussion_mission_start",
+      "label": {
+        "ja": "合意した議論の決定からミッションを始める",
+        "en": "Starting a mission from an accepted discussion decision"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }
