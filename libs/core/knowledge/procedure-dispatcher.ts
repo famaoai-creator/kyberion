@@ -14,6 +14,7 @@ import { t } from '../localization/t.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { enforceApprovalGate } from '../governance/approval-gate.js';
+import { requireApprovalForOp } from '../governance/risky-op-approval-implementation.js';
 import { recordGovernanceAction } from '../governance/kill-switch.js';
 import { matchesAllowedOrigin } from '../foundation/origin-policy.js';
 import {
@@ -391,9 +392,10 @@ function desktopApproval(
   const correlationBase =
     input.correlationId ||
     `procedure:${input.procedure.procedure_id}:${input.desktopRecording?.recording_id || 'desktop'}`;
-  const approval = enforceApprovalGate({
-    operationId: RISKY_OPS.DESKTOP_DESTRUCTIVE_ACTION,
-    intentId: RISKY_OPS.DESKTOP_DESTRUCTIVE_ACTION,
+  // Through requireApprovalForOp so a charter naming desktop_destructive_action
+  // decides here (approval inventory step 2); without one the gate asks as before.
+  const approval = requireApprovalForOp({
+    opId: RISKY_OPS.DESKTOP_DESTRUCTIVE_ACTION,
     agentId: input.agentId,
     correlationId: `${correlationBase}:step:${step.step_id}`,
     channel: input.channel || 'desktop',
