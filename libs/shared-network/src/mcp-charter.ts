@@ -16,13 +16,20 @@ import type { McpRequestContext } from './mcp-request-context.js';
  * (`KYBERION_NHI_SESSION`) for the server-bound tenant. The env pair selects a
  * governed binding and can never create one, so a spoofed NHI fails closed.
  *
- * Only effects listed here are charter-delegable. Service and actuator
- * invocations are open-ended external effects, and mission lifecycle steps
- * consume a single-use apply claim on an approval record, so they stay with a
- * human.
+ * Only effects listed here are charter-delegable; service and actuator
+ * invocations are open-ended external effects and stay with a human. Mission
+ * lifecycle steps are split so a charter can name progress (evidence, review,
+ * verify, distill) without naming `finish`, which closes the mission. A
+ * charter decision is made per call and bound to the payload, which carries
+ * the mission snapshot, so it never needs the approval record's apply claim.
  */
 const MCP_CHARTER_DECISIONS: ReadonlyArray<readonly [prefix: string, decisionType: string]> = [
   ['mission.create:', 'mcp_mission_create'],
+  ['mission.record_evidence:', 'mcp_mission_progress'],
+  ['mission.review_task:', 'mcp_mission_progress'],
+  ['mission.verify:', 'mcp_mission_progress'],
+  ['mission.distill:', 'mcp_mission_progress'],
+  ['mission.finish:', 'mcp_mission_finish'],
 ];
 
 export function mcpCharterDecisionType(effectBinding: string): string | undefined {

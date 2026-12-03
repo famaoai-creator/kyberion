@@ -28,14 +28,13 @@ const context = {
 const env = { KYBERION_NHI_SESSION: 'kns1.token' } as NodeJS.ProcessEnv;
 
 describe('MCP charter path', () => {
-  it('delegates only mission creation', () => {
+  it('delegates mission creation and lifecycle, never service or actuator effects', () => {
     expect(mcpCharterDecisionType('mission.create:tenant-a')).toBe('mcp_mission_create');
-    for (const effect of [
-      'service.actuate:svc:post',
-      'actuator.invoke:browser:goto',
-      'mission.finish:MSN-1:',
-      'mission.review_task:MSN-1:T1',
-    ])
+    for (const op of ['record_evidence', 'review_task', 'verify', 'distill'])
+      expect(mcpCharterDecisionType(`mission.${op}:MSN-1:T1`)).toBe('mcp_mission_progress');
+    // Finishing closes the mission: a charter names it separately.
+    expect(mcpCharterDecisionType('mission.finish:MSN-1:')).toBe('mcp_mission_finish');
+    for (const effect of ['service.actuate:svc:post', 'actuator.invoke:browser:goto'])
       expect(mcpCharterDecisionType(effect)).toBeUndefined();
   });
 

@@ -42,7 +42,13 @@ interface ApprovalInput {
   details: string;
 }
 export interface MissionLifecycleToolDeps {
-  approve: (input: ApprovalInput) => { allowed: boolean; request_id?: string; status: string };
+  approve: (input: ApprovalInput) => {
+    allowed: boolean;
+    request_id?: string;
+    status: string;
+    /** Set when a signed charter decided instead of a human. */
+    charter_id?: string;
+  };
   state?: typeof loadState;
   execute?: (args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
   /** Server-owned process binding; never obtained from model arguments. */
@@ -234,18 +240,28 @@ export async function executeMcpMissionLifecycle(
     details: JSON.stringify(payload),
   });
   if (!approval.allowed) return { status: approval.status, request_id: approval.request_id };
-  const approvalId = args.approval_ref ?? approval.request_id;
-  if (!approvalId) throw new Error('[MCP_APPROVAL_REQUIRED] Exact approval reference required');
-  const claimId = (deps.reserve ?? reserveApproval)(
-    approvalId,
-    actor,
-    payload,
-    context,
-    `mission.${operation}:${missionId}:${args.task_id ?? ''}`
-  );
+  // A charter decision is made for this one call (bound to the payload, which
+  // carries the mission snapshot) and recorded in the charter ledger, so there
+  // is no approval record to reserve. A human approval is reserved once.
+  const charterId = args.approval_ref ? undefined : approval.charter_id;
+  const approvalId = charterId ? undefined : (args.approval_ref ?? approval.request_id);
+  if (!charterId && !approvalId)
+    throw new Error('[MCP_APPROVAL_REQUIRED] Exact approval reference required');
+  const claimId = approvalId
+    ? (deps.reserve ?? reserveApproval)(
+        approvalId,
+        actor,
+        payload,
+        context,
+        `mission.${operation}:${missionId}:${args.task_id ?? ''}`
+      )
+    : undefined;
+  const settle = (result: 'success' | 'failed') => {
+    if (approvalId && claimId) (deps.settle ?? settleApproval)(approvalId, claimId, actor, result);
+  };
   const latest = (deps.state ?? loadState)(missionId);
   if (!latest || snapshot(missionId, operation, args.task_id, latest) !== initialSnapshot) {
-    (deps.settle ?? settleApproval)(approvalId, claimId, actor, 'failed');
+    settle('failed');
     throw new Error(
       '[MCP_MISSION_STALE_APPROVAL] Mission or reviewed artifact changed; request fresh approval'
     );
@@ -273,13 +289,20 @@ export async function executeMcpMissionLifecycle(
     });
   try {
     const output = await execute([...argv, '--expected-snapshot', initialSnapshot], env);
-    (deps.settle ?? settleApproval)(approvalId, claimId, actor, 'success');
-    return { status: 'executed', mission_id: missionId, output };
+    settle('success');
+    return {
+      status: 'executed',
+      mission_id: missionId,
+      output,
+      ...(charterId ? { charter_id: charterId } : {}),
+    };
   } catch {
     // A child may have committed before its transport failed. Keep the durable
     // apply claim: retrying the same approval must never repeat uncertain effects.
     throw new Error(
-      `[MCP_MISSION_EFFECT_UNCERTAIN] Mission operation requires reconciliation; approval ${approvalId} claim ${claimId} is reserved`
+      charterId
+        ? `[MCP_MISSION_EFFECT_UNCERTAIN] Mission operation requires reconciliation; decided under charter ${charterId}`
+        : `[MCP_MISSION_EFFECT_UNCERTAIN] Mission operation requires reconciliation; approval ${approvalId} claim ${claimId} is reserved`
     );
   }
 }
