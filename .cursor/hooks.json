@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "node scripts/provider_hook_entry.mjs cursor beforeShellExecution",
+        "matcher": "\\bapprovals\\b[^\\n;|&]*--(approve|deny)",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}

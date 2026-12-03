@@ -82,6 +82,18 @@ describe('stable provider hook bootstrap', () => {
     });
   }
 
+  it('denies a Cursor approval decision when the built runtime is missing', async () => {
+    const stdout = vi.fn();
+    await runProviderHook('cursor', 'beforeShellExecution', {
+      load: async () => {
+        throw Object.assign(new Error('missing'), { code: 'ERR_MODULE_NOT_FOUND' });
+      },
+      stdout,
+      stderr: vi.fn(),
+    });
+    expect(JSON.parse(stdout.mock.calls[0]![0])).toMatchObject({ permission: 'deny' });
+  });
+
   it('calls the exported runner once with the original event', async () => {
     for (const [provider, name] of [
       ['codex', 'runCodexCliHook'],

@@ -16,6 +16,7 @@ const PROVIDERS = {
   codex: ['codex/codex_cli_hook.js', 'runCodexCliHook'],
   claude: ['claude/claude_code_hook.js', 'claudeCodeHook'],
   gemini: ['gemini_cli_hook.js', 'runGeminiCliHook'],
+  cursor: ['cursor/cursor_hook.js', 'cursorHook'],
 };
 
 const UNAVAILABLE = 'Kyberion hook runtime unavailable; wait for pnpm build to finish, then retry.';
@@ -206,7 +207,7 @@ async function readProcessStdin() {
 export async function runProviderHook(provider, event, options = {}) {
   const config = PROVIDERS[provider];
   if (!config || !event)
-    throw new Error('Usage: provider_hook_entry.mjs <codex|claude|gemini> <event>');
+    throw new Error('Usage: provider_hook_entry.mjs <codex|claude|gemini|cursor> <event>');
   const load = options.load ?? ((url) => import(url));
   const stdout = options.stdout ?? ((text) => process.stdout.write(text));
   const stderr = options.stderr ?? ((text) => process.stderr.write(text));
@@ -247,7 +248,16 @@ export async function runProviderHook(provider, event, options = {}) {
       return;
     }
     stderr(`${prefix} ${UNAVAILABLE}\n`);
-    if (provider === 'claude' && ['PreToolUse', 'PreToolUseShellDeny'].includes(event)) {
+    if (provider === 'cursor' && event === 'beforeShellExecution') {
+      // The registration's matcher admits only approval decisions: never run one unchecked.
+      stdout(
+        JSON.stringify({
+          permission: 'deny',
+          user_message: UNAVAILABLE,
+          agent_message: UNAVAILABLE + BOOTSTRAP_HINT,
+        })
+      );
+    } else if (provider === 'claude' && ['PreToolUse', 'PreToolUseShellDeny'].includes(event)) {
       stdout(
         JSON.stringify({
           hookSpecificOutput: {

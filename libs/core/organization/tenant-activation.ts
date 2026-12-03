@@ -1,7 +1,7 @@
 import type { StorageDataTier } from '../storage-layout.js';
 import * as path from 'node:path';
 import { stanceDirForSlug } from '../authn/stance-resolver.js';
-import { resolveTenant } from './tenant-registry.js';
+import { consumeFreshTenantProfile, resolveTenant, type TenantProfile } from './tenant-registry.js';
 import { loadOrganizationOperationalState } from './organization-operating-model.js';
 import { pathResolver } from '../path-resolver.js';
 import { defineCatalog } from '../foundation/governed-catalog.js';
@@ -17,6 +17,7 @@ import { revokeGrantsForTenantBestEffort } from '../task/task-scoped-grants.js';
 import { isRecord, readTextFile } from '../foundation/text.js';
 import { nhiIdBelongsToOrganization } from '../contracts/nhi-id.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
+import { resolveMemberByPrincipal } from './member-registry.js';
 
 export const TENANT_ACTIVATION_CHECKS = [
   'registry',
@@ -70,6 +71,7 @@ export interface TenantActivationRecord {
   created_at: string;
   updated_at: string;
   activated_at?: string;
+  activation_source?: 'initial_internal_company';
 }
 
 const TENANT_ACTIVATION_SCHEMA_PATH = pathResolver.knowledge(
@@ -489,7 +491,13 @@ export function applyTenantActivation(
   input: TenantActivationInput & { accept: boolean }
 ): TenantActivationRecord {
   if (!input.accept) throw new Error('Human acceptance is required before tenant activation.');
-  const resolved = resolveTenantActivation(input);
+  return commitTenantActivation(resolveTenantActivation(input));
+}
+
+function commitTenantActivation(
+  resolved: TenantActivationResolution,
+  initialInternalCompany = false
+): TenantActivationRecord {
   if (resolved.record.blockers.length > 0) {
     throw new Error(`[TENANT_ACTIVATION_BLOCKED] ${resolved.record.blockers.join('; ')}`);
   }
@@ -501,9 +509,86 @@ export function applyTenantActivation(
     status: 'active',
     activated_at: resolved.record.activated_at || activatedAt,
     updated_at: activatedAt,
+    ...(initialInternalCompany ? { activation_source: 'initial_internal_company' as const } : {}),
   };
-  safeWriteFile(filePath, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8' });
+  safeWriteFile(filePath, `${JSON.stringify(record, null, 2)}\n`, {
+    encoding: 'utf8',
+    createOnly: initialInternalCompany,
+  });
   return record;
+}
+
+/** Only an exclusive registration made in this process can use this writer. */
+export function applyInitialInternalCompanyActivation(input: {
+  scope: TenantActivationScope;
+  newTenant: TenantProfile;
+  ownerId: string;
+  nhiId: string;
+  evidenceRef: string;
+}): TenantActivationRecord {
+  const { scope, newTenant, ownerId, nhiId, evidenceRef } = input;
+  const root = pathResolver.rootDir();
+  const { tenantSlug } = scope;
+  if (
+    !consumeFreshTenantProfile(newTenant, root, tenantSlug) ||
+    newTenant.tenant_slug !== tenantSlug ||
+    scope.customerSlug !== tenantSlug ||
+    scope.organizationId !== tenantSlug ||
+    (scope.tier && scope.tier !== 'confidential')
+  )
+    throw new Error(
+      '[TENANT_ACTIVATION_BLOCKED] initial activation needs fresh company registration'
+    );
+  const owner = resolveMemberByPrincipal({ source: 'loopback' });
+  const binding = readBinding(tenantSlug, root);
+  if (
+    !owner ||
+    ownerId !== `human:${owner.member_id}` ||
+    binding?.status !== 'active' ||
+    binding.owner_id !== ownerId ||
+    !Array.isArray(binding.default_service_ids) ||
+    binding.default_service_ids.length
+  )
+    throw new Error(
+      '[TENANT_ACTIVATION_BLOCKED] accountable owner or internal-only binding changed'
+    );
+  if (
+    safeExistsSync(activationPath(scope, root)) ||
+    safeExistsSync(legacyActivationPath(tenantSlug, root))
+  ) {
+    throw new Error('[TENANT_ACTIVATION_BLOCKED] an activation receipt already exists');
+  }
+  const evidencePath = assertSafeRepositoryPath(path.resolve(root, evidenceRef), { rootDir: root });
+  if (
+    path.dirname(evidencePath) !== tenantActivationProbeEvidenceDir(scope, root) ||
+    !safeLstat(evidencePath).isFile()
+  )
+    throw new Error(
+      '[TENANT_ACTIVATION_BLOCKED] initial company activation requires scoped local evidence'
+    );
+  const evidence: unknown = JSON.parse(readTextFile(evidencePath));
+  if (
+    !isRecord(evidence) ||
+    evidence.kind !== TENANT_ACTIVATION_PROBE_EVIDENCE_KIND ||
+    evidence.tier !== 'confidential' ||
+    !Array.isArray(evidence.nhi_ids) ||
+    evidence.nhi_ids.length !== 1 ||
+    evidence.nhi_ids[0] !== nhiId
+  )
+    throw new Error('[TENANT_ACTIVATION_BLOCKED] invalid initial company probe evidence');
+  // resolveTenantActivation verifies all four passes and evidence scope.
+  return commitTenantActivation(
+    resolveTenantActivation({
+      ...scope,
+      ownerId,
+      nhiIds: [nhiId],
+      checks: Object.fromEntries(TENANT_ACTIVATION_PROBE_CHECKS.map((name) => [name, true])),
+      probeRefs: Object.fromEntries(
+        TENANT_ACTIVATION_PROBE_CHECKS.map((name) => [name, evidenceRef])
+      ),
+    }),
+    true
+  );
 }
 
 function writeActivationRecord(

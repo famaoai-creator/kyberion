@@ -8,11 +8,15 @@ import {
 import { createApprovalRequest, loadApprovalRequest } from '@agent/core/governance';
 import { approvalUsabilityRefusal } from '@agent/core/governance/approval-store';
 import {
+  approvalMatchesBinding,
+  desktopApprovalBinding,
+  desktopCharterAdmission,
+} from './system-desktop-approval.js';
+import {
   dispositionFor,
   stampOutcome,
   type ComputerInteractionDelivery,
 } from '@agent/core/contracts/computer-interaction-outcome';
-import { randomUUID } from 'node:crypto';
 
 /**
  * Optional `agent-desktop` AX-tree backend for `computer_interaction`.
@@ -938,6 +942,9 @@ async function ensureAxApproval(
   interaction: AxInteraction,
   ctx: AxHandlerContext
 ): Promise<ReturnType<typeof approvalBlocked> | null> {
+  const binding = desktopApprovalBinding(interaction, ctx.sessionId);
+  // A clipboard read can expose secrets; the destructive-action charter does not cover it.
+  if (interaction.type !== 'ax_clipboard_get' && desktopCharterAdmission(binding)) return null;
   const requestId = interaction.approval_request_id;
   if (!requestId) {
     const narrative = approvalNarrative(interaction);
@@ -945,7 +952,7 @@ async function ensureAxApproval(
       channel: 'computer',
       storageChannel: 'computer',
       threadTs: ctx.sessionId || 'computer',
-      correlationId: randomUUID(),
+      correlationId: binding.correlationId,
       requestedBy: 'system-actuator',
       kind: 'channel-approval',
       draft: {
@@ -992,7 +999,8 @@ async function ensureAxApproval(
   if (
     !request ||
     (request.status !== 'approved' && request.status !== 'applied') ||
-    approvalUsabilityRefusal(request, 'system_actuator_computer')
+    approvalUsabilityRefusal(request, 'system_actuator_computer') ||
+    !approvalMatchesBinding(request, binding)
   ) {
     return approvalBlocked(interaction, ctx, requestId);
   }

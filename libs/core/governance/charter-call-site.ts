@@ -25,6 +25,11 @@ import type { ApprovalGateCharterInput } from './approval-gate-charter.js';
 import { findActiveCharter, type CharterPathOptions } from './accountability-charter-registry.js';
 import { isOrganizationCharterScope } from './accountability-charter.js';
 import {
+  externalOperationGrantMatches,
+  parseExternalOperationGrant,
+  type CharterExternalOperationTarget,
+} from './external-operation-target.js';
+import {
   findCharterDecision,
   type CharterDecisionVocabulary,
 } from './charter-decision-vocabulary.js';
@@ -245,6 +250,60 @@ export function charterInputForCustomerOutbound(
             },
           }
         : {}),
+    },
+    ...(options.rootDir ? { pathOptions: options } : {}),
+  };
+}
+
+/**
+ * Governed Chrome-extension run with high-risk steps → one exact-target
+ * charter action. Every distinct high-risk operation in the run must be named
+ * by its own signed grant for this origin (`browser:extension_execute`, one
+ * operation per grant); `purchase` and `credential_submit` can never be
+ * granted, so a run containing them returns undefined and a human decides.
+ * Like any exact-target external operation, the action is irreversible: the
+ * charter must also name `browser:extension_execute` in
+ * `irreversible_named_actions`.
+ */
+export function charterInputForBrowserExtension(
+  input: { scope: CharterScope; agentId?: string; origin: string; operations: string[] },
+  options: CharterPathOptions = {},
+  now: Date = new Date()
+): ApprovalGateCharterInput | undefined {
+  const operations = [...new Set(input.operations)].sort();
+  if (operations.length === 0) return undefined;
+  const targets = operations.map((operation) =>
+    parseExternalOperationGrant({
+      operation_id: 'browser:extension_execute',
+      origin: input.origin,
+      operation,
+    })
+  );
+  if (targets.some((target) => !target)) return undefined;
+  const charter = findActiveCharter(input.scope, now, options);
+  if (!charter) return undefined;
+  const grants = charter.envelope.external_operations ?? [];
+  if (
+    !(targets as CharterExternalOperationTarget[]).every((target) =>
+      grants.some((grant) => externalOperationGrantMatches(grant, target))
+    )
+  )
+    return undefined;
+  const workerNhiId = isOrganizationCharterScope(input.scope)
+    ? buildNhiId(input.scope.tenant_slug, null, workerSlug(input.agentId))
+    : buildTenantlessNhiId(workerSlug(input.agentId));
+  return {
+    scope: input.scope,
+    action: {
+      actor: agentActor(workerNhiId, charter.accountable.actor),
+      action_class: 'target_scoped_external_operation',
+      // The gate re-checks one target; the others were checked above under the same charter.
+      external_operation: targets[0] as CharterExternalOperationTarget,
+      reversible: false,
+      irreversible_action_name: 'browser:extension_execute',
+      estimated_loss: 0,
+      reputational_class: 'B',
+      blast_radius: { systems: 1, recipients: 1 },
     },
     ...(options.rootDir ? { pathOptions: options } : {}),
   };

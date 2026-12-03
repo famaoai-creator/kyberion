@@ -100,6 +100,7 @@ import { captureCliAttestationInvoker } from './lib/cli/cli-attestation-invoker.
 import { resetTtyIo, useTerminalEvidence, withTtyAnswer } from './lib/tty/tty-io.test-support.js';
 import { auditChain } from '@agent/core/governance/audit-chain';
 import { recordApprovalHostPrompt } from '@agent/core/governance/approval-host-prompt';
+import { evaluateCursorBeforeShell } from '@agent/core/provider/cursor-hook';
 import { computeApprovalPresentedDigest } from '@agent/core/governance/approval-store';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
@@ -531,6 +532,72 @@ describe('terminal approvals record one stable operator principal', () => {
       inAgentHostSession();
       await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
       expect(stored(id).status).toBe('pending');
+    });
+
+    describe('in a Cursor conversation', () => {
+      function inCursorConversation(conversation = 'conv-1'): void {
+        vi.stubEnv('CURSOR_AGENT', '1');
+        vi.stubEnv('CURSOR_CONVERSATION_ID', conversation);
+      }
+      /** What Cursor sends the hook, and the answer the person sees. */
+      const cursorDialog = (id: string, verb: 'approve' | 'deny', conversation = 'conv-1') =>
+        evaluateCursorBeforeShell({
+          command: `pnpm kyberion approvals --${verb} ${id}`,
+          conversation_id: conversation,
+        });
+
+      it('records the decision once, as the owner, after the person allowed it in Cursor', async () => {
+        const id = requestFromCli();
+        inCursorConversation();
+        const shown = cursorDialog(id, 'approve');
+        expect(shown.permission).toBe('ask');
+        expect(shown.user_message).toContain(id);
+        await approveFromCli(id);
+        expect(stored(id)).toMatchObject({
+          status: 'approved',
+          decidedBy: 'user:owner',
+          decidedAuthMethod: 'host_permission_prompt',
+          decidedVia: 'host_permission_dialog',
+        });
+        await expect(approveFromCli(id)).rejects.toThrow();
+      });
+
+      it('rejects after a deny the person allowed, and leaves the request open on cancel', async () => {
+        const denied = requestFromCli();
+        inCursorConversation();
+        cursorDialog(denied, 'deny');
+        await kyberionHome(['approvals', '--deny', denied]);
+        expect(stored(denied)).toMatchObject({
+          status: 'rejected',
+          decidedAuthMethod: 'host_permission_prompt',
+        });
+
+        const cancelled = requestFromCli();
+        cursorDialog(cancelled, 'approve');
+        // The person cancelled: Cursor never ran the command, so nothing decides.
+        expect(stored(cancelled).status).toBe('pending');
+      });
+
+      it.each([
+        ['another conversation', 'conv-2', 'approve' as const],
+        ['the other decision', 'conv-1', 'deny' as const],
+      ])('refuses a dialog shown for %s', async (_label, conversation, decision) => {
+        const id = requestFromCli();
+        inCursorConversation('conv-1');
+        cursorDialog(id, decision, conversation);
+        await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
+        expect(stored(id).status).toBe('pending');
+      });
+
+      it('refuses a Claude session that happens to share the conversation id', async () => {
+        const id = requestFromCli();
+        inCursorConversation('shared-id');
+        cursorDialog(id, 'approve', 'shared-id');
+        vi.stubEnv('CURSOR_CONVERSATION_ID', '');
+        vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'shared-id');
+        await expect(approveFromCli(id)).rejects.toThrow(/\[APPROVAL_HUMAN_PROOF_REQUIRED\]/);
+        expect(stored(id).status).toBe('pending');
+      });
     });
 
     it('needs an owner member to record the decision for', async () => {

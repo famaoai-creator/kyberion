@@ -35,7 +35,8 @@ export type { RequireApprovalParams } from './risky-op-approval-implementation.j
  * resolveApprovalPolicy. Ops not listed there fall through with
  * requires_approval=false.
  */
-export { requireApprovalForOp } from './risky-op-approval-implementation.js';
+export { charterAdmitsRiskyOp, requireApprovalForOp } from './risky-op-approval-implementation.js';
+export type { CharterAdmission } from './risky-op-approval-implementation.js';
 
 /** Whether an op id is one the registry explicitly recognises. */
 export function isKnownRiskyOp(opId: string): opId is RiskyOpId {

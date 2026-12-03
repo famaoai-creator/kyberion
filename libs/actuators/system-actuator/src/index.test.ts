@@ -931,6 +931,18 @@ const createVirtualInputDeviceInventoryBridge = vi.fn(() => ({
 const emitComputerSurfacePatch = vi.fn();
 const createApprovalRequest = vi.fn(() => ({ id: 'approval-123', status: 'pending' }));
 const loadApprovalRequest = vi.fn(() => null);
+// Approvals in these tests were granted for the desktop action being handled.
+const desktopBinding = vi.hoisted(() => ({ last: '' }));
+const approvedForThisAction = () => ({ status: 'approved', correlationId: desktopBinding.last });
+vi.mock('./system-desktop-approval.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./system-desktop-approval.js')>();
+  const bind: typeof real.desktopApprovalBinding = (...args) => {
+    const bound = real.desktopApprovalBinding(...args);
+    desktopBinding.last = bound.correlationId;
+    return bound;
+  };
+  return { ...real, desktopApprovalBinding: bind, desktopCharterAdmission: () => null };
+});
 const classifyError = vi.fn(() => ({ category: 'timeout' }));
 const reconcileConfigFallbacks = vi.fn(() => ({ status: 'ok' }));
 const reconcileUnclassifiedErrors = vi.fn(() => ({ status: 'ok' }));
@@ -2065,10 +2077,7 @@ describe('system-actuator computer_interaction adapter', () => {
       version: '0.1',
       kind: 'computer_interaction',
       session_id: 'computer-session-1',
-      target: {
-        executor: 'system',
-        application: 'Google Chrome',
-      },
+      target: { executor: 'system', application: 'Google Chrome' },
       action: {
         type: 'close_tab_by_url',
         url: 'docs.example',
@@ -2083,15 +2092,12 @@ describe('system-actuator computer_interaction adapter', () => {
   it('closes a Chrome tab by url when approval is present', async () => {
     const { handleAction } = await import('./index');
     const core = testCore;
-    vi.mocked(core.loadApprovalRequest).mockReturnValue({ status: 'approved' } as any);
+    vi.mocked(core.loadApprovalRequest).mockImplementation(approvedForThisAction as any);
 
     const result = await handleAction({
       version: '0.1',
       kind: 'computer_interaction',
-      target: {
-        executor: 'system',
-        application: 'Google Chrome',
-      },
+      target: { executor: 'system', application: 'Google Chrome' },
       action: {
         type: 'close_tab_by_url',
         url: 'docs.example',
@@ -2106,7 +2112,7 @@ describe('system-actuator computer_interaction adapter', () => {
   it('executes empty_trash through the Finder adapter', async () => {
     const { handleAction } = await import('./index');
     const core = testCore;
-    vi.mocked(core.loadApprovalRequest).mockReturnValue({ status: 'approved' } as any);
+    vi.mocked(core.loadApprovalRequest).mockImplementation(approvedForThisAction as any);
     const result = await handleAction({
       version: '0.1',
       kind: 'computer_interaction',
@@ -2149,10 +2155,7 @@ describe('system-actuator computer_interaction adapter', () => {
       version: '0.1',
       kind: 'computer_interaction',
       session_id: 'computer-session-1',
-      target: {
-        executor: 'system',
-        application: 'Google Chrome',
-      },
+      target: { executor: 'system', application: 'Google Chrome' },
       action: {
         type: 'close_tab_by_title',
         title: 'Docs',
@@ -2168,15 +2171,12 @@ describe('system-actuator computer_interaction adapter', () => {
   it('closes a Chrome tab by title when approval is present', async () => {
     const { handleAction } = await import('./index');
     const core = testCore;
-    vi.mocked(core.loadApprovalRequest).mockReturnValue({ status: 'approved' } as any);
+    vi.mocked(core.loadApprovalRequest).mockImplementation(approvedForThisAction as any);
 
     const result = await handleAction({
       version: '0.1',
       kind: 'computer_interaction',
-      target: {
-        executor: 'system',
-        application: 'Google Chrome',
-      },
+      target: { executor: 'system', application: 'Google Chrome' },
       action: {
         type: 'close_tab_by_title',
         title: 'Docs',

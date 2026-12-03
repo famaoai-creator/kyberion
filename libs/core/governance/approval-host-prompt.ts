@@ -142,12 +142,24 @@ export function findApprovalHostPrompt(params: {
   return null;
 }
 
+/** Cursor session ids are namespaced so they cannot collide with Claude Code's. */
+export const CURSOR_HOST_SESSION_PREFIX = 'cursor:';
+
+/** The session key a Cursor hook records for a conversation. */
+export function cursorHostSession(conversationId: unknown): string {
+  const id = typeof conversationId === 'string' ? conversationId.trim() : '';
+  return id ? `${CURSOR_HOST_SESSION_PREFIX}${id}` : '';
+}
+
 /**
  * Adapter fact: the agent host session the current process runs in. Claude
  * Code exports it to every command it runs, and gives the same id to its hooks.
+ * Cursor exports its conversation id the same way (`CURSOR_CONVERSATION_ID`).
  */
 export function hostSessionFromEnv(env: Record<string, string | undefined> = process.env): string {
-  return env.CLAUDE_CODE_SESSION_ID?.trim() ?? '';
+  const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
+  if (claude) return claude;
+  return cursorHostSession(env.CURSOR_CONVERSATION_ID);
 }
 
 /**

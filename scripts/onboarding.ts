@@ -59,7 +59,7 @@ export async function main(
     return;
   }
   if (args[0] === 'company') {
-    const status = onboardCompanyMain(args.slice(args[1] === 'onboard' ? 2 : 1), print);
+    const status = await onboardCompanyMain(args.slice(args[1] === 'onboard' ? 2 : 1), print);
     if (status !== 0) throw new Error(`onboard company failed with exit code ${status}`);
     return;
   }

@@ -443,9 +443,23 @@ function updateTenantProviderAttestation(input: RecordProviderAttestationInput):
   );
 }
 
+// In-process first-registration provenance; JSON or a previously loaded profile
+// cannot stand in for the result of the exclusive registration.
+const freshTenantProfiles = new WeakMap<TenantProfile, { rootDir: string; tenantSlug: string }>();
+
+export function consumeFreshTenantProfile(
+  profile: TenantProfile,
+  rootDir: string,
+  tenantSlug: string
+): boolean {
+  const registration = freshTenantProfiles.get(profile);
+  freshTenantProfiles.delete(profile);
+  return registration?.rootDir === rootDir && registration.tenantSlug === tenantSlug;
+}
+
 export function writeTenantProfile(
   profile: TenantProfile,
-  options: TenantRegistryPathOptions = {}
+  options: TenantRegistryPathOptions & { createOnly?: boolean } = {}
 ): TenantProfile {
   assertTenantSlug(profile.tenant_slug);
   const normalized: TenantProfile = {
@@ -465,7 +479,12 @@ export function writeTenantProfile(
   // Publish the profile once its knowledge root is usable. A crash before
   // the profile write leaves a directory that a retry can reuse.
   if (!safeExistsSync(knowledgeRootPath)) safeMkdir(knowledgeRootPath, { recursive: true });
-  safeWriteFile(file, JSON.stringify(normalized, null, 2) + '\n', { encoding: 'utf8' });
+  safeWriteFile(file, JSON.stringify(normalized, null, 2) + '\n', {
+    encoding: 'utf8',
+    createOnly: options.createOnly,
+  });
+  if (options.createOnly)
+    freshTenantProfiles.set(normalized, { rootDir, tenantSlug: normalized.tenant_slug });
   return normalized;
 }
 
