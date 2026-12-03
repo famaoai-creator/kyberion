@@ -41,6 +41,13 @@ import type {
 } from '../reasoning/reasoning-backend-contracts.js';
 
 export const DEVIN_HOSTED_TOOL_PREFIX = 'mcp__devin_';
+/**
+ * Mechanical one-tool runs do not need the operator's default (often the
+ * largest) model: the prompt is a verbatim-args contract and the transcript
+ * is verified, so the cheapest reasoning tier of the swe family is enough.
+ * Callers override through the contract's `model` field.
+ */
+export const DEVIN_HOSTED_TOOL_DEFAULT_MODEL = 'swe-2-1-low';
 const SERVER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TOOL_ID = /^[A-Za-z0-9_]{1,128}$/;
 /** `devin mcp list` entries: `  • <name>` followed by indented detail lines. */
@@ -151,7 +158,8 @@ export function buildDevinHostedToolInvokeArgv(input: {
     'normal',
     '--respect-workspace-trust',
     'false',
-    ...(input.model ? ['--model', input.model] : []),
+    '--model',
+    input.model ?? DEVIN_HOSTED_TOOL_DEFAULT_MODEL,
     '--export',
     input.exportPath,
     '-p',
@@ -175,7 +183,8 @@ export function buildDevinHostedToolDiscoveryArgv(input: {
     'normal',
     '--respect-workspace-trust',
     'false',
-    ...(input.model ? ['--model', input.model] : []),
+    '--model',
+    input.model ?? DEVIN_HOSTED_TOOL_DEFAULT_MODEL,
     '--export',
     input.exportPath,
     '-p',
@@ -366,14 +375,22 @@ export async function listDevinHostedTools(
   if (targets.length > 0) {
     installGuard(workspace, { servers: targets });
     const exportPath = exportPathFor('discovery');
-    await runHostedToolProcess(
-      bin,
-      buildDevinHostedToolDiscoveryArgv({ servers: targets, exportPath, model: options.model }),
-      RUN_TIMEOUT_MS,
-      { cwd: workspace }
-    );
-    const byServer = parseDevinDiscoveryTranscript(readExport(exportPath), targets);
-    safeRmSync(exportPath, { force: true });
+    let byServer: Map<string, string[]>;
+    try {
+      await runHostedToolProcess(
+        bin,
+        buildDevinHostedToolDiscoveryArgv({ servers: targets, exportPath, model: options.model }),
+        RUN_TIMEOUT_MS,
+        { cwd: workspace }
+      ).catch((error: unknown) => {
+        throw new Error(
+          `hosted_tool_discovery_run_failed:${error instanceof Error ? error.message : String(error)}`
+        );
+      });
+      byServer = parseDevinDiscoveryTranscript(readExport(exportPath), targets);
+    } finally {
+      safeRmSync(exportPath, { force: true });
+    }
     for (const [server, names] of byServer)
       for (const tool of names)
         tools.push({ name: devinHostedToolName(server, tool), server: `devin_${server}` });
@@ -435,20 +452,28 @@ export async function invokeDevinHostedTool(
   if (!configured.includes(server)) throw new Error(`hosted_tool_server_not_configured:${server}`);
   installGuard(workspace, { servers: [server], call: { server, tool, args: request.args } });
   const exportPath = exportPathFor('invoke');
-  await runHostedToolProcess(
-    bin,
-    buildDevinHostedToolInvokeArgv({
-      server,
-      tool,
-      args: request.args,
-      exportPath,
-      model: request.model,
-    }),
-    request.timeoutMs ?? RUN_TIMEOUT_MS,
-    { cwd: workspace }
-  );
-  const transcript = readExport(exportPath);
-  safeRmSync(exportPath, { force: true });
+  let transcript: string;
+  try {
+    await runHostedToolProcess(
+      bin,
+      buildDevinHostedToolInvokeArgv({
+        server,
+        tool,
+        args: request.args,
+        exportPath,
+        model: request.model,
+      }),
+      request.timeoutMs ?? RUN_TIMEOUT_MS,
+      { cwd: workspace }
+    ).catch((error: unknown) => {
+      throw new Error(
+        `hosted_tool_invoke_run_failed:${error instanceof Error ? error.message : String(error)}`
+      );
+    });
+    transcript = readExport(exportPath);
+  } finally {
+    safeRmSync(exportPath, { force: true });
+  }
   return parseDevinHostedToolTranscript(
     transcript,
     server,

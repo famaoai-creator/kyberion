@@ -147,6 +147,14 @@ describe('devin-cli hosted tools', () => {
     expect(prompt).toContain(JSON.stringify(args));
   });
 
+  it('defaults to the cheap mechanical-call model and honors an explicit override', () => {
+    const base = { server: 'probe', tool: 'echo_text', args, exportPath: '/tmp/x.json' };
+    const plain = buildDevinHostedToolInvokeArgv(base);
+    expect(plain[plain.indexOf('--model') + 1]).toBe('swe-2-1-low');
+    const override = buildDevinHostedToolInvokeArgv({ ...base, model: 'swe-2-1-max' });
+    expect(override[override.indexOf('--model') + 1]).toBe('swe-2-1-max');
+  });
+
   it('accepts the transcript of exactly one verbatim registered call', () => {
     const text = atifExport([
       { fn: 'mcp_list_tools', args: { server_name: 'probe' }, result: '[]' },
