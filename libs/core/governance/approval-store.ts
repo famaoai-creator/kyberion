@@ -57,6 +57,7 @@ import {
   validateHumanFinalDecision,
   type ApprovalDeciderPrincipal,
 } from './approval-human-decision.js';
+import { settleHostPromptDecisionProof } from './approval-host-prompt.js';
 export { validateHumanFinalDecision } from './approval-human-decision.js';
 import type * as assurance from './approval-assurance.js';
 export * from './approval-assurance.js';
@@ -303,8 +304,12 @@ export interface ApprovalRequestRecord extends ApprovalRequestDraft {
   consumption?: ApprovalConsumption;
   /** Agent session the terminal decision was typed in (decider recorded as caller_supplied). */
   decidedInAgentSession?: string;
-  /** `cli_tty_challenge`: a terminal approval confirmed by a typed challenge (best effort). */
-  decidedVia?: 'cli_tty_challenge';
+  /**
+   * `cli_tty_challenge`: a terminal approval confirmed by a typed challenge (best effort).
+   * `host_permission_dialog`: confirmed in the agent host's own permission
+   * dialog (approval-host-prompt.ts).
+   */
+  decidedVia?: 'cli_tty_challenge' | 'host_permission_dialog';
 }
 
 export interface ApprovalChangeRequest {
@@ -933,7 +938,7 @@ function decideApprovalRequestUnlocked(
     /** Display name of the decider (see `cli-operator-principal.ts`). */
     decidedByDisplayName?: string;
     decidedInAgentSession?: string;
-    decidedVia?: 'cli_tty_challenge';
+    decidedVia?: 'cli_tty_challenge' | 'host_permission_dialog';
     decidedByRole?: string;
     authMethod?: ApprovalRecord['authMethod'];
     decidedByType?: 'human' | 'ai_agent' | 'service';
@@ -1032,7 +1037,11 @@ function decideApprovalRequestUnlocked(
     throw new Error(`[POLICY_VIOLATION] Approval request has expired: ${record.id}`);
   }
 
-  refuseHumanOnlyDecisionByAgentProcess(record, { principal: params.deciderPrincipal });
+  const hostPrompted = settleHostPromptDecisionProof(record, params);
+  refuseHumanOnlyDecisionByAgentProcess(record, {
+    principal: params.deciderPrincipal,
+    hostPrompted,
+  });
   const bound = bindPresentedDecision(record, params);
   settlePasskeyDecisionProof(role, record, { ...params, storageChannel });
   const assuranceShortfall = validateHumanFinalDecision({

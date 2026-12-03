@@ -18,6 +18,7 @@ export type ApprovalAuthMethod =
   | 'surface_session'
   | 'channel_identity'
   | 'terminal_attested'
+  | 'host_permission_prompt'
   | 'totp'
   | 'passkey'
   | 'manual'
@@ -40,6 +41,10 @@ export const APPROVAL_AUTH_METHOD_ASSURANCE: Readonly<
   channel_identity: 'A1',
   surface_session: 'A2',
   terminal_attested: 'A2',
+  // The person tapped Allow in the agent host's own permission dialog
+  // (approval-host-prompt.ts); same level as a signed-in surface (owner
+  // decision 2026-12-03).
+  host_permission_prompt: 'A2',
   totp: 'A2',
   passkey: 'A3',
 };

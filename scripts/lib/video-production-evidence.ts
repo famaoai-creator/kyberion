@@ -357,9 +357,13 @@ function checkedApproval(
   requireCondition(!isApprovalRequestExpired(record), 'Video approval expired.');
   requireCondition(
     record.decidedByIdentitySource === 'server_resolved' &&
-      ['surface_session', 'terminal_attested', 'totp', 'passkey'].includes(
-        record.decidedAuthMethod || ''
-      ),
+      [
+        'surface_session',
+        'terminal_attested',
+        'host_permission_prompt',
+        'totp',
+        'passkey',
+      ].includes(record.decidedAuthMethod || ''),
     'Video acceptance needs a server-identified human decision.'
   );
   assertApprovalUsable(record, { consumer: 'video_production' });

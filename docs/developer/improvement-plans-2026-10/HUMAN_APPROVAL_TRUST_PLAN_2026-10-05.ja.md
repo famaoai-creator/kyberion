@@ -64,12 +64,12 @@ status: partial
 
 ### 2.1 Assurance level(新規)
 
-| level | 受け入れる authMethod                                                                | 用途の例                                                          |
-| ----- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `A0`  | なし(service や veto)                                                                | human_only では不可                                               |
-| `A1`  | `channel_identity`(Slack などのチャネル本人性)、`surface_session`(cookie セッション) | 通常の decision card                                              |
-| `A2`  | `surface_session` + メンバー解決済み、`terminal_attested`(後述)、`totp`              | dot の隔離解除、scope-approve、plugin のインストール              |
-| `A3`  | `passkey`(WebAuthn assertion を検証済み)                                             | dual-key シークレット、policy や charter の変更、project の trust |
+| level | 受け入れる authMethod                                                                                       | 用途の例                                                          |
+| ----- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `A0`  | なし(service や veto)                                                                                       | human_only では不可                                               |
+| `A1`  | `channel_identity`(Slack などのチャネル本人性)、`surface_session`(cookie セッション)                        | 通常の decision card                                              |
+| `A2`  | `surface_session` + メンバー解決済み、`terminal_attested`(後述)、`host_permission_prompt`(下記補足)、`totp` | dot の隔離解除、scope-approve、plugin のインストール              |
+| `A3`  | `passkey`(WebAuthn assertion を検証済み)                                                                    | dual-key シークレット、policy や charter の変更、project の trust |
 
 - `ApprovalRecord.accountability.min_assurance` を追加する。
   - 既定は、human_only なら `A2`、dual-key なら `A3`。
@@ -188,6 +188,8 @@ status: partial
 | HA-08 | **実装済み(本 PR)**。モードは `approval-policy.json` の `assurance_mode`(出荷時 `warn`、schema に追加)から読む。`KYBERION_APPROVAL_ASSURANCE=enforce` は締める方向だけに効き、policy の `enforce` を緩められない(エージェントが外せないように)。policy が読めないときは `enforce`。未決の human_only は決定時の validator で判定し(`min_assurance` の無い旧レコードは A2、project trust はチャネル下限で A3)、決定済みは再判定しない。warn の不足は従来どおり `assurance_shortfall` を監査と運用者通知に残し、Concierge の承認カードには `min_assurance` を出す                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 HA-01〜03 の補足:
+
+- **追加(2026-12-03 owner 決定)**: `host_permission_prompt` を A2 とした。agent のホスト(Claude Code)が自分の許可ダイアログで依頼の内容を見せ、人が「許可」したときだけ決定する経路。フックが監査チェーンに記録したチケットと、同じ依頼・決定・ホストセッション・提示ダイジェストで一致するときだけ、CLI と store が受け付ける(`approval-host-prompt.ts`、詳細は `approval-gate-design.md`)。A3 は変わらずパスキーのみ。
 
 - `surface_session` は「サーフェスが検証済みセッションからメンバーを解決した」前提で A2 とした。localadmin bearer と Chronos の sovereign フォールバックを `local_admin_token` に移すのは HA-05 で行う。
 - 決定済みレコードを効果適用時に再検査する箇所(scope-approve、reconcile-work、EG-11、SA-01、provider attestation)は `phase: 'recheck'` で呼ぶ。assurance は決定時に判定済みとして再判定しない(§4 の「遡及しない」)。それ以外の規則は再検査する。

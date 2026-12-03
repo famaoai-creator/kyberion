@@ -40431,6 +40431,11 @@
         "en": "This charter was agreed in chat in the remote session {session} and relayed by the agent. Nothing proves the person agreed (weakest assurance), so it is limited to the personal scope, reversible work, no money, no external operations, and one day, and it never replaces a charter signed on a surface.",
         "ja": "この憲章は、リモートのセッション {session} でチャットにより同意し、エージェントが中継したものである。本人が同意した証明はない(最も弱い確認)ため、個人の範囲・取り消せる作業・支出なし・外部操作なし・1日までに限り、画面で署名した憲章を置き換えない。",
         "qps-ploc": "⟦Ŧħïş ƈħȧřŧėř ẇȧş ȧɠřėėḓ ïñ ƈħȧŧ ïñ ŧħė řėɱőŧė şėşşïőñ {session} ȧñḓ řėŀȧẏėḓ ƀẏ ŧħė ȧɠėñŧ. Ñőŧħïñɠ ṗřőṽėş ŧħė ṗėřşőñ ȧɠřėėḓ (ẇėȧķėşŧ ȧşşůřȧñƈė), şő ïŧ ïş ŀïɱïŧėḓ ŧő ŧħė ṗėřşőñȧŀ şƈőṗė, řėṽėřşïƀŀė ẇőřķ, ñő ɱőñėẏ, ñő ėẋŧėřñȧŀ őṗėřȧŧïőñş, ȧñḓ őñė ḓȧẏ, ȧñḓ ïŧ ñėṽėř řėṗŀȧƈėş ȧ ƈħȧřŧėř şïɠñėḓ őñ ȧ şůřƒȧƈė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřė⟧"
+      },
+      "approval_host_prompt": {
+        "ja": "Kyberion の承認をあなたが決めます({decision})。\n件名: {title}\n内容: {summary}\n依頼者: {requester}\nID: {id}\n表示内容のダイジェスト: {digest}\n「許可」を押すと、あなたの決定として記録します(Concierge へのサインインと同じ強さ)。拒否すれば何も起きません。",
+        "en": "You are deciding a Kyberion approval ({decision}).\nTitle: {title}\nSummary: {summary}\nRequested by: {requester}\nID: {id}\nPresented digest: {digest}\nAllow records this as your decision (same strength as signing in to Concierge); Deny leaves it undecided.",
+        "qps-ploc": "⟦Ẏőů ȧřė ḓėƈïḓïñɠ ȧ Ķẏƀėřïőñ ȧṗṗřőṽȧŀ ({decision}).\nŦïŧŀė: {title}\nŞůɱɱȧřẏ: {summary}\nŘėɋůėşŧėḓ ƀẏ: {requester}\nÏḒ: {id}\nṖřėşėñŧėḓ ḓïɠėşŧ: {digest}\nȦŀŀőẇ řėƈőřḓş ŧħïş ȧş ẏőůř ḓėƈïşïőñ (şȧɱė şŧřėñɠŧħ ȧş şïɠñïñɠ ïñ ŧő Ƈőñƈïėřɠė); Ḓėñẏ ŀėȧṽėş ïŧ ůñḓėƈïḓėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧů⟧"
       }
     },
     "surface_login": {

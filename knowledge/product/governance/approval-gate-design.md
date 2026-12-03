@@ -168,6 +168,21 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
   - OFF で agent のセッション内から決定すると、`decidedBy` は owner のまま、`deciderIdentitySource:
 'caller_supplied'` と `decidedInAgentSession`（agent の principal）を記録し、監査台帳にも残す。後で ON に
     すると、このレコードは `unverified_decider` として利用時に拒否される。
+  - **ホストの許可ダイアログ（A2 `host_permission_prompt`、2026-12-03 owner 決定）**: Claude Code の
+    セッション内で agent が `kyberion approvals --approve|--deny <id>` を実行すると、PreToolUse フック
+    （`libs/core/provider/claude-code-hook.ts` → `approval-decision-prompt.ts`）が依頼の件名・内容・依頼者・
+    提示ダイジェストを載せた `ask` を返し、ホスト自身の許可ダイアログを出す。モデルはこのダイアログに
+    答えられない。フックは出す前に監査チェーンへチケット（`approval_host_prompt`: request id、決定、
+    提示ダイジェスト、ホストのセッション id、5 分の期限）を記録する（`libs/core/governance/approval-host-prompt.ts`）。
+    人が「許可」したときだけコマンドが走り、CLI は同じ依頼・同じ決定・同じホストセッション
+    （`CLAUDE_CODE_SESSION_ID`）・今の提示ダイジェストに一致する新しいチケットがあれば、owner member を
+    `decidedBy` にして `authMethod: 'host_permission_prompt'`、`decidedVia: 'host_permission_dialog'` で
+    決定する。store も申告を信じず、`settleHostPromptDecisionProof` でチケットを自分で確かめてから、
+    agent の環境マーカーによる拒否を外す（route が解決した agent principal は外さない）。依頼は 1 回しか
+    決められないので、チケットの再利用はできない。A2 なので human_only は決められるが、`min_assurance`
+    が A3（passkey 必須）の依頼は Concierge のパスキーのまま。限界: フック・監査チェーン・store は agent と
+    同じコンテナにあるため、フックを書き換えるなどの意図的な迂回は防げない（監査とトランスクリプトに残る）。
+    端末アテステーションと同じ強度の位置づけ。
   - この identity を使う依頼の作成元: `pnpm onboarding llm attest … --request-approval`（provider
     attestation）、`pnpm kyberion project-trust request`、`pnpm kyberion hooks trust`（external hooks）、
     `kyberion secret introduce`、mission の `scope-approve --request-approval` と `reconcile-work`、

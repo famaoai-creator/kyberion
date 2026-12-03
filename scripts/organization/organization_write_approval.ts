@@ -41,7 +41,13 @@ export const ORGANIZATION_WRITE_ROLE = 'organization_operator';
 const CONSUMER = 'organization_write';
 
 /** Approval methods a write accepts: a person proved at a terminal (A2) or stronger. */
-const ACCEPTED_AUTH_METHODS = ['terminal_attested', 'surface_session', 'totp', 'passkey'] as const;
+const ACCEPTED_AUTH_METHODS = [
+  'terminal_attested',
+  'host_permission_prompt',
+  'surface_session',
+  'totp',
+  'passkey',
+] as const;
 
 /** Parsed fields that steer the approval flow itself, never part of what is approved. */
 const FLOW_FIELDS = new Set([
