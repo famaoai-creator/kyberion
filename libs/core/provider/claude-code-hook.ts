@@ -1,6 +1,15 @@
 import { auditChain } from '../governance/audit-chain.js';
+import {
+  copyJsonData,
+  isPolicyDecisionEnvelope,
+  tryPolicyDecisionMetadata,
+  type PolicyDecisionEnvelope,
+} from '../governance/policy-decision.js';
 import { metrics } from '../analysis/metrics.js';
-import { evaluateShellCommandPolicy } from '../shell/shell-command-policy.js';
+import {
+  evaluateShellCommandPolicy,
+  type ShellCommandPolicyDecision,
+} from '../shell/shell-command-policy.js';
 import { detectTier, validateWritePermission } from '../tier-guard.js';
 import { parseSafeJsonInput } from '../foundation/safe-json.js';
 import {
@@ -206,6 +215,34 @@ function pre(decision: PermissionDecision, reason: string): PreToolUseHookOutput
 /** Audit action for a PreToolUse deny (not stamped: see session-hook-provenance.ts). */
 export const PRE_TOOL_USE_DENIED_ACTION = 'claude_code_tool_denied';
 
+/**
+ * Canonical envelope for a shell-command-policy denial. No subject: the
+ * executable name is still part of the command, and this module's metadata
+ * contract keeps command text — including its executable token — out of the
+ * audit record. The matched rule id already identifies the decision.
+ *
+ * Non-throwing: a malformed decision must never propagate out of
+ * evaluatePreToolUse* and skip the deny response — "a deny stays a deny".
+ */
+function shellPolicyEnvelope(
+  decision: ShellCommandPolicyDecision
+): PolicyDecisionEnvelope | undefined {
+  // No reason and no subject: deliberate audit minimization. The reasons
+  // are policy-authored static strings — not command text — but this
+  // module's metadata contract records categories, not free text, and the
+  // minimization costs little: when a rule matched, its id identifies the
+  // decision. The real cost is on default outcomes (no allowlist match,
+  // oversized/unscannable input), which carry no rule id — their envelope
+  // records only the verdict and cannot distinguish those subcauses.
+  // Closing that gap needs a machine-readable basis from
+  // shell-command-policy itself, which is out of scope here.
+  return tryPolicyDecisionMetadata({
+    policy_id: 'shell-command-policy',
+    raw_verdict: decision.verdict,
+    ...(decision.matchedRuleId ? { matched_rule_id: decision.matchedRuleId } : {}),
+  })?.policy_decision;
+}
+
 /** Short reason category recorded with a PreToolUse deny — never the reason text. */
 export type PreToolUseDenialCategory =
   'shell_policy' | 'tier_guard' | 'co_session_lease' | 'hook_error' | 'other';
@@ -221,6 +258,13 @@ export interface PreToolUseDenialDetail {
    * under the payload cwd); protected-tier paths record the tier alone.
    */
   filePath?: string;
+  /**
+   * Canonical decision envelope from the gating policy. Embedded verbatim as
+   * `metadata.policy_decision`; the caller is responsible for its subject —
+   * the same "never the command text / file content / protected-tier path"
+   * contract as the rest of this record applies.
+   */
+  decision?: PolicyDecisionEnvelope;
 }
 
 function repoRelativePublicPath(filePath: string, cwd: unknown): string | undefined {
@@ -244,6 +288,15 @@ function repoRelativePublicPath(filePath: string, cwd: unknown): string | undefi
  * tool, a reason category and rule id — never the command text, file content,
  * or a protected-tier path.
  */
+function validatedHookDecision(decision: unknown): PolicyDecisionEnvelope | undefined {
+  if (decision === undefined) return undefined;
+  const copy = copyJsonData(decision);
+  if (copy !== undefined && isPolicyDecisionEnvelope(copy)) {
+    return copy as PolicyDecisionEnvelope;
+  }
+  return undefined;
+}
+
 export function recordPreToolUseDenial(
   input: PreToolUseInput,
   detail: PreToolUseDenialDetail
@@ -254,6 +307,7 @@ export function recordPreToolUseDenial(
       detail.filePath !== undefined
         ? repoRelativePublicPath(detail.filePath, input?.cwd)
         : undefined;
+    const decision = validatedHookDecision(detail.decision);
     auditChain.record({
       agentId: hookHostAgentId(),
       action: PRE_TOOL_USE_DENIED_ACTION,
@@ -264,6 +318,12 @@ export function recordPreToolUseDenial(
         reason_category: detail.category,
         ...(detail.ruleId ? { rule_id: detail.ruleId } : {}),
         ...(detail.tier ? { tier: detail.tier } : {}),
+        // Validate-and-copy externally supplied decisions: structural typing
+        // means detail.decision can be a hand-built payload the read side
+        // rejects, and the canonical slot must carry validated envelopes
+        // only. Invalid payloads degrade to an envelope-less record — the
+        // denial itself is never suppressed.
+        ...(decision !== undefined ? { policy_decision: decision } : {}),
         ...(relPath ? { file_path: relPath } : {}),
         ...(typeof input?.session_id === 'string' && input.session_id
           ? { session_id: input.session_id }
@@ -309,7 +369,11 @@ export function evaluatePreToolUseShellDeny(input: PreToolUseInput): PreToolUseH
   if (!command) return null;
   const decision = evaluateShellCommandPolicy(command);
   if (decision.verdict !== 'deny') return null;
-  recordPreToolUseDenial(input, { category: 'shell_policy', ruleId: decision.matchedRuleId });
+  recordPreToolUseDenial(input, {
+    category: 'shell_policy',
+    ruleId: decision.matchedRuleId,
+    decision: shellPolicyEnvelope(decision),
+  });
   return pre('deny', decision.reason || 'Denied by Kyberion shell-command policy.');
 }
 
@@ -319,7 +383,11 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseHookOutput
     const command = String(input.tool_input?.command ?? input.tool_input?.cmd ?? '').trim();
     const decision = evaluateShellCommandPolicy(command);
     if (decision.verdict !== 'allow') {
-      recordPreToolUseDenial(input, { category: 'shell_policy', ruleId: decision.matchedRuleId });
+      recordPreToolUseDenial(input, {
+        category: 'shell_policy',
+        ruleId: decision.matchedRuleId,
+        decision: shellPolicyEnvelope(decision),
+      });
       return pre(
         'deny',
         `${decision.reason} ${command ? `Command: ${command}` : 'Bash command was not provided.'}`

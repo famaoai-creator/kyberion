@@ -741,10 +741,22 @@ describe('secure-io core', () => {
     it('gates execute_command through the policy engine (ring3 read-only)', async () => {
       const savedRing = process.env.KYBERION_AGENT_RING;
       process.env.KYBERION_AGENT_RING = '3';
+      const { auditChain } = await import('../governance/audit-chain.js');
+      const { isPolicyDecisionEnvelope } = await import('../governance/policy-decision.js');
+      const auditSpy = vi.spyOn(auditChain, 'recordDeferrable');
       try {
         expect(() => safeExec('echo', ['hello'])).toThrow('[POLICY_BLOCKED]');
         expect(() => safeExecResult('echo', ['hello'])).toThrow('[POLICY_BLOCKED]');
+        const denial = auditSpy.mock.calls
+          .map((c) => c[0])
+          .find((e) => e.action === 'policy_violation' && e.operation === 'execute_command');
+        expect(denial).toBeDefined();
+        expect(denial.result).toBe('failed');
+        const envelope = denial.metadata?.policy_decision;
+        expect(isPolicyDecisionEnvelope(envelope)).toBe(true);
+        expect(envelope).toMatchObject({ raw_verdict: 'deny', verdict: 'deny' });
       } finally {
+        auditSpy.mockRestore();
         if (savedRing === undefined) delete process.env.KYBERION_AGENT_RING;
         else process.env.KYBERION_AGENT_RING = savedRing;
       }

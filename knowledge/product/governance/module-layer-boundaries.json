@@ -98,6 +98,10 @@
     },
     {
       "layer": "foundation",
+      "pattern": "libs/core/governance/policy-decision.ts"
+    },
+    {
+      "layer": "foundation",
       "pattern": "libs/core/foundation/lock-utils.ts"
     },
     {

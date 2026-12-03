@@ -10,6 +10,7 @@ import {
   type EgressPayloadContext,
 } from './governance/egress-policy.js';
 import { auditChain } from './governance/audit-chain.js';
+import { tryPolicyDecisionAuditFields } from './governance/policy-decision.js';
 import { recordGovernanceAction } from './governance/governance-action-recorder.js';
 import { assertOperationPolicy } from './governance/operation-policy-gate.js';
 import { executionAgentId } from './governance/execution-agent-id.js';
@@ -146,19 +147,29 @@ export function assertNetworkEgress(
     recordGovernanceAction(executionAgentId(), 'egress', `${hostname}:denied`, true);
     auditChain.record({
       agentId: executionAgentId(),
-      action: 'egress_request',
+      ...tryPolicyDecisionAuditFields(
+        {
+          policy_id: 'egress-policy',
+          raw_verdict: egressDecision.verdict,
+          reason: egressDecision.reason,
+          subject: hostname,
+          metadata: { mode: egressDecision.mode },
+        },
+        {
+          action: 'egress_request',
+          result: 'failed',
+          metadata: {
+            hostname,
+            mode: egressDecision.mode,
+            allowed: false,
+            // SA-04 acceptance 4: every outbound attempt is auditable with its tier.
+            tier: egressDecision.tier ?? 'unspecified',
+            tenant: egressContext?.tenant_slug ?? null,
+            purpose: egressContext?.purpose ?? null,
+          },
+        }
+      ),
       operation: 'secure_fetch',
-      result: 'failed',
-      reason: egressDecision.reason,
-      metadata: {
-        hostname,
-        mode: egressDecision.mode,
-        allowed: false,
-        // SA-04 acceptance 4: every outbound attempt is auditable with its tier.
-        tier: egressDecision.tier ?? 'unspecified',
-        tenant: egressContext?.tenant_slug ?? null,
-        purpose: egressContext?.purpose ?? null,
-      },
     });
     if (egressDecision.tier === 'confidential' || egressDecision.tier === 'personal') {
       // SA-04 Task 2: the operator hears about tenant data being pushed out,
@@ -178,15 +189,21 @@ export function assertNetworkEgress(
     // the deny path into the audit chain (pnpm egress:report aggregates it).
     auditChain.record({
       agentId: executionAgentId(),
-      action: 'egress_request',
+      ...tryPolicyDecisionAuditFields(
+        {
+          policy_id: 'egress-policy',
+          raw_verdict: egressDecision.verdict,
+          reason: egressDecision.reason,
+          subject: hostname,
+          metadata: { mode: egressDecision.mode },
+        },
+        {
+          action: 'egress_request',
+          result: 'allowed',
+          metadata: { hostname, mode: egressDecision.mode, verdict: 'warn' },
+        }
+      ),
       operation: 'secure_fetch',
-      result: 'allowed',
-      reason: egressDecision.reason,
-      metadata: {
-        hostname,
-        mode: egressDecision.mode,
-        verdict: 'warn',
-      },
     });
   }
   return { hostname, egressDecision };
@@ -232,6 +249,11 @@ export async function secureFetch<T = unknown>(options: SecureFetchOptions): Pro
         hostname,
         mode: egressDecision.mode,
         allowed: true,
+        // The decision verdict this completion depended on: outcome rows
+        // are positive evidence in their own right, so a warn-permitted
+        // fetch is visible in the warn report even if the separate
+        // warn-decision row is lost.
+        verdict: egressDecision.verdict,
       },
     });
     return response.data;
