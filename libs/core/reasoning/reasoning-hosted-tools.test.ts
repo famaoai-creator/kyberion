@@ -36,6 +36,7 @@ describe('hosted tools through reasoning wrappers', () => {
         observed_at: 'later',
         queried: query.servers,
         tools: [{ name: 'mcp__cursor_s__read', server: 'cursor_s' }],
+        unavailable: [{ backend: 'cursor', server: 'other', error: 'authentication required' }],
       }),
       invokeHostedTool: async (request) => ({
         tool: `cursor:${request.tool}`,
@@ -69,7 +70,10 @@ describe('hosted tools through reasoning wrappers', () => {
       'mcp__cursor_s__read',
     ]);
     expect(inventory.backend).toBe('hosted+cursor');
-    expect(inventory.unavailable).toEqual([{ backend: 'broken', error: 'not logged in' }]);
+    expect(inventory.unavailable).toEqual([
+      { backend: 'broken', error: 'not logged in' },
+      { backend: 'cursor', server: 'other', error: 'authentication required' },
+    ]);
     await expect(
       chain.invokeHostedTool!({ tool: 'mcp__cursor_s__read', args: {} })
     ).resolves.toMatchObject({ tool: 'cursor:mcp__cursor_s__read' });

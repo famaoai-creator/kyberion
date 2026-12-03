@@ -11,8 +11,8 @@ export function classifyHostedToolEffect(
   name: string,
   patterns: HostedToolEffectPatterns
 ): HostedToolEffect {
-  // camelCase names (searchJiraIssuesUsingJql) are split into words like snake_case ones.
-  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2');
+  // Normalize tool names to the separator used by the policy patterns.
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replaceAll('-', '_');
   const matches = (sources: string[]) =>
     sources.some((source) => new RegExp(source, 'i').test(words));
   if (matches(patterns.write)) return 'write';

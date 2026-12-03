@@ -476,8 +476,8 @@ export interface HostedToolInventory {
   queried: string[];
   tools: HostedToolDescriptor[];
   cost_usd?: number;
-  /** Backends whose discovery failed (merged inventories only). */
-  unavailable?: Array<{ backend: string; error: string }>;
+  /** Backend or server discovery failures. Errors must exclude connector credentials. */
+  unavailable?: Array<{ backend: string; server?: string; error: string }>;
 }
 export interface HostedToolInvocation {
   tool: string;

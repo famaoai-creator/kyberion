@@ -73,8 +73,11 @@ export function classifyHostedTools(
 ): ClassifiedHostedTool[] {
   return tools.map((tool) => {
     const entry = policy.tools.find((candidate) => candidate.tool === tool.name);
+    const prefix = `mcp__${tool.server}__`;
     const effect = classifyHostedToolEffect(
-      tool.name.split('__').pop() ?? tool.name,
+      tool.name.startsWith(prefix)
+        ? tool.name.slice(prefix.length)
+        : (tool.name.split('__').pop() ?? tool.name),
       policy.effect_patterns
     );
     return entry

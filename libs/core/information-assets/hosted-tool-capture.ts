@@ -79,7 +79,7 @@ export function resolveHostedToolArgs(
 
 function requireInvoke(backend: HostedToolBackend) {
   if (!backend.invokeHostedTool) throw new Error(`hosted_tool_unsupported_backend:${backend.name}`);
-  return backend.invokeHostedTool;
+  return backend.invokeHostedTool.bind(backend);
 }
 
 /** Discover the hosted tools the backend reaches and classify them against the policy. */

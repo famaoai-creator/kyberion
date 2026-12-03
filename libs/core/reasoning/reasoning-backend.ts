@@ -350,10 +350,12 @@ async function mergeHostedToolInventories(
   query: { servers: string[] }
 ): Promise<HostedToolInventory> {
   const inventories: HostedToolInventory[] = [];
-  const unavailable: Array<{ backend: string; error: string }> = [];
+  const unavailable: NonNullable<HostedToolInventory['unavailable']> = [];
   for (const candidate of candidates) {
     try {
-      inventories.push(await candidate.backend.listHostedTools!(query));
+      const inventory = await candidate.backend.listHostedTools!(query);
+      inventories.push(inventory);
+      unavailable.push(...(inventory.unavailable ?? []));
     } catch (error) {
       unavailable.push({
         backend: candidate.backend.name,
