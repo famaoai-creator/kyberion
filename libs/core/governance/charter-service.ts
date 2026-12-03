@@ -172,7 +172,10 @@ export function parseCharterForm(
   const delegatedDecisions: string[] = [];
   for (const d of decisionsRaw) {
     if (typeof d !== 'string' || !delegable.has(d)) {
-      return { ok: false, error: `delegated decision '${String(d)}' is not delegable` };
+      return {
+        ok: false,
+        error: `delegated decision '${String(d)}' is not delegable — delegable: ${[...delegable].sort().join(', ')}`,
+      };
     }
     if (!delegatedDecisions.includes(d)) delegatedDecisions.push(d);
   }

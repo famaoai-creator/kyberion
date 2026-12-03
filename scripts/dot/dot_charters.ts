@@ -212,10 +212,17 @@ function reportList(argv: string[]) {
       triggers: entry.charter.attention.triggers.map((trigger) => trigger.kind),
       path: entry.path,
     }));
+  // Tenant dots (e.g. an organization's cadence dot) are listed only for the
+  // bound tenant; note it so an empty list does not read as "no dots".
+  const scopeNote =
+    !hasCliFlag(argv, '--system') && !resolveIdentityContext().tenantSlug
+      ? 'tenant-scoped dots are listed only for the bound tenant — rerun with KYBERION_TENANT=<slug> (organization dots: MISSION_ROLE=organization_operator), or --system as sovereign'
+      : undefined;
   return {
     ok: errors.length === 0,
     count: dots.length,
     dots,
+    ...(scopeNote ? { scope_note: scopeNote } : {}),
     ...(errors.length ? { errors } : {}),
   };
 }
@@ -1118,6 +1125,7 @@ function printReport(report: Record<string, unknown>, print: (line: string) => v
       }
     }
     print(`-- ${(report.dots as unknown[]).length} dot(s)`);
+    if (typeof report.scope_note === 'string') print(`   note: ${report.scope_note}`);
   }
   for (const error of (report.errors ?? report.schema_errors ?? []) as Array<{
     path: string;

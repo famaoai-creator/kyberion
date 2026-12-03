@@ -196,7 +196,8 @@
         "active/shared/observability/mission-control/",
         "active/shared/runtime/mission_queue.jsonl",
         "active/audit/",
-        "registry.json"
+        "registry.json",
+        "knowledge/confidential/${KYBERION_TENANT}/charter-proposals/"
       ],
       "scope_classes": ["mission_state", "coordination_runtime", "observability", "audit"],
       "allowed_actuators": ["artifact-actuator", "approval-actuator", "orchestrator-actuator"],

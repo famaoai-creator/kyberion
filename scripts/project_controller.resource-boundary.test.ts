@@ -32,17 +32,28 @@ describe('project controller resource boundaries', () => {
     const read = vi.spyOn(budgets, 'readManagedProjectDeliveryBudget').mockResolvedValue(summary);
     const output: unknown[] = [];
     try {
-      await main([
-        'delivery-budget', 'PRJ-A', '--tenant-slug', 'acme', '--organization-id', 'ORG-A',
-      ], (value) => output.push(value));
+      await main(
+        ['delivery-budget', 'PRJ-A', '--tenant-slug', 'acme', '--organization-id', 'ORG-A'],
+        (value) => output.push(value)
+      );
       expect(read).toHaveBeenCalledExactlyOnceWith({
-        project_id: 'PRJ-A', tenant_slug: 'acme', organization_id: 'ORG-A',
+        project_id: 'PRJ-A',
+        tenant_slug: 'acme',
+        organization_id: 'ORG-A',
       });
       expect(output).toHaveLength(1);
       expect(JSON.parse(String(output[0]))).toEqual(summary);
-      await expect(main([
-        'delivery-budget', 'PRJ-A', '--tenant-slug', 'acme', '--organization-id', 'ORG-A', '--apply',
-      ])).rejects.toThrow('Unknown option');
+      await expect(
+        main([
+          'delivery-budget',
+          'PRJ-A',
+          '--tenant-slug',
+          'acme',
+          '--organization-id',
+          'ORG-A',
+          '--apply',
+        ])
+      ).rejects.toThrow('Unknown option');
       expect(read).toHaveBeenCalledOnce();
     } finally {
       read.mockRestore();
@@ -71,6 +82,30 @@ describe('project controller resource boundaries', () => {
         () => undefined
       )
     ).rejects.toThrow('--plan');
+  });
+
+  it('reports a missing plan or a malformed project id as invalid input with the expected shape', async () => {
+    const base = [
+      'create',
+      '--name',
+      'Bounded project',
+      '--summary',
+      'Schedule',
+      '--tier',
+      'public',
+    ];
+    await expect(
+      main([...base, '--project-id', 'PRJ-PLAN-REQUIRED'], () => undefined)
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('"start_date"'),
+      details: { code: 'INVALID_INPUT', category: 'invalid_input' },
+    });
+    await expect(
+      main([...base, '--project-id', 'prj-lower', '--plan', '{}'], () => undefined)
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('PRJ-<UPPER_SNAKE_OR_DASH_ID>'),
+      details: { category: 'invalid_input' },
+    });
   });
 
   it('rejects an incomplete bounded plan in the project creation preview', async () => {
@@ -111,24 +146,33 @@ describe('project controller resource boundaries', () => {
     };
     const args = [
       'create',
-      '--project-id', 'PRJ-DELIVERABLE-PREVIEW',
-      '--name', 'Bounded project',
-      '--summary', 'Review output',
-      '--tier', 'public',
-      '--plan', JSON.stringify({
+      '--project-id',
+      'PRJ-DELIVERABLE-PREVIEW',
+      '--name',
+      'Bounded project',
+      '--summary',
+      'Review output',
+      '--tier',
+      'public',
+      '--plan',
+      JSON.stringify({
         start_date: '2026-11-01',
         end_date: '2026-12-01',
         milestones: [],
         budget: { currency: 'USD', amount_minor: 100 },
         resources: { member_ids: [], nhi_ids: [], max_parallel: 1 },
       }),
-      '--dry-run', '--json',
+      '--dry-run',
+      '--json',
     ];
     const output: unknown[] = [];
-    await main([...args, '--deliverables', JSON.stringify([commitment])], (value) => output.push(value));
+    await main([...args, '--deliverables', JSON.stringify([commitment])], (value) =>
+      output.push(value)
+    );
     expect(JSON.parse(String(output[0]))).toMatchObject({ deliverables: [commitment] });
-    await expect(main([...args, '--deliverables', JSON.stringify([commitment, commitment])]))
-      .rejects.toThrow('Duplicate project deliverable ID');
+    await expect(
+      main([...args, '--deliverables', JSON.stringify([commitment, commitment])])
+    ).rejects.toThrow('Duplicate project deliverable ID');
   });
 
   it('requires approved Mission Brief scope for a mission-linked submission', async () => {

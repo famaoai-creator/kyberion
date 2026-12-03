@@ -19,13 +19,17 @@ import {
   type ProjectTrackRecord,
 } from '@agent/core/project/project-track-registry';
 import { currentScope } from '@agent/core/scope-context';
-import { loadProjectRecord, parseProjectDeliverableCommitments, type ProjectRecord } from '@agent/core/project/project-registry';
+import {
+  loadProjectRecord,
+  parseProjectDeliverableCommitments,
+  type ProjectRecord,
+} from '@agent/core/project/project-registry';
 import { completedGuidanceFeedback } from './setup/setup-ask-preferences.js';
 import { formatCompletedGuidanceFeedback } from './setup/setup-ask-output.js';
 import { parseSafeJsonInput, parseSafeJsonObjectInput } from '@agent/core/foundation/safe-json';
 import { resolveTaskDeliverable } from './mission-alignment-gate/task-deliverable.js';
 import { assessAlignmentDecision } from './mission/mission_alignment_decision.js';
-import { defineScript, isDirectScript } from './lib/harness.js';
+import { defineScript, isDirectScript, ScriptExitError } from './lib/harness.js';
 
 type ProjectTier = 'personal' | 'confidential' | 'public';
 type ProjectStatus = 'draft' | 'active' | 'paused' | 'archived';
@@ -53,16 +57,35 @@ function validateOptions(argv: string[], options: string[], flags = ['--json']):
     const token = argv[index];
     if (!token.startsWith('--')) continue;
     if (flags.includes(token)) continue;
-    if (!options.includes(token)) throw new Error(`Unknown option: ${token}`);
+    if (!options.includes(token)) throw usageError(`Unknown option: ${token}`);
     if (!argv[index + 1] || argv[index + 1].startsWith('--'))
-      throw new Error(`${token} requires a value`);
+      throw usageError(`${token} requires a value`);
     index++;
   }
 }
 
+/** Option hints for required flags whose value shape is not obvious from the name. */
+const REQUIRED_OPTION_HINTS: Record<string, string> = {
+  '--project-id': 'managed project ids use PRJ-<UPPER_SNAKE_OR_DASH_ID>, e.g. PRJ-ORDER-PORTAL',
+  '--plan':
+    'a JSON object, e.g. \'{"start_date":"2026-12-04","end_date":"2026-12-31","milestones":[],"budget":{"currency":"JPY","amount_minor":0},"resources":{"member_ids":[],"nhi_ids":[],"max_parallel":1}}\'',
+};
+
+/** A caller mistake: invalid_input, not an internal error. */
+function usageError(message: string): ScriptExitError {
+  return new ScriptExitError(1, message, false, undefined, {
+    code: 'INVALID_INPUT',
+    category: 'invalid_input',
+    retryable: false,
+  });
+}
+
 function requiredOption(argv: string[], name: string): string {
   const value = optionValue(argv, name);
-  if (!value) throw new Error(`${name} is required`);
+  if (!value) {
+    const hint = REQUIRED_OPTION_HINTS[name];
+    throw usageError(`${name} is required${hint ? ` — ${hint}` : ''}`);
+  }
   return value;
 }
 
@@ -463,17 +486,24 @@ async function mainImpl(args: string[] = []): Promise<void> {
         ['--dry-run', '--json']
       );
       const deliverables = optionValue(argv, '--deliverables');
+      const requestedProjectId = requiredOption(argv, '--project-id');
+      if (!/^PRJ-[A-Z0-9][A-Z0-9._-]*$/.test(requestedProjectId))
+        throw usageError(
+          `Invalid --project-id '${requestedProjectId}' — ${REQUIRED_OPTION_HINTS['--project-id']}`
+        );
       const input = {
-        project_id: requiredOption(argv, '--project-id'),
+        project_id: requestedProjectId,
         name: requiredOption(argv, '--name'),
         summary: requiredOption(argv, '--summary'),
         tier: parseTier(optionValue(argv, '--tier')),
         plan: parseProjectPlan(requiredOption(argv, '--plan')),
-        ...(deliverables === undefined ? {} : {
-          deliverables: parseProjectDeliverableCommitments(
-            parseSafeJsonInput(deliverables, '--deliverables')
-          ),
-        }),
+        ...(deliverables === undefined
+          ? {}
+          : {
+              deliverables: parseProjectDeliverableCommitments(
+                parseSafeJsonInput(deliverables, '--deliverables')
+              ),
+            }),
         ...(parseProjectMetadata(optionValue(argv, '--metadata'))
           ? { metadata: parseProjectMetadata(optionValue(argv, '--metadata')) }
           : {}),
@@ -632,23 +662,37 @@ async function mainImpl(args: string[] = []): Promise<void> {
     }
     case 'delivery-budget': {
       validateOptions(argv, ['--project-id', '--tenant-slug', '--organization-id']);
-      const { readManagedProjectDeliveryBudget } = await import('./project/project_delivery_settlement.js');
-      jsonOutput(await readManagedProjectDeliveryBudget({
-        project_id: positional || requiredOption(argv, '--project-id'),
-        tenant_slug: requiredOption(argv, '--tenant-slug'),
-        organization_id: requiredOption(argv, '--organization-id'),
-      }));
+      const { readManagedProjectDeliveryBudget } =
+        await import('./project/project_delivery_settlement.js');
+      jsonOutput(
+        await readManagedProjectDeliveryBudget({
+          project_id: positional || requiredOption(argv, '--project-id'),
+          tenant_slug: requiredOption(argv, '--tenant-slug'),
+          organization_id: requiredOption(argv, '--organization-id'),
+        })
+      );
       return;
     }
     case 'settle-delivery-budget': {
-      validateOptions(argv, ['--project-id', '--tenant-slug', '--organization-id', '--file'], ['--json', '--apply']);
-      if (!hasFlag(argv, '--apply')) throw new Error('--apply is required to settle Project delivery budget.');
-      const { settleManagedProjectDelivery } = await import('./project/project_delivery_settlement.js');
-      jsonOutput(await settleManagedProjectDelivery({
-        project_id: positional || requiredOption(argv, '--project-id'),
-        tenant_slug: requiredOption(argv, '--tenant-slug'),
-        organization_id: requiredOption(argv, '--organization-id'),
-      }, requiredOption(argv, '--file')));
+      validateOptions(
+        argv,
+        ['--project-id', '--tenant-slug', '--organization-id', '--file'],
+        ['--json', '--apply']
+      );
+      if (!hasFlag(argv, '--apply'))
+        throw new Error('--apply is required to settle Project delivery budget.');
+      const { settleManagedProjectDelivery } =
+        await import('./project/project_delivery_settlement.js');
+      jsonOutput(
+        await settleManagedProjectDelivery(
+          {
+            project_id: positional || requiredOption(argv, '--project-id'),
+            tenant_slug: requiredOption(argv, '--tenant-slug'),
+            organization_id: requiredOption(argv, '--organization-id'),
+          },
+          requiredOption(argv, '--file')
+        )
+      );
       return;
     }
     case 'reconcile': {

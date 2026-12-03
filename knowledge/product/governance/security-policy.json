@@ -213,6 +213,7 @@
         "knowledge/personal/stances/",
         "knowledge/personal/missions/",
         "knowledge/personal/governance/",
+        "knowledge/confidential/${KYBERION_TENANT}/charter-proposals/",
         "knowledge/evolution/",
         "knowledge/product/evolution/",
         "vault/private/wisdom/",

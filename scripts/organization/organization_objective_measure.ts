@@ -13,7 +13,11 @@ import {
   readOrganizationKrMeasurements,
   recordOrganizationKeyResult,
 } from '@agent/core/dot/dot-key-results';
+import { runAsDotCharter } from '@agent/core/dot/dot-key-results';
+import { findDotCharter } from '@agent/core/dot/dot-charter';
+import { resolveIdentityContext } from '@agent/core/authority';
 import { loadOrganizationPurpose } from '@agent/core/organization/organization-operating-model';
+import { managedOrganizationCadenceId } from './organization_cadence_reconcile.js';
 import type { OrganizationTier } from '@agent/core/organization/organization-operating-model';
 import {
   rollUpObjectiveProgress,
@@ -21,6 +25,41 @@ import {
 } from '@agent/core/organization/organization-objective-progress';
 
 type Print = (value: unknown) => void;
+
+type KrScope = { organizationId: string; tier: OrganizationTier; tenantSlug?: string };
+
+/**
+ * Runs a KR ledger write as the organization's own cadence dot: the same
+ * role, tenant/organization binding and resident scope envelope the
+ * supervisor uses, so the ledger under the protected dot partition is
+ * writable without widening `organization_operator`'s ambient grants (which
+ * would also reach dot autonomy state). The caller must already be bound to
+ * the organization's tenant — a `--tenant-slug` flag never selects a tenant.
+ */
+export async function withOrganizationKrScope<T>(
+  scope: KrScope,
+  run: () => Promise<T> | T,
+  deps: {
+    find?: typeof findDotCharter;
+    runAs?: typeof runAsDotCharter;
+    identity?: () => { tenantSlug?: string; baseRole?: string };
+  } = {}
+): Promise<T> {
+  if (scope.tier === 'public' || !scope.tenantSlug) return run();
+  const identity = (deps.identity ?? resolveIdentityContext)();
+  if (identity.baseRole !== 'sovereign' && identity.tenantSlug !== scope.tenantSlug)
+    throw new Error(
+      `[KR_SCOPE_TENANT_MISMATCH] --tenant-slug ${scope.tenantSlug} differs from the bound tenant '${identity.tenantSlug ?? '(none)'}' | next: run with MISSION_ROLE=organization_operator KYBERION_TENANT=${scope.tenantSlug}`
+    );
+  const dotId = managedOrganizationCadenceId({
+    tier: scope.tier,
+    tenant_slug: scope.tenantSlug,
+    organization_id: scope.organizationId,
+  });
+  const charter = (deps.find ?? findDotCharter)(dotId)?.charter;
+  if (!charter || charter.status === 'retired') return run();
+  return (deps.runAs ?? runAsDotCharter)(charter, async () => run());
+}
 
 const USAGE =
   'Usage: pnpm organization objective kr measure --organization-id <id> --tier <tier> [--tenant-slug <slug>] --dry-run|--apply [--force] [--json]';
@@ -73,6 +112,7 @@ export async function measureOrganizationObjectives(
   deps: {
     measure?: typeof measureOrganizationKeyResults;
     readMeasurements?: typeof readOrganizationKrMeasurements;
+    krScope?: Parameters<typeof withOrganizationKrScope>[2];
   } = {}
 ): Promise<void> {
   const { dryRun, ...scope } = parseScope(args, USAGE);
@@ -91,9 +131,15 @@ export async function measureOrganizationObjectives(
     );
     return;
   }
-  const rows = await (deps.measure ?? measureOrganizationKeyResults)(scope, {
-    force: args.includes('--force'),
-  });
+  const rows = await withOrganizationKrScope(
+    scope,
+    () =>
+      (deps.measure ?? measureOrganizationKeyResults)(scope, {
+        force: args.includes('--force'),
+        throwOnPersistError: true,
+      }),
+    deps.krScope
+  );
   const measured = new Set(rows.map((row) => `${row.objective_id}/${row.kr_id}`));
   const manual = new Set(
     (purpose?.objectives || []).flatMap((objective) =>
@@ -106,20 +152,32 @@ export async function measureOrganizationObjectives(
   const progress = rollUpObjectiveProgress(scope, {
     readMeasurements: deps.readMeasurements ?? ((s) => readOrganizationKrMeasurements(s)),
   });
+  const notMeasured = declared
+    .filter((ref) => !measured.has(ref))
+    .map((ref) => ({
+      key_result: ref,
+      reason: manual.has(ref) ? ('manual' as const) : ('not_due_or_unreadable' as const),
+      next: manual.has(ref)
+        ? 'record it with pnpm organization objective kr record'
+        : 'measured less than its interval ago — rerun with --force — or its metric could not be read',
+    }));
   if (args.includes('--json')) {
-    print({ mode: 'apply', organization_id: organizationId, measurements: rows, progress });
+    print({
+      mode: 'apply',
+      organization_id: organizationId,
+      measurements: rows,
+      not_measured: notMeasured,
+      progress,
+    });
     return;
   }
   print(
     [
       `Measured ${rows.length} of ${declared.length} key result(s).`,
-      ...declared
-        .filter((ref) => !measured.has(ref))
-        .map((ref) =>
-          manual.has(ref)
-            ? `  not measured: ${ref} (manual — record it with pnpm organization objective kr record)`
-            : `  not measured: ${ref} (measured less than its interval ago — rerun with --force — or its metric could not be read)`
-        ),
+      ...notMeasured.map(
+        ({ key_result, reason, next }) =>
+          `  not measured: ${key_result} (${reason === 'manual' ? `manual — ${next}` : next})`
+      ),
       ...formatObjectiveProgress(progress),
     ].join('\n')
   );
@@ -138,11 +196,14 @@ function parseScope(args: string[], usage: string) {
   return { organizationId, tier, ...(tenantSlug ? { tenantSlug } : {}), dryRun };
 }
 
-export function recordOrganizationObjectiveKr(
+export async function recordOrganizationObjectiveKr(
   args: string[],
   print: Print,
-  deps: { record?: typeof recordOrganizationKeyResult } = {}
-): void {
+  deps: {
+    record?: typeof recordOrganizationKeyResult;
+    krScope?: Parameters<typeof withOrganizationKrScope>[2];
+  } = {}
+): Promise<void> {
   const { dryRun, ...scope } = parseScope(args, RECORD_USAGE);
   const objectiveId = flag(args, '--objective-id');
   const krId = flag(args, '--kr-id');
@@ -159,7 +220,11 @@ export function recordOrganizationObjectiveKr(
     );
     return;
   }
-  const row = (deps.record ?? recordOrganizationKeyResult)(scope, input);
+  const row = await withOrganizationKrScope(
+    scope,
+    () => (deps.record ?? recordOrganizationKeyResult)(scope, input),
+    deps.krScope
+  );
   if (args.includes('--json')) {
     print({ mode: 'apply', organization_id: scope.organizationId, measurement: row });
     return;

@@ -21,7 +21,7 @@
  * money, no external operations and one day (relayed-charter.ts). Only this
  * adapter decides that the session is remote.
  */
-import { withExecutionContext } from '@agent/core/authority';
+import { resolveIdentityContext, withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
 import { t } from '@agent/core/t';
 import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
@@ -116,6 +116,25 @@ function wholeNumber(parsed: Parsed, flag: string, fallback: number): number {
 function operationId(grant: unknown): string {
   const id = grant && typeof grant === 'object' ? Reflect.get(grant, 'operation_id') : undefined;
   return typeof id === 'string' ? id : '';
+}
+
+/**
+ * The tenant an organization draft binds to. A `--tenant` flag only names the
+ * caller's own bound tenant (KYBERION_TENANT or the selected scope): a
+ * caller-supplied tenant never broadens access, so drafting for, or reading,
+ * another tenant's pending proposal is refused.
+ */
+export function charterDraftTenant(
+  requested: string | undefined,
+  active: string | undefined = resolveIdentityContext().tenantSlug
+): string | undefined {
+  if (!requested) return undefined;
+  if (active !== requested)
+    throw new ScriptExitError(
+      1,
+      `[charter] --tenant ${requested} is not the bound tenant (${active ?? 'none'}) | next: run with KYBERION_TENANT=${requested} (the tenant you act for)`
+    );
+  return requested;
 }
 
 /** The raw form a proposal is built from; `parseCharterForm` validates it. */
@@ -303,27 +322,38 @@ export async function runCharterCommand(
     return charter;
   }
   if (parsed.sub === 'propose') {
+    const tenant = charterDraftTenant(parsed.values.get('--tenant') || undefined);
     const form = buildProposedCharterForm(parsed);
-    const result = withExecutionContext('mission_controller', () =>
-      submitCharterProposal(
-        {
-          form,
-          proposedBy: parsed.values.get('--actor') ?? 'agent',
-          proposedByName: parsed.values.get('--actor') ?? 'agent',
-          proposedByKind: 'agent',
-          note: parsed.values.get('--why'),
-          now,
-        },
-        options
-      )
+    // An organization draft lives in its tenant's confidential tier: bind that
+    // tenant so the (draft-only) write passes tenant scope. Accepting stays
+    // with the human on a signing surface.
+    const result = withExecutionContext(
+      'mission_controller',
+      () =>
+        submitCharterProposal(
+          {
+            form,
+            proposedBy: parsed.values.get('--actor') ?? 'agent',
+            proposedByName: parsed.values.get('--actor') ?? 'agent',
+            proposedByKind: 'agent',
+            note: parsed.values.get('--why'),
+            now,
+          },
+          options
+        ),
+      undefined,
+      tenant
     );
     if (result.ok === false) throw new ScriptExitError(1, `[charter] ${result.error}`);
     print(render(result.proposal, now, locale, parsed.flags.has('--json')));
     return result.proposal;
   }
   if (parsed.sub === 'show') {
-    const proposal = withExecutionContext('mission_controller', () =>
-      readPendingProposal(parsed.values.get('--tenant') ?? '', options)
+    const proposal = withExecutionContext(
+      'mission_controller',
+      () => readPendingProposal(parsed.values.get('--tenant') ?? '', options),
+      undefined,
+      charterDraftTenant(parsed.values.get('--tenant') || undefined)
     );
     if (!proposal) {
       print(

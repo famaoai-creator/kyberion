@@ -14,7 +14,12 @@ vi.mock('@agent/core/governance/relayed-charter', async (importOriginal) => ({
   relayedCharterOwnerId: () => 'user:owner',
 }));
 
-import { CHARTER_USAGE, remoteSessionRef, runCharterCommand } from './cli-charter.js';
+import {
+  CHARTER_USAGE,
+  charterDraftTenant,
+  remoteSessionRef,
+  runCharterCommand,
+} from './cli-charter.js';
 
 const NOW = new Date('2026-12-02T10:00:00.000Z');
 
@@ -180,5 +185,14 @@ describe('relayed charter (remote session)', () => {
       'agent-relayed:claude-code:cse_t'
     );
     expect(Date.parse(charter.accountable.expires_at) - NOW.getTime()).toBe(86_400_000);
+  });
+});
+
+describe('charterDraftTenant', () => {
+  it("binds only the caller's own tenant", () => {
+    expect(charterDraftTenant(undefined, 'acme')).toBeUndefined();
+    expect(charterDraftTenant('acme', 'acme')).toBe('acme');
+    expect(() => charterDraftTenant('beta', 'acme')).toThrow(/not the bound tenant/);
+    expect(() => charterDraftTenant('beta', undefined)).toThrow(/KYBERION_TENANT=beta/);
   });
 });

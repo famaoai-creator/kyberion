@@ -283,6 +283,12 @@ describe('runOrganizationStandup scoped mode', () => {
         operation: 'standup:scoped',
         tenantSlug: 'acme',
         agentId: 'organization_operator',
+        // The audit names the organization's own tier instead of falling back to public.
+        scope: expect.objectContaining({
+          scope_kind: 'organization',
+          tier: cadenceScope.tier,
+          organization_id: cadenceScope.organizationId,
+        }),
       })
     );
   });

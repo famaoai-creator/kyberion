@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   loadIncident: vi.fn(),
   saveIncident: vi.fn(),
   pipeline: vi.fn(),
+  readFile: vi.fn(),
+  listIncidents: vi.fn(),
 }));
 vi.mock('@agent/core/organization/organization-operating-model-operations', () => ({
   loadOrganizationOperation: mocks.loadOperation,
@@ -41,9 +43,17 @@ vi.mock('@agent/core/organization/organization-interventions', () => ({
   createOrganizationIncident: (input: Record<string, unknown>) => ({
     incident_id: input.incidentId,
     operation_id: input.operationId,
+    severity: input.severity,
   }),
 }));
 vi.mock('@agent/core/secure-io', () => ({ safeExistsSync: () => true }));
+vi.mock('@agent/core/foundation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent/core/foundation')>()),
+  readJson: mocks.readFile,
+}));
+vi.mock('@agent/core/organization/organization-operating-model-management', () => ({
+  listOrganizationIncidents: mocks.listIncidents,
+}));
 vi.mock('@agent/core/foundation/lock-utils', () => ({
   withLock: (_id: string, fn: () => Promise<unknown>) => fn(),
 }));
@@ -87,6 +97,120 @@ describe('organization operation execution', () => {
     mocks.loadOperation.mockReturnValue(operation);
     mocks.listRuns.mockReturnValue([]);
     mocks.loadIncident.mockReturnValue(null);
+    mocks.readFile.mockReturnValue({ steps: [{ op: 'system:log' }] });
+    mocks.listIncidents.mockReturnValue([]);
+  });
+
+  const baselineOutcome = {
+    steps: [{ op: 'system:baseline_check' }],
+    outcome: {
+      from: 'baseline_check.status',
+      attention: ['needs_attention'],
+      failed: ['needs_recovery'],
+      summary_from: 'baseline_check.next_step',
+    },
+  };
+  const completedWith = (status: string) => ({
+    trace: { traceId: 'T-OUT' },
+    results: [{ status: 'success' }],
+    context: { baseline_check: { status, next_step: 'inspect schedules' } },
+  });
+
+  it('records an attention outcome on a completed run and opens one incident', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.readFile.mockReturnValue(baselineOutcome);
+    mocks.pipeline.mockResolvedValue(completedWith('needs_attention'));
+    try {
+      await executeOrganizationOperation([...args, '--apply']);
+      expect(mocks.saveRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: 'succeeded',
+          result_summary: 'baseline_check.status=needs_attention: inspect schedules',
+          metadata: { outcome: 'attention', outcome_value: 'needs_attention' },
+        })
+      );
+      expect(mocks.saveIncident).toHaveBeenCalledTimes(1);
+      expect(mocks.saveIncident).toHaveBeenCalledWith(
+        expect.objectContaining({ operation_id: 'OP-1', severity: 'medium' })
+      );
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('does not open a second incident while one is open for the operation', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.readFile.mockReturnValue(baselineOutcome);
+    mocks.pipeline.mockResolvedValue(completedWith('needs_attention'));
+    mocks.listIncidents.mockReturnValue([{ operation_id: 'OP-1', status: 'triaging' }]);
+    try {
+      await executeOrganizationOperation([...args, '--apply']);
+      expect(mocks.saveIncident).not.toHaveBeenCalled();
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('keeps a recorded attention run when the incident store cannot be read', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.readFile.mockReturnValue(baselineOutcome);
+    mocks.pipeline.mockResolvedValue(completedWith('needs_attention'));
+    mocks.listIncidents.mockImplementation(() => {
+      throw new Error('incident store unreadable');
+    });
+    try {
+      await executeOrganizationOperation([...args, '--apply']);
+      expect(mocks.saveRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'succeeded', metadata: expect.anything() })
+      );
+      expect(mocks.saveIncident).not.toHaveBeenCalled();
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('treats an unreadable pipeline definition as no outcome declaration', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.readFile.mockImplementation(() => {
+      throw new Error('ENOENT');
+    });
+    mocks.pipeline.mockResolvedValue(completedWith('needs_attention'));
+    try {
+      await executeOrganizationOperation([...args, '--apply']);
+      expect(mocks.saveRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'succeeded', result_summary: 'Pipeline completed.' })
+      );
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('fails the run when the declared outcome is a failed value', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.readFile.mockReturnValue(baselineOutcome);
+    mocks.pipeline.mockResolvedValue(completedWith('needs_recovery'));
+    try {
+      await expect(executeOrganizationOperation([...args, '--apply'])).rejects.toThrow(
+        /baseline_check.status=needs_recovery/
+      );
+      expect(mocks.saveRun).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'failed' }));
+    } finally {
+      output.mockRestore();
+    }
+  });
+
+  it('keeps step-status-only behaviour for a pipeline without an outcome block', async () => {
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mocks.pipeline.mockResolvedValue(completedWith('needs_attention'));
+    try {
+      await executeOrganizationOperation([...args, '--apply']);
+      expect(mocks.saveRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'succeeded', result_summary: 'Pipeline completed.' })
+      );
+      expect(mocks.saveIncident).not.toHaveBeenCalled();
+    } finally {
+      output.mockRestore();
+    }
   });
 
   it('keeps dry-run free of execution and writes', async () => {

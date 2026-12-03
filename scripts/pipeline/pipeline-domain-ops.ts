@@ -327,9 +327,43 @@ export async function runInlineAiAudit(
       : {}),
   });
   if (result.exitCode !== 0) {
-    throw new Error(`core:run_ai_audit failed (exit=${result.exitCode})`);
+    throw new Error(aiAuditFailureMessage(result));
   }
   return exportValue(params, step, result.report, ctx);
+}
+
+/**
+ * The run_ai_audit failure line: status, failing cases with their reasons and
+ * the report path, so an operator (or the org agent) can act without opening
+ * the report. Capped so a mass failure stays one readable line.
+ */
+export function aiAuditFailureMessage(result: {
+  exitCode: number;
+  reportPath?: string;
+  report: {
+    status?: string;
+    skip_reason?: string;
+    summary?: { total_cases?: number; failed_cases?: number };
+    results?: Array<{ file?: string; cases?: Array<{ pass?: boolean; reason?: string }> }>;
+  };
+}): string {
+  const { report } = result;
+  const failing = (report.results ?? []).flatMap((entry) =>
+    (entry.cases ?? [])
+      .filter((c) => c.pass === false)
+      .map((c) => `${entry.file ?? '?'}: ${(c.reason ?? '').replace(/\s+/g, ' ').slice(0, 160)}`)
+  );
+  const shown = failing.slice(0, 3);
+  const more = failing.length > shown.length ? ` (+${failing.length - shown.length} more)` : '';
+  const counts = report.summary
+    ? ` ${report.summary.failed_cases ?? '?'}/${report.summary.total_cases ?? '?'} case(s) failed`
+    : '';
+  const skip = report.skip_reason ? ` skipped: ${report.skip_reason}` : '';
+  return (
+    `core:run_ai_audit ${report.status ?? 'failed'} (exit=${result.exitCode})${counts}${skip}` +
+    (shown.length ? ` — ${shown.join(' | ')}${more}` : '') +
+    (result.reportPath ? ` | report: ${result.reportPath}` : '')
+  );
 }
 
 export function runInlineFirstWinLifecycle(

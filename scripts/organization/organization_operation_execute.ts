@@ -16,7 +16,13 @@ import {
 import { organizationOperationDueProjection } from '@agent/core/organization/organization-operation-runtime';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync } from '@agent/core/secure-io';
-import { nowIso } from '@agent/core/foundation';
+import {
+  evaluatePipelineOutcome,
+  readPipelineOutcomeDeclaration,
+  type PipelineOutcome,
+} from '@agent/core/organization/organization-operation-runtime';
+import { listOrganizationIncidents } from '@agent/core/organization/organization-operating-model-management';
+import { nowIso, readJson } from '@agent/core/foundation';
 import type {
   OrganizationOperationRun,
   OrganizationOperationState,
@@ -176,6 +182,19 @@ async function executeOrganizationOperationLocked(input: {
   let status: 'succeeded' | 'failed' = 'succeeded';
   let summary = 'Pipeline completed.';
   let evidenceRefs: string[] = [];
+  let outcome: PipelineOutcome | undefined;
+  // Read the declared domain outcome before the run and outside its failure
+  // path: an unreadable file here only means "no declaration" (the runner
+  // reports the real error), and the run is judged by the definition it
+  // started with, not by an edit made while it ran.
+  let outcomeDeclaration: ReturnType<typeof readPipelineOutcomeDeclaration>;
+  try {
+    outcomeDeclaration = readPipelineOutcomeDeclaration(
+      readJson<unknown>(path.resolve(pathResolver.rootDir(), ref))
+    );
+  } catch {
+    outcomeDeclaration = undefined;
+  }
   try {
     const runPipeline = () =>
       pipelineFileRunner()(ref, {
@@ -207,6 +226,14 @@ async function executeOrganizationOperationLocked(input: {
     if (result.results.some((step) => step.status === 'failed')) {
       status = 'failed';
       summary = 'Pipeline reported a failed step.';
+    } else {
+      // Completing every step is not the same as a healthy result: read the
+      // pipeline's declared domain outcome (organization-operation-outcome.ts).
+      if (outcomeDeclaration) {
+        outcome = evaluatePipelineOutcome(outcomeDeclaration, result.context ?? {});
+        summary = outcome.summary;
+        if (outcome.kind === 'failed') status = 'failed';
+      }
     }
   } catch (error) {
     status = 'failed';
@@ -220,6 +247,7 @@ async function executeOrganizationOperationLocked(input: {
     result_summary: summary,
     evidence_refs: evidenceRefs,
     recorded_at: completedAt,
+    ...(outcome ? { metadata: { outcome: outcome.kind, outcome_value: outcome.value } } : {}),
   };
   const state: OrganizationOperationState = {
     operation_id: operationId,
@@ -266,8 +294,55 @@ async function executeOrganizationOperationLocked(input: {
       })
     );
   }
+  // An attention outcome is not a failed run, but the organization must see
+  // it: open one medium incident per operation and keep it until resolved, so
+  // a condition that persists across daily runs does not pile up duplicates.
+  // An existing open incident for the operation (attention or failed) covers it.
+  if (
+    status === 'succeeded' &&
+    outcome?.kind === 'attention' &&
+    !hasOpenOperationIncident({ organizationId, tier, tenantSlug }, operationId)
+  ) {
+    saveOrganizationIncident(
+      createOrganizationIncident({
+        incidentId: operationIncidentId(organizationId, runId),
+        organizationId,
+        tier,
+        tenantSlug,
+        title: `Operation ${operationId} needs attention`,
+        severity: 'medium',
+        ownerRole: operation.owner_role,
+        impactSummary: summary,
+        serviceId: operation.service_id,
+        operationId,
+        triggerRefs: [`operation-run:${runId}`],
+      })
+    );
+  }
   process.stdout.write(`${JSON.stringify({ mode, run: completed, state })}\n`);
   if (status === 'failed') throw new Error(`Operation run failed: ${summary}`);
+}
+
+/**
+ * Whether the operation already has an incident that is not resolved/closed.
+ * The run is already recorded when this is asked, so an unreadable incident
+ * store must not turn it into a CLI error: assume one is open (no duplicate)
+ * and the attention stays visible on the run record and operation state.
+ */
+function hasOpenOperationIncident(
+  scope: Parameters<typeof listOrganizationIncidents>[0],
+  operationId: string
+): boolean {
+  try {
+    return listOrganizationIncidents(scope).some(
+      (incident) =>
+        incident.operation_id === operationId &&
+        incident.status !== 'resolved' &&
+        incident.status !== 'closed'
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** One bounded catch-up run per due operation; the occurrence-derived ID prevents duplicate ticks. */
