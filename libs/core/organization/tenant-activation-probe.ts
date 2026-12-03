@@ -35,6 +35,8 @@ export interface TenantActivationProbeInput {
   tier?: StorageDataTier;
   nhiIds: string[];
   serviceIds: string[];
+  /** Refuse to call any service preflight from initial internal-company setup. */
+  internalOnly?: boolean;
   ownerId?: string;
   rootDir?: string;
 }
@@ -230,6 +232,11 @@ export async function runTenantActivationProbes(
   const rootDir = input.rootDir || pathResolver.rootDir();
   const binding = loadOnboardingContextBinding(input.customerSlug, rootDir);
   const serviceIds = [...new Set([...(binding?.default_service_ids ?? []), ...input.serviceIds])];
+  if (input.internalOnly && serviceIds.length > 0) {
+    throw new Error(
+      '[TENANT_ACTIVATION_BLOCKED] internal first-run setup cannot probe external services'
+    );
+  }
   const results: Record<TenantActivationProbeCheck, ProbeResult> = {
     isolation_probe: isolationProbe(input, deps),
     viewer_scope: viewerScopeProbe(input, deps),

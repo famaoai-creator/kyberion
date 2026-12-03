@@ -4,6 +4,11 @@
   "description": "Changed-path -> documented-surface map consumed by `pnpm check:docs-impact`. A rule names the doc paths a change of that shape is expected to reflect in; the check reports each doc as updated (also in the diff) or not_updated. Rules are advisory — a not_updated finding is closed by updating the doc or by recording why the surface does not apply.",
   "rules": [
     {
+      "change": "scripts/company/company_onboarding.ts",
+      "docs": ["knowledge/product/governance/onboarding-flow.md"],
+      "note": "Company setup and opt-in first activation contract"
+    },
+    {
       "change": "libs/shared-vision/src/browser-operator-*.ts",
       "docs": [
         "knowledge/product/orchestration/muse-operator-phases-roadmap.md",

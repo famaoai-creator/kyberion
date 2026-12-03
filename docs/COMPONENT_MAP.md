@@ -146,6 +146,8 @@ The [Sandbox model](../knowledge/product/architecture/sandbox-model.md) connects
 
 This path establishes identity files under `knowledge/personal/` and prepares the environment for mission work.
 
+For the local company path, `company-onboarding.ts` in `libs/core/organization/` provisions the tenant via `tenant-registry.ts` and writes the bound stance. In the opt-in internal-only path, `tenant-activation.ts` creates the initial activation receipt only after `tenant-activation-probe.ts` verifies the fresh company without calling external services. The ordinary activation and suspension routes keep their human acceptance gates.
+
 ### 2. Mission orchestration
 
 - `scripts/mission_controller.ts`

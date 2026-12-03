@@ -22,11 +22,78 @@ describe('AI company onboarding', () => {
     expect(source).toContain('readTextFile');
   });
 
-  it('emits help through the supplied harness printer', () => {
+  it('emits help through the supplied harness printer', async () => {
     const print = vi.fn();
 
-    expect(main(['--help'], print)).toBe(0);
+    await expect(main(['--help'], print)).resolves.toBe(0);
     expect(print).toHaveBeenCalledWith(expect.stringContaining('pnpm onboarding company'));
+  });
+
+  it('previews initial internal activation without registering a company', async () => {
+    const print = vi.fn();
+    const opts = [
+      '--vertical',
+      'it-managed-services',
+      '--slug',
+      'acme-new',
+      '--tenant-slug',
+      'acme-new',
+      '--name',
+      'ACME New',
+      '--goal',
+      'Write an internal status memo',
+      '--owner-id',
+      'human:owner',
+      '--activate-internal',
+      '--dry-run',
+    ];
+    await expect(main(opts, print)).resolves.toBe(0);
+    expect(print).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'planned',
+        writtenFiles: [],
+        activation: {
+          status: 'planned',
+          source: 'initial_internal_company',
+        },
+      })
+    );
+    await expect(main([...opts, '--force'])).rejects.toThrow(
+      /initial activation argument: --force/
+    );
+    await expect(main([...opts, '--service', 'github'])).rejects.toThrow(
+      /initial activation argument: --service/
+    );
+    await expect(
+      main(opts.map((arg, index) => (index === 5 ? 'different-tenant' : arg)))
+    ).rejects.toThrow(/matching --slug/);
+  });
+
+  it('refuses to reuse a suspended company for initial activation', () => {
+    const input = {
+      vertical: 'it-managed-services',
+      slug: 'acme-new',
+      tenantSlug: 'acme-new',
+      companyName: 'ACME New',
+      firstWork: 'Write an internal status memo',
+      rootDir,
+      requireNewTenant: true,
+    };
+    writeTenantProfile(
+      {
+        tenant_slug: 'acme-new',
+        tenant_id: 'acme-new',
+        display_name: 'ACME New',
+        status: 'suspended',
+        assigned_role: 'owner',
+      },
+      { rootDir }
+    );
+    const file = `${rootDir}/knowledge/personal/tenants/acme-new.json`;
+    const original = readTextFile(file);
+    expect(() => onboardAiCompany(input)).toThrow(/requires a new, unused company and tenant/);
+    expect(readTextFile(file)).toBe(original);
+    expect(safeExistsSync(`${rootDir}/knowledge/personal/stances/acme-new`)).toBe(false);
   });
 
   it('dry-runs without writing and shows the complete next path', () => {
@@ -145,6 +212,10 @@ describe('AI company onboarding', () => {
     // The declared AI worker's NHI id is returned for tenant activation (the
     // ledger write itself is refused on the shared journal under vitest).
     expect(result.workerNhiId).toBe('kyberion://agent/acme-prod/acme-ai/ceo-operator');
+    expect(JSON.parse(readTextFile(`${result.stanceDir}/stance.json`))).toMatchObject({
+      slug: 'acme-ai',
+      acting_for: { tenant_slug: 'acme-prod', organization_id: 'acme-ai' },
+    });
     expect(result.nextCommands.join('\n')).toContain(
       'pnpm tenant:activation probe --customer-slug acme-ai --tenant-slug acme-prod --organization-id acme-ai --nhi-id kyberion://agent/acme-prod/acme-ai/ceo-operator'
     );

@@ -97,7 +97,8 @@
     "blockers": { "type": "array", "items": { "type": "string" } },
     "created_at": { "type": "string", "format": "date-time" },
     "updated_at": { "type": "string", "format": "date-time" },
-    "activated_at": { "type": "string", "format": "date-time" }
+    "activated_at": { "type": "string", "format": "date-time" },
+    "activation_source": { "const": "initial_internal_company" }
   },
   "allOf": [
     {

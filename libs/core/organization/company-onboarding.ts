@@ -14,6 +14,7 @@ import {
   readTenantProfile,
   tenantProfilePath,
   writeTenantProfile,
+  type TenantProfile,
 } from './tenant-registry.js';
 import {
   assertSafeRepositoryPath,
@@ -59,6 +60,8 @@ export interface AiCompanyOnboardingInput {
   rootDir?: string;
   force?: boolean;
   dryRun?: boolean;
+  /** The activation workflow must never reuse a tenant registration. */
+  requireNewTenant?: boolean;
 }
 
 export interface AiCompanyOnboardingResult {
@@ -191,7 +194,10 @@ function restoreFiles(snapshots: Map<string, string | undefined>, rootDir: strin
   return unrestored;
 }
 
-export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnboardingResult {
+export function onboardAiCompany(
+  input: AiCompanyOnboardingInput,
+  onFreshTenant?: (profile: TenantProfile) => void
+): AiCompanyOnboardingResult {
   const normalized = {
     ...input,
     vertical: input.vertical.trim(),
@@ -222,11 +228,11 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
   const tenantSlug = normalized.tenantSlug || '<registered-tenant>';
   const organizationId = normalized.tenantSlug ? normalized.slug : '<organization>';
   const nextCommands = [
+    // pnpm scripts do not load the persona saved in .env.local. Load it before switching.
+    'export KYBERION_BASE_ROLE=sovereign',
     `pnpm stance:switch ${normalized.slug} && source active/shared/runtime/stance.env`,
     'export KYBERION_TENANT_SCOPE_REQUIRED=true',
-    // pnpm scripts do not load .env.local: without these exports the governed
-    // commands below fail with ROLE_VIOLATION / tenant.scope_missing.
-    'export KYBERION_BASE_ROLE=sovereign',
+    // The generated profile binds the selected tenant; make the requirement explicit.
     `export KYBERION_TENANT=${tenantSlug}`,
     // The stance has its own profile root (knowledge/personal/stances/<slug>/): missions refuse
     // to start until my-identity.json / my-vision.md / agent-identity.json exist there.
@@ -281,6 +287,38 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
         })
       )
     : [];
+  const stancePath = assertSafeRepositoryPath(path.join(stanceDir, 'stance.json'), {
+    allowMissingLeaf: true,
+    rootDir,
+  });
+  if (normalized.requireNewTenant) {
+    const tenant = normalized.tenantSlug;
+    if (!tenant || tenant !== normalized.slug || normalized.force) {
+      throw new Error(
+        '[company-onboard] initial activation requires identical company and tenant slugs, without --force'
+      );
+    }
+    withExecutionContext(
+      'sovereign_concierge',
+      () => {
+        if (
+          readTenantProfile(tenant, {
+            rootDir,
+            env: { ...process.env, KYBERION_STANCE: normalized.slug },
+          }) ||
+          safeExistsSync(stanceDir) ||
+          safeExistsSync(tenantDir)
+        ) {
+          throw new Error(
+            '[company-onboard] initial activation requires a new, unused company and tenant'
+          );
+        }
+      },
+      undefined,
+      tenant,
+      normalized.slug
+    );
+  }
   const snapshots = snapshotFiles(
     [...templatePaths, profilePath, readinessPath, firstWorkPath],
     rootDir
@@ -365,6 +403,7 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
       ].join('\n')
     );
     let contextBindingPath: string | undefined;
+    let createdProfile: TenantProfile | undefined;
     let seededDomains: string[] = [];
     const tenantSlugToBind = normalized.tenantSlug;
     // The tenant registry lives in the personal tier and the binding writes
@@ -382,14 +421,16 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
           allowMissingLeaf: true,
           rootDir,
         });
-        const previousTenantProfile = safeExistsSync(safeTenantPath)
-          ? readTextFile(assertSafeRepositoryPath(safeTenantPath, { rootDir }))
-          : undefined;
+        let createdTenant = false;
+        let createdStance = false;
         try {
           const existingTenant = readTenantProfile(normalized.tenantSlug, {
             rootDir,
             env: { ...process.env, KYBERION_STANCE: normalized.slug },
           });
+          if (existingTenant && normalized.requireNewTenant) {
+            throw new Error('[company-onboard] tenant was already registered');
+          }
           if (existingTenant && existingTenant.display_name !== normalized.companyName) {
             throw new Error(
               `Tenant '${normalized.tenantSlug}' already belongs to '${existingTenant.display_name}'; refusing to overwrite it during company onboarding.`
@@ -407,8 +448,14 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
                 isolation_policy: { ...DEFAULT_TENANT_ISOLATION_POLICY },
                 metadata: { onboarding_source: 'onboard company', purpose: normalized.firstWork },
               },
-              { rootDir, env: { ...process.env, KYBERION_STANCE: normalized.slug } }
+              {
+                rootDir,
+                env: { ...process.env, KYBERION_STANCE: normalized.slug },
+                createOnly: true,
+              }
             );
+          createdTenant = !existingTenant;
+          if (createdTenant) createdProfile = tenant;
           const binding = applyOnboardingContextBinding({
             customerSlug: normalized.slug,
             tenantSlug: tenant.tenant_slug,
@@ -422,6 +469,24 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
           contextBindingPath = binding.saved_paths.find((entry) =>
             entry.endsWith('organization-context.json')
           );
+          if (!safeExistsSync(stancePath)) {
+            safeWriteFile(
+              stancePath,
+              JSON.stringify(
+                {
+                  slug: normalized.slug,
+                  display_name: normalized.companyName,
+                  kind: 'affiliation',
+                  acting_for: { tenant_slug: tenant.tenant_slug, organization_id: normalized.slug },
+                },
+                null,
+                2
+              ) + '\n',
+              { createOnly: true, encoding: 'utf8' }
+            );
+            createdStance = true;
+            bootstrapped.writtenFiles.push(stancePath);
+          }
           seededDomains = seedOrgChartDomains({
             orgChartPath: path.join(tenantDir, 'org-chart.json'),
             organizationId: normalized.slug,
@@ -430,9 +495,8 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
           });
         } catch (error) {
           try {
-            if (previousTenantProfile === undefined) {
-              if (safeExistsSync(safeTenantPath)) safeUnlinkSync(safeTenantPath);
-            } else safeWriteFile(safeTenantPath, previousTenantProfile, { encoding: 'utf8' });
+            if (createdStance) safeUnlinkSync(stancePath);
+            if (createdTenant) safeUnlinkSync(safeTenantPath);
           } catch {
             // keep the original failure; the outer rollback reports what remains
           }
@@ -457,6 +521,7 @@ export function onboardAiCompany(input: AiCompanyOnboardingInput): AiCompanyOnbo
         accountableHumanId: normalized.accountableHumanId,
       })
     );
+    if (createdProfile) onFreshTenant?.(createdProfile);
     return {
       status: 'ready',
       tenantDir,

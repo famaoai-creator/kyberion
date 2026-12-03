@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as path from 'node:path';
 import {
+  applyInitialInternalCompanyActivation,
   applyTenantActivation,
   isTenantActivationActive,
   loadTenantActivation,
@@ -58,6 +59,23 @@ function seed(): void {
 afterEach(() => safeRmSync(rootDir, { recursive: true, force: true }));
 
 describe('tenant activation', () => {
+  it('does not accept a caller-supplied tenant profile as fresh registration proof', () => {
+    expect(() =>
+      applyInitialInternalCompanyActivation({
+        scope: { customerSlug: 'acme-prod', tenantSlug: 'acme-prod', organizationId: 'acme-prod' },
+        newTenant: {
+          tenant_slug: 'acme-prod',
+          display_name: 'ACME',
+          status: 'active',
+          assigned_role: 'owner',
+        },
+        ownerId: 'human:owner',
+        nhiId: 'kyberion://agent/acme-prod/acme-prod/ceo-operator',
+        evidenceRef: 'no-evidence.json',
+      })
+    ).toThrow(/needs fresh company registration/);
+  });
+
   it('reports explicit blockers instead of claiming onboarding is active', () => {
     seed();
     const result = resolveTenantActivation({
