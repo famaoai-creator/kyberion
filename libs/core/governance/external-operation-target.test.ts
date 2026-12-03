@@ -913,6 +913,57 @@ describe('exact public operation target grants', () => {
       expect(text).toContain(value);
     expect(envelopeFromForm(parsed.form).irreversible_named_actions).toContain('vcs:pr_create');
   });
+  it('lets a signed propose draft run the operation it names, and nothing more', () => {
+    const form = (external_operations: (typeof grant)[]) => {
+      const parsed = parseCharterForm({
+        scope_kind: 'person',
+        tenant_slug: '',
+        per_action: 0,
+        per_day: 0,
+        per_month: 0,
+        max_loss_per_incident: 0,
+        expires_in_days: 30,
+        reputational_class_max: 'B',
+        external_operations,
+      });
+      if (!parsed.ok) throw new Error(parsed.error);
+      return parsed.form;
+    };
+    expect(envelopeFromForm(form([])).data_tier.read).toEqual([]);
+    const c = charter();
+    c.envelope = envelopeFromForm(form([grant]));
+    expect(c.envelope.data_tier).toEqual({ read: ['public'], write: [] });
+    state.charter = c;
+    const decide = (input: typeof facts) => {
+      const authority = resolve()(input);
+      return authority?.charter
+        ? evaluateAgainstCharter({
+            charter: c,
+            action: authority.charter.action,
+            usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] },
+            availability: { accountable_available: true, available_deputies: [] },
+            now: new Date('2026-10-21'),
+          }).decision
+        : 'approval';
+    };
+    expect(decide(facts)).toBe('allow');
+    expect(
+      decide({
+        ...facts,
+        effect: { ...facts.effect, body_source_tier: 'protected_or_unknown' },
+      })
+    ).toBe('approval');
+    const other = 'https://github.com/acme/other';
+    expect(
+      decide({
+        ...facts,
+        effect: {
+          ...facts.effect,
+          repository: { url: other, host: 'github.com', slug: 'acme/other' },
+        },
+      })
+    ).toBe('approval');
+  });
 });
 
 describe('tenant:attest_provider delegation grants', () => {
