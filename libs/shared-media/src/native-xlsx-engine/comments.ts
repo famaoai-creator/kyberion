@@ -36,6 +36,9 @@ export function generateCommentsXml(comments: XlsxComment[]): string {
   return xml;
 }
 
+/** Note width: three default columns, enough for ~24 full-width characters a line. */
+const COMMENT_WIDTH_PT = 200;
+
 export function generateVmlDrawing(comments: XlsxComment[], sheetSeq: number): string {
   let xml =
     `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">` +
@@ -46,10 +49,12 @@ export function generateVmlDrawing(comments: XlsxComment[], sheetSeq: number): s
   comments.forEach((c, i) => {
     const { row, col } = parseA1(c.ref);
     const id = sheetSeq * 1024 + 1 + i;
-    const anchor = `${col + 1}, 15, ${row}, 10, ${col + 3}, 15, ${row + 4}, 4`;
+    // Size the note to its text (Excel keeps the anchor box; overflow is clipped).
+    const textRows = Math.min(20, Math.max(4, Math.ceil(c.text.length / 24) + 1));
+    const anchor = `${col + 1}, 15, ${row}, 10, ${col + 4}, 15, ${row + textRows}, 4`;
     xml +=
       `<v:shape id="_x0000_s${id}" type="#_x0000_t202" ` +
-      `style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:100.5pt;height:60.75pt;z-index:${i + 1};visibility:hidden" ` +
+      `style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:${COMMENT_WIDTH_PT}pt;height:${textRows * 15}pt;z-index:${i + 1};visibility:hidden" ` +
       // i18n-exempt: Excel sticky-note default fill (OOXML/VML convention, not UI chrome)
       `fillcolor="#ffffe1" o:insetmode="auto">` +
       // i18n-exempt: Excel sticky-note default fill (OOXML/VML convention, not UI chrome)

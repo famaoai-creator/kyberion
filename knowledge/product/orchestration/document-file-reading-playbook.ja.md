@@ -50,6 +50,7 @@ phase_affinity: [alignment, execution]
 - `media:docx_extract { path, image_dir?, embed_images? }` → `DocxDesignProtocol`（本文ブロック・表・番号付け・スタイル・図）。画像はファイルに書き出され、`drawing.imagePath` で参照される。既定の置き場所は `active/shared/tmp/native-docx/images/<文書ハッシュ>/`（24 時間 TTL）、`image_dir` で変更できる。TTL を過ぎてから Word に書き戻す可能性があるなら `embed_images: true` で自己完結の設計データにする（base64 の `imageData` を内包。画像の多い文書では数 MB）。書き出しエンジンはどちらの形式も受け付ける。
 - `media:document_digest`（docx）→ 見出し・箇条書き・改行（`<w:br/>`）・**表**を保った Markdown。画像は `_[image: media/imageN.png]_` の目印になる。
 - `media:xlsx_extract { path, sheet?, range?, values_only? }`。シート・範囲・`values_only` を指定すると値だけの軽量な射影になる。結合セルは左上のセルだけが値を持つ。
+  `media:xlsx_render` で書き戻す場合は、共有数式・配列数式、セルのメモ、ドロップダウン、シートのレイアウトを保持できる完全な設計データを使う。書き出し時にパッケージを再構成し、元の計算チェーンなど参照されなくなった部品を除く。
 - `media:document_digest`（xlsx）→ 表示中のシートごとに Markdown の表 1 つ。非表示の行・シートは除外し、セル内改行は `<br>` にする。数値はセルの表示形式で出す（`33.5%`・`1,234,567`・`▲28,957`・`2026/05/31`。保存されている生の値ではない）。
 
 ### 取込儀式（`pnpm knowledge:ingest`）

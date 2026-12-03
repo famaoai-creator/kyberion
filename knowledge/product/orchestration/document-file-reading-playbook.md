@@ -114,6 +114,9 @@ accept a path or raw bytes.
 - `media:xlsx_extract { path, sheet?, range?, values_only? }` — pass a sheet/range
   or `values_only` for a slim values-only projection instead of the full styled
   design. Merged ranges keep their value in the top-left cell only.
+  For `media:xlsx_render`, use the full design to carry shared and array
+  formulas, notes, dropdowns, and worksheet layout. The writer regenerates the
+  package and drops unreferenced parts such as the original calculation chain.
 - `media:document_digest` (xlsx) → one Markdown table per visible sheet; hidden
   rows/sheets are skipped, cell newlines become `<br>`, and numbers are
   rendered with the cell's number format (`33.5%`, `1,234,567`, `▲28,957`,
