@@ -236,6 +236,18 @@
       "amount_semantics": "none",
       "reputational_class": "A",
       "requires_delegation": true
+    },
+    {
+      "decision_type": "learning_promotion",
+      "label": {
+        "ja": "組織の学び(SOP)の昇格",
+        "en": "Promoting an organization learning (SOP)"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "requires_delegation": true
     }
   ]
 }

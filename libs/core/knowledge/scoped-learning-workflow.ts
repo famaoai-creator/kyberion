@@ -21,6 +21,9 @@ import {
   verifyScopedLearningApprovalRef,
 } from './scoped-learning-approval-verifier.js';
 import { requestScopedLearningApproval } from './scoped-learning-approval.js';
+import { decideScopedLearningUnderCharter } from './scoped-learning-charter.js';
+import { isCharterLearningApprovalRef } from './scoped-learning-charter-proof.js';
+export { charterCoversLearningPromotion } from './scoped-learning-charter-proof.js';
 import { verifyScopedLearningPublication } from './scoped-learning-publication.js';
 import { promoteMemoryCandidateToKnowledge } from './memory-promotion-workflow.js';
 import {
@@ -99,6 +102,8 @@ export function inspectScopedLearningReview(candidate: MemoryCandidate): ScopedL
     if (record) {
       result.learning.approvalRef = 'terminal:' + record.id;
       assertScopedLearningApprovalBinding(record, candidate);
+    } else if (isCharterLearningApprovalRef(candidate.learning_approval?.approval_ref)) {
+      result.learning.approvalRef = candidate.learning_approval!.approval_ref;
     }
     if (candidate.status === 'rejected') {
       result.learning.state = 'rejected';
@@ -126,6 +131,13 @@ export function inspectScopedLearningReview(candidate: MemoryCandidate): ScopedL
       } catch {
         result.learning.reuseUnavailable = true;
       }
+      return result;
+    }
+    const charterRef = candidate.learning_approval?.approval_ref;
+    if (!record && isCharterLearningApprovalRef(charterRef)) {
+      // Decided under the tenant charter (scoped-learning-charter.ts).
+      verifyScopedLearningApprovalRef(candidate, charterRef!);
+      result.learning.state = 'approved';
       return result;
     }
     if (!record) {
@@ -213,8 +225,20 @@ export async function publishScopedLearningCandidate(
 ): Promise<ScopedLearningReview> {
   const candidate = loadExact(input);
   assertExpected(candidate, input.expectedPayloadDigest);
-  const before = inspectScopedLearningReview(candidate);
+  let before = inspectScopedLearningReview(candidate);
   if (before.learning.state === 'published') return before;
+  if (before.learning.state === 'draft') {
+    // No human review was opened: a tenant charter naming learning_promotion
+    // may decide this exact payload (owner decision 2026-12-03). Otherwise the
+    // human path below stays as it was.
+    assertReady(candidate, 'approve');
+    const charterRef = decideScopedLearningUnderCharter(candidate);
+    if (charterRef)
+      before = {
+        ...before,
+        learning: { ...before.learning, state: 'approved', approvalRef: charterRef },
+      };
+  }
   if (before.learning.state !== 'approved' || !before.learning.approvalRef)
     throw new Error(
       before.learning.reason || '[LEARNING_APPROVAL_REQUIRED] Exact approval is required'

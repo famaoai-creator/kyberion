@@ -2,7 +2,9 @@
  * `pnpm organization doctrine` — human-authored doctrine/SOP intake through the
  * governed scoped-learning pipeline. `issue` registers an authored document as a
  * promotion candidate, curates it and requests the canonical approval; `publish`
- * completes publication once the approval exists. The approval gate stays human.
+ * completes publication once the approval exists. When the tenant's charter
+ * names `learning_promotion`, no human request is opened: `publish` lets the
+ * charter decide the exact payload, and its signer answers for it.
  */
 import * as path from 'node:path';
 import { readTextFile } from '@agent/core/foundation/text';
@@ -15,6 +17,7 @@ import {
   loadMemoryPromotionCandidate,
 } from '@agent/core/knowledge/memory-promotion-queue';
 import {
+  charterCoversLearningPromotion,
   curateScopedLearningCandidate,
   inspectScopedLearningCandidate,
   publishScopedLearningCandidate,
@@ -144,6 +147,19 @@ export function issueOrganizationDoctrine(args: string[], print: Print): void {
       loadMemoryPromotionCandidate(candidateId, scope)!
     ),
   });
+  const curated = loadMemoryPromotionCandidate(candidateId, scope)!;
+  if (charterCoversLearningPromotion(curated)) {
+    const digest = approvedLearningPayloadDigest(curated);
+    print({
+      candidate_id: candidateId,
+      scope,
+      state: 'draft',
+      decided_by: 'charter (learning_promotion)',
+      expected_payload_digest: digest,
+      next: `pnpm organization doctrine publish --organization-id ${scope.organization_id} --tier confidential --tenant-slug ${scope.tenant_slug} --candidate-id ${candidateId} --expected-payload-digest ${digest} (the tenant charter decides; no human request)`,
+    });
+    return;
+  }
   const review = requestScopedLearningCandidateApproval({
     ...address,
     requester: {
