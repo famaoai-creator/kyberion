@@ -20,7 +20,9 @@ import type { AuditEntry } from './audit-chain.js';
 import { assuranceMeets, assuranceOfAuthMethod } from './approval-assurance.js';
 import {
   APPROVAL_HOST_PROMPT_TTL_MS,
+  cursorHostSession,
   findApprovalHostPrompt,
+  hostSessionFromEnv,
   recordApprovalHostPrompt,
 } from './approval-host-prompt.js';
 import { computeApprovalPresentedDigest } from './approval-presentation.js';
@@ -134,5 +136,23 @@ describe('approval host prompt tickets', () => {
     expect(findApprovalHostPrompt({ ...params, decision: 'deny' })).toMatchObject({
       auditId: 'audit-10',
     });
+  });
+});
+
+describe('host session of the current process', () => {
+  it('reads Claude Code first, then the namespaced Cursor conversation', () => {
+    expect(hostSessionFromEnv({ CLAUDE_CODE_SESSION_ID: ' sess-1 ' })).toBe('sess-1');
+    expect(hostSessionFromEnv({ CURSOR_CONVERSATION_ID: 'conv-1' })).toBe('cursor:conv-1');
+    expect(
+      hostSessionFromEnv({ CLAUDE_CODE_SESSION_ID: 'sess-1', CURSOR_CONVERSATION_ID: 'conv-1' })
+    ).toBe('sess-1');
+    expect(hostSessionFromEnv({})).toBe('');
+  });
+
+  it('keeps a Cursor conversation from matching a Claude session with the same id', () => {
+    expect(cursorHostSession('abc')).toBe('cursor:abc');
+    expect(cursorHostSession('abc')).not.toBe('abc');
+    expect(cursorHostSession(undefined)).toBe('');
+    expect(cursorHostSession('  ')).toBe('');
   });
 });
