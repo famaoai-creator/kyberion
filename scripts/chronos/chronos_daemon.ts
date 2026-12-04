@@ -594,7 +594,8 @@ export function requirePersonalPipelineTrust(
   if (!approvalId) {
     throw new Error(
       `[TRUST_REQUIRED] personal pipeline ${scope.relative} has no approved project-trust decision for its current content — ` +
-        `run \`pnpm kyberion project-trust request ${scope.relative}\` and have a human approve it`
+        `run \`KYBERION_BASE_ROLE=sovereign pnpm kyberion project-trust request ${scope.relative}\` and have a human approve it ` +
+        `(the Sovereign Sanctuary gates personal paths to authorized roles; the env attestation is the documented operator pattern)`
     );
   }
   return approvalId;
