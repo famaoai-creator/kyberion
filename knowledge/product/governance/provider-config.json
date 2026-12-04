@@ -13,7 +13,7 @@
     "copilot": "auto",
     "cursor": "auto",
     "opencode": "opencode/glm-5.3-flash-free",
-    "devin": "swe"
+    "devin": "swe-2-1"
   },
   "runtime_defaults": {
     "anthropic-default": "claude-opus-5-5",
@@ -26,7 +26,7 @@
     "copilot-default": "auto",
     "cursor-default": "auto",
     "opencode-default": "opencode/glm-5.3-flash-free",
-    "devin-default": "swe",
+    "devin-default": "swe-2-1",
     "codex-fast": "gpt-6-luna",
     "grok-default": "grok-4.7",
     "gemini-image": "gemini-2.5-flash-image",

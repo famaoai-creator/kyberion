@@ -104,7 +104,7 @@ describe('devin-cli-reasoning-backend', () => {
     expect(args).toEqual(
       expect.arrayContaining([
         '--model',
-        'swe',
+        'swe-2-1',
         '--permission-mode',
         'normal',
         '--respect-workspace-trust',
