@@ -262,6 +262,14 @@
       "rationale": "One registered definition, canonical doc and glossary entry per high-confusion term; retired docs carry doc_status + superseded_by and never stay canonical; new architecture docs map onto registered concepts; every monthly plan is indexed."
     },
     {
+      "id": "rule-ledger",
+      "scope": "pr",
+      "executable": "node",
+      "args": ["--import", "./scripts/ts-loader.mjs", "scripts/check/check_rule_ledger.ts"],
+      "owner": "governance",
+      "rationale": "Every AGENTS.md operating rule names what enforces it (gate, runtime or nothing, with a reason); refs must resolve, advisory-only rules stay within budget.max_advisory, and advisory rules past the review horizon are reported as retirement candidates."
+    },
+    {
       "id": "documentation-links",
       "scope": "pr",
       "executable": "node",

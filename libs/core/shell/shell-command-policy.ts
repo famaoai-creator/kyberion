@@ -36,6 +36,23 @@ export interface ShellCommandPolicyFile {
   };
   allowlist?: ShellCommandPolicyRule[];
   denylist?: ShellCommandPolicyRule[];
+  governed_paths?: GovernedPathRule[];
+}
+
+/**
+ * A command that is allowed but has a governed equivalent. It never changes the
+ * verdict; a match is a bypass signal that the governed path costs more than it gives.
+ */
+export interface GovernedPathRule {
+  id: string;
+  command_regex: string[];
+  governed_command: string;
+  reason: string;
+}
+
+export interface GovernedPathBypass {
+  ruleId: string;
+  governedCommand: string;
 }
 
 export interface ShellCommandPolicyDecision {
@@ -280,4 +297,35 @@ export function evaluateShellCommandPolicy(
       policy.defaults?.require_approval_message ||
       'Shell command requires approval under Kyberion governance.',
   };
+}
+
+/**
+ * The governed-path rule a command bypasses, if any. Every simple command of the
+ * line is checked (`cd x && gh pr create …` matches), so wrappers and chains do
+ * not hide the bypass; the verdict is untouched.
+ */
+export function matchGovernedPathBypass(
+  command: string,
+  policy: ShellCommandPolicyFile = loadShellCommandPolicy()
+): GovernedPathBypass | undefined {
+  const rules = policy.governed_paths ?? [];
+  if (rules.length === 0) return undefined;
+  const raw = String(command || '')
+    .slice(0, MAX_COMMAND_SCAN_CHARS)
+    .replace(/\r\n/g, '\n')
+    .replace(/\\\n/g, ' ');
+  const texts = new Set<string>();
+  for (const unit of scannableUnits(raw)) {
+    for (const cmd of simpleCommands(unit)) {
+      texts.add([path.basename(cmd.executable), ...cmd.args].join(' '));
+    }
+  }
+  for (const rule of rules) {
+    for (const text of texts) {
+      if (rule.command_regex.some((pattern) => safeRegexTest(pattern, text))) {
+        return { ruleId: rule.id, governedCommand: rule.governed_command };
+      }
+    }
+  }
+  return undefined;
 }

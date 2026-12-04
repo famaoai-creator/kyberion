@@ -34,6 +34,8 @@ import { listQuarantineRecords } from '../governance/security-screen.js';
 import { isValidTenantSlug } from '../entity-scope.js';
 import { listTaskSessions } from '../task/task-session.js';
 import { systemDelegationTracePaths } from '../workforce/delegated-task-observability.js';
+import { loadShellCommandPolicy, matchGovernedPathBypass } from '../shell/shell-command-policy.js';
+import { SESSION_HOOK_AUDIT_ACTION } from '../provider/session-hook-provenance.js';
 import {
   closedToken,
   daysInWindow,
@@ -430,6 +432,55 @@ export const auditDenialSource: LearningSignalSource = {
   },
 };
 
+// 5b. Governed-path bypasses ---------------------------------------------------
+
+/**
+ * Completed agent shell commands that have a governed equivalent
+ * (shell-command-policy.json `governed_paths`). A bypass is not a violation: it
+ * says the governed path costs more than it gives for that case, so the lesson is
+ * addressed to the path's owner, not to the agent. Keys and titles come from the
+ * policy catalog only; the command text never leaves the audit store.
+ */
+export const governedPathBypassSource: LearningSignalSource = {
+  id: 'governed-path-bypass',
+  description:
+    'Agent shell commands that went around a governed path (shell-policy governed_paths).',
+  minOccurrences: 3,
+  hintCategory: 'governed-path-bypass',
+  hintText: (cluster) =>
+    `${cluster.title} ${cluster.total} times. The governed path is being avoided: find what ` +
+    'makes it costlier for this case and fix the path rather than adding a deny rule.',
+  read(window) {
+    const policy = loadShellCommandPolicy();
+    if (!(policy.governed_paths ?? []).length) return [];
+    const rows = readSignalFilesMatching(
+      pathResolver.shared('logs/audit'),
+      dayTokens(window).map((day) => `audit-${day}`)
+    );
+    return rows.flatMap((row) => {
+      if (stringField(row, 'action') !== SESSION_HOOK_AUDIT_ACTION.tool) return [];
+      if (stringField(row, 'result') !== 'completed') return [];
+      const ts = stringField(row, 'timestamp');
+      if (!inWindow(ts, window)) return [];
+      const bypass = matchGovernedPathBypass(
+        stringField(asRecord(row.metadata), 'command'),
+        policy
+      );
+      if (!bypass) return [];
+      const tenantSlug = stringField(row, 'tenantSlug') || undefined;
+      return [
+        {
+          key: `bypass:${closedToken(bypass.ruleId)}`,
+          title: `${closedToken(bypass.ruleId)} went around \`${bypass.governedCommand}\``,
+          ref: `audit:${stringField(row, 'id')}`,
+          ts,
+          ...(tenantSlug ? { tenantSlug } : {}),
+        },
+      ];
+    });
+  },
+};
+
 // 6. Worker events and reasoning failover -------------------------------------
 
 export const workerEventSource: LearningSignalSource = {
@@ -805,6 +856,7 @@ export function builtinLearningSignalSources(): LearningSignalSource[] {
     adfRepairSource,
     delegationFailureSource,
     auditDenialSource,
+    governedPathBypassSource,
     workerEventSource,
     reasoningFailoverSource,
     executionMetricSource,

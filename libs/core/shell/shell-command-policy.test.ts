@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pathResolver } from '../path-resolver.js';
 import {
   evaluateShellCommandPolicy,
+  loadShellCommandPolicy,
+  matchGovernedPathBypass,
   shellCommandApprovalDescriptor,
 } from './shell-command-policy.js';
 
@@ -394,5 +396,47 @@ describe('shell-command-policy', () => {
       expect(decision.verdict).toBe('require_approval');
       expect(decision.reason).toContain('cannot be fully scanned');
     });
+  });
+});
+
+describe('governed-path bypass matching', () => {
+  it('names the governed command for a direct gh pr create, through cd chains and paths', () => {
+    const policy = loadShellCommandPolicy();
+    for (const command of [
+      'gh pr create --title "feat: x" --body-file body.md',
+      'cd /repo && gh pr create --fill',
+      '/opt/homebrew/bin/gh pr create --draft',
+      'gh pr \\\n  create --fill',
+      'gh -R owner/repo pr create --fill',
+    ]) {
+      expect(matchGovernedPathBypass(command, policy)).toEqual({
+        ruleId: 'pr-create-direct',
+        governedCommand: 'pnpm kyberion pr create',
+      });
+    }
+    expect(matchGovernedPathBypass('gh pr merge 12 --squash', policy)?.ruleId).toBe(
+      'pr-merge-direct'
+    );
+  });
+
+  it('does not match the governed path itself or read-only gh commands', () => {
+    const policy = loadShellCommandPolicy();
+    for (const command of [
+      'pnpm kyberion pr create --title "feat: x" --body-file body.md',
+      'gh pr checks 12 --watch',
+      'gh pr view 12',
+      'grep "gh pr create" docs/x.md',
+    ]) {
+      expect(matchGovernedPathBypass(command, policy)).toBeUndefined();
+    }
+  });
+
+  it('never changes the shell verdict', () => {
+    const policy = loadShellCommandPolicy();
+    const withoutGovernedPaths = { ...policy, governed_paths: [] };
+    const command = 'gh pr create --fill';
+    expect(evaluateShellCommandPolicy(command, policy).verdict).toBe(
+      evaluateShellCommandPolicy(command, withoutGovernedPaths).verdict
+    );
   });
 });

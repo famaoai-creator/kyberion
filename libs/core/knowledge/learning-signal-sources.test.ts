@@ -73,6 +73,7 @@ import {
   adfRepairSource,
   approvalRejectionSource,
   auditDenialSource,
+  governedPathBypassSource,
   builtinLearningSignalSources,
   collaborationSource,
   conversationSignalSource,
@@ -149,6 +150,7 @@ describe('built-in learning-signal sources (LS-02)', () => {
       'adf-repair',
       'delegation',
       'audit-denial',
+      'governed-path-bypass',
       'worker-event',
       'reasoning-failover',
       'execution-metric',
@@ -381,6 +383,54 @@ describe('built-in learning-signal sources (LS-02)', () => {
       expect.objectContaining({ key: 'policy_evaluation:write:denied:tier-guard' }),
       expect.objectContaining({ key: 'tool:run:failed', tenantSlug: 'acme' }),
     ]);
+  });
+
+  it('reads agent shell commands that went around a governed path', () => {
+    writeJsonl('logs/audit/audit-2026-10-01.jsonl', [
+      {
+        id: 'b1',
+        timestamp: IN,
+        action: 'claude_code_tool',
+        operation: 'Bash',
+        result: 'completed',
+        metadata: {
+          tool: 'Bash',
+          command: 'cd /repo && gh pr create --title "x" --body-file b.md',
+        },
+      },
+      {
+        id: 'b2',
+        timestamp: IN,
+        action: 'claude_code_tool',
+        operation: 'Bash',
+        result: 'completed',
+        metadata: { tool: 'Bash', command: 'pnpm kyberion pr create --body-file b.md' },
+      },
+      {
+        id: 'b3',
+        timestamp: IN,
+        action: 'claude_code_tool_denied',
+        operation: 'Bash',
+        result: 'denied',
+        metadata: { tool: 'Bash', command: 'gh pr merge 3' },
+      },
+      {
+        id: 'b4',
+        timestamp: IN,
+        action: 'claude_code_tool',
+        operation: 'Bash',
+        result: 'completed',
+        tenantSlug: 'acme',
+        metadata: { tool: 'Bash', command: 'gh pr merge 4 --squash' },
+      },
+    ]);
+    const observations = governedPathBypassSource.read(WINDOW);
+    expect(observations).toEqual([
+      expect.objectContaining({ key: 'bypass:pr-create-direct', ref: 'audit:b1' }),
+      expect.objectContaining({ key: 'bypass:pr-merge-direct', tenantSlug: 'acme' }),
+    ]);
+    expect(JSON.stringify(observations)).not.toContain('--squash');
+    expect(JSON.stringify(observations)).not.toContain('/repo');
   });
 
   it('reads failed steps and unavailable sub-agents from the worker stream', () => {

@@ -130,5 +130,25 @@
       ],
       "reason": "Automating the GUI or speaking by hand (osascript, cliclick, xdotool, screencapture, say, pyautogui / pynput, ad-hoc Playwright) is blocked — the governed executors apply redaction and approval: web page → browser-actuator (`pnpm kyberion browser run`), desktop app / OS → system-actuator `computer_interaction`, screen capture → `system:screenshot`, speech → `pnpm kyberion speak <text> [--out <file>]`. See knowledge/product/orchestration/action-playbook.md."
     }
+  ],
+  "governed_paths": [
+    {
+      "id": "pr-create-direct",
+      "command_regex": [
+        "^gh\\s+pr\\s+create(?:\\s|$)",
+        "^gh\\s+(?:-R|--repo)[=\\s]\\S+\\s+pr\\s+create(?:\\s|$)"
+      ],
+      "governed_command": "pnpm kyberion pr create",
+      "reason": "The governed path runs the PR readiness gate and the Knowledge-section check; gh pr create skips both. Recorded, never blocked: repeated use means the governed path costs more than it gives."
+    },
+    {
+      "id": "pr-merge-direct",
+      "command_regex": [
+        "^gh\\s+pr\\s+merge(?:\\s|$)",
+        "^gh\\s+(?:-R|--repo)[=\\s]\\S+\\s+pr\\s+merge(?:\\s|$)"
+      ],
+      "governed_command": "pnpm kyberion pr merge",
+      "reason": "The governed merge checks CI and records the merge; gh pr merge skips both. Recorded, never blocked."
+    }
   ]
 }

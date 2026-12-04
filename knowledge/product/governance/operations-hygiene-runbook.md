@@ -2290,7 +2290,7 @@ When a defect class not listed here recurs:
    the pre-PR checklist.
 3. Record the incident in the mission's retrospective.
 
-A rule without an enforcing check is a candidate for the next gate.
+A rule without an enforcing check is a candidate for the next gate — or for retirement. The [rule ledger](./rule-ledger.md) records, for every AGENTS.md rule, what enforces it; the `rule-ledger` gate keeps advisory-only rules within a budget and lists those nobody has reviewed within the horizon as retirement candidates.
 
 ## §12 Dot admission and operator digest evidence
 
