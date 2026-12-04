@@ -3,7 +3,7 @@ title: Runtime Storage Layout
 category: Architecture
 tags: [storage, artifacts, workspace, tmp, cache, staging, tier, multi-tenant, retention]
 importance: 8
-last_updated: 2026-11-23
+last_updated: 2026-12-04
 runtime_stages: [alignment, execution, review]
 ---
 
@@ -63,9 +63,12 @@ The floors (`tmp`, `staging`, `cache`, `artifacts`) share one partition rule
   a grant that names `<floor>/<tier>/` (the Chronos roles hold
   `active/shared/artifacts/{personal,confidential}/`) or a deliberately broad
   `active/`-level grant; tenant scope then narrows it to the viewer's tenant.
-- If `security-policy.json` is missing or unreadable, tier-guard refuses
-  reads, metadata probes and writes on protected personal and confidential
-  paths. Public reads and unpartitioned scratch remain available for bootstrap.
+- If `security-policy.json` is missing, tier-guard refuses reads, metadata
+  probes and writes on protected personal and confidential paths. Public reads
+  remain available for bootstrap; writes fail closed except inside the explicit
+  unpartitioned scratch root `active/shared/tmp/`. If the policy exists but is
+  unreadable or corrupt, every mutating write fails closed until a human repairs
+  the file outside the compromised write path.
 - Unpartitioned files at a floor root keep their owner's lifecycle (for
   example knowledge-index `cache/ki-*.json`, evicted by its own LRU).
 - Scope-owned artifacts inherit the tier and tenant of their owner directory

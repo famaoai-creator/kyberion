@@ -228,7 +228,7 @@ describe('durable discussion-create-requests storage uses real secureIO tier and
       policyState.missing = false;
     }));
 
-  it('preserves role-less missing-policy bootstrap while denying protected discussion state', () => {
+  it('preserves only role-less missing-policy scratch bootstrap while denying protected discussion state', () => {
     policyState.missing = true;
     try {
       for (const file of [
@@ -239,14 +239,19 @@ describe('durable discussion-create-requests storage uses real secureIO tier and
         expect(guard.validateReadPermission(file).allowed).toBe(false);
         expect(guard.validateWritePermission(file).allowed).toBe(false);
       }
+      const scratch = path.join(ROOT, 'active/shared/tmp/bootstrap.md');
+      expect(guard.validateReadPermission(scratch).allowed).toBe(true);
+      expect(guard.validateWritePermission(scratch).allowed).toBe(true);
       for (const relative of [
-        'active/shared/tmp/bootstrap.md',
         'active/shared/runtime/usage-ledger/personal/shared/bootstrap.json',
         'active/shared/runtime/execution-metrics/confidential/acme/bootstrap.json',
       ]) {
         const file = path.join(ROOT, relative);
         expect(guard.validateReadPermission(file).allowed).toBe(true);
-        expect(guard.validateWritePermission(file).allowed).toBe(true);
+        expect(guard.validateWritePermission(file).allowed).toBe(false);
+        expect(guard.validateWritePermission(file).reason).toContain(
+          'security-policy.json is missing'
+        );
       }
     } finally {
       policyState.missing = false;
