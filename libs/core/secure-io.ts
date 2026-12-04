@@ -745,9 +745,7 @@ export function safeWriteFile(
       logger.warn(
         `[secure-io] policy evaluation failed — failing closed: path=${resolved} error=${err?.message || String(err)}`
       );
-      throw new Error(
-        `[SECURITY] Policy engine unavailable for ${resolved}: ${err?.message || err}`
-      );
+      throw new Error(`[SECURITY] Policy engine unavailable (${resolved}): ${err?.message ?? err}`);
     } finally {
       _policyCheckInProgress = false;
     }
