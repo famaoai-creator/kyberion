@@ -1,7 +1,7 @@
 ---
 title: Hearing — one model for asking a person what the work needs
 tags: [architecture, hearing, customer, decision, tenant, template, elicitation]
-last_updated: 2026-11-21
+last_updated: 2026-12-03
 concepts: [hearing, tenants-customers]
 role_affinity: [planner, implementer, reviewer]
 runtime_stages: [alignment, execution, review]
@@ -17,7 +17,7 @@ kept apart:
 | Part          | What it is                                                  | Where it lives                                                                                                                                             |
 | ------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Definition    | The hearing template: objective, entries, options, defaults | Product: `knowledge/product/orchestration/customer-decision-templates/<id>.json`. Tenant: `knowledge/confidential/<tenant>/decisions/_templates/<id>.json` |
-| Presentation  | How the person is asked: web form, conversation, avatar     | `presence/displays/customer-room/` (web form) today                                                                                                        |
+| Presentation  | How the person is asked: web form, conversation, avatar     | `presence/displays/customer-room/` (web form + conversational avatar dialogue/voice)                                                                       |
 | Answer record | What the person decided, against which approved version     | The SSOD decision ledger and the receipts of the case (`knowledge/confidential/<tenant>/decisions/<case>/`)                                                |
 
 A new way of presenting a hearing (a chat, an avatar walking through a
@@ -103,6 +103,16 @@ part of the agenda content hash when set; an agenda without an objective keeps
 the hash it had before HR-01. Operator read models (`overview`, case detail)
 keep showing ids and counts only and do not carry the objective text.
 
+## Presentation hints & conversational avatar delivery (HR-05)
+
+Templates and agendas carry optional `presentation` hints (`customer-decision-template.schema.json`, `customer-decision-agenda.schema.json`), keeping presentation outside the core definition and answer store:
+
+- **Agenda-level `presentation`**: `default_mode` (`"avatar"` | `"form"`), `opening_greeting`, and `delegation_boundary` (explicitly stating that the assistant conducts the hearing and brings commitments on price, schedule, or contracts back to the operator).
+- **Entry-level `presentation`**: `expression` (`"neutral"` | `"joy"` | `"thinking"` | `"listening"`), `spotlight` (`"question"` | `"options"` | `"attachments"` | `"draft"`), `suggested_replies`, and `follow_up_hints`.
+- **Content hash**: `agendaContentHash` includes `presentation` only when set; agendas without `presentation` keep their exact pre-HR-05 hash.
+- **Standard discovery template**: `knowledge/product/orchestration/customer-decision-templates/new-project-hearing.json` (`default_mode: "avatar"`) provides a 6-item new-project intake hearing (`problem_goal`, `target_users`, `expected_deliverables`, `delivery_priority`, `constraints_timeline_budget`, `stakeholders_approval`).
+- **Customer-room delivery (`libs/core/customer-decision/converse.ts`, `presence/displays/customer-room/`)**: renders `ui:talking-avatar` (product SVGs or optional tenant-published `_avatar` frames) alongside a live-synced right-hand draft sheet. Supports both turn-based hybrid dialogue/voice (**2a**: `POST /api/converse` + loopback `POST /api/speak` with `speechSynthesis` fallback) and low-latency native voice (**2b**: ticket-gated `WS /api/live` Gemini Live relay). Final submission still flows solely through `POST /api/respond` (`content_hash` check + SSOD ledger + receipt).
+
 ## Roadmap
 
 The remaining items are tracked in
@@ -115,10 +125,10 @@ The remaining items are tracked in
   later" answer, required entries, an estimated time, conditional entries.
 - **HR-04** — counting: per-entry answer distributions, completion rate,
   time to answer and the entry where people stop, as counts only.
-- **HR-05** — presentation hints for conversational and avatar delivery as
-  optional per-entry hints on the same definition (screen spotlight, expression,
-  suggested replies), and the Front Desk scenario catalog and
-  `meeting:hearing_session` converging onto the definition.
+- **HR-05** — conversational and avatar presentation hints on templates/agendas,
+  `new-project-hearing` product template, and `customer-room` avatar/voice
+  delivery implemented; Front Desk scenario catalog and `meeting:hearing_session`
+  convergence remain follow-up items.
 
 Related: [stance-tenant-customer-model](./stance-tenant-customer-model.md) (who the
 customer is), the design history in

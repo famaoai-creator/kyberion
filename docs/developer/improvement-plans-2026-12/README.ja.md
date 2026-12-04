@@ -1,7 +1,7 @@
 ---
 title: README
 tags: [improvement-plan, 2026-12]
-last_updated: 2026-12-02
+last_updated: 2026-12-04
 status: active
 ---
 
@@ -16,3 +16,7 @@ status: active
 ## 情報資産
 
 - [情報資産の分類・所在・来歴をつなぐ計画 (IAC-00〜09)](./INFORMATION_ASSET_CLASSIFICATION_LOCATION_PLAN_2026-12-02.ja.md) — partial
+
+## 共有思考空間（Shared Thought Space）
+
+- [共有思考空間（Shared Thought Space）実装計画 (TS-C1〜B1)](./SHARED_THOUGHT_SPACE_PLAN_2026-12-04.ja.md) — completed

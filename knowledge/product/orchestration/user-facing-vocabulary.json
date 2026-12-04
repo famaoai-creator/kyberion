@@ -28694,6 +28694,231 @@
         "en": "proposed for reuse",
         "ja": "再利用の提案",
         "qps-ploc": "⟦ṗřőṗőşėḓ ƒőř řėůşė ŀőřėɱ⟧"
+      },
+      "thought_space_page_title": {
+        "en": "Shared Thought Space — Kyberion",
+        "ja": "共有思考空間 — Kyberion",
+        "qps-ploc": "⟦Şħȧřėḓ Ŧħőůɠħŧ Şṗȧƈė — Ķẏƀėřïőñ ŀőřėɱ ïṗşů⟧"
+      },
+      "thought_space_title": {
+        "en": "Shared Thought Space",
+        "ja": "共有思考空間",
+        "qps-ploc": "⟦Şħȧřėḓ Ŧħőůɠħŧ Şṗȧƈė ŀőřėɱ ⟧"
+      },
+      "thought_space_subtitle": {
+        "en": "Speak, point, and structure ideas together with Kyberion.",
+        "ja": "話し、指し示しながら Kyberion とリアルタイムに思考を整理します。",
+        "qps-ploc": "⟦Şṗėȧķ, ṗőïñŧ, ȧñḓ şŧřůƈŧůřė ïḓėȧş ŧőɠėŧħėř ẇïŧħ Ķẏƀėřïőñ. ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
+      "thought_space_transport_label": {
+        "en": "Voice transport",
+        "ja": "音声モード",
+        "qps-ploc": "⟦Ṽőïƈė ŧřȧñşṗőřŧ ŀőřė⟧"
+      },
+      "thought_space_transport_native": {
+        "en": "Kyberion Native",
+        "ja": "Kyberion ネイティブ",
+        "qps-ploc": "⟦Ķẏƀėřïőñ Ñȧŧïṽė ŀőřė⟧"
+      },
+      "thought_space_transport_gemini": {
+        "en": "Gemini Live",
+        "ja": "Gemini Live",
+        "qps-ploc": "⟦Ɠėɱïñï Ŀïṽė ŀőř⟧"
+      },
+      "thought_space_local_only": {
+        "en": "Local / tenant only",
+        "ja": "ローカル・テナント閉域のみ",
+        "qps-ploc": "⟦Ŀőƈȧŀ / ŧėñȧñŧ őñŀẏ ŀőřėɱ ⟧"
+      },
+      "thought_space_prompt_placeholder": {
+        "en": "Speak or type a thought… (hover or pin cards to point)",
+        "ja": "思いついたことを話すか入力…（カードにホバー／ピン留めで指し示せます）",
+        "qps-ploc": "⟦Şṗėȧķ őř ŧẏṗė ȧ ŧħőůɠħŧ… (ħőṽėř őř ṗïñ ƈȧřḓş ŧő ṗőïñŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "thought_space_send": {
+        "en": "Send",
+        "ja": "送信",
+        "qps-ploc": "⟦Şėñḓ ŀőř⟧"
+      },
+      "thought_space_voice_start": {
+        "en": "Start voice",
+        "ja": "音声開始",
+        "qps-ploc": "⟦Şŧȧřŧ ṽőïƈė ŀőř⟧"
+      },
+      "thought_space_voice_stop": {
+        "en": "Stop voice",
+        "ja": "音声停止",
+        "qps-ploc": "⟦Şŧőṗ ṽőïƈė ŀőř⟧"
+      },
+      "thought_space_interrupt": {
+        "en": "Interrupt",
+        "ja": "割り込み停止",
+        "qps-ploc": "⟦Ïñŧėřřůṗŧ ŀőř⟧"
+      },
+      "thought_space_synthesize_table": {
+        "en": "Compare table",
+        "ja": "比較表を生成",
+        "qps-ploc": "⟦Ƈőɱṗȧřė ŧȧƀŀė ŀőřė⟧"
+      },
+      "thought_space_synthesize_flow": {
+        "en": "Flow diagram",
+        "ja": "フロー図を生成",
+        "qps-ploc": "⟦Ƒŀőẇ ḓïȧɠřȧɱ ŀőř⟧"
+      },
+      "thought_space_transcript_heading": {
+        "en": "Dialogue",
+        "ja": "対話ログ",
+        "qps-ploc": "⟦Ḓïȧŀőɠůė ŀőř⟧"
+      },
+      "thought_space_back_home": {
+        "en": "Back to Home",
+        "ja": "ホームへ戻る",
+        "qps-ploc": "⟦Ƀȧƈķ ŧő Ħőɱė ŀőř⟧"
+      },
+      "thought_space_reply_captured_focus": {
+        "en": "Captured \"{text}\" in context of \"{focus}\".",
+        "ja": "「{focus}」を軸に、「{text}」を思考空間へ整理しました。",
+        "qps-ploc": "⟦Ƈȧṗŧůřėḓ \"{text}\" ïñ ƈőñŧėẋŧ őƒ \"{focus}\". ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "thought_space_reply_captured": {
+        "en": "Added \"{text}\" to the shared thought space.",
+        "ja": "「{text}」を思考空間へ追加しました。",
+        "qps-ploc": "⟦Ȧḓḓėḓ \"{text}\" ŧő ŧħė şħȧřėḓ ŧħőůɠħŧ şṗȧƈė. ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "thought_space_promote_heading": {
+        "en": "Promote draft",
+        "ja": "成果物へ昇格",
+        "qps-ploc": "⟦Ṗřőɱőŧė ḓřȧƒŧ ŀőřė⟧"
+      },
+      "thought_space_promote_decision": {
+        "en": "Decision draft",
+        "ja": "意思決定ドラフト",
+        "qps-ploc": "⟦Ḓėƈïşïőñ ḓřȧƒŧ ŀőřė⟧"
+      },
+      "thought_space_promote_mission": {
+        "en": "Mission / Outcome",
+        "ja": "ミッション・成果ドラフト",
+        "qps-ploc": "⟦Ɱïşşïőñ / Őůŧƈőɱė ŀőřėɱ⟧"
+      },
+      "thought_space_promote_agenda": {
+        "en": "Customer agenda",
+        "ja": "顧客ヒアリング案",
+        "qps-ploc": "⟦Ƈůşŧőɱėř ȧɠėñḓȧ ŀőřė⟧"
+      },
+      "thought_space_promote_command_label": {
+        "en": "Governed CLI next step",
+        "ja": "ガバナンス実行コマンド",
+        "qps-ploc": "⟦Ɠőṽėřñėḓ ƇĿÏ ñėẋŧ şŧėṗ ŀőřėɱ ï⟧"
+      },
+      "thought_space_promote_copied": {
+        "en": "Draft added to canvas",
+        "ja": "ドラフトをボードへ展開しました",
+        "qps-ploc": "⟦Ḓřȧƒŧ ȧḓḓėḓ ŧő ƈȧñṽȧş ŀőřėɱ ⟧"
+      },
+      "thought_space_thinking": {
+        "en": "Thinking…",
+        "ja": "応答を生成中…",
+        "qps-ploc": "⟦Ŧħïñķïñɠ… ŀőř⟧"
+      },
+      "thought_space_focus_prefix": {
+        "en": "Pointing at",
+        "ja": "指し示し中",
+        "qps-ploc": "⟦Ṗőïñŧïñɠ ȧŧ ŀőř⟧"
+      },
+      "thought_space_send_error": {
+        "en": "Could not send message. Please try again.",
+        "ja": "送信に失敗しました。もう一度お試しください。",
+        "qps-ploc": "⟦Ƈőůŀḓ ñőŧ şėñḓ ɱėşşȧɠė. Ṗŀėȧşė ŧřẏ ȧɠȧïñ. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "thought_space_synthesize_chart": {
+        "en": "Chart",
+        "ja": "チャート",
+        "qps-ploc": "⟦Ƈħȧřŧ ŀőř⟧"
+      },
+      "thought_space_synthesize_sequence": {
+        "en": "Sequence",
+        "ja": "シーケンス図",
+        "qps-ploc": "⟦Şėɋůėñƈė ŀőř⟧"
+      },
+      "thought_space_synthesize_sketch": {
+        "en": "Sketch pad",
+        "ja": "スケッチ",
+        "qps-ploc": "⟦Şķėŧƈħ ṗȧḓ ŀőř⟧"
+      },
+      "thought_space_add_image": {
+        "en": "Add image",
+        "ja": "画像を追加",
+        "qps-ploc": "⟦Ȧḓḓ ïɱȧɠė ŀőř⟧"
+      },
+      "thought_space_voice_readout_on": {
+        "en": "Voice reply: ON",
+        "ja": "音声読み上げ: ON",
+        "qps-ploc": "⟦Ṽőïƈė řėṗŀẏ: ŐÑ ŀőřė⟧"
+      },
+      "thought_space_voice_readout_off": {
+        "en": "Voice reply: OFF",
+        "ja": "音声読み上げ: OFF",
+        "qps-ploc": "⟦Ṽőïƈė řėṗŀẏ: ŐƑƑ ŀőřėɱ⟧"
+      },
+      "thought_space_voice_idle": {
+        "en": "Voice ready",
+        "ja": "音声待機中",
+        "qps-ploc": "⟦Ṽőïƈė řėȧḓẏ ŀőř⟧"
+      },
+      "thought_space_voice_listening": {
+        "en": "Listening…",
+        "ja": "聴いています…",
+        "qps-ploc": "⟦Ŀïşŧėñïñɠ… ŀőř⟧"
+      },
+      "thought_space_voice_speaking": {
+        "en": "Speaking…",
+        "ja": "読み上げ中…",
+        "qps-ploc": "⟦Şṗėȧķïñɠ… ŀőř⟧"
+      },
+      "thought_space_voice_stopped": {
+        "en": "Stopped",
+        "ja": "停止しました",
+        "qps-ploc": "⟦Şŧőṗṗėḓ ŀőř⟧"
+      },
+      "thought_space_voice_unsupported": {
+        "en": "Browser mic unavailable",
+        "ja": "マイク非対応のブラウザです",
+        "qps-ploc": "⟦Ƀřőẇşėř ɱïƈ ůñȧṽȧïŀȧƀŀė ŀőřėɱ ï⟧"
+      },
+      "thought_space_voice_denied": {
+        "en": "Microphone permission denied",
+        "ja": "マイク権限が拒否されました",
+        "qps-ploc": "⟦Ɱïƈřőṗħőñė ṗėřɱïşşïőñ ḓėñïėḓ ŀőřėɱ ïṗş⟧"
+      },
+      "thought_space_replay_audio": {
+        "en": "Replay",
+        "ja": "再生",
+        "qps-ploc": "⟦Řėṗŀȧẏ ŀőř⟧"
+      },
+      "thought_space_copy_command": {
+        "en": "Copy command",
+        "ja": "コマンドをコピー",
+        "qps-ploc": "⟦Ƈőṗẏ ƈőɱɱȧñḓ ŀőř⟧"
+      },
+      "thought_space_copied_ok": {
+        "en": "Copied command to clipboard",
+        "ja": "コマンドをコピーしました",
+        "qps-ploc": "⟦Ƈőṗïėḓ ƈőɱɱȧñḓ ŧő ƈŀïṗƀőȧřḓ ŀőřėɱ ïṗ⟧"
+      },
+      "thought_space_save_sketch": {
+        "en": "Pin sketch to board",
+        "ja": "スケッチを画像として貼る",
+        "qps-ploc": "⟦Ṗïñ şķėŧƈħ ŧő ƀőȧřḓ ŀőřėɱ ⟧"
+      },
+      "thought_space_image_too_large": {
+        "en": "Image could not be loaded or is too large.",
+        "ja": "画像を読み込めないか、サイズが大きすぎます。",
+        "qps-ploc": "⟦Ïɱȧɠė ƈőůŀḓ ñőŧ ƀė ŀőȧḓėḓ őř ïş ŧőő ŀȧřɠė. ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "thought_space_artifact_added": {
+        "en": "Added to board",
+        "ja": "ボードへ展開しました",
+        "qps-ploc": "⟦Ȧḓḓėḓ ŧő ƀőȧřḓ ŀőřė⟧"
       }
     },
     "tui": {
@@ -39566,6 +39791,121 @@
         "en": "Something went wrong",
         "ja": "問題が発生しました",
         "qps-ploc": "⟦Şőɱėŧħïñɠ ẇėñŧ ẇřőñɠ ŀőřėɱ ⟧"
+      },
+      "thought_space_view_board": {
+        "en": "Board",
+        "ja": "ボード",
+        "qps-ploc": "⟦Ƀőȧřḓ ŀőř⟧"
+      },
+      "thought_space_view_graph": {
+        "en": "Graph",
+        "ja": "ネットワーク",
+        "qps-ploc": "⟦Ɠřȧṗħ ŀőř⟧"
+      },
+      "thought_space_view_mindmap": {
+        "en": "Mindmap",
+        "ja": "マインドマップ",
+        "qps-ploc": "⟦Ɱïñḓɱȧṗ ŀőř⟧"
+      },
+      "thought_space_view_outline": {
+        "en": "Outline",
+        "ja": "アウトライン",
+        "qps-ploc": "⟦Őůŧŀïñė ŀőř⟧"
+      },
+      "thought_space_mode_calm": {
+        "en": "Calm",
+        "ja": "集中",
+        "qps-ploc": "⟦Ƈȧŀɱ ŀőř⟧"
+      },
+      "thought_space_mode_balanced": {
+        "en": "Balanced",
+        "ja": "バランス",
+        "qps-ploc": "⟦Ƀȧŀȧñƈėḓ ŀőř⟧"
+      },
+      "thought_space_mode_active": {
+        "en": "Active",
+        "ja": "積極",
+        "qps-ploc": "⟦Ȧƈŧïṽė ŀőř⟧"
+      },
+      "thought_space_pin": {
+        "en": "Pin",
+        "ja": "ピン留め",
+        "qps-ploc": "⟦Ṗïñ ŀőř⟧"
+      },
+      "thought_space_unpin": {
+        "en": "Unpin",
+        "ja": "ピン解除",
+        "qps-ploc": "⟦Ůñṗïñ ŀőř⟧"
+      },
+      "thought_space_pinned_badge": {
+        "en": "Pinned",
+        "ja": "固定中",
+        "qps-ploc": "⟦Ṗïññėḓ ŀőř⟧"
+      },
+      "thought_space_pointing_badge": {
+        "en": "Pointing",
+        "ja": "注視中",
+        "qps-ploc": "⟦Ṗőïñŧïñɠ ŀőř⟧"
+      },
+      "thought_space_summary_heading": {
+        "en": "Running summary",
+        "ja": "議論の要約",
+        "qps-ploc": "⟦Řůññïñɠ şůɱɱȧřẏ ŀőřė⟧"
+      },
+      "thought_space_summary_empty": {
+        "en": "Summary will appear as the conversation unfolds.",
+        "ja": "会話が進むと要点がここに整理されます。",
+        "qps-ploc": "⟦Şůɱɱȧřẏ ẇïŀŀ ȧṗṗėȧř ȧş ŧħė ƈőñṽėřşȧŧïőñ ůñƒőŀḓş. ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "thought_space_canvas_empty": {
+        "en": "Speak or type to build the shared thought space.",
+        "ja": "話すか入力すると、共有思考空間がここに展開されます。",
+        "qps-ploc": "⟦Şṗėȧķ őř ŧẏṗė ŧő ƀůïŀḓ ŧħė şħȧřėḓ ŧħőůɠħŧ şṗȧƈė. ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "thought_space_shelf_heading": {
+        "en": "Related shelf",
+        "ja": "関連資料",
+        "qps-ploc": "⟦Řėŀȧŧėḓ şħėŀƒ ŀőřė⟧"
+      },
+      "thought_space_shelf_empty": {
+        "en": "Related references will quietly collect here.",
+        "ja": "関連資料がここに控えめに整理されます。",
+        "qps-ploc": "⟦Řėŀȧŧėḓ řėƒėřėñƈėş ẇïŀŀ ɋůïėŧŀẏ ƈőŀŀėƈŧ ħėřė. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "thought_space_shelf_open": {
+        "en": "Open",
+        "ja": "開く",
+        "qps-ploc": "⟦Őṗėñ ŀőř⟧"
+      },
+      "thought_space_shelf_opened": {
+        "en": "Opened",
+        "ja": "展開中",
+        "qps-ploc": "⟦Őṗėñėḓ ŀőř⟧"
+      },
+      "thought_space_artifact_close": {
+        "en": "Close",
+        "ja": "閉じる",
+        "qps-ploc": "⟦Ƈŀőşė ŀőř⟧"
+      },
+      "thought_space_unclustered": {
+        "en": "General",
+        "ja": "一般",
+        "qps-ploc": "⟦Ɠėñėřȧŀ ŀőř⟧"
+      },
+      "thought_space_status_idle": {
+        "en": "Ready",
+        "ja": "待機中",
+        "qps-ploc": "⟦Řėȧḓẏ ŀőř⟧"
+      },
+      "thought_space_view_switcher_label": {
+        "en": "Thought space view",
+        "ja": "表示形式",
+        "qps-ploc": "⟦Ŧħőůɠħŧ şṗȧƈė ṽïėẇ ŀőřėɱ⟧"
+      },
+      "thought_space_mode_switcher_label": {
+        "en": "Update pace",
+        "ja": "更新頻度",
+        "qps-ploc": "⟦Ůṗḓȧŧė ṗȧƈė ŀőř⟧"
       }
     },
     "media_tooling": {
@@ -41841,6 +42181,251 @@
         "en": "Receipt {receiptId} in decision case {caseId}: {offOption} answer(s) outside the options, {comments} comment(s), {questions} general question(s). Read them in the case and follow up with the customer.",
         "ja": "決定案件 {caseId} の決定記録 {receiptId}: 選択肢の外の回答 {offOption} 件、コメント {comments} 件、全体への質問 {questions} 件。案件で内容を確認し、顧客と調整してください。",
         "qps-ploc": "⟦Řėƈėïṗŧ {receiptId} ïñ ḓėƈïşïőñ ƈȧşė {caseId}: {offOption} ȧñşẇėř(ş) őůŧşïḓė ŧħė őṗŧïőñş, {comments} ƈőɱɱėñŧ(ş), {questions} ɠėñėřȧŀ ɋůėşŧïőñ(ş). Řėȧḓ ŧħėɱ ïñ ŧħė ƈȧşė ȧñḓ ƒőŀŀőẇ ůṗ ẇïŧħ ŧħė ƈůşŧőɱėř. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř ş⟧"
+      },
+      "template_new_project_hearing_title": {
+        "en": "New project discovery hearing",
+        "ja": "新規案件の要件ヒアリング",
+        "qps-ploc": "⟦Ñėẇ ṗřőĵėƈŧ ḓïşƈőṽėřẏ ħėȧřïñɠ ŀőřėɱ ïṗş⟧"
+      },
+      "new_project_objective_statement": {
+        "en": "Understand the background, goals, target users, expected deliverables, priorities, and constraints for this new project so we can propose the right plan.",
+        "ja": "新規案件の背景・目指すゴール・主な利用者・期待する成果物・優先軸・制約条件を整理し、最適な進め方をご提案できる状態にします。",
+        "qps-ploc": "⟦Ůñḓėřşŧȧñḓ ŧħė ƀȧƈķɠřőůñḓ, ɠőȧŀş, ŧȧřɠėŧ ůşėřş, ėẋṗėƈŧėḓ ḓėŀïṽėřȧƀŀėş, ṗřïőřïŧïėş, ȧñḓ ƈőñşŧřȧïñŧş ƒőř ŧħïş ñėẇ ṗřőĵėƈŧ şő ẇė ƈȧñ ṗřőṗőşė ŧħė řïɠħŧ ṗŀȧñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőř⟧"
+      },
+      "new_project_objective_criterion_1": {
+        "en": "The core problem, success criteria, and expected deliverables are stated in your words.",
+        "ja": "解決したい課題・成功の目安・欲しい成果物がお客様ご自身の言葉で整理されていること。",
+        "qps-ploc": "⟦Ŧħė ƈőřė ṗřőƀŀėɱ, şůƈƈėşş ƈřïŧėřïȧ, ȧñḓ ėẋṗėƈŧėḓ ḓėŀïṽėřȧƀŀėş ȧřė şŧȧŧėḓ ïñ ẏőůř ẇőřḓş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈő⟧"
+      },
+      "new_project_objective_criterion_2": {
+        "en": "The priority balance across schedule, quality, and cost is chosen.",
+        "ja": "納期・品質・費用の優先バランスが選ばれていること。",
+        "qps-ploc": "⟦Ŧħė ṗřïőřïŧẏ ƀȧŀȧñƈė ȧƈřőşş şƈħėḓůŀė, ɋůȧŀïŧẏ, ȧñḓ ƈőşŧ ïş ƈħőşėñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "new_project_objective_criterion_3": {
+        "en": "Timeline, budget range, non-goals, and key decision-makers are clear (any open points are noted for follow-up).",
+        "ja": "時期・予算感・やらないこと・意思決定体制が共有されていること（確認が必要な点は持ち帰り事項として記録されます）。",
+        "qps-ploc": "⟦Ŧïɱėŀïñė, ƀůḓɠėŧ řȧñɠė, ñőñ-ɠőȧŀş, ȧñḓ ķėẏ ḓėƈïşïőñ-ɱȧķėřş ȧřė ƈŀėȧř (ȧñẏ őṗėñ ṗőïñŧş ȧřė ñőŧėḓ ƒőř ƒőŀŀőẇ-ůṗ). ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř⟧"
+      },
+      "new_project_opening_greeting": {
+        "en": "Thank you for your time. I will guide you through a few questions to organize your requirements for this new project.",
+        "ja": "お時間をいただきありがとうございます。新規案件のご要望を整理するため、いくつか順番にお伺いします。",
+        "qps-ploc": "⟦Ŧħȧñķ ẏőů ƒőř ẏőůř ŧïɱė. Ï ẇïŀŀ ɠůïḓė ẏőů ŧħřőůɠħ ȧ ƒėẇ ɋůėşŧïőñş ŧő őřɠȧñïẑė ẏőůř řėɋůïřėɱėñŧş ƒőř ŧħïş ñėẇ ṗřőĵėƈŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧ⟧"
+      },
+      "new_project_delegation_boundary": {
+        "en": "I handle the requirements hearing and organize your notes here. Final commitments on pricing, contract terms, and delivery dates are brought back to our representative for confirmation.",
+        "ja": "ヒアリングとご要望の整理を代行します。費用・契約条件・納期の最終確定は担当者へ持ち帰って確認します。",
+        "qps-ploc": "⟦Ï ħȧñḓŀė ŧħė řėɋůïřėɱėñŧş ħėȧřïñɠ ȧñḓ őřɠȧñïẑė ẏőůř ñőŧėş ħėřė. Ƒïñȧŀ ƈőɱɱïŧɱėñŧş őñ ṗřïƈïñɠ, ƈőñŧřȧƈŧ ŧėřɱş, ȧñḓ ḓėŀïṽėřẏ ḓȧŧėş ȧřė ƀřőůɠħŧ ƀȧƈķ ŧő őůř řėṗřėşėñŧȧŧïṽė ƒőř ƈőñƒïřɱȧŧïőñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "new_project_problem_goal_question": {
+        "en": "What challenge are you trying to solve, and what outcome would make this project a success?",
+        "ja": "今回の案件で解決したい一番の課題は何ですか。どのような状態になれば成功と言えますか。",
+        "qps-ploc": "⟦Ẇħȧŧ ƈħȧŀŀėñɠė ȧřė ẏőů ŧřẏïñɠ ŧő şőŀṽė, ȧñḓ ẇħȧŧ őůŧƈőɱė ẇőůŀḓ ɱȧķė ŧħïş ṗřőĵėƈŧ ȧ şůƈƈėşş? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñş⟧"
+      },
+      "new_project_problem_goal_background": {
+        "en": "Starting from the background and desired outcome helps us avoid building the wrong thing.",
+        "ja": "背景と目指すゴールを最初に揃えることで、的外れな提案を防ぎます。",
+        "qps-ploc": "⟦Şŧȧřŧïñɠ ƒřőɱ ŧħė ƀȧƈķɠřőůñḓ ȧñḓ ḓėşïřėḓ őůŧƈőɱė ħėŀṗş ůş ȧṽőïḓ ƀůïŀḓïñɠ ŧħė ẇřőñɠ ŧħïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "new_project_problem_goal_followup_1": {
+        "en": "What happens today when this problem occurs?",
+        "ja": "現在、その課題が起きると現場ではどのような困りごとがありますか。",
+        "qps-ploc": "⟦Ẇħȧŧ ħȧṗṗėñş ŧőḓȧẏ ẇħėñ ŧħïş ṗřőƀŀėɱ őƈƈůřş? ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "new_project_problem_goal_followup_2": {
+        "en": "Are there any concrete numbers or milestones you want to improve?",
+        "ja": "改善したい指標や目標（時間短縮・件数・時期など）はありますか。",
+        "qps-ploc": "⟦Ȧřė ŧħėřė ȧñẏ ƈőñƈřėŧė ñůɱƀėřş őř ɱïŀėşŧőñėş ẏőů ẇȧñŧ ŧő ïɱṗřőṽė? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "new_project_target_users_question": {
+        "en": "Who will use the resulting system or deliverables, and in what situations?",
+        "ja": "完成した仕組みや成果物を主に使うのはどなたですか。どのような場面で使われますか。",
+        "qps-ploc": "⟦Ẇħő ẇïŀŀ ůşė ŧħė řėşůŀŧïñɠ şẏşŧėɱ őř ḓėŀïṽėřȧƀŀėş, ȧñḓ ïñ ẇħȧŧ şïŧůȧŧïőñş? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "new_project_target_users_background": {
+        "en": "Knowing the primary users and usage context guides usability and access design.",
+        "ja": "主な利用者と利用シーンがわかると、使い勝手や権限設計を適切に決められます。",
+        "qps-ploc": "⟦Ķñőẇïñɠ ŧħė ṗřïɱȧřẏ ůşėřş ȧñḓ ůşȧɠė ƈőñŧėẋŧ ɠůïḓėş ůşȧƀïŀïŧẏ ȧñḓ ȧƈƈėşş ḓėşïɠñ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ⟧"
+      },
+      "new_project_target_users_followup_1": {
+        "en": "Roughly how many users or teams are involved?",
+        "ja": "想定している利用者数や関わる部署の規模感を教えてください。",
+        "qps-ploc": "⟦Řőůɠħŀẏ ħőẇ ɱȧñẏ ůşėřş őř ŧėȧɱş ȧřė ïñṽőŀṽėḓ? ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "new_project_expected_deliverables_question": {
+        "en": "What deliverables or core capabilities do you expect first?",
+        "ja": "今回まず手に入れたい成果物や、特に優先して実現したい機能は何ですか。",
+        "qps-ploc": "⟦Ẇħȧŧ ḓėŀïṽėřȧƀŀėş őř ƈőřė ƈȧṗȧƀïŀïŧïėş ḓő ẏőů ėẋṗėƈŧ ƒïřşŧ? ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "new_project_expected_deliverables_background": {
+        "en": "Focusing on must-have capabilities first keeps the initial scope realistic.",
+        "ja": "最初に外せない機能を絞ることで、無理のない初期スコープを組めます。",
+        "qps-ploc": "⟦Ƒőƈůşïñɠ őñ ɱůşŧ-ħȧṽė ƈȧṗȧƀïŀïŧïėş ƒïřşŧ ķėėṗş ŧħė ïñïŧïȧŀ şƈőṗė řėȧŀïşŧïƈ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "new_project_expected_deliverables_followup_1": {
+        "en": "Is there anything you already have (documents, screens, existing tools) that we should integrate or replace?",
+        "ja": "既存の資料・画面・ツールなど、連携や置き換えの対象になるものはありますか。",
+        "qps-ploc": "⟦Ïş ŧħėřė ȧñẏŧħïñɠ ẏőů ȧŀřėȧḓẏ ħȧṽė (ḓőƈůɱėñŧş, şƈřėėñş, ėẋïşŧïñɠ ŧőőŀş) ŧħȧŧ ẇė şħőůŀḓ ïñŧėɠřȧŧė őř řėṗŀȧƈė? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧů⟧"
+      },
+      "new_project_delivery_priority_question": {
+        "en": "How should we balance schedule, quality, and cost?",
+        "ja": "納期・品質・費用のバランスは、どれを重視して進めたいですか。",
+        "qps-ploc": "⟦Ħőẇ şħőůŀḓ ẇė ƀȧŀȧñƈė şƈħėḓůŀė, ɋůȧŀïŧẏ, ȧñḓ ƈőşŧ? ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "new_project_delivery_priority_background": {
+        "en": "Knowing your priority axis helps us choose between staged releases and full polish.",
+        "ja": "優先軸が決まると、段階的な先行公開にするか仕上げを重視するかの判断が揃います。",
+        "qps-ploc": "⟦Ķñőẇïñɠ ẏőůř ṗřïőřïŧẏ ȧẋïş ħėŀṗş ůş ƈħőőşė ƀėŧẇėėñ şŧȧɠėḓ řėŀėȧşėş ȧñḓ ƒůŀŀ ṗőŀïşħ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈ⟧"
+      },
+      "new_project_delivery_priority_opt_speed_label": {
+        "en": "Speed first: launch a minimal version quickly and refine later",
+        "ja": "スピード重視：まず最小限で早く出し、後から磨く",
+        "qps-ploc": "⟦Şṗėėḓ ƒïřşŧ: ŀȧůñƈħ ȧ ɱïñïɱȧŀ ṽėřşïőñ ɋůïƈķŀẏ ȧñḓ řėƒïñė ŀȧŧėř ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "new_project_delivery_priority_opt_speed_impact_cost": {
+        "en": "Keeps initial outlay compact by deferring extras.",
+        "ja": "追加要素を後回しにするため、初期費用を抑えやすくなります。",
+        "qps-ploc": "⟦Ķėėṗş ïñïŧïȧŀ őůŧŀȧẏ ƈőɱṗȧƈŧ ƀẏ ḓėƒėřřïñɠ ėẋŧřȧş. ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "new_project_delivery_priority_opt_speed_impact_schedule": {
+        "en": "Shortest time to first release.",
+        "ja": "最初の公開までを最も短くできます。",
+        "qps-ploc": "⟦Şħőřŧėşŧ ŧïɱė ŧő ƒïřşŧ řėŀėȧşė. ŀőřėɱ ïṗşů⟧"
+      },
+      "new_project_delivery_priority_opt_speed_impact_scope": {
+        "en": "Focuses on core flow only in the first phase.",
+        "ja": "第1段階は中心となる流れに絞ります。",
+        "qps-ploc": "⟦Ƒőƈůşėş őñ ƈőřė ƒŀőẇ őñŀẏ ïñ ŧħė ƒïřşŧ ṗħȧşė. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "new_project_delivery_priority_opt_balanced_label": {
+        "en": "Balanced: steady quality and realistic schedule",
+        "ja": "バランス重視：必要な品質と現実的な納期を両立する",
+        "qps-ploc": "⟦Ƀȧŀȧñƈėḓ: şŧėȧḓẏ ɋůȧŀïŧẏ ȧñḓ řėȧŀïşŧïƈ şƈħėḓůŀė ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "new_project_delivery_priority_opt_balanced_impact_cost": {
+        "en": "Standard effort without rush or over-engineering.",
+        "ja": "無理な突貫や過剰設計を避けた標準的な規模です。",
+        "qps-ploc": "⟦Şŧȧñḓȧřḓ ėƒƒőřŧ ẇïŧħőůŧ řůşħ őř őṽėř-ėñɠïñėėřïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "new_project_delivery_priority_opt_balanced_impact_schedule": {
+        "en": "Standard schedule with buffer for review.",
+        "ja": "確認の余裕を見込んだ標準的な期間です。",
+        "qps-ploc": "⟦Şŧȧñḓȧřḓ şƈħėḓůŀė ẇïŧħ ƀůƒƒėř ƒőř řėṽïėẇ. ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "new_project_delivery_priority_opt_balanced_impact_scope": {
+        "en": "Covers core scope plus essential safeguards.",
+        "ja": "主要範囲と必要な安全策を過不足なく含めます。",
+        "qps-ploc": "⟦Ƈőṽėřş ƈőřė şƈőṗė ṗŀůş ėşşėñŧïȧŀ şȧƒėɠůȧřḓş. ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "new_project_delivery_priority_opt_quality_label": {
+        "en": "Quality first: thorough polish, reliability, and edge-case coverage",
+        "ja": "品質重視：細部の仕上げ・信頼性・例外対応までしっかり固める",
+        "qps-ploc": "⟦Ɋůȧŀïŧẏ ƒïřşŧ: ŧħőřőůɠħ ṗőŀïşħ, řėŀïȧƀïŀïŧẏ, ȧñḓ ėḓɠė-ƈȧşė ƈőṽėřȧɠė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ⟧"
+      },
+      "new_project_delivery_priority_opt_quality_impact_cost": {
+        "en": "Adds effort for verification and edge-case handling.",
+        "ja": "検証と例外対応の作り込みにより手間が増えます。",
+        "qps-ploc": "⟦Ȧḓḓş ėƒƒőřŧ ƒőř ṽėřïƒïƈȧŧïőñ ȧñḓ ėḓɠė-ƈȧşė ħȧñḓŀïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "new_project_delivery_priority_opt_quality_impact_schedule": {
+        "en": "Takes longer before the first release.",
+        "ja": "最初の公開までの期間は長くなります。",
+        "qps-ploc": "⟦Ŧȧķėş ŀőñɠėř ƀėƒőřė ŧħė ƒïřşŧ řėŀėȧşė. ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "new_project_delivery_priority_opt_quality_impact_scope": {
+        "en": "Includes broader coverage and polish from the start.",
+        "ja": "最初から広い網羅性と仕上げを含めます。",
+        "qps-ploc": "⟦Ïñƈŀůḓėş ƀřőȧḓėř ƈőṽėřȧɠė ȧñḓ ṗőŀïşħ ƒřőɱ ŧħė şŧȧřŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "new_project_constraints_question": {
+        "en": "What timeline, budget range, operational constraints, or explicit non-goals should we respect?",
+        "ja": "ご希望の時期・ご予算感・社内ルールや技術制約、また「今回はやらないこと」があれば教えてください。",
+        "qps-ploc": "⟦Ẇħȧŧ ŧïɱėŀïñė, ƀůḓɠėŧ řȧñɠė, őṗėřȧŧïőñȧŀ ƈőñşŧřȧïñŧş, őř ėẋṗŀïƈïŧ ñőñ-ɠőȧŀş şħőůŀḓ ẇė řėşṗėƈŧ? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
+      "new_project_constraints_background": {
+        "en": "This item requires your confirmation. Any pricing or contract questions will be brought back to our representative.",
+        "ja": "この事項はお客様ご自身での確認が必要です。金額や契約条件に関するご相談は担当者へ持ち帰ります。",
+        "qps-ploc": "⟦Ŧħïş ïŧėɱ řėɋůïřėş ẏőůř ƈőñƒïřɱȧŧïőñ. Ȧñẏ ṗřïƈïñɠ őř ƈőñŧřȧƈŧ ɋůėşŧïőñş ẇïŀŀ ƀė ƀřőůɠħŧ ƀȧƈķ ŧő őůř řėṗřėşėñŧȧŧïṽė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ⟧"
+      },
+      "new_project_constraints_followup_1": {
+        "en": "Is there a hard deadline (event, fiscal cut-off, legal date) we must not miss?",
+        "ja": "絶対に外せない期限（リリース予定日・決算・制度対応など）はありますか。",
+        "qps-ploc": "⟦Ïş ŧħėřė ȧ ħȧřḓ ḓėȧḓŀïñė (ėṽėñŧ, ƒïşƈȧŀ ƈůŧ-őƒƒ, ŀėɠȧŀ ḓȧŧė) ẇė ɱůşŧ ñőŧ ɱïşş? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ⟧"
+      },
+      "new_project_stakeholders_question": {
+        "en": "Who will make the final decisions on your side, and how would you like to review progress?",
+        "ja": "貴社側の最終決定者と主な関係者はどなたですか。進捗の確認方法にご希望はありますか。",
+        "qps-ploc": "⟦Ẇħő ẇïŀŀ ɱȧķė ŧħė ƒïñȧŀ ḓėƈïşïőñş őñ ẏőůř şïḓė, ȧñḓ ħőẇ ẇőůŀḓ ẏőů ŀïķė ŧő řėṽïėẇ ṗřőɠřėşş? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
+      },
+      "new_project_stakeholders_background": {
+        "en": "Clarifying decision-makers and review rhythm avoids delays once work starts.",
+        "ja": "決定者と確認のリズムを最初に揃えておくと、進行中の手戻りを防げます。",
+        "qps-ploc": "⟦Ƈŀȧřïƒẏïñɠ ḓėƈïşïőñ-ɱȧķėřş ȧñḓ řėṽïėẇ řħẏŧħɱ ȧṽőïḓş ḓėŀȧẏş őñƈė ẇőřķ şŧȧřŧş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ⟧"
+      },
+      "new_project_stakeholders_followup_1": {
+        "en": "Would you prefer async link reviews, periodic calls, or both?",
+        "ja": "画面リンクでの非同期確認と定期ミーティング、どちらの進め方が合いそうですか。",
+        "qps-ploc": "⟦Ẇőůŀḓ ẏőů ṗřėƒėř ȧşẏñƈ ŀïñķ řėṽïėẇş, ṗėřïőḓïƈ ƈȧŀŀş, őř ƀőŧħ? ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "converse_delegation_boundary_prompt": {
+        "en": "Only conduct the hearing and organize notes. Never commit to prices, binding delivery dates, or contract terms; if asked, state that you will bring it back to our representative and record it in escalation_note.",
+        "ja": "ヒアリングと要件整理のみを代行する。金額・見積・納期確約・契約条件の最終決定は行わず、質問された場合は必ず「担当者へ持ち帰って確認します」と答え、escalation_note に記録する。",
+        "qps-ploc": "⟦Őñŀẏ ƈőñḓůƈŧ ŧħė ħėȧřïñɠ ȧñḓ őřɠȧñïẑė ñőŧėş. Ñėṽėř ƈőɱɱïŧ ŧő ṗřïƈėş, ƀïñḓïñɠ ḓėŀïṽėřẏ ḓȧŧėş, őř ƈőñŧřȧƈŧ ŧėřɱş; ïƒ ȧşķėḓ, şŧȧŧė ŧħȧŧ ẏőů ẇïŀŀ ƀřïñɠ ïŧ ƀȧƈķ ŧő őůř řėṗřėşėñŧȧŧïṽė ȧñḓ řėƈőřḓ ïŧ ïñ ėşƈȧŀȧŧïőñ_ñőŧė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧ⟧"
+      },
+      "converse_delegation_boundary_live": {
+        "en": "Never commit to prices, binding delivery dates, or contract terms; state that you will bring them back to our representative.",
+        "ja": "金額・見積・納期確約・契約条件の最終決定は行わず、聞かれたら「担当者へ持ち帰って確認します」と答えてください。",
+        "qps-ploc": "⟦Ñėṽėř ƈőɱɱïŧ ŧő ṗřïƈėş, ƀïñḓïñɠ ḓėŀïṽėřẏ ḓȧŧėş, őř ƈőñŧřȧƈŧ ŧėřɱş; şŧȧŧė ŧħȧŧ ẏőů ẇïŀŀ ƀřïñɠ ŧħėɱ ƀȧƈķ ŧő őůř řėṗřėşėñŧȧŧïṽė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗ⟧"
+      },
+      "converse_suggest_approve": {
+        "en": "Approve",
+        "ja": "承認する",
+        "qps-ploc": "⟦Ȧṗṗřőṽė ŀőř⟧"
+      },
+      "converse_suggest_request_changes": {
+        "en": "Request changes",
+        "ja": "修正を依頼する",
+        "qps-ploc": "⟦Řėɋůėşŧ ƈħȧñɠėş ŀőřė⟧"
+      },
+      "converse_escalation_note": {
+        "en": "Follow-up requested: {utterance}",
+        "ja": "確認事項: {utterance}",
+        "qps-ploc": "⟦Ƒőŀŀőẇ-ůṗ řėɋůėşŧėḓ: {utterance} ŀőřėɱ ïṗşů⟧"
+      },
+      "converse_escalation_reply": {
+        "en": "Thank you for asking. Because pricing, binding timelines, and contract terms require confirmation from our representative, I have noted this for follow-up.",
+        "ja": "ご質問ありがとうございます。金額・納期・契約条件に関する確定事項は、私の裁量ではお約束できないため担当者へ持ち帰って確認します（右側のメモに控えました）。",
+        "qps-ploc": "⟦Ŧħȧñķ ẏőů ƒőř ȧşķïñɠ. Ƀėƈȧůşė ṗřïƈïñɠ, ƀïñḓïñɠ ŧïɱėŀïñėş, ȧñḓ ƈőñŧřȧƈŧ ŧėřɱş řėɋůïřė ƈőñƒïřɱȧŧïőñ ƒřőɱ őůř řėṗřėşėñŧȧŧïṽė, Ï ħȧṽė ñőŧėḓ ŧħïş ƒőř ƒőŀŀőẇ-ůṗ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőř⟧"
+      },
+      "converse_escalation_reply_with_next": {
+        "en": "Thank you for asking. Because pricing, binding timelines, and contract terms require confirmation from our representative, I have noted this for follow-up. Whenever you are ready, could we look at: {nextQuestion}",
+        "ja": "ご質問ありがとうございます。金額・納期・契約条件に関する確定事項は、私の裁量ではお約束できないため担当者へ持ち帰って確認します（右側のメモに控えました）。続けて「{nextQuestion}」についてお伺いできますか？",
+        "qps-ploc": "⟦Ŧħȧñķ ẏőů ƒőř ȧşķïñɠ. Ƀėƈȧůşė ṗřïƈïñɠ, ƀïñḓïñɠ ŧïɱėŀïñėş, ȧñḓ ƈőñŧřȧƈŧ ŧėřɱş řėɋůïřė ƈőñƒïřɱȧŧïőñ ƒřőɱ őůř řėṗřėşėñŧȧŧïṽė, Ï ħȧṽė ñőŧėḓ ŧħïş ƒőř ƒőŀŀőẇ-ůṗ. Ẇħėñėṽėř ẏőů ȧřė řėȧḓẏ, ƈőůŀḓ ẇė ŀőőķ ȧŧ: {nextQuestion} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧ⟧"
+      },
+      "converse_unmatched_choice": {
+        "en": "Could you pick one of the available options ({options}) or tap one of the suggested replies below?",
+        "ja": "すみません、選択肢（{options}）から選んでいただくか、下の候補をタップしてください。",
+        "qps-ploc": "⟦Ƈőůŀḓ ẏőů ṗïƈķ őñė őƒ ŧħė ȧṽȧïŀȧƀŀė őṗŧïőñş ({options}) őř ŧȧṗ őñė őƒ ŧħė şůɠɠėşŧėḓ řėṗŀïėş ƀėŀőẇ? ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈ⟧"
+      },
+      "converse_all_done": {
+        "en": "Thank you, {name}. All items are now filled in on the sheet to your right. Please review them and click \"Review & submit\", or tell me if you want to adjust anything.",
+        "ja": "{name} さん、すべての項目が揃いました。右側の確認シートをご確認のうえ、「この内容で最終確認へ進む」から送信してください。修正したい箇所があればそのままお話しください。",
+        "qps-ploc": "⟦Ŧħȧñķ ẏőů, {name}. Ȧŀŀ ïŧėɱş ȧřė ñőẇ ƒïŀŀėḓ ïñ őñ ŧħė şħėėŧ ŧő ẏőůř řïɠħŧ. Ṗŀėȧşė řėṽïėẇ ŧħėɱ ȧñḓ ƈŀïƈķ \"Řėṽïėẇ & şůƀɱïŧ\", őř ŧėŀŀ ɱė ïƒ ẏőů ẇȧñŧ ŧő ȧḓĵůşŧ ȧñẏŧħïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ï⟧"
+      },
+      "converse_greeting_default": {
+        "en": "Hello {name}, thank you for joining.",
+        "ja": "{name} さん、本日はよろしくお願いします。",
+        "qps-ploc": "⟦Ħėŀŀő {name}, ŧħȧñķ ẏőů ƒőř ĵőïñïñɠ. ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "converse_recorded_next": {
+        "en": "Thank you, I have recorded that on the sheet. Next, ",
+        "ja": "ありがとうございます、シートに記録しました。続いて、",
+        "qps-ploc": "⟦Ŧħȧñķ ẏőů, Ï ħȧṽė řėƈőřḓėḓ ŧħȧŧ őñ ŧħė şħėėŧ. Ñėẋŧ,  ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "converse_question_with_background": {
+        "en": "{question} ({background})",
+        "ja": "{question}（{background}）",
+        "qps-ploc": "⟦{question} ({background}) ŀőřėɱ ïṗ⟧"
       }
     },
     "customer_room": {
@@ -42343,6 +42928,256 @@
         "en": "Opens {host} in a new tab",
         "ja": "{host} を新しいタブで開きます",
         "qps-ploc": "⟦Őṗėñş {host} ïñ ȧ ñėẇ ŧȧƀ ŀőřėɱ ïṗ⟧"
+      },
+      "mode_avatar": {
+        "en": "Talk with avatar",
+        "ja": "アバターと対話して進める",
+        "qps-ploc": "⟦Ŧȧŀķ ẇïŧħ ȧṽȧŧȧř ŀőřėɱ⟧"
+      },
+      "mode_form": {
+        "en": "Form view",
+        "ja": "フォーム一覧で入力する",
+        "qps-ploc": "⟦Ƒőřɱ ṽïėẇ ŀőř⟧"
+      },
+      "avatar_name": {
+        "en": "Kyberion Hearing Assistant",
+        "ja": "Kyberion ヒアリング担当",
+        "qps-ploc": "⟦Ķẏƀėřïőñ Ħėȧřïñɠ Ȧşşïşŧȧñŧ ŀőřėɱ ïṗ⟧"
+      },
+      "avatar_delegation_default": {
+        "en": "I conduct this hearing and organize your answers into the sheet on the right. Pricing, delivery dates, and contract commitments are brought back to our representative.",
+        "ja": "ヒアリングと右側の確認シートへの整理を代行します。金額・納期・契約の確定は担当者へ持ち帰って確認します。",
+        "qps-ploc": "⟦Ï ƈőñḓůƈŧ ŧħïş ħėȧřïñɠ ȧñḓ őřɠȧñïẑė ẏőůř ȧñşẇėřş ïñŧő ŧħė şħėėŧ őñ ŧħė řïɠħŧ. Ṗřïƈïñɠ, ḓėŀïṽėřẏ ḓȧŧėş, ȧñḓ ƈőñŧřȧƈŧ ƈőɱɱïŧɱėñŧş ȧřė ƀřőůɠħŧ ƀȧƈķ ŧő őůř řėṗřėşėñŧȧŧïṽė. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ï⟧"
+      },
+      "avatar_greeting_default": {
+        "en": "Hello {name}. Let us walk through the items together. You can answer by voice or text.",
+        "ja": "{name} さん、こんにちは。項目を順番に確認していきましょう。音声でもテキストでもお答えいただけます。",
+        "qps-ploc": "⟦Ħėŀŀő {name}. Ŀėŧ ůş ẇȧŀķ ŧħřőůɠħ ŧħė ïŧėɱş ŧőɠėŧħėř. Ẏőů ƈȧñ ȧñşẇėř ƀẏ ṽőïƈė őř ŧėẋŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈő⟧"
+      },
+      "avatar_progress": {
+        "en": "{answered} / {total} items filled",
+        "ja": "{answered} / {total} 件入力済み",
+        "qps-ploc": "⟦{answered} / {total} ïŧėɱş ƒïŀŀėḓ ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "avatar_sheet_heading": {
+        "en": "Hearing sheet (draft)",
+        "ja": "ヒアリング確認シート（下書き）",
+        "qps-ploc": "⟦Ħėȧřïñɠ şħėėŧ (ḓřȧƒŧ) ŀőřėɱ ⟧"
+      },
+      "avatar_sheet_hint": {
+        "en": "Your answers in conversation fill in here automatically. You can edit any item directly before submitting.",
+        "ja": "会話でお話しいただいた内容がここに自動反映されます。送信前に直接修正することもできます。",
+        "qps-ploc": "⟦Ẏőůř ȧñşẇėřş ïñ ƈőñṽėřşȧŧïőñ ƒïŀŀ ïñ ħėřė ȧůŧőɱȧŧïƈȧŀŀẏ. Ẏőů ƈȧñ ėḓïŧ ȧñẏ ïŧėɱ ḓïřėƈŧŀẏ ƀėƒőřė şůƀɱïŧŧïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧ⟧"
+      },
+      "avatar_input_placeholder": {
+        "en": "Type your answer or question…",
+        "ja": "回答やご質問を入力してください…",
+        "qps-ploc": "⟦Ŧẏṗė ẏőůř ȧñşẇėř őř ɋůėşŧïőñ… ŀőřėɱ ïṗş⟧"
+      },
+      "avatar_send": {
+        "en": "Send",
+        "ja": "送信",
+        "qps-ploc": "⟦Şėñḓ ŀőř⟧"
+      },
+      "avatar_sending": {
+        "en": "Thinking…",
+        "ja": "整理しています…",
+        "qps-ploc": "⟦Ŧħïñķïñɠ… ŀőř⟧"
+      },
+      "avatar_mic_start": {
+        "en": "Speak",
+        "ja": "音声で話す",
+        "qps-ploc": "⟦Şṗėȧķ ŀőř⟧"
+      },
+      "avatar_mic_stop": {
+        "en": "Stop mic",
+        "ja": "録音を止める",
+        "qps-ploc": "⟦Şŧőṗ ɱïƈ ŀőř⟧"
+      },
+      "avatar_mic_unsupported": {
+        "en": "Voice input is not supported in this browser.",
+        "ja": "このブラウザでは音声入力に対応していません。",
+        "qps-ploc": "⟦Ṽőïƈė ïñṗůŧ ïş ñőŧ şůṗṗőřŧėḓ ïñ ŧħïş ƀřőẇşėř. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "avatar_voice_on": {
+        "en": "Voice reply: On",
+        "ja": "音声読み上げ: ON",
+        "qps-ploc": "⟦Ṽőïƈė řėṗŀẏ: Őñ ŀőřė⟧"
+      },
+      "avatar_voice_off": {
+        "en": "Voice reply: Off",
+        "ja": "音声読み上げ: OFF",
+        "qps-ploc": "⟦Ṽőïƈė řėṗŀẏ: Őƒƒ ŀőřėɱ⟧"
+      },
+      "avatar_live_start": {
+        "en": "Start live voice",
+        "ja": "ライブ音声会話を始める",
+        "qps-ploc": "⟦Şŧȧřŧ ŀïṽė ṽőïƈė ŀőřėɱ⟧"
+      },
+      "avatar_live_stop": {
+        "en": "End live voice",
+        "ja": "ライブ音声会話を終える",
+        "qps-ploc": "⟦Ėñḓ ŀïṽė ṽőïƈė ŀőřė⟧"
+      },
+      "avatar_live_connecting": {
+        "en": "Connecting live voice…",
+        "ja": "ライブ音声に接続しています…",
+        "qps-ploc": "⟦Ƈőññėƈŧïñɠ ŀïṽė ṽőïƈė… ŀőřėɱ ï⟧"
+      },
+      "avatar_live_active": {
+        "en": "Live voice connected. Speak naturally.",
+        "ja": "ライブ音声に接続中です。そのままお話しください。",
+        "qps-ploc": "⟦Ŀïṽė ṽőïƈė ƈőññėƈŧėḓ. Şṗėȧķ ñȧŧůřȧŀŀẏ. ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "avatar_live_unavailable": {
+        "en": "Live voice is not configured on this server. Using standard voice & text.",
+        "ja": "このサーバーではライブ音声が未設定のため、標準の音声・テキスト対話をご利用ください。",
+        "qps-ploc": "⟦Ŀïṽė ṽőïƈė ïş ñőŧ ƈőñƒïɠůřėḓ őñ ŧħïş şėřṽėř. Ůşïñɠ şŧȧñḓȧřḓ ṽőïƈė & ŧėẋŧ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "avatar_live_ended": {
+        "en": "Live voice session ended.",
+        "ja": "ライブ音声会話を終了しました。",
+        "qps-ploc": "⟦Ŀïṽė ṽőïƈė şėşşïőñ ėñḓėḓ. ŀőřėɱ ïṗ⟧"
+      },
+      "avatar_escalation_heading": {
+        "en": "Follow-up notes for our representative",
+        "ja": "担当者への持ち帰りメモ",
+        "qps-ploc": "⟦Ƒőŀŀőẇ-ůṗ ñőŧėş ƒőř őůř řėṗřėşėñŧȧŧïṽė ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "avatar_proceed_review": {
+        "en": "Review & submit",
+        "ja": "この内容で最終確認へ進む",
+        "qps-ploc": "⟦Řėṽïėẇ & şůƀɱïŧ ŀőřė⟧"
+      },
+      "avatar_focus_badge": {
+        "en": "Discussing now",
+        "ja": "いまお伺い中",
+        "qps-ploc": "⟦Ḓïşƈůşşïñɠ ñőẇ ŀőřė⟧"
+      },
+      "avatar_turn_error": {
+        "en": "Could not reach the assistant right now. You can retry or edit the sheet directly.",
+        "ja": "ただいま応答を取得できませんでした。再試行するか、右側のシートを直接編集してください。",
+        "qps-ploc": "⟦Ƈőůŀḓ ñőŧ řėȧƈħ ŧħė ȧşşïşŧȧñŧ řïɠħŧ ñőẇ. Ẏőů ƈȧñ řėŧřẏ őř ėḓïŧ ŧħė şħėėŧ ḓïřėƈŧŀẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈ⟧"
+      },
+      "avatar_status_idle": {
+        "en": "Ready",
+        "ja": "待機中",
+        "qps-ploc": "⟦Řėȧḓẏ ŀőř⟧"
+      },
+      "avatar_status_listening": {
+        "en": "Listening",
+        "ja": "聞いています",
+        "qps-ploc": "⟦Ŀïşŧėñïñɠ ŀőř⟧"
+      },
+      "avatar_status_thinking": {
+        "en": "Thinking",
+        "ja": "考えています",
+        "qps-ploc": "⟦Ŧħïñķïñɠ ŀőř⟧"
+      },
+      "avatar_status_speaking": {
+        "en": "Speaking",
+        "ja": "話しています",
+        "qps-ploc": "⟦Şṗėȧķïñɠ ŀőř⟧"
+      },
+      "avatar_status_muted": {
+        "en": "Muted",
+        "ja": "音声オフ",
+        "qps-ploc": "⟦Ɱůŧėḓ ŀőř⟧"
+      },
+      "avatar_status_error": {
+        "en": "Attention",
+        "ja": "接続エラー",
+        "qps-ploc": "⟦Ȧŧŧėñŧïőñ ŀőř⟧"
+      },
+      "avatar_unanswered": {
+        "en": "Not answered yet",
+        "ja": "未回答",
+        "qps-ploc": "⟦Ñőŧ ȧñşẇėřėḓ ẏėŧ ŀőřėɱ⟧"
+      },
+      "avatar_syncing_sheet": {
+        "en": "Updating sheet from live conversation…",
+        "ja": "ライブ会話の内容をシートに反映しています…",
+        "qps-ploc": "⟦Ůṗḓȧŧïñɠ şħėėŧ ƒřőɱ ŀïṽė ƈőñṽėřşȧŧïőñ… ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "avatar_replay_audio": {
+        "en": "Listen again",
+        "ja": "もう一度聞く",
+        "qps-ploc": "⟦Ŀïşŧėñ ȧɠȧïñ ŀőř⟧"
+      },
+      "avatar_stop_audio": {
+        "en": "Stop",
+        "ja": "停止",
+        "qps-ploc": "⟦Şŧőṗ ŀőř⟧"
+      },
+      "avatar_thinking_bubble": {
+        "en": "Thinking…",
+        "ja": "整理しています…",
+        "qps-ploc": "⟦Ŧħïñķïñɠ… ŀőř⟧"
+      },
+      "avatar_all_filled_hint": {
+        "en": "All items are filled in. Review and submit when ready.",
+        "ja": "すべての項目が埋まりました。内容を確認して送信できます。",
+        "qps-ploc": "⟦Ȧŀŀ ïŧėɱş ȧřė ƒïŀŀėḓ ïñ. Řėṽïėẇ ȧñḓ şůƀɱïŧ ẇħėñ řėȧḓẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "avatar_intro_toggle": {
+        "en": "About this hearing & your role",
+        "ja": "このヒアリングの目的とご案内",
+        "qps-ploc": "⟦Ȧƀőůŧ ŧħïş ħėȧřïñɠ & ẏőůř řőŀė ŀőřėɱ ïṗşů⟧"
+      },
+      "avatar_escalation_counter": {
+        "en": "{count} / {max}",
+        "ja": "{count} / {max}",
+        "qps-ploc": "⟦{count} / {max} ŀőřė⟧"
+      },
+      "avatar_live_unsupported": {
+        "en": "Live voice is not configured on this server.",
+        "ja": "ライブ音声はこの環境では未設定です。",
+        "qps-ploc": "⟦Ŀïṽė ṽőïƈė ïş ñőŧ ƈőñƒïɠůřėḓ őñ ŧħïş şėřṽėř. ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "avatar_pane_sheet": {
+        "en": "Answer sheet",
+        "ja": "回答シート",
+        "qps-ploc": "⟦Ȧñşẇėř şħėėŧ ŀőř⟧"
+      },
+      "avatar_pane_board": {
+        "en": "Thought board",
+        "ja": "思考ボード",
+        "qps-ploc": "⟦Ŧħőůɠħŧ ƀőȧřḓ ŀőřė⟧"
+      },
+      "avatar_board_compare": {
+        "en": "Compare options",
+        "ja": "選択肢を比較",
+        "qps-ploc": "⟦Ƈőɱṗȧřė őṗŧïőñş ŀőřė⟧"
+      },
+      "avatar_board_pointing_prefix": {
+        "en": "Regarding \"{topic}\": ",
+        "ja": "「{topic}」について: ",
+        "qps-ploc": "⟦Řėɠȧřḓïñɠ \"{topic}\":  ŀőřėɱ ⟧"
+      },
+      "avatar_board_answered": {
+        "en": "Answered",
+        "ja": "回答済",
+        "qps-ploc": "⟦Ȧñşẇėřėḓ ŀőř⟧"
+      },
+      "avatar_board_col_topic": {
+        "en": "Topic",
+        "ja": "項目",
+        "qps-ploc": "⟦Ŧőṗïƈ ŀőř⟧"
+      },
+      "avatar_board_col_options": {
+        "en": "Options",
+        "ja": "選択肢",
+        "qps-ploc": "⟦Őṗŧïőñş ŀőř⟧"
+      },
+      "avatar_board_col_draft": {
+        "en": "Current draft",
+        "ja": "現在の回答案",
+        "qps-ploc": "⟦Ƈůřřėñŧ ḓřȧƒŧ ŀőřė⟧"
+      },
+      "avatar_board_focus_prefix": {
+        "en": "Pointing at",
+        "ja": "ボードで選択中",
+        "qps-ploc": "⟦Ṗőïñŧïñɠ ȧŧ ŀőř⟧"
       }
     },
     "deck": {

@@ -341,6 +341,41 @@ describe.skipIf(!BUILT)('customer-room against the built facade', () => {
     expect(wrong.status).toBe(404);
     expect(await wrong.json()).toEqual({ ok: false, reason: 'invalid_link' });
   }, 30_000);
+
+  it('conducts a conversational turn via the built converse facade verb (HR-05)', async () => {
+    const startRes = await post('/api/converse', {
+      content_hash: hash,
+      utterance: '__start__',
+    });
+    expect(startRes.status).toBe(200);
+    const startBody = (await startRes.json()) as {
+      ok: boolean;
+      focus_entry_id: string | null;
+      reply_text: string;
+    };
+    expect(startBody.ok).toBe(true);
+    expect(startBody.focus_entry_id).toBe('auth.method');
+    expect(startBody.reply_text).toContain('Which sign-in method?');
+
+    const turnRes = await post('/api/converse', {
+      content_hash: hash,
+      utterance: 'Password',
+      focus_entry_id: 'auth.method',
+      history: [{ role: 'assistant', text: startBody.reply_text }],
+      drafts: [],
+    });
+    expect(turnRes.status).toBe(200);
+    const turnBody = (await turnRes.json()) as {
+      ok: boolean;
+      done_hint: boolean;
+      draft_patches: Array<{ entry_id: string; choice: string; value?: unknown }>;
+    };
+    expect(turnBody.ok).toBe(true);
+    expect(turnBody.done_hint).toBe(true);
+    expect(turnBody.draft_patches).toEqual([
+      { entry_id: 'auth.method', choice: 'option', value: 'password' },
+    ]);
+  }, 30_000);
 });
 
 describe.skipIf(!BUILT)('customer-room attachments against the built facade', () => {

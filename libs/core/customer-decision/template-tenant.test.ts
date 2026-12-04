@@ -131,6 +131,7 @@ describe('tenant template resolution (HR-01)', () => {
     expect(listDecisionTemplates('tenant-a')).toEqual([
       { template_id: 'aidlc-inception', origin: 'tenant', shadows_product: true },
       { template_id: 'bolt-review', origin: 'product', shadows_product: false },
+      { template_id: 'new-project-hearing', origin: 'product', shadows_product: false },
       { template_id: 'site-survey', origin: 'tenant', shadows_product: false },
     ]);
   });
@@ -232,5 +233,22 @@ describe('objective in the content hash (HR-01)', () => {
     expect(agendaContentHash({ ...agenda, objective: { statement: 'Something else' } })).not.toBe(
       agendaContentHash(agenda)
     );
+  });
+
+  it('keeps the hash without presentation and binds presentation when set (HR-05)', () => {
+    const baseAgenda = instantiateTemplate(loadDecisionTemplate('aidlc-inception'), {
+      ...base,
+      locale: 'en',
+    });
+    expect(baseAgenda.presentation).toBeUndefined();
+    expect(agendaContentHash(baseAgenda)).toBe(preHr01Hash(baseAgenda));
+
+    const hearingAgenda = instantiateTemplate(loadDecisionTemplate('new-project-hearing'), {
+      ...base,
+      locale: 'en',
+    });
+    const { presentation: _pres, ...withoutPres } = hearingAgenda;
+    void _pres;
+    expect(agendaContentHash(hearingAgenda)).not.toBe(agendaContentHash(withoutPres));
   });
 });

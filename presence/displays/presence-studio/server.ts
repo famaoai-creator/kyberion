@@ -97,6 +97,7 @@ import { registerTrainingRoutes } from './training-routes.js';
 import { registerVoiceSynthesizeRoute } from './voice-synthesize-route.js';
 import { registerEngineConfigRoute } from './engine-config-route.js';
 import { registerAvatarRoutes } from './avatar-routes.js';
+import { registerThoughtSpaceRoutes } from './thought-space-routes.js';
 import { PRESENCE_STUDIO_VOCABULARY_KEYS } from './front-desk-pages.js';
 installReasoningBackendsForService('presence-studio');
 
@@ -166,6 +167,8 @@ registerComponentHostRoutes(presenceStudioData.app, presenceStudioData.staticDir
 registerTrainingRoutes(presenceStudioData.app);
 // PA-10: the user's generated avatar set (personal tier) — see avatar-routes.ts.
 registerAvatarRoutes(presenceStudioData.app);
+// Phase A-1: Shared Thought Space (`/thought-space`) workspace & SSE runtime.
+registerThoughtSpaceRoutes(presenceStudioData.app);
 // PA-09: return-audio TTS for the talking avatar — see voice-synthesize-route.ts.
 registerVoiceSynthesizeRoute(presenceStudioData.app);
 // Engine-runtime preferences (mirrors `kyberion voice engine-config`) — see engine-config-route.ts.

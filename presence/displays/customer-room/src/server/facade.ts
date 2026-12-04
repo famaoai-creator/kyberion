@@ -22,7 +22,7 @@ import { getRegisteredEnvText } from '@agent/core/foundation';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExecResultAsync } from '@agent/core/secure-io';
 
-export type FacadeVerb = 'view' | 'respond' | 'attachment';
+export type FacadeVerb = 'view' | 'respond' | 'attachment' | 'converse' | 'avatar';
 
 export interface FacadeOutcome {
   /** Child exit status; null when it could not run. */
@@ -74,7 +74,36 @@ export type FacadeSpawner = (
 
 export const FACADE_SCRIPT = 'dist/scripts/customer/customer_decision.js';
 export const FACADE_TIMEOUT_MS = 15_000;
+export const FACADE_CONVERSE_TIMEOUT_MS = 35_000;
 export const FACADE_MAX_OUTPUT_MB = 1;
+
+/** Registered reasoning env keys forwarded ONLY to the `converse` facade child. */
+export const FACADE_CONVERSE_ENV_KEYS = [
+  'KYBERION_REASONING_BACKEND',
+  'KYBERION_GEMINI_API_KEY',
+  'GEMINI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+  'KYBERION_GEMINI_MODEL',
+  'KYBERION_GEMINI_FAST_MODEL',
+] as const;
+
+function converseReasoningEnv(): Record<string, string> {
+  const extra: Record<string, string> = {};
+  for (const key of FACADE_CONVERSE_ENV_KEYS) {
+    const val = getRegisteredEnvText(key);
+    if (val) extra[key] = val;
+  }
+  return extra;
+}
+
+export function converseChildEnv(tenant: string): Record<string, string> {
+  return {
+    ...facadeChildEnv(tenant),
+    ...converseReasoningEnv(),
+    SYSTEM_ROLE: '',
+  };
+}
 
 export interface FacadeSpawnerOptions {
   tenant: string;
@@ -87,16 +116,22 @@ export interface FacadeSpawnerOptions {
 }
 
 export function createFacadeSpawner(options: FacadeSpawnerOptions): FacadeSpawner {
-  const timeoutMs = options.timeoutMs ?? FACADE_TIMEOUT_MS;
+  const baseTimeoutMs = options.timeoutMs ?? FACADE_TIMEOUT_MS;
   const maxOutputMB = options.maxOutputMB ?? FACADE_MAX_OUTPUT_MB;
   const script = options.scriptPath ?? pathResolver.rootResolve(FACADE_SCRIPT);
   return async (verb, input) => {
+    const env =
+      verb === 'converse' ? converseChildEnv(options.tenant) : facadeChildEnv(options.tenant);
+    const timeoutMs =
+      verb === 'converse' && options.timeoutMs === undefined
+        ? FACADE_CONVERSE_TIMEOUT_MS
+        : baseTimeoutMs;
     const result = await safeExecResultAsync(
       process.execPath,
       [script, verb, '--tenant', options.tenant, '--json', ...(options.extraArgs ?? [])],
       {
         cwd: pathResolver.rootDir(),
-        env: facadeChildEnv(options.tenant),
+        env,
         timeoutMs,
         maxOutputMB,
         input: JSON.stringify(input),

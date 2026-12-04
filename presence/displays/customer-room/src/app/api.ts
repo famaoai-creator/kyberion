@@ -1,5 +1,10 @@
 /** The calls the page makes. The token travels only in the Authorization header. */
-import { isAttachmentMediaType, MAX_ATTACHMENT_BYTES, type AnswerPayload } from './model.js';
+import {
+  isAttachmentMediaType,
+  MAX_ATTACHMENT_BYTES,
+  type AnswerPayload,
+  type DialogueDraftSnapshot,
+} from './model.js';
 
 export interface ApiResult {
   status: number;
@@ -95,6 +100,56 @@ export async function fetchAttachment(
     const blob = await response.blob();
     if (blob.size === 0 || blob.size > MAX_ATTACHMENT_BYTES) return null;
     // The object URL carries the allowlisted type, never one the bytes suggest.
+    return blob.type === type ? blob : new Blob([blob], { type });
+  } catch {
+    return null;
+  }
+}
+
+export interface ConverseTurnPayload {
+  content_hash: string;
+  utterance: string;
+  focus_entry_id?: string | null;
+  history?: Array<{ role: 'assistant' | 'user'; text: string }>;
+  drafts?: DialogueDraftSnapshot[];
+}
+
+export function converse(
+  fetchFn: FetchFn,
+  token: string,
+  payload: ConverseTurnPayload
+): Promise<ApiResult> {
+  return post(fetchFn, '/api/converse', token, {
+    content_hash: payload.content_hash,
+    utterance: payload.utterance,
+    ...(payload.focus_entry_id ? { focus_entry_id: payload.focus_entry_id } : {}),
+    ...(payload.history ? { history: payload.history } : {}),
+    ...(payload.drafts ? { drafts: payload.drafts } : {}),
+  });
+}
+
+export function requestLiveSession(fetchFn: FetchFn, token: string): Promise<ApiResult> {
+  return post(fetchFn, '/api/live/session', token, {});
+}
+
+export async function fetchAvatarExpression(
+  fetchFn: FetchFn,
+  token: string,
+  expression: string
+): Promise<Blob | null> {
+  try {
+    const response = await fetchFn('/api/avatar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ expression }),
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    });
+    const type = response.headers.get('content-type');
+    if (response.status !== 200 || !isAttachmentMediaType(type)) return null;
+    const blob = await response.blob();
+    if (blob.size === 0 || blob.size > MAX_ATTACHMENT_BYTES) return null;
     return blob.type === type ? blob : new Blob([blob], { type });
   } catch {
     return null;

@@ -17,7 +17,7 @@ export type AgendaHashInput = Pick<
   DecisionAgenda,
   'title' | 'phase' | 'locale' | 'customer' | 'entries'
 > &
-  Partial<Pick<DecisionAgenda, 'from' | 'respond_by' | 'objective'>>;
+  Partial<Pick<DecisionAgenda, 'from' | 'respond_by' | 'objective' | 'presentation'>>;
 
 function hashableEntry(entry: AgendaEntry): AgendaEntry {
   if (!entry.our_decision) return entry;
@@ -36,6 +36,8 @@ export function agendaContentHash(agenda: AgendaHashInput): string {
     ...(agenda.respond_by !== undefined ? { respond_by: agenda.respond_by } : {}),
     // HR-01: same rule — an agenda without an objective keeps its hash.
     ...(agenda.objective !== undefined ? { objective: agenda.objective } : {}),
+    // HR-05: same rule — an agenda without presentation hints keeps its hash.
+    ...(agenda.presentation !== undefined ? { presentation: agenda.presentation } : {}),
     phase: agenda.phase,
     locale: agenda.locale,
     customer: agenda.customer,

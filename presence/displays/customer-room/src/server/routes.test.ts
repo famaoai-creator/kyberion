@@ -1,14 +1,29 @@
 import express from 'express';
+import { EventEmitter } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { createServer, type Server } from 'node:http';
+import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { pathResolver } from '@agent/core/path-resolver';
-import { safeMkdir, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
+import { safeMkdir, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 import { resolveRoomTenant } from '../../server.js';
 import type { FacadeOutcome, FacadeSpawner, FacadeVerb } from './facade.js';
 import { parseTrustedProxies } from '@agent/core/foundation/rate-limit';
-import { CONTENT_SECURITY_POLICY, MAX_BODY_BYTES, registerCustomerRoomRoutes } from './routes.js';
+import {
+  attachCustomerRoomLiveWs,
+  buildLiveHearingSystemInstruction,
+  createLiveSessionManager,
+  type LiveSessionManager,
+  type LiveUpstreamSocket,
+} from './live-relay.js';
+import type { synthesizeViaVoiceHub } from './voice-speak.js';
+import {
+  CONTENT_SECURITY_POLICY,
+  MAX_BODY_BYTES,
+  UI_MODULE_FILES,
+  registerCustomerRoomRoutes,
+} from './routes.js';
 
 const TOKEN = 'inv-0123456789abcdef.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE';
 
@@ -33,13 +48,21 @@ describe('customer-room routes', () => {
     Promise.resolve({ status, stdout: JSON.stringify(body), aborted: false });
 
   async function start(
-    limits: { api?: number; page?: number; trustedProxies?: string } = {}
+    limits: {
+      api?: number;
+      page?: number;
+      trustedProxies?: string;
+      synthesizeSpeech?: typeof synthesizeViaVoiceHub;
+      liveManager?: LiveSessionManager;
+    } = {}
   ): Promise<void> {
     const app = express();
     registerCustomerRoomRoutes(app, {
       spawner,
       staticDir: new URL('../../static', import.meta.url).pathname,
       jsDir,
+      synthesizeSpeech: limits.synthesizeSpeech,
+      liveManager: limits.liveManager,
       renderPage: () => '<!doctype html><title>room</title>',
       log: (message) => logs.push(message),
       apiLimitPerMinute: limits.api,
@@ -50,6 +73,9 @@ describe('customer-room routes', () => {
           : parseTrustedProxies(limits.trustedProxies).proxies,
     });
     server = createServer(app);
+    if (limits.liveManager) {
+      attachCustomerRoomLiveWs(server, limits.liveManager);
+    }
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }
@@ -710,5 +736,383 @@ describe('customer-room tenant', () => {
     expect(resolveRoomTenant('Bad Slug')).toBeNull();
     expect(resolveRoomTenant('../etc')).toBeNull();
     expect(resolveRoomTenant('acme-corp')).toBe('acme-corp');
+  });
+});
+
+describe('customer-room HR-05 avatar, dialogue, speech, and live routes', () => {
+  let server: Server;
+  let base: string;
+  let calls: Call[];
+  let next: () => Promise<FacadeOutcome>;
+  let jsDir: string;
+
+  const spawner: FacadeSpawner = async (verb, input) => {
+    calls.push({ verb, input });
+    return next();
+  };
+  const out = (body: unknown, status = 0): Promise<FacadeOutcome> =>
+    Promise.resolve({ status, stdout: JSON.stringify(body), aborted: false });
+
+  beforeEach(() => {
+    calls = [];
+    jsDir = pathResolver.sharedTmp(`customer-room-hr05-js-${randomUUID()}`);
+    safeMkdir(jsDir, { recursive: true });
+    safeWriteFile(`${jsDir}/main.js`, 'export {};', { encoding: 'utf8' });
+    next = () => out({ ok: true, state: 'open' });
+  });
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+    safeRmSync(jsDir, { recursive: true, force: true });
+  });
+
+  it('serves only allowlisted /js/ui and /assets/avatars files and 404s others', async () => {
+    const app = express();
+    registerCustomerRoomRoutes(app, {
+      spawner,
+      staticDir: new URL('../../static', import.meta.url).pathname,
+      jsDir,
+      renderPage: () => '<!doctype html>',
+    });
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const uiOk = await fetch(`${base}/js/ui/avatar.js`);
+    expect(uiOk.status).toBe(200);
+    expect(uiOk.headers.get('content-type')).toContain('javascript');
+    expect((await fetch(`${base}/js/ui/evil.js`)).status).toBe(404);
+    expect((await fetch(`${base}/js/ui/../package.json`)).status).toBe(404);
+
+    // Every relative ./<module>.js imported transitively by UI_MODULE_FILES must be served with 200.
+    const uiDir = pathResolver.rootResolve('libs/shared-ui/vanilla');
+    const seenImports = new Set<string>();
+    for (const file of UI_MODULE_FILES) {
+      const src = String(safeReadFile(`${uiDir}/${file}`, { encoding: 'utf8' }));
+      for (const match of src.matchAll(/from\s+['"]\.\/([A-Za-z0-9_.-]+\.js)['"]/gu)) {
+        seenImports.add(match[1]);
+      }
+    }
+    for (const dep of seenImports) {
+      expect(UI_MODULE_FILES, `${dep} imported in vanilla kit`).toContain(dep);
+      expect((await fetch(`${base}/js/ui/${dep}`)).status, `/js/ui/${dep}`).toBe(200);
+    }
+
+    const svgOk = await fetch(`${base}/assets/avatars/kyberion-neutral.svg`);
+    expect(svgOk.status).toBe(200);
+    expect(svgOk.headers.get('content-type')).toContain('svg');
+    expect((await fetch(`${base}/assets/avatars/secret.png`)).status).toBe(404);
+    expect((await fetch(`${base}/assets/avatars/..%2Fserver.ts`)).status).toBe(404);
+    expect((await fetch(`${base}/assets/avatars/../server.ts`)).status).toBe(404);
+  });
+
+  it('routes /api/converse and /api/avatar strictly with Bearer auth and allowlists', async () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const app = express();
+    registerCustomerRoomRoutes(app, {
+      spawner,
+      staticDir: new URL('../../static', import.meta.url).pathname,
+      jsDir,
+      renderPage: () => '<!doctype html>',
+    });
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    next = () =>
+      out({
+        ok: true,
+        reply_text: 'Next question',
+        expression: 'listening',
+        focus_entry_id: 'q1',
+        draft_patches: [],
+        suggested_replies: [],
+        done_hint: false,
+        mode: 'guided_fallback',
+      });
+    const conv = await fetch(`${base}/api/converse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ content_hash: 'h1', utterance: 'Hi', tenant: 'evil' }),
+    });
+    expect(conv.status).toBe(200);
+    expect(calls[0]).toEqual({
+      verb: 'converse',
+      input: { token: TOKEN, content_hash: 'h1', utterance: 'Hi' },
+    });
+
+    // Reject oversized utterance or history at the route layer before spawning the facade.
+    const tooLong = await fetch(`${base}/api/converse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ content_hash: 'h1', utterance: 'x'.repeat(4001) }),
+    });
+    expect(tooLong.status).toBe(400);
+    const tooManyTurns = await fetch(`${base}/api/converse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        content_hash: 'h1',
+        utterance: 'Hi',
+        history: Array.from({ length: 33 }, () => ({ role: 'user', text: 'a' })),
+      }),
+    });
+    expect(tooManyTurns.status).toBe(400);
+    expect(calls).toHaveLength(1);
+
+    next = () => out({ ok: true, media_type: 'image/png', bytes_base64: PNG.toString('base64') });
+    const av = await fetch(`${base}/api/avatar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ expression: 'joy' }),
+    });
+    expect(av.status).toBe(200);
+    expect(av.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await av.arrayBuffer())).toEqual(PNG);
+
+    const badAv = await fetch(`${base}/api/avatar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ expression: '../../etc' }),
+    });
+    expect(badAv.status).toBe(404);
+  });
+
+  it('handles /api/speak with WAV streaming and 501 fallback', async () => {
+    const wav = Buffer.concat([
+      Buffer.from('RIFF\x24\x00\x00\x00WAVE', 'latin1'),
+      Buffer.alloc(16),
+    ]);
+    let shouldFail = false;
+    const app = express();
+    registerCustomerRoomRoutes(app, {
+      spawner,
+      staticDir: new URL('../../static', import.meta.url).pathname,
+      jsDir,
+      renderPage: () => '<!doctype html>',
+      synthesizeSpeech: async (_text, language) =>
+        shouldFail
+          ? { ok: false, status: 501, reason: 'synthesis_unavailable' }
+          : {
+              ok: true,
+              audio: wav,
+              headers: {
+                'x-kyberion-speech-engine': 'stub-tts',
+                'x-kyberion-speech-language': language,
+              },
+            },
+    });
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const unauth = await fetch(`${base}/api/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello', language: 'en' }),
+    });
+    expect(unauth.status).toBe(404);
+
+    const ok = await fetch(`${base}/api/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ text: 'こんにちは', language: 'ja' }),
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('content-type')).toBe('audio/wav');
+    expect(ok.headers.get('x-kyberion-speech-engine')).toBe('stub-tts');
+    expect(Buffer.from(await ok.arrayBuffer())).toEqual(wav);
+
+    shouldFail = true;
+    const fallback = await fetch(`${base}/api/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ text: 'Fallback', language: 'en' }),
+    });
+    expect(fallback.status).toBe(501);
+    expect(await fallback.json()).toEqual({ ok: false, reason: 'synthesis_unavailable' });
+  });
+
+  it('mints a one-time WS ticket at /api/live/session and relays audio/text on /api/live', async () => {
+    const sentToUpstream: string[] = [];
+    class MockUpstream extends EventEmitter implements LiveUpstreamSocket {
+      readyState: number = WebSocket.OPEN;
+      send(data: string) {
+        sentToUpstream.push(data);
+      }
+      close() {
+        this.readyState = WebSocket.CLOSED;
+        this.emit('close', 1000, Buffer.from(''));
+      }
+    }
+    let lastUpstream: MockUpstream | null = null;
+    const liveManager = createLiveSessionManager({
+      apiKey: 'test-live-key',
+      createUpstreamSocket: () => {
+        lastUpstream = new MockUpstream();
+        queueMicrotask(() => lastUpstream?.emit('open'));
+        return lastUpstream;
+      },
+    });
+    next = () =>
+      out({
+        ok: true,
+        state: 'open',
+        agenda: { title: 'Intake', locale: 'en' },
+        participant: { name: 'Pat', role: 'decider' },
+        entries: [
+          {
+            entry_id: 'q1',
+            kind: 'hearing',
+            question: 'What is the main goal?',
+            options: [],
+            requires_customer: true,
+          },
+        ],
+      });
+
+    const app = express();
+    registerCustomerRoomRoutes(app, {
+      spawner,
+      staticDir: new URL('../../static', import.meta.url).pathname,
+      jsDir,
+      liveManager,
+      renderPage: () => '<!doctype html>',
+    });
+    server = createServer(app);
+    attachCustomerRoomLiveWs(server, liveManager);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    base = `http://127.0.0.1:${port}`;
+
+    const sessionRes = await fetch(`${base}/api/live/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: '{}',
+    });
+    expect(sessionRes.status).toBe(200);
+    const sessionBody = (await sessionRes.json()) as {
+      ok: boolean;
+      ticket: string;
+      ws_path: string;
+    };
+    expect(sessionBody.ok).toBe(true);
+    expect(sessionBody.ticket).toMatch(/^live-[a-f0-9]{32}$/);
+    expect(sessionBody.ws_path).toBe('/api/live');
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/live`);
+    const received: Array<Record<string, unknown>> = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'auth', ticket: sessionBody.ticket }));
+      });
+      ws.on('message', (data) => {
+        const msg = JSON.parse(String(data)) as Record<string, unknown>;
+        received.push(msg);
+        if (msg.type === 'ready') resolve();
+      });
+      ws.on('error', reject);
+    });
+
+    expect(sentToUpstream.length).toBe(1);
+    expect(JSON.parse(sentToUpstream[0])).toHaveProperty('setup');
+
+    // Relay upstream audio + transcript + interrupted back to client
+    lastUpstream!.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          serverContent: {
+            interrupted: true,
+            outputTranscription: { text: 'Hello Pat' },
+            modelTurn: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'audio/pcm',
+                    data: Buffer.from([1, 2]).toString('base64'),
+                  },
+                },
+              ],
+            },
+            turnComplete: true,
+          },
+        })
+      )
+    );
+    await expect.poll(() => received.some((m) => m.type === 'turn_complete')).toBe(true);
+    expect(received.some((m) => m.type === 'interrupted')).toBe(true);
+    expect(received.some((m) => m.type === 'transcript' && m.text === 'Hello Pat')).toBe(true);
+    expect(received.some((m) => m.type === 'audio')).toBe(true);
+    ws.close();
+
+    // Cross-origin WebSocket upgrades are rejected with 403.
+    const crossOriginWs = new WebSocket(`ws://127.0.0.1:${port}/api/live`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    const rejectedStatus = await new Promise<number | string>((resolve) => {
+      crossOriginWs.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      crossOriginWs.on('error', () => resolve('error'));
+    });
+    expect(rejectedStatus).toBe(403);
+
+    // Ticket is one-time use: replaying it is rejected with 4001.
+    const replay = new WebSocket(`ws://127.0.0.1:${port}/api/live`);
+    const closeCode = await new Promise<number>((resolve) => {
+      replay.on('open', () => {
+        replay.send(JSON.stringify({ type: 'auth', ticket: sessionBody.ticket }));
+      });
+      replay.on('close', (code) => resolve(code));
+    });
+    expect(closeCode).toBe(4001);
+  });
+
+  it('returns 501 live_unavailable when Gemini Live is unconfigured', async () => {
+    const unconfigured = createLiveSessionManager({ apiKey: '' });
+    const app = express();
+    registerCustomerRoomRoutes(app, {
+      spawner,
+      staticDir: new URL('../../static', import.meta.url).pathname,
+      jsDir,
+      liveManager: unconfigured,
+      renderPage: () => '<!doctype html>',
+    });
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const res = await fetch(`${base}/api/live/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: '{}',
+    });
+    expect(res.status).toBe(501);
+    expect(await res.json()).toEqual({ ok: false, reason: 'live_unavailable' });
+  });
+
+  it('builds a scoped Live hearing system instruction without internal IDs', () => {
+    const instruction = buildLiveHearingSystemInstruction({
+      agenda: {
+        title: 'Discovery Intake',
+        locale: 'en',
+        objective: { statement: 'Capture initial project scope' },
+        presentation: { delegation_boundary: 'Bring pricing back to representative.' },
+      },
+      participant: { name: 'Ken', role: 'decider' },
+      entries: [
+        {
+          entry_id: 'goal',
+          kind: 'hearing',
+          question: 'What problem are you solving?',
+          options: [],
+          requires_customer: true,
+          presentation: { follow_up_hints: ['Ask about target users'] },
+        },
+      ],
+    });
+    expect(instruction).toContain('Discovery Intake');
+    expect(instruction).toContain('Capture initial project scope');
+    expect(instruction).toContain('Bring pricing back to representative.');
+    expect(instruction).toContain('Ken (decider)');
+    expect(instruction).toContain('What problem are you solving?');
   });
 });
