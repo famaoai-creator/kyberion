@@ -4,6 +4,7 @@
   "schedule_ids": [
     "audit-verify-daily",
     "backup-daily",
+    "exposure-check-quarterly",
     "organization-daily-digest",
     "organization-improvement-scan",
     "organization-kr-measure",
