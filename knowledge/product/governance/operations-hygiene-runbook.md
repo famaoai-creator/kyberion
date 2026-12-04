@@ -2,7 +2,7 @@
 title: 'Operations Hygiene Runbook: keeping fixed operational gaps fixed'
 tags:
   [governance, operations, ci, retention, daemons, tests, recurrence-prevention, secure-io, symlink]
-last_updated: 2026-12-01
+last_updated: 2026-12-04
 ---
 
 # Operations Hygiene Runbook
@@ -828,6 +828,11 @@ supervisor and PTC IPC tests when changing a listener.
 - Prefer the `secure-io` exec helpers (`safeExec*`, default timeout 30 s).
 - When raw `spawn`/`spawnSync` is unavoidable (stdin piping, streaming), always pass a `timeout` or
   arm a kill timer. Always attach an `'error'` listener: an `ENOENT` without one crashes the process.
+- When the raw child is a wrapper that starts the real server (`pnpm ... local:start`, a shell
+  script, or another supervisor), signalling only the wrapper can leave the server orphaned and keep
+  the parent alive through the retained child handle. Start the wrapper in its own process group on
+  POSIX (`detached: true`) and terminate that group; verify command exit and port/listener cleanup,
+  not only the output artifact. Reference: `scripts/check/check_chronos_perf_baseline.ts`.
 - Probes of external CLIs (`--version`, keychain, osascript) are bounded at about 10 s. Report a
   timeout as "unavailable (timed out)", never as a hang.
   For a disposable diagnostic child, `safeExecResultAsync` with `forceKillOnAbort` stops at the

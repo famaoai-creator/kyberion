@@ -193,7 +193,7 @@ The cadence pipelines above (`organization-operation-tick`, `organization-standu
 | `soak-endurance-live`        | Opt-in daily file-growth evidence pulse for OP-04 (`KYBERION_CHRONOS_SCHEDULES=soak-endurance-live-daily`). Resident daemon RSS/heap trends are sampled hourly and alerted by `health-degradation-watch`. Schedule: `30 5 * * *`.                                                                                     |
 | `ui-ux-governance-audit`     | Weekly deterministic audit for canonical design tokens and operator-facing UX vocabulary. Schedule: `30 7 * * 1`.                                                                                                                                                                                                     |
 | `aws-operations-simulation`  | AWS 運用操作の副作用なし決定的シミュレーション(ドライラン)。変更計画(change-plan)を入力に、terraform plan / aws-cli --dry-run 相当の実行トレース(作成/変更/削除リソース・IAM/権限チェック・影響範囲(blast radius)・切り戻し手順・前提条件の合否)を生成し、実プロビジョニングせずに評価結果を出力する。it-operation... |
-| `ce-chronos-perf`            | Weekly browser-dependent CE-08 FPS and JS heap evidence for Chronos. Schedule: `30 3 * * 1`.                                                                                                                                                                                                                          |
+| `ce-chronos-perf`            | Weekly browser-dependent CE-08 median-of-repeated-samples FPS and JS heap evidence for Chronos. Schedule: `30 3 * * 1`.                                                                                                                                                                                               |
 
 ### Source Engineering
 

@@ -78,4 +78,22 @@ describe('check_chronos_perf_baseline role', () => {
     }));
     expect(verdicts).toEqual({ report: true, sibling: false, coordination: false, product: false });
   });
+
+  it('computes median and percentile statistics without reordering the caller array', () => {
+    const values = [61, 55, 59, 60, 1];
+    expect(perf.median(values)).toBe(59);
+    expect(values).toEqual([61, 55, 59, 60, 1]);
+    expect(perf.median([60, 55])).toBe(57.5);
+    expect(perf.percentile([16.7, 33.4, 8.3, 16.7], 0.95)).toBe(33.4);
+    expect(perf.percentile([], 0.95)).toBeNull();
+  });
+
+  it('falls back for malformed positive integer arguments', () => {
+    expect(perf.positiveIntegerArg(['--samples', '7'], '--samples', 5)).toBe(7);
+    expect(perf.positiveIntegerArg(['--samples', 'nan'], '--samples', 5)).toBe(5);
+    expect(perf.positiveIntegerArg(['--samples', '0'], '--samples', 5)).toBe(5);
+    expect(perf.positiveIntegerArg([], '--samples', 5)).toBe(5);
+    expect(perf.nonNegativeIntegerArg(['--warmup-ms', '0'], '--warmup-ms', 500)).toBe(0);
+    expect(perf.nonNegativeIntegerArg(['--warmup-ms', '-1'], '--warmup-ms', 500)).toBe(500);
+  });
 });
