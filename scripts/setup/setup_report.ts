@@ -2,6 +2,7 @@ import { createStandardYargs } from '@agent/core/cli-utils';
 import { buildNextAction, formatNextAction } from '@agent/core/next-action';
 import {
   loadSurfaceManifest,
+  loadSurfaceState,
   probeSurfaceHealth,
   type SurfaceHealthStatus,
   type SurfaceRuntimeDefinition,
@@ -28,7 +29,9 @@ export {
 } from './setup-report-format.js';
 
 type SetupPersona = 'operator' | 'first-time-user';
+type FirstRequestVia = 'cli' | 'web';
 type NextAction = ReturnType<typeof buildNextAction>;
+const FIRST_REQUEST_GUIDE = 'pnpm kyberion setup report --persona first-time-user';
 
 export type SetupSurfaceHealth = SurfaceHealthStatus & { url?: string };
 
@@ -54,6 +57,7 @@ type SetupReport = {
   vital: ReturnType<typeof buildVitalReport>;
   recommendedSurfaces: SurfaceRecommendation[];
   nextActions: NextAction[];
+  firstRequest?: { readiness: SurfaceRecommendation['readiness']; nextAction: NextAction };
   /** Resident OS services of this checkout (scheduler, watchdog) — informational. */
   residentServices?: ResidentServicesSummary;
 };
@@ -123,6 +127,7 @@ export type SetupReadinessInput = {
   reasoning: SetupReport['reasoning'];
   doctor: Pick<SetupReport['doctor'], 'summaries'>;
   vital: Pick<SetupReport['vital'], 'checks'>;
+  conciergeStartedBefore?: boolean;
 };
 
 /** Read-only HTTP evidence using the same probe as surfaces status. Never starts a surface. */
@@ -154,6 +159,7 @@ export async function runSetupReport(): Promise<SetupReport> {
 export async function runSetupReportWithPersona(options: {
   persona?: SetupPersona;
   quiet?: boolean;
+  via?: FirstRequestVia;
 }): Promise<SetupReport> {
   const quiet = options.quiet || options.persona === 'first-time-user';
   const surfaces = await setupSurfaces({ quiet });
@@ -162,9 +168,16 @@ export async function runSetupReportWithPersona(options: {
   const reasoning = await runReasoningSetup({ quiet });
   const doctor = await collectDoctorReport({});
   const vital = buildVitalReport();
-  const readiness = { surfaces, surfaceHealth, reasoning, doctor, vital };
+  const conciergeStartedBefore = Boolean(loadSurfaceState().surfaces.concierge);
+  const readiness = { surfaces, surfaceHealth, reasoning, doctor, vital, conciergeStartedBefore };
   const recommendedSurfaces = buildRecommendedSurfaces(readiness);
-  const nextActions = buildFirstTimeUserNextActions(readiness);
+  const firstRequest =
+    options.persona === 'first-time-user' || options.via
+      ? buildFirstRequestRoute(readiness, options.via)
+      : undefined;
+  const nextActions = firstRequest
+    ? [firstRequest.nextAction]
+    : buildFirstTimeUserNextActions(readiness);
   const residentServices = collectResidentServices();
 
   return {
@@ -176,6 +189,7 @@ export async function runSetupReportWithPersona(options: {
     vital,
     recommendedSurfaces,
     nextActions,
+    ...(firstRequest ? { firstRequest } : {}),
     residentServices,
   };
 }
@@ -262,6 +276,24 @@ function inspectTaskSurfaces(report: SetupReadinessInput, ids: string[]): TaskRe
       };
     }
     if (health.status !== 'healthy') {
+      if (
+        id === 'concierge' &&
+        health.detail === 'connect_failed' &&
+        report.conciergeStartedBefore === false
+      ) {
+        const reason =
+          'Concierge is unreachable and no managed start is recorded. After startup, check pnpm surfaces status.';
+        return {
+          readiness: 'needs_setup',
+          reason,
+          nextAction: buildNextAction({
+            title: 'Start Concierge',
+            reason,
+            next_action_type: 'run_command',
+            suggested_command: 'pnpm surfaces reconcile',
+          }),
+        };
+      }
       const accessDenied = health.detail === 'http_401' || health.detail === 'http_403';
       const reason = accessDenied
         ? `Surface ${id} rejected the health request (${health.detail}); verify the local viewer identity and scope before using it.`
@@ -287,6 +319,19 @@ function inspectTaskSurfaces(report: SetupReadinessInput, ids: string[]): TaskRe
   };
 }
 
+function localRuntimePrerequisite(report: SetupReadinessInput): NextAction | undefined {
+  const baseline = report.doctor.summaries.find(
+    (summary) => summary.manifestId === 'kyberion-runtime-baseline' && summary.counts.must > 0
+  );
+  if (!baseline) return undefined;
+  return buildNextAction({
+    title: 'Complete the required local runtime setup',
+    reason: `Doctor reports ${baseline.counts.must} required local runtime gaps.`,
+    next_action_type: 'bootstrap_environment',
+    suggested_command: 'pnpm env:bootstrap --manifest kyberion-runtime-baseline --apply',
+  });
+}
+
 function firstRequestPrerequisite(report: SetupReadinessInput): NextAction | undefined {
   const profile = buildProfileSetupNextAction(report.vital);
   if (profile) return profile;
@@ -298,18 +343,7 @@ function firstRequestPrerequisite(report: SetupReadinessInput): NextAction | und
       suggested_command: 'pnpm reasoning:setup',
     });
   }
-  const baseline = report.doctor.summaries.find(
-    (summary) => summary.manifestId === 'kyberion-runtime-baseline' && summary.counts.must > 0
-  );
-  if (baseline) {
-    return buildNextAction({
-      title: 'Complete the required local runtime setup',
-      reason: `Doctor reports ${baseline.counts.must} required local runtime gaps.`,
-      next_action_type: 'bootstrap_environment',
-      suggested_command: 'pnpm env:bootstrap --manifest kyberion-runtime-baseline --apply',
-    });
-  }
-  return undefined;
+  return localRuntimePrerequisite(report);
 }
 
 export function buildRecommendedSurfaces(report: SetupReadinessInput): SurfaceRecommendation[] {
@@ -405,12 +439,57 @@ export function buildFirstTimeUserNextActions(report: SetupReadinessInput): Next
   return [buildRecommendedSurfaces(report)[0].nextAction];
 }
 
+export function buildFirstRequestRoute(
+  report: SetupReadinessInput,
+  via?: FirstRequestVia
+): NonNullable<SetupReport['firstRequest']> {
+  if (!via) {
+    return {
+      readiness: 'unverified',
+      nextAction: buildNextAction({
+        title: 'Choose CLI or Web for your first request',
+        reason: 'CLI can run local tasks. Web opens Concierge for requests and decisions.',
+        next_action_type: 'inspect_artifact',
+        suggested_followup_request: `CLI: ${FIRST_REQUEST_GUIDE} --via cli | Web: ${FIRST_REQUEST_GUIDE} --via web`,
+      }),
+    };
+  }
+
+  if (via === 'web') {
+    const concierge = inspectTaskSurfaces(report, ['concierge']);
+    if (concierge.nextAction) {
+      return { readiness: concierge.readiness, nextAction: concierge.nextAction };
+    }
+    return {
+      readiness: 'unverified',
+      nextAction: buildNextAction({
+        title: 'Check Concierge browser sign-in',
+        reason: `Concierge is healthy at ${concierge.openUrl ?? 'its configured URL'}. If first-run is open, issue a one-time code with pnpm organization first-run code. If it is closed, open Concierge and sign in. Complete the profile in Settings when prompted.`,
+        next_action_type: 'inspect_artifact',
+        suggested_command: 'pnpm organization first-run status',
+      }),
+    };
+  }
+
+  const prerequisite = localRuntimePrerequisite(report);
+  if (prerequisite) return { readiness: 'needs_setup', nextAction: prerequisite };
+  return {
+    readiness: 'ready',
+    nextAction: buildNextAction({
+      title: 'Try a local CLI task',
+      reason: 'Read the Quick Start using the local CLI.',
+      next_action_type: 'run_command',
+      suggested_command: 'pnpm kyberion read docs/QUICKSTART.md',
+    }),
+  };
+}
+
 export function formatSetupReport(report: SetupReport, persona: SetupPersona): string {
   if (persona === 'first-time-user') {
     const primary = report.recommendedSurfaces[0];
     const lines = [
       '',
-      `First request: ${primary.readiness}`,
+      `First request: ${report.firstRequest?.readiness ?? primary.readiness}`,
       ...report.nextActions.flatMap(formatNextAction),
       '',
       'Choose by task:',
@@ -494,6 +573,11 @@ async function main(
       choices: ['operator', 'first-time-user'] as const,
       default: 'operator',
     })
+    .option('via', {
+      type: 'string',
+      choices: ['cli', 'web'] as const,
+      description: 'Show the first-request path for CLI or Concierge Web',
+    })
     .option('lifecycle', {
       type: 'boolean',
       description: 'Show lifecycle commands and their scope without running readiness checks',
@@ -513,8 +597,10 @@ async function main(
 
   if (argv.lifecycle)
     return { guide: buildSetupLifecycleGuide(argv.domain as string | undefined, argv.summary) };
-  const report = await runSetupReportWithPersona({ persona: argv.persona as SetupPersona, quiet });
-  return { report, persona: argv.persona as SetupPersona };
+  const via = argv.via as FirstRequestVia | undefined;
+  const persona = via ? 'first-time-user' : (argv.persona as SetupPersona);
+  const report = await runSetupReportWithPersona({ persona, quiet, via });
+  return { report, persona };
 }
 
 export const runSetupReportCli = defineScript({
@@ -543,7 +629,11 @@ export const runSetupReportCli = defineScript({
         ? {
             status: 'ok',
             ...(result.persona === 'first-time-user'
-              ? { first_request_readiness: result.report.recommendedSurfaces[0].readiness }
+              ? {
+                  first_request_readiness:
+                    result.report.firstRequest?.readiness ??
+                    result.report.recommendedSurfaces[0].readiness,
+                }
               : {}),
             report: result.report,
             lifecycle_command: SETUP_LIFECYCLE_COMMAND,

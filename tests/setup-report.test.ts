@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@agent/core/surface/surface-runtime', () => ({
+  loadSurfaceState: () => ({ surfaces: {} }),
   loadSurfaceManifest: () => ({
     version: 1,
     surfaces: [
@@ -238,8 +239,8 @@ describe('setup report', () => {
     });
     expect(report.nextActions).toEqual([
       expect.objectContaining({
-        title: 'Complete identity and onboarding profile',
-        suggested_command: 'pnpm onboarding',
+        title: 'Choose CLI or Web for your first request',
+        suggested_followup_request: expect.stringContaining('--via cli'),
       }),
     ]);
   });

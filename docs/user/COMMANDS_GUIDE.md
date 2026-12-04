@@ -380,9 +380,11 @@ For an ambiguous recovery request, the same guide flow asks whether to resume
 a mission, a track, or a surface. For “初期設定は何から始めればいいですか？”,
 it offers local installation and identity, tenant access, and service setup.
 The guide shows `pnpm kyberion setup report --persona first-time-user` first
-so you can check the current environment before following a recommended route.
+so you can choose how to run the first request. Add `--via cli` for a local
+task or `--via web` for Concierge startup and browser sign-in.
 With `--json`, check `first_request_readiness` for readiness and
-`report.nextActions` for the next step. The envelope’s `status` describes
+`report.nextActions` for the next step. Readiness is `unverified` while the
+route is unspecified or browser sign-in still needs checking. The envelope’s `status` describes
 whether the report was produced.
 To reuse an explicit choice for a later ambiguous question, a registered
 operator can run `pnpm kyberion ask "guide preference conversation: channel"`.
