@@ -1,0 +1,55 @@
+{
+  "$schema": "../schemas/ceremony-cost-policy.schema.json",
+  "version": "1",
+  "purpose": "Classifies agent shell commands as governance ceremony or verification so the mission retrospective can report the share of session time each took (libs/core/governance/ceremony-cost.ts). Commands that match no category are work. Time per command is the gap since the previous tool call, capped at idle_cap_ms, so it includes the agent's thinking before the call. The first matching category wins. Workflow: knowledge/product/governance/ceremony-cost.md.",
+  "idle_cap_ms": 600000,
+  "categories": [
+    {
+      "id": "mission-lifecycle",
+      "kind": "ceremony",
+      "command_regex": [
+        "^pnpm(?:\\s-s)?\\s+mission(?:\\s|$)",
+        "^pnpm(?:\\s-s)?\\s+mission:[a-z-]+(?:\\s|$)",
+        "^node\\s+\\S*mission_controller"
+      ],
+      "description": "Mission create/start/record-evidence/review-task/verify/distill/finish and other mission_controller verbs."
+    },
+    {
+      "id": "accountability",
+      "kind": "ceremony",
+      "command_regex": [
+        "^pnpm(?:\\s-s)?\\s+kyberion\\s+(?:now|goal|done|why|explain|charter|approvals)(?:\\s|$)"
+      ],
+      "description": "The harness accountability kernel: now, goal, done, why, explain, charter, approvals."
+    },
+    {
+      "id": "session-baseline",
+      "kind": "ceremony",
+      "command_regex": [
+        "^pnpm(?:\\s-s)?\\s+pipeline\\s+--input\\s+pipelines/baseline-check\\.json"
+      ],
+      "description": "The session-start baseline check."
+    },
+    {
+      "id": "pr-readiness",
+      "kind": "ceremony",
+      "command_regex": [
+        "^pnpm(?:\\s-s)?\\s+check:docs-impact(?:\\s|$)",
+        "^pnpm(?:\\s-s)?\\s+kyberion\\s+pr\\s+(?:preflight|body|create)(?:\\s|$)",
+        "^pnpm(?:\\s-s)?\\s+generate:knowledge-index(?:\\s|$)"
+      ],
+      "description": "PR bookkeeping that is not a check of the change itself: docs-impact report, PR body and readiness, knowledge index regeneration."
+    },
+    {
+      "id": "gates-and-tests",
+      "kind": "verification",
+      "command_regex": [
+        "^pnpm(?:\\s-s)?\\s+(?:check|typecheck|lint|test)(?:\\s|$)",
+        "^pnpm(?:\\s-s)?\\s+exec\\s+(?:vitest|eslint|tsc)(?:\\s|$)",
+        "^pnpm(?:\\s-s)?\\s+check:[a-z-]+(?:\\s|$)",
+        "^gh\\s+pr\\s+checks(?:\\s|$)"
+      ],
+      "description": "CI gates, typecheck, lint and tests, run locally or watched on the PR."
+    }
+  ]
+}

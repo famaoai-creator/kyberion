@@ -46,6 +46,12 @@ import {
 } from '../knowledge/memory-promotion-queue.js';
 import type { MemoryScopeEnvelope } from '../knowledge/memory-scope.js';
 import { resolveStorageFloor } from '../storage-layout.js';
+import {
+  computeCeremonyCost,
+  loadCeremonyCostPolicy,
+  readAgentToolCalls,
+  type CeremonyCost,
+} from '../governance/ceremony-cost.js';
 
 function safeMissionRoot(missionPath: string): string {
   return assertSafeRepositoryPath(missionPath, { allowMissingLeaf: true });
@@ -122,6 +128,10 @@ export interface MissionExecutionStats {
      *  call — the artifact was touched after the task closed. */
     edited_after_record: string[];
   };
+  /** Share of the mission's agent session time spent on governance ceremony and
+   *  verification, from audit-recorded tool calls (ceremony-cost-policy.json).
+   *  null when the mission has no active window or no recorded calls. */
+  ceremony_cost: CeremonyCost | null;
   token_usage: MissionCostCoverage & {
     prompt_tokens: number;
     completion_tokens: number;
@@ -530,6 +540,7 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
       densest_window_share: null,
       edited_after_record: [],
     },
+    ceremony_cost: null,
     token_usage: {
       prompt_tokens: 0,
       completion_tokens: 0,
@@ -699,6 +710,19 @@ export function collectMissionExecutionStats(missionId: string): MissionExecutio
     .sort((a, b) => a - b);
   stats.evidence_timing.mission_active_ms =
     historyTimes.length > 1 ? historyTimes[historyTimes.length - 1] - historyTimes[0] : null;
+  if (historyTimes.length > 1) {
+    try {
+      const calls = readAgentToolCalls(historyTimes[0], historyTimes[historyTimes.length - 1]);
+      if (calls.length > 0)
+        stats.ceremony_cost = computeCeremonyCost(calls, loadCeremonyCostPolicy());
+    } catch (error) {
+      logger.debug(
+        `[mission-retrospective] ceremony cost unavailable for ${missionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  }
   if (recordTimes.length > 0) {
     let densest = 0;
     for (let i = 0; i < recordTimes.length; i++) {
