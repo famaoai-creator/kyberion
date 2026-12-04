@@ -22,7 +22,7 @@ import {
 } from '@agent/core/governance/accountability-charter-registry';
 import {
   clearCharterProposal,
-  readPendingProposal,
+  readPendingProposalForAcceptance,
   submitCharterProposal,
   type CharterProposal,
 } from '@agent/core/governance/charter-proposal';
@@ -88,9 +88,26 @@ export interface CharterTenantEntry {
   can_sign_draft: boolean;
   /** The draft waiting for the owner (visible to owner and approvers). */
   draft: CharterProposal | null;
+  /**
+   * Why a pending draft is not offered (`[CHARTER_PROPOSAL_TAMPERED]` /
+   * `[CHARTER_PROPOSAL_UNVERIFIABLE]` diagnostic): the store check refused it,
+   * so it can only be dismissed and re-drafted. Null when nothing was refused.
+   */
+  draft_issue: string | null;
   /** The viewer is the accountable human or a deputy of the active charter. */
   can_stop: boolean;
   charter: CharterView | null;
+}
+
+/** The pending draft, or why the store check refused it. */
+function draftState(
+  key: string,
+  options: CharterPathOptions
+): { draft: CharterProposal | null; draft_issue: string | null } {
+  const pending = readPendingProposalForAcceptance(key, options);
+  return pending.ok === false
+    ? { draft: null, draft_issue: pending.error }
+    : { draft: pending.proposal, draft_issue: null };
 }
 
 export function readCharterOverview(
@@ -118,7 +135,7 @@ export function readCharterOverview(
       can_create: who?.role === 'owner',
       can_propose: who?.role === 'approver',
       can_sign_draft: who?.role === 'owner',
-      draft: decider ? readPendingProposal(tenant, options) : null,
+      ...(decider ? draftState(tenant, options) : { draft: null, draft_issue: null }),
       can_stop: Boolean(who && holders.includes(who.id)),
       charter: charter ? viewCharter(charter, now, options, locale) : null,
     };
@@ -353,7 +370,7 @@ export function readPersonalCharterEntry(
     can_create: false,
     can_propose: false,
     can_sign_draft: true,
-    draft: readPendingProposal('', options),
+    ...draftState('', options),
     can_stop: holders.includes(owner.id),
     charter: charter ? viewCharter(charter, now, options, locale) : null,
   };
@@ -369,7 +386,10 @@ export function previewPendingProposal(
 ): CharterResult<{ statement: string; statement_sha256: string; replaces: string | null }> {
   const target = resolveSigningTarget(viewer, key, personalOwner);
   if ('ok' in target) return target;
-  const proposal = readPendingProposal(target.proposalKey, options);
+  const pending = readPendingProposalForAcceptance(target.proposalKey, options);
+  // A draft whose store fails its integrity check is never rendered or signed.
+  if (pending.ok === false) return fail(409, pending.error);
+  const proposal = pending.proposal;
   if (!proposal) return fail(404, 'no_pending_draft');
   const statement = renderAcceptanceStatement({
     form: proposal.form,
@@ -414,7 +434,10 @@ export function acceptPendingProposal(
   }
   const target = resolveSigningTarget(viewer, key, personalOwner);
   if ('ok' in target) return target;
-  const proposal = readPendingProposal(target.proposalKey, options);
+  const pending = readPendingProposalForAcceptance(target.proposalKey, options);
+  // A draft whose store fails its integrity check is never rendered or signed.
+  if (pending.ok === false) return fail(409, pending.error);
+  const proposal = pending.proposal;
   if (!proposal) return fail(404, 'no_pending_draft');
   const head = chainHead(target.scope, now, options);
   const activation =

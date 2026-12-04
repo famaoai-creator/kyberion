@@ -17,6 +17,7 @@ import { createLogger, formatDiagnostic } from '@agent/core/logger';
 import { vcsHostAuthStatus, vcsHostDefaultBranch } from '@agent/core/vcs/vcs-host-verbs';
 import { computeApprovalPayloadHash } from '@agent/core/governance/approval-store';
 import { withRuntimeExternalOperationAuthority } from '@agent/core/governance/external-operation-runtime';
+import { VCS_HOST_APPROVAL_TTL_MS } from '@agent/core/vcs/publication-host';
 import { publishWithWorktreeGovernance } from '../lib/pr/pr-worktree-governance.js';
 import {
   checkPrKnowledgeReadiness,
@@ -328,7 +329,7 @@ export async function main(argv: string[], print: Print = () => undefined): Prom
   // charter with an exact vcs:pr_create grant can delegate this publication;
   // without a matching grant the normal human approval path applies.
   const result = await withRuntimeExternalOperationAuthority(
-    { stepId: 'pr:publish', runId: invocationId },
+    { stepId: 'pr:publish', runId: invocationId, approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS },
     () => publishWithWorktreeGovernance(publication, invocationId, print)
   );
   if (result.error || result.status !== 0) {

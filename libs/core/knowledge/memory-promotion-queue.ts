@@ -38,6 +38,15 @@ import { assertMemoryWriteCapability } from './memory-capability-token.js';
 import { resolvePromotionLane, type PromotionLane } from './promotion-lanes.js';
 import type { HumanDecidedBy } from '../mission/mission-types.js';
 import { sha256Hex } from '../foundation/hash.js';
+import { detectAgentExecutionContext } from '../agent/agent-execution-context.js';
+import { normalizeApprovalPrincipalId } from '../governance/approval-principal-id.js';
+import { createLogger } from '../logger.js';
+import {
+  verifyLearningHumanApprovalRef,
+  type LearningHumanApproval,
+} from './learning-human-approval-verifier.js';
+
+const logger = createLogger('memory-promotion-queue');
 
 export type MemoryCandidateSourceType =
   'mission' | 'task_session' | 'artifact' | 'incident' | 'authored';
@@ -155,6 +164,23 @@ export interface MemoryCandidate {
   ratification_note?: string;
   /** FD-10 wave 1b: the human member who approved/rejected this candidate. */
   decided_by?: HumanDecidedBy;
+  /**
+   * Separation of duties: the runtime agent that captured this candidate.
+   * Absent on legacy rows and when no agent identity was resolvable (an
+   * interactive operator); such rows keep the pre-existing approval behavior.
+   */
+  proposed_by?: MemoryCandidateProposer;
+  /**
+   * The runtime actor that moved the candidate to `approved`
+   * (`agent:<id>` / NHI id, or `policy:promotion-lane:<lane>` for a lane
+   * self-ratification). Absent when no agent identity was resolvable.
+   */
+  approved_by_actor?: string;
+  /**
+   * Authenticated human approval (`--approval-ref`) of a candidate that is not
+   * an exact-scope organization SOP; binds the exact approved content.
+   */
+  human_approval?: LearningHumanApproval;
   promoted_ref?: string;
   learning_approval?: ScopedLearningApproval;
   learning_publication?: ScopedLearningPublicationIdentity;
@@ -178,6 +204,19 @@ export interface MemoryCandidate {
    * `promoteMemoryCandidateToKnowledge` — one promotion path per learning.
    */
   origin?: MemoryCandidateOrigin;
+}
+
+/** Who captured a learning candidate; checked against the approver at approval. */
+export interface MemoryCandidateProposer {
+  /** Strongest agent principal from `detectAgentExecutionContext` (e.g. `agent:<id>`, an NHI id). */
+  actor_id: string;
+  /**
+   * Every agent principal the proposing process carried (present when more
+   * than one); an approver matching any of them is the proposer.
+   */
+  actor_ids?: string[];
+  /** Mission whose execution produced the candidate, when known. */
+  mission_id?: string;
 }
 
 export type MemoryCandidateOriginKind =
@@ -702,6 +741,94 @@ export function assertMemoryCandidateCaptureScope(
   }
 }
 
+/**
+ * Every agent principal the running process carries, strongest first:
+ * `detectAgentExecutionContext().principals` (Kyberion runtime
+ * `KYBERION_AGENT_ID` / `KYBERION_NHI_ID`, then provider-harness markers and
+ * `AI_AGENT`). Empty for a process with no agent signal (an interactive
+ * operator), which records no proposer and is never refused as one.
+ * Environment markers are a hint, not authentication: an agent that clears
+ * them all is not detected. Comparing every principal means setting one more
+ * marker (e.g. a different `KYBERION_AGENT_ID`) never separates an approver
+ * from the proposer.
+ */
+export function resolveLearningRuntimeActorIds(): string[] {
+  try {
+    return detectAgentExecutionContext()
+      .principals.map((id) => id.trim())
+      .filter(Boolean);
+  } catch (error) {
+    // Harness markers come from the reasoning-provider registry; a root
+    // without it (fixture roots, partial installs) must not block capture or
+    // approval. Fall back to the Kyberion runtime identity alone.
+    logger.debug(
+      `learning actor: provider registry unavailable — using runtime identity only | evidence: ${error instanceof Error ? error.message : String(error)}`
+    );
+    const agentId = getRegisteredEnvText('KYBERION_AGENT_ID')?.trim();
+    const nhiId = getRegisteredEnvText('KYBERION_NHI_ID')?.trim();
+    return [
+      ...(agentId ? [agentId.includes(':') ? agentId : `agent:${agentId}`] : []),
+      ...(nhiId ? [nhiId] : []),
+    ];
+  }
+}
+
+/**
+ * The proposer record for a candidate built by the running process. Every
+ * path that builds a candidate itself (mission distill writes its candidate
+ * literal into an outbox) must use this, or the self-approval check has
+ * nothing to compare against.
+ */
+export function runtimeLearningProposer(missionId?: string): MemoryCandidateProposer | undefined {
+  const ids = resolveLearningRuntimeActorIds();
+  if (ids.length === 0) return undefined;
+  return {
+    actor_id: ids[0]!,
+    ...(ids.length > 1 ? { actor_ids: ids } : {}),
+    ...(missionId ? { mission_id: missionId } : {}),
+  };
+}
+
+/** The strongest runtime agent principal, or undefined (see {@link resolveLearningRuntimeActorIds}). */
+export function resolveLearningRuntimeActorId(): string | undefined {
+  return resolveLearningRuntimeActorIds()[0];
+}
+
+/** How a human approves a candidate its running agent may not approve. */
+export const LEARNING_SELF_APPROVAL_NEXT =
+  'ask a different agent, or have a human approve it: memory-approve <ID> --request-approval ' +
+  '(same curation), a human decides with `pnpm kyberion approvals --approve <request-id>` on an authenticated surface, ' +
+  'then memory-approve <ID> --approval-ref terminal:<request-id>. --decided-by is a label and does not bypass this check';
+
+/**
+ * Separation of duties for learning approval: an actor that proposed a
+ * candidate may not approve it, neither as the running process (any of its
+ * principals) nor named as the deciding human. Legacy rows without
+ * `proposed_by` are not checked.
+ */
+export function assertLearningNotSelfApproved(
+  candidate: Pick<MemoryCandidate, 'candidate_id' | 'proposed_by'>,
+  approver: { runtimeActorIds?: string[]; decidedBy?: HumanDecidedBy }
+): void {
+  const proposerIds = new Set(
+    [candidate.proposed_by?.actor_id, ...(candidate.proposed_by?.actor_ids ?? [])]
+      .map(normalizeApprovalPrincipalId)
+      .filter(Boolean)
+  );
+  if (proposerIds.size === 0) return;
+  const matches = [
+    ...(approver.runtimeActorIds ?? []).map((id) => ({ label: 'approving runtime actor', id })),
+    { label: 'decided_by', id: approver.decidedBy?.id },
+  ].filter((entry) => proposerIds.has(normalizeApprovalPrincipalId(entry.id)));
+  if (matches.length === 0) return;
+  throw new Error(
+    `[LEARNING_SELF_APPROVAL] candidate '${candidate.candidate_id}' cannot be approved by the actor that proposed it — ` +
+      'a learning must be ratified by someone other than its proposer ' +
+      `| next: ${LEARNING_SELF_APPROVAL_NEXT.replaceAll('<ID>', candidate.candidate_id)} ` +
+      `| evidence: proposed_by=${candidate.proposed_by?.actor_id}, ${matches.map((entry) => `${entry.label}=${entry.id}`).join(', ')}`
+  );
+}
+
 export function createMemoryPromotionCandidate(input: {
   candidateId?: string;
   /** D8: learning kind; defaults from proposedMemoryKind when omitted. */
@@ -720,8 +847,20 @@ export function createMemoryPromotionCandidate(input: {
   promotion?: MemoryCandidate['promotion'];
   distillExperience?: MemoryDistillExperience;
   distillExperienceDeclined?: boolean;
+  /**
+   * Proposer override. Omitted: the current runtime actor (if any) is
+   * recorded. `null`: record none (imports/migrations of pre-existing records,
+   * whose original proposer is unknown).
+   */
+  proposedBy?: MemoryCandidateProposer | null;
+  /** Mission recorded on the defaulted proposer. */
+  proposerMissionId?: string;
 }): MemoryCandidate {
   const now = input.queuedAt || nowIso();
+  const proposedBy: MemoryCandidateProposer | undefined =
+    input.proposedBy === null
+      ? undefined
+      : (input.proposedBy ?? runtimeLearningProposer(input.proposerMissionId));
   const summary = normalizeMemoryFact(String(input.summary || ''), Date.parse(now) || Date.now());
   const scope = input.scope ? assertMemoryScope(input.scope, input.scope.tier) : undefined;
   const sourceRef = String(input.sourceRef || '').trim();
@@ -762,6 +901,7 @@ export function createMemoryPromotionCandidate(input: {
     last_seen: now,
     ...(scope ? { scope } : {}),
     ...(input.promotion ? { promotion: input.promotion } : {}),
+    ...(proposedBy ? { proposed_by: proposedBy } : {}),
     ...(input.distillExperience ? { distill_experience: input.distillExperience } : {}),
     ...(input.distillExperienceDeclined !== undefined || input.distillExperience
       ? {
@@ -880,6 +1020,10 @@ function enqueueMemoryPromotionCandidateUnlocked(
       last_seen: now,
       ...(current.scope ? { scope: current.scope } : {}),
       ...(current.promotion ? { promotion: current.promotion } : {}),
+      // The first recorded proposer wins; a legacy row adopts the incoming one.
+      ...(current.proposed_by || normalizedCandidate.proposed_by
+        ? { proposed_by: current.proposed_by || normalizedCandidate.proposed_by }
+        : {}),
       // Adopt the incoming distill-experience fields when the retained row
       // lacks them: distill and finish enqueue the same logical candidate, so
       // whichever write carries the lesson must not be dropped by the merge.
@@ -1000,7 +1144,11 @@ export function updateMemoryPromotionCandidateStatus(
   input: Parameters<typeof updateMemoryPromotionCandidateStatusUnlocked>[0]
 ): MemoryCandidate | null {
   return withMemoryCandidateMutationLock(input.candidateId, () =>
-    updateMemoryPromotionCandidateStatusUnlocked(input, verifyScopedLearningApprovalRef)
+    updateMemoryPromotionCandidateStatusUnlocked(
+      input,
+      verifyScopedLearningApprovalRef,
+      verifyLearningHumanApprovalRef
+    )
   );
 }
 
@@ -1063,8 +1211,18 @@ function updateMemoryPromotionCandidateStatusUnlocked(
      */
     originAttributes?: Record<string, unknown>;
     expectedUnlinkedOrigin?: MemoryCandidateOriginKind;
+    /**
+     * Promotion-lane self-ratification (`memory-promotion-workflow`): the
+     * lane policy, not an actor, approves, so the proposer check does not
+     * apply. The lane id is recorded as `approved_by_actor`.
+     */
+    laneSelfRatification?: string;
   },
-  verifyApproval?: typeof verifyScopedLearningApprovalRef
+  verifyApproval?: typeof verifyScopedLearningApprovalRef,
+  // Injected like verifyApproval: only the public approve entry carries the
+  // member-registry read the verifier needs, so internal revisions (execution
+  // feedback, generation schedule) never reach that role assumption.
+  verifyHumanApproval?: typeof verifyLearningHumanApprovalRef
 ): MemoryCandidate | null {
   if (
     input.approvalChannel !== undefined &&
@@ -1277,6 +1435,45 @@ function updateMemoryPromotionCandidateStatusUnlocked(
           next.ratified_at = next.learning_approval.approved_at;
         }
       }
+      if (input.status === 'approved' && current.status !== 'approved') {
+        // Single choke point for every approve path (CLI, organization and
+        // process-improvement facades). The running process is not the
+        // decider when a policy lane self-ratifies, when an authenticated
+        // human approval was verified just above, or on the pr_review
+        // channel (the PR reviewer ratifies at merge) — decided_by is still
+        // checked whenever it is present.
+        // Any other candidate approved with --approval-ref carries an
+        // authenticated human decision of this exact content: that human,
+        // not the running process, is the approver.
+        if (input.learningApprovalRef && !isScopedLearningCandidate(next)) {
+          if (!verifyHumanApproval)
+            throw new Error(
+              '[LEARNING_APPROVAL_REQUIRED] human approval refs are verified only through updateMemoryPromotionCandidateStatus'
+            );
+          next.human_approval = verifyHumanApproval(next, input.learningApprovalRef);
+          next.decided_by = next.human_approval.decided_by;
+          next.ratified_at = next.human_approval.approved_at;
+        } else delete next.human_approval;
+        const runtimeActorIds = resolveLearningRuntimeActorIds();
+        const verifiedHumanApproval = Boolean(
+          (next.learning_approval && !current.learning_approval) || next.human_approval
+        );
+        const decidedBy = verifiedHumanApproval ? next.decided_by : input.decidedBy;
+        if (!input.laneSelfRatification)
+          assertLearningNotSelfApproved(current, {
+            ...(verifiedHumanApproval || approvalChannel === 'pr_review'
+              ? {}
+              : { runtimeActorIds }),
+            ...(decidedBy ? { decidedBy } : {}),
+          });
+        const approvedByActor = input.laneSelfRatification
+          ? `policy:promotion-lane:${input.laneSelfRatification}`
+          : verifiedHumanApproval
+            ? next.decided_by?.id
+            : runtimeActorIds[0];
+        if (approvedByActor) next.approved_by_actor = approvedByActor;
+        else delete next.approved_by_actor;
+      }
       if (
         current.learning_approval &&
         approvedLearningPayloadDigest(next) !== current.learning_approval.payload_digest
@@ -1444,6 +1641,7 @@ export function queueMissionMemoryPromotionCandidate(input: {
     summary: input.summary,
     evidenceRefs: input.evidenceRefs,
     sensitivityTier: input.tier,
+    proposerMissionId: input.missionId,
     ...(input.candidateId ? { candidateId: input.candidateId } : {}),
     ...(input.scope ? { scope: input.scope } : {}),
   });

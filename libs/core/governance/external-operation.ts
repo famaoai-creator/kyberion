@@ -260,6 +260,11 @@ export interface ExternalOperationAuthority {
   standingScope?: Charter['scope'];
   /** Trusted production pipeline binding, never copied from effect params. */
   pipelineContext?: ApprovalRequesterContext;
+  /**
+   * Lifetime of the approval request this admission opens (renewable request,
+   * see ApprovalGateParams.expiresAt). Absent: the request has no expiry.
+   */
+  approvalTtlMs?: number;
   /** Human-readable, trusted review material; never copy raw effect bodies here. */
   review?: { summary: string; artifactRefs?: string[] };
 }
@@ -805,6 +810,9 @@ export function admitExternalOperation(input: ExternalOperation): ApprovalGateRe
         ...(charter ? { charter } : {}),
         ...(authority?.pipelineContext
           ? { requestedByContext: authority.pipelineContext, kind: 'mission_gate' as const }
+          : {}),
+        ...(authority?.approvalTtlMs
+          ? { expiresAt: new Date(Date.now() + authority.approvalTtlMs).toISOString() }
           : {}),
         payload: approvalPayload,
       });

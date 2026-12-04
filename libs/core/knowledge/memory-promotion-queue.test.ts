@@ -688,4 +688,122 @@ describe('countQueuedMemoryPromotionCandidates', () => {
     });
     expect(countQueuedMemoryPromotionCandidates()).toBe(1);
   });
+
+  describe('learning separation of duties', () => {
+    const withAgent = <T>(agentId: string | undefined, run: () => T): T => {
+      const previous = process.env.KYBERION_AGENT_ID;
+      if (agentId === undefined) delete process.env.KYBERION_AGENT_ID;
+      else process.env.KYBERION_AGENT_ID = agentId;
+      try {
+        return run();
+      } finally {
+        if (previous === undefined) delete process.env.KYBERION_AGENT_ID;
+        else process.env.KYBERION_AGENT_ID = previous;
+      }
+    };
+    const queueAs = (agentId: string | undefined, missionId: string) =>
+      withAgent(agentId, () =>
+        queueMissionMemoryPromotionCandidate({
+          missionId,
+          missionType: 'incident_response',
+          tier: 'confidential',
+          scope: { tier: 'confidential', tenant_slug: 'tenant-queue', mission_id: missionId },
+          summary: `Mission ${missionId} produced a reusable incident containment flow.`,
+          evidenceRefs: [`active/missions/${missionId}/evidence/ledger.jsonl`],
+        })
+      );
+    const approve = (
+      candidate: { candidate_id: string; evidence_refs: string[] },
+      extra: Partial<Parameters<typeof updateMemoryPromotionCandidateStatus>[0]> = {}
+    ) =>
+      updateMemoryPromotionCandidateStatus({
+        candidateId: candidate.candidate_id,
+        status: 'approved',
+        knowledgeDomain: 'organization',
+        curation: {
+          title: 'Incident containment flow',
+          summary: 'Reusable flow for incident containment.',
+          content: 'Document the incident containment flow and required decision points.',
+          evidence_refs: candidate.evidence_refs,
+        },
+        ...extra,
+      });
+
+    it('records the proposing runtime actor and mission on capture', () => {
+      const queued = queueAs('worker-a', 'MSN-SOD-RECORD');
+      expect(queued.proposed_by).toEqual({
+        actor_id: 'agent:worker-a',
+        mission_id: 'MSN-SOD-RECORD',
+      });
+      const stored = listMemoryPromotionCandidates().find(
+        (row) => row.candidate_id === queued.candidate_id
+      );
+      expect(stored?.proposed_by?.actor_id).toBe('agent:worker-a');
+    });
+
+    it('refuses approval by the proposing agent and leaves the row queued', () => {
+      const queued = queueAs('worker-a', 'MSN-SOD-SELF');
+      expect(() => withAgent('worker-a', () => approve(queued))).toThrow(
+        /\[LEARNING_SELF_APPROVAL\].*\| next: ask a different agent, or have a human approve it/
+      );
+      const stored = listMemoryPromotionCandidates().find(
+        (row) => row.candidate_id === queued.candidate_id
+      );
+      expect(stored?.status).toBe('queued');
+    });
+
+    it('refuses a decided_by that names the proposer', () => {
+      const queued = queueAs('user:worker-a', 'MSN-SOD-DECIDED');
+      expect(() =>
+        withAgent(undefined, () =>
+          approve(queued, { decidedBy: { kind: 'human', id: 'user:worker-a' } })
+        )
+      ).toThrow(/LEARNING_SELF_APPROVAL.*decided_by=user:worker-a/);
+    });
+
+    it('lets a different agent approve and records the approving actor', () => {
+      const queued = queueAs('worker-a', 'MSN-SOD-OTHER');
+      const approved = withAgent('worker-b', () => approve(queued));
+      expect(approved?.status).toBe('approved');
+      expect(approved?.approved_by_actor).toBe('agent:worker-b');
+      expect(approved?.proposed_by?.actor_id).toBe('agent:worker-a');
+    });
+
+    it('keeps legacy candidates without a proposer approvable by any actor', () => {
+      const queued = queueAs(undefined, 'MSN-SOD-LEGACY');
+      expect(queued.proposed_by).toBeUndefined();
+      const approved = withAgent('worker-a', () => approve(queued));
+      expect(approved?.status).toBe('approved');
+      expect(approved?.approved_by_actor).toBe('agent:worker-a');
+    });
+
+    it('does not treat lane self-ratification or the pr_review channel as self-approval', () => {
+      const laneQueued = queueAs('worker-a', 'MSN-SOD-LANE');
+      const laneApproved = withAgent('worker-a', () =>
+        approve(laneQueued, { laneSelfRatification: 'auto' })
+      );
+      expect(laneApproved?.approved_by_actor).toBe('policy:promotion-lane:auto');
+
+      const prCandidate = withAgent('worker-a', () =>
+        createMemoryPromotionCandidate({
+          sourceType: 'task_session',
+          sourceRef: 'task_session:TSK-SOD-PR',
+          knowledgeDomain: 'product',
+          proposedMemoryKind: 'heuristic',
+          summary: 'Product lesson ratified by the PR reviewer at merge.',
+          evidenceRefs: ['active/missions/public/MSN-SOD-PR/evidence/distillation.md'],
+          sensitivityTier: 'public',
+        })
+      );
+      enqueueMemoryPromotionCandidate(prCandidate);
+      const prApproved = withAgent('worker-a', () =>
+        updateMemoryPromotionCandidateStatus({
+          candidateId: prCandidate.candidate_id,
+          status: 'approved',
+          approvalChannel: 'pr_review',
+        })
+      );
+      expect(prApproved?.status).toBe('approved');
+    });
+  });
 });

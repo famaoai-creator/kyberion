@@ -23,7 +23,7 @@ import {
 } from '@agent/core/governance/accountability-charter-registry';
 import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
 import { listApprovalRequests } from '@agent/core/governance/approval-store-reader';
-import { readPendingProposal } from '@agent/core/governance/charter-proposal';
+import { readPendingProposalForAcceptance } from '@agent/core/governance/charter-proposal';
 import {
   buildOperatorNow,
   renderOperatorNowText,
@@ -99,9 +99,18 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
       // No readable mission store: report no work rather than fail the call.
     }
     let pending: OperatorNowSources['pending_charter_proposal'] = null;
+    let refused: OperatorNowSources['refused_charter_proposal'] = null;
     try {
-      const proposal = readPendingProposal('');
-      if (proposal) pending = { scope: 'person', proposed_at: proposal.proposed_at };
+      // A draft the proposal-store check refuses is never offered for a
+      // signature: `now` says why and asks for a fresh draft instead.
+      const draft = readPendingProposalForAcceptance('');
+      if (draft.ok === false)
+        refused = {
+          scope: 'person',
+          reason: draft.issues.map((issue) => `${issue.kind}: ${issue.detail}`).join('; '),
+        };
+      else if (draft.proposal)
+        pending = { scope: 'person', proposed_at: draft.proposal.proposed_at };
     } catch {
       pending = null;
     }
@@ -123,6 +132,7 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     return {
       now,
       pending_charter_proposal: pending,
+      refused_charter_proposal: refused,
       delegation_demand: demand,
       profile_dir: profileDir,
       identity_name: name || null,

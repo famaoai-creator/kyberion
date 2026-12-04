@@ -27,6 +27,11 @@ export interface ProjectRecord {
   tier: StorageDataTier;
   organization_id?: string;
   tenant_slug?: string;
+  /**
+   * Optional override of who project improvement work is assigned to. When absent the
+   * organization's `accountable_human_resource_id` applies (project outer loop filing).
+   */
+  responsible_party_id?: string;
   primary_locale?: string;
   repositories?: Array<{
     repo_id: string;
@@ -148,6 +153,7 @@ export type ManagedProjectPatch = Partial<
     | 'deliverables'
     | 'plan'
     | 'asset_ids'
+    | 'responsible_party_id'
   >
 >;
 

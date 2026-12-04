@@ -39,6 +39,8 @@ export type OperatorNowNextAction =
   | { kind: 'onboard' }
   | { kind: 'propose_charter' }
   | { kind: 'await_charter_signature'; scope: string }
+  /** A pending draft failed the proposal-store check; it cannot be signed. */
+  | { kind: 'redraft_charter'; scope: string; reason: string }
   | {
       kind: 'delegate_repeated_approval';
       operation_id: string;
@@ -110,6 +112,8 @@ export interface OperatorNowSources {
   missions: OperatorNowMissionSource[];
   /** A charter draft waiting for the accountable human (`kyberion charter propose`). */
   pending_charter_proposal?: { scope: string; proposed_at: string } | null;
+  /** A draft the proposal-store check refused (`[CHARTER_PROPOSAL_TAMPERED]` / `_UNVERIFIABLE`). */
+  refused_charter_proposal?: { scope: string; reason: string } | null;
   /** Approvals asked for repeatedly that a charter could cover. */
   delegation_demand?: ApprovalDelegationDemand[];
   /** Repository-relative active profile directory, for printed commands. */
@@ -248,12 +252,17 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
   const next: OperatorNowNextAction[] = [];
   if (mode === 'halted') next.push({ kind: 'clear_halt' });
   if (modeReason === 'not_onboarded') next.push({ kind: 'onboard' });
+  const refused = sources.refused_charter_proposal;
   if (charters.length === 0) {
     next.push(
       sources.pending_charter_proposal
         ? { kind: 'await_charter_signature', scope: sources.pending_charter_proposal.scope }
-        : { kind: 'propose_charter' }
+        : refused
+          ? { kind: 'redraft_charter', scope: refused.scope, reason: refused.reason }
+          : { kind: 'propose_charter' }
     );
+  } else if (refused) {
+    next.push({ kind: 'redraft_charter', scope: refused.scope, reason: refused.reason });
   }
   // A personal charter that can be amended exists and the same delegable approval
   // keeps coming back. Not while halted or while a draft is waiting for a signature.
@@ -332,6 +341,18 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
             action.scope === 'person'
               ? t('cli:now_scope_person', undefined, locale)
               : t('cli:now_scope_organization', { tenant: action.scope }, locale),
+        },
+        locale
+      );
+    case 'redraft_charter':
+      return t(
+        'cli:now_next_redraft_charter',
+        {
+          scope:
+            action.scope === 'person'
+              ? t('cli:now_scope_person', undefined, locale)
+              : t('cli:now_scope_organization', { tenant: action.scope }, locale),
+          reason: action.reason,
         },
         locale
       );

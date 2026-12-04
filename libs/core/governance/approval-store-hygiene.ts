@@ -54,7 +54,8 @@ import { validateWritePermission } from '../tier-guard.js';
  *
  *  - pending requests past `expiresAt`, or pending with no expiry for longer
  *    than the stale threshold, move to `expired` through the store's own
- *    transition (event logged), so nothing waits on a human forever;
+ *    transition (event logged), so nothing waits on a human forever — a
+ *    pipeline-owned one only once its run has ended (`pipeline_run_ended`);
  *  - records left behind by test runs (before approvalStoreRoots isolated
  *    them) move to `active/archive/.trash/` — restorable, never hard-deleted.
  *    Only the request records move; their lines in the append-only
@@ -125,7 +126,16 @@ export function isFixtureApproval(record: FixtureCandidate): boolean {
   return fixtureApprovalRule(record) !== null;
 }
 
-export type PendingExpiryReason = 'expires_at_passed' | 'stale_pending';
+export type PendingExpiryReason = 'expires_at_passed' | 'stale_pending' | 'pipeline_run_ended';
+
+/**
+ * Whether the pipeline run a pending request names can still resume it:
+ * `live` (suspended or running), `ended` (finished, or no journal exists in the
+ * record's scope), `unknown` (the journal could not be read for another reason).
+ */
+export type PipelineRunState = 'live' | 'ended' | 'unknown';
+
+export type PipelineRunStateResolver = (record: ApprovalRequestRecord) => PipelineRunState;
 
 export interface ExpirablePendingApproval {
   storageChannel: string;
@@ -135,17 +145,30 @@ export interface ExpirablePendingApproval {
   reason: PendingExpiryReason;
 }
 
+export interface FindExpirablePendingApprovalsOptions {
+  now?: number;
+  staleAfterMs?: number;
+  /**
+   * Resolves the run behind a pipeline-owned request with no expiry. Only an
+   * `ended` run lets such a request go stale (`pipeline_run_ended`); `live`
+   * and `unknown` keep it. Omitted: pipeline-owned requests are never stale.
+   */
+  pipelineRunState?: PipelineRunStateResolver;
+}
+
 /**
  * Pure selection of pending requests that should expire. Fixture records are
  * left to the fixture purge so the expiry event log only carries real work.
  * An unparseable `requestedAt` on a request with no expiry counts as stale:
  * closing it fails safe, leaving it open does not. Requests owned by a
  * suspended pipeline are never stale-expired: the pipeline's own
- * `timeout_at` / `on_timeout` decides what a lapse means for them.
+ * `timeout_at` / `on_timeout` decides what a lapse means for them. Only when
+ * the injected resolver reports that run as ended — nothing can resume the
+ * request any more — does it age out like any other request.
  */
 export function findExpirablePendingApprovals(
   records: readonly ApprovalRequestRecord[],
-  options: { now?: number; staleAfterMs?: number } = {}
+  options: FindExpirablePendingApprovalsOptions = {}
 ): ExpirablePendingApproval[] {
   const now = options.now ?? Date.now();
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_PENDING_APPROVAL_MS;
@@ -155,13 +178,13 @@ export function findExpirablePendingApprovals(
     let reason: PendingExpiryReason | null = null;
     if (isApprovalRequestExpired(record, now)) {
       reason = 'expires_at_passed';
-    } else if (
-      !record.requestedByContext?.pipelineRunId &&
-      (typeof record.expiresAt !== 'string' || record.expiresAt.trim() === '')
-    ) {
+    } else if (typeof record.expiresAt !== 'string' || record.expiresAt.trim() === '') {
       const requestedAt = Date.parse(record.requestedAt);
-      if (!Number.isFinite(requestedAt) || now - requestedAt > staleAfterMs) {
+      const aged = !Number.isFinite(requestedAt) || now - requestedAt > staleAfterMs;
+      if (aged && !record.requestedByContext?.pipelineRunId) {
         reason = 'stale_pending';
+      } else if (aged && options.pipelineRunState?.(record) === 'ended') {
+        reason = 'pipeline_run_ended';
       }
     }
     if (!reason) continue;
@@ -183,13 +206,13 @@ export interface ApprovalSweepResult<T> {
   dryRun: boolean;
 }
 
-export function sweepExpirablePendingApprovals(options: {
-  dryRun: boolean;
-  role?: GovernedArtifactRole;
-  now?: number;
-  staleAfterMs?: number;
-  records?: readonly ApprovalRequestRecord[];
-}): ApprovalSweepResult<ExpirablePendingApproval> {
+export function sweepExpirablePendingApprovals(
+  options: FindExpirablePendingApprovalsOptions & {
+    dryRun: boolean;
+    role?: GovernedArtifactRole;
+    records?: readonly ApprovalRequestRecord[];
+  }
+): ApprovalSweepResult<ExpirablePendingApproval> {
   const records = options.records ?? listApprovalRequests({ status: 'pending' });
   const candidates = findExpirablePendingApprovals(records, options);
   const result: ApprovalSweepResult<ExpirablePendingApproval> = {

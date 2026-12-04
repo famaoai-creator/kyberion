@@ -156,6 +156,54 @@ describe('findExpirablePendingApprovals', () => {
     );
     expect(selected.map((c) => c.requestId)).toEqual(['real']);
   });
+
+  describe('pipeline-owned requests', () => {
+    const pipelineOwned = (id: string, ageMs: number) =>
+      record({
+        id,
+        requestedAt: new Date(NOW - ageMs).toISOString(),
+        requestedByContext: { surface: 'system', pipelineRunId: `run-${id}` } as never,
+      });
+    const records = [
+      pipelineOwned('ended', 90 * DAY_MS),
+      pipelineOwned('live', 90 * DAY_MS),
+      pipelineOwned('unknown', 90 * DAY_MS),
+      pipelineOwned('ended-fresh', DAY_MS),
+      record({
+        id: 'ended-with-expiry',
+        requestedAt: new Date(NOW - 90 * DAY_MS).toISOString(),
+        expiresAt: new Date(NOW + DAY_MS).toISOString(),
+        requestedByContext: { surface: 'system', pipelineRunId: 'run-x' } as never,
+      }),
+    ];
+    const states: Record<string, 'live' | 'ended' | 'unknown'> = {
+      'run-ended': 'ended',
+      'run-live': 'live',
+      'run-unknown': 'unknown',
+      'run-ended-fresh': 'ended',
+      'run-x': 'ended',
+    };
+
+    it('expires an aged request whose run ended and keeps live/unknown/fresh/bounded ones', () => {
+      const asked: string[] = [];
+      const selected = findExpirablePendingApprovals(records, {
+        now: NOW,
+        pipelineRunState: (r) => {
+          asked.push(r.id);
+          return states[String(r.requestedByContext?.pipelineRunId)];
+        },
+      });
+      expect(selected.map((c) => [c.requestId, c.reason])).toEqual([
+        ['ended', 'pipeline_run_ended'],
+      ]);
+      // Journal lookups happen only for aged, unbounded pipeline-owned requests.
+      expect(asked).toEqual(['ended', 'live', 'unknown']);
+    });
+
+    it('never expires pipeline-owned requests without a resolver', () => {
+      expect(findExpirablePendingApprovals(records, { now: NOW })).toEqual([]);
+    });
+  });
 });
 
 describe('sweepExpirablePendingApprovals', () => {

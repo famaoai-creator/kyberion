@@ -1,7 +1,7 @@
 ---
 title: 'Continuous Operations Loop Playbook'
 tags: [orchestration, organization, autonomy, continuous-operations]
-last_updated: 2026-11-02
+last_updated: 2026-12-04
 runtime_stages: [planning, execution, review]
 ---
 
@@ -87,7 +87,7 @@ pnpm organization continuous run --config knowledge/product/governance/continuou
 
 source.kind は `snapshot`（省略時も同じ）、`organization_metrics`、`pipeline`、`pipeline_schedule_health` を受け付ける。組織 Operation の `overdue_operations`、`failing_operations`、`blocked_operations` は、対象組織の運用状態から集計する。`pipeline` は pipeline_ref と生成先 path を宣言し、charter の allowed_pipelines に登録する。Pipeline はコンテキストの `collector_attempt_id` を使い、出力を `{"collector_attempt_id":"<current-id>","observations":[...]}` として atomic に書く。観測配列の各要素は通常の snapshot と同じ形式。別 Pipeline の生成先を同じパスに設定すると構成エラーになる。dry-run は Pipeline を起動せず、完了記録の試行 ID に一致する観測だけを読む。
 
-`pipeline_schedule_health` はレビュー済み設定の `pipeline_ref` で指定した Chronos の定期ジョブを読み取り、`registered_pipeline_schedules`、`failing_pipeline_schedules`、`due_pipeline_schedules` を既存のルールに渡す。同じテナントの Pipeline またはテナント非所属の public 設定から参照するリポジトリ Pipeline を対象とする。同一テナントの他の組織と共有する依存先は、Pipeline の稼働状態として扱う。個々の実行を観測元の組織や Project の成果に帰属させるには別途記録が必要。状態を読む際も Chronos が定期実行を担当し、collector が Pipeline を起動することはない。Project の `outer-loop` プレビューも、Project の `pipeline_refs` に明示された定期ジョブを同じ方法で観測する。
+`pipeline_schedule_health` はレビュー済み設定の `pipeline_ref` で指定した Chronos の定期ジョブを読み取り、`registered_pipeline_schedules`、`failing_pipeline_schedules`、`due_pipeline_schedules` を既存のルールに渡す。同じテナントの Pipeline またはテナント非所属の public 設定から参照するリポジトリ Pipeline を対象とする。同一テナントの他の組織と共有する依存先は、Pipeline の稼働状態として扱う。個々の実行を観測元の組織や Project の成果に帰属させるには別途記録が必要。状態を読む際も Chronos が定期実行を担当し、collector が Pipeline を起動することはない。Project の `outer-loop` プレビューも、Project の `pipeline_refs` に明示された定期ジョブを同じ方法で観測する。責任者（Project の `responsible_party_id`、なければ所属組織の `accountable_human_resource_id`。どちらも Project のテナントの active なメンバー `user:<member_id>` に限る）が解決できる場合、`pnpm project outer-loop <PROJECT_ID> --file` は候補をルールごとに 1 件の `backlog` 作業として責任者に割り当てて起票する。未完了の作業がある間は再実行しても重複しない。作業の開始は人が判断する。
 
 プレビューは登録状態、前回結果、登録情報から計算した期限の到来、実行可否の判定元を分けて表示する。期限の到来は Chronos ホストでの実行許可を確定しない。ホスト側のポリシーを観測できない場合は `chronos_policy_unobserved` を返す。
 

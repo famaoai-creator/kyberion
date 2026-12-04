@@ -12,6 +12,7 @@ describe('detectAgentExecutionContext', () => {
     expect(detectAgentExecutionContext({ env: {} })).toEqual({
       isAgent: false,
       principal: null,
+      principals: [],
       harnesses: [],
       signals: [],
     });
@@ -63,6 +64,9 @@ describe('detectAgentExecutionContext', () => {
       env: { KYBERION_AGENT_ID: 'planner', CLAUDECODE: '1', AI_AGENT: 'gemini_cli' },
     });
     expect(context.principal).toBe('agent:planner');
+    expect(context.principals[0]).toBe('agent:planner');
+    expect(context.principals).toContain('agent:gemini');
+    expect(context.principals.length).toBe(3);
     expect(context.signals.map((signal) => signal.kind)).toEqual([
       'kyberion_runtime',
       'provider_harness',

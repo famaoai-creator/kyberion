@@ -34,6 +34,12 @@ export interface AgentExecutionContext {
   isAgent: boolean;
   /** `agent:<id>`-style principal of the strongest signal, or null for none. */
   principal: string | null;
+  /**
+   * Every agent principal the signals name, strongest first (de-duplicated).
+   * Identity comparisons that must not be dodged by setting one stronger
+   * marker (e.g. learning self-approval) compare against all of them.
+   */
+  principals: string[];
   /** Reasoning-provider modes whose harness markers are present (e.g. `codex-cli`). */
   harnesses: string[];
   signals: AgentExecutionSignal[];
@@ -123,6 +129,7 @@ export function detectAgentExecutionContext(
   return {
     isAgent: signals.length > 0,
     principal: principals[0] ?? null,
+    principals: [...new Set(principals)],
     harnesses: [...harnesses],
     signals,
   };

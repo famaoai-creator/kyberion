@@ -1105,9 +1105,38 @@ function decide(
   return { resolvedPath, relativePath, getPolicy };
 }
 
+/**
+ * Every denial names its target and carries a bracketed classification tag, so
+ * log scrapers and the error classifier can tell a governance denial from an
+ * ordinary I/O failure. Operator-configured messages (`block_message`) and
+ * checks that only name a project or tenant are normalised here, at the one
+ * exit every read/write decision passes through.
+ */
+const DENIAL_TAG = /^\s*\[[A-Z][A-Z0-9_:.-]*\]/;
+export function describeDenial<T extends { allowed: boolean; reason?: string }>(
+  decision: T,
+  filePath: string
+): T {
+  if (decision.allowed) return decision;
+  const relativePath = normalizePath(policyRelativePath(path.resolve(filePath)));
+  let reason = String(decision.reason ?? '').trim() || 'access denied';
+  if (!DENIAL_TAG.test(reason)) reason = `[POLICY_VIOLATION] ${reason}`;
+  if (!reason.includes(relativePath) && !reason.includes(path.resolve(filePath)))
+    reason = `${reason} (target: '${relativePath}')`;
+  return { ...decision, reason };
+}
+
 export function validateWritePermission(
   filePath: string,
   operation: MutatingResourceAccessOperation = 'write',
+  content?: WriteContent
+): { allowed: boolean; reason?: string } {
+  return describeDenial(writePermissionDecision(filePath, operation, content), filePath);
+}
+
+function writePermissionDecision(
+  filePath: string,
+  operation: MutatingResourceAccessOperation,
   content?: WriteContent
 ): { allowed: boolean; reason?: string } {
   const decided = decide(filePath, operation, content);
@@ -1316,6 +1345,13 @@ export interface ReadPermissionDecision {
 export function inspectReadPermission(
   filePath: string,
   operation: 'read' | 'metadata' = 'read'
+): ReadPermissionDecision {
+  return describeDenial(readPermissionDecision(filePath, operation), filePath);
+}
+
+function readPermissionDecision(
+  filePath: string,
+  operation: 'read' | 'metadata'
 ): ReadPermissionDecision {
   const decided = decide(filePath, operation);
   if ('denied' in decided) return decided.denied;

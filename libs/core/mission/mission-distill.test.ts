@@ -232,9 +232,15 @@ describe('mission-distill end-to-end promotion flow', () => {
     const previousPersona = process.env.KYBERION_BASE_ROLE;
     process.env.MISSION_ROLE = 'ecosystem_architect';
     process.env.KYBERION_BASE_ROLE = 'ecosystem_architect';
+    const previousAgent = process.env.KYBERION_AGENT_ID;
+    // The distilling process is recorded as the proposer, so the same agent
+    // cannot approve its own lesson; the approval below runs as another actor.
+    process.env.KYBERION_AGENT_ID = 'distiller';
     try {
       await distillMission(missionId, pathResolver.rootDir());
     } finally {
+      if (previousAgent === undefined) delete process.env.KYBERION_AGENT_ID;
+      else process.env.KYBERION_AGENT_ID = previousAgent;
       if (previousRole === undefined) delete process.env.MISSION_ROLE;
       else process.env.MISSION_ROLE = previousRole;
       if (previousPersona === undefined) delete process.env.KYBERION_BASE_ROLE;
@@ -246,6 +252,10 @@ describe('mission-distill end-to-end promotion flow', () => {
     );
     expect(queued).toBeTruthy();
     expect(queued?.status).toBe('queued');
+    expect(queued?.proposed_by).toMatchObject({
+      actor_id: 'agent:distiller',
+      mission_id: missionId,
+    });
 
     if (!queued) throw new Error('queued candidate missing');
     updateMemoryPromotionCandidateStatus({

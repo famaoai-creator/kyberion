@@ -1,5 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approvalHint, formatDuration, main, parseMergeArgs } from './pr_merge.js';
+
+const runtime = vi.hoisted(() => ({
+  withAuthority: vi.fn((_options: unknown, dispatch: () => unknown) => dispatch()),
+  governed: vi.fn(async () => ({ status: 0 })),
+}));
+vi.mock('@agent/core/governance/external-operation-runtime', () => ({
+  withRuntimeExternalOperationAuthority: runtime.withAuthority,
+}));
+vi.mock('../lib/pr/pr-worktree-governance.js', () => ({
+  runVcsMutationWithWorktreeGovernance: runtime.governed,
+}));
+
+import { VCS_HOST_APPROVAL_TTL_MS } from '@agent/core/vcs/publication-host';
+import {
+  approvalHint,
+  formatDuration,
+  governedMergeStep,
+  main,
+  parseMergeArgs,
+} from './pr_merge.js';
 
 describe('pr merge', () => {
   it('parses a PR ref with defaults', () => {
@@ -80,5 +99,23 @@ describe('pr merge', () => {
       throw new Error('[PR_MERGE_CHECKS_NOT_GREEN] merge refused; checks state=failure');
     });
     await expect(main(['7'], () => undefined, merge)).rejects.toThrow(/CHECKS_NOT_GREEN/);
+  });
+
+  it('opens the merge approval with a bounded lifetime under the host invocation key', async () => {
+    await governedMergeStep(() => undefined)({
+      ref: '7',
+      method: 'merge',
+      deleteBranch: true,
+    } as never);
+    expect(VCS_HOST_APPROVAL_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(runtime.withAuthority).toHaveBeenCalledWith(
+      {
+        stepId: 'pr:merge',
+        runId: expect.stringMatching(/\S/),
+        approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS,
+      },
+      expect.any(Function)
+    );
+    expect(runtime.governed).toHaveBeenCalledTimes(1);
   });
 });

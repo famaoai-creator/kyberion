@@ -71,6 +71,12 @@ export interface ExternalOperationRuntimeOptions {
   runId?: string;
   stepId: string;
   hasHuman?: boolean;
+  /**
+   * Lifetime of a per-step approval request this run opens. A caller whose
+   * `runId` is not a resumable pipeline run (a host invocation key) sets it so
+   * an abandoned request lapses and a rerun opens a fresh one.
+   */
+  approvalTtlMs?: number;
 }
 
 /** Covers proposal AND transport so existing execution proofs bind the live schema. */
@@ -285,6 +291,7 @@ export function createRuntimeExternalOperationAuthority(
         occurrence: currentExternalOperationOccurrence(),
       }),
       hasHuman: options.hasHuman === true,
+      ...(options.approvalTtlMs ? { approvalTtlMs: options.approvalTtlMs } : {}),
       ...(options.runId
         ? {
             pipelineContext: {

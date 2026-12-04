@@ -12015,6 +12015,11 @@
         "ja": "{scope} の憲章の案が署名待ちです。署名されるまでは安全モードで進める",
         "qps-ploc": "⟦Ȧ {scope} ƈħȧřŧėř ḓřȧƒŧ ïş ẇȧïŧïñɠ ƒőř ŧħė ħůɱȧñ'ş şïɠñȧŧůřė; şŧȧẏ ïñ şȧƒė ɱőḓė ůñŧïŀ ŧħėñ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñ⟧"
       },
+      "now_next_redraft_charter": {
+        "en": "The {scope} charter draft was refused and cannot be signed: {reason}. Draft it again with pnpm kyberion charter propose",
+        "ja": "{scope} の憲章の案は確認できないため署名できません: {reason}。pnpm kyberion charter propose で案を作り直す",
+        "qps-ploc": "⟦Ŧħė {scope} ƈħȧřŧėř ḓřȧƒŧ ẇȧş řėƒůşėḓ ȧñḓ ƈȧññőŧ ƀė şïɠñėḓ: {reason}. Ḓřȧƒŧ ïŧ ȧɠȧïñ ẇïŧħ ṗñṗɱ ķẏƀėřïőñ ƈħȧřŧėř ṗřőṗőşė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓ⟧"
+      },
       "now_charter_relayed": {
         "en": "  Agreed in chat through the agent (weakest assurance); sign in Concierge to replace it.",
         "ja": "  チャットでエージェント経由で同意したもの(最も弱い確認)。Concierge で署名すれば置き換わる。",

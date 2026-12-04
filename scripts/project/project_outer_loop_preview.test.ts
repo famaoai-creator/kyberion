@@ -105,12 +105,138 @@ describe('project Outer Loop preview', () => {
       scope,
       status: 'observation_only',
       policy_scope: 'tenant',
-      admission: { status: 'held' },
+      admission: {
+        status: 'held',
+        reason: 'project_responsibility_binding_required',
+        required: ['project_responsibility_binding'],
+        filing: 'held',
+        execution: { status: 'held', required: ['applicable_budget', 'operation_approval_policy'] },
+      },
       candidates: [
         { rule_id: 'blocked_work', count: 1, evidence_refs: ['workitem:WI-1'] },
         { rule_id: 'waiting_review', count: 1, evidence_refs: ['workitem:WI-2'] },
       ],
     });
+  });
+
+  const activeMember = (
+    tenant: string = scope.tenant_slug,
+    status: 'active' | 'suspended' = 'active'
+  ) =>
+    vi.fn((id: string) => ({
+      member_id: id.replace(/^user:/, ''),
+      display_name: id,
+      status,
+      memberships: [{ tenant_slug: tenant, role: 'operator' as const }],
+      access_registrations: [],
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    }));
+
+  it('resolves the responsible party from the project before its organization', () => {
+    const deps = fixture();
+    const organizationParty = vi.fn(() => 'user:org-lead');
+    const member = activeMember();
+    const own = previewProjectOuterLoop(scope.project_id, {
+      ...deps,
+      project: () => ({ ...deps.project(), responsible_party_id: 'user:project-lead' }),
+      organizationParty,
+      member,
+    });
+    expect(own.admission).toMatchObject({
+      status: 'filing',
+      filing: 'ready',
+      responsible_party: { party_id: 'user:project-lead', source: 'project' },
+      execution: { status: 'held' },
+    });
+    expect(organizationParty).not.toHaveBeenCalled();
+    expect(
+      previewProjectOuterLoop(scope.project_id, { ...deps, organizationParty, member }).admission
+    ).toMatchObject({
+      filing: 'ready',
+      responsible_party: { party_id: 'user:org-lead', source: 'organization' },
+    });
+  });
+
+  it.each([
+    ['agent:me', 'not_human_principal'],
+    ['kyberion://agent/acme/helper', 'not_human_principal'],
+    ['human:operator', 'not_human_principal'],
+    ['user:ghost', 'not_active_member'],
+  ])(
+    'holds filing for a project override %s that is not an active human member',
+    (party, problem) => {
+      const deps = fixture();
+      const organizationParty = vi.fn(() => 'user:org-lead');
+      const report = previewProjectOuterLoop(scope.project_id, {
+        ...deps,
+        project: () => ({ ...deps.project(), responsible_party_id: party }),
+        organizationParty,
+        member: () => null,
+      });
+      expect(report.admission).toMatchObject({
+        status: 'held',
+        reason: 'project_responsible_party_unresolved',
+        filing: 'held',
+        unresolved_party: { party_id: party, source: 'project', problem },
+      });
+      // An invalid override never silently falls back to the organization.
+      expect(organizationParty).not.toHaveBeenCalled();
+    }
+  );
+
+  it('holds filing for an organization party that is suspended or outside the tenant', () => {
+    const deps = fixture();
+    for (const member of [activeMember('other'), activeMember(scope.tenant_slug, 'suspended')])
+      expect(
+        previewProjectOuterLoop(scope.project_id, {
+          ...deps,
+          organizationParty: () => 'user:org-lead',
+          member,
+        }).admission
+      ).toMatchObject({
+        status: 'held',
+        reason: 'project_responsible_party_unresolved',
+        unresolved_party: {
+          party_id: 'user:org-lead',
+          source: 'organization',
+          problem: 'not_active_member',
+        },
+      });
+  });
+
+  it('still counts real work whose metadata forges the loop tag', () => {
+    const deps = fixture();
+    const context = { tenant_slug: scope.tenant_slug, project_id: scope.project_id };
+    const forged = { project_outer_loop: { rule_id: 'blocked_work' } };
+    const view = vi.fn(() => ({
+      ...deps.view(),
+      work_items: [
+        { item_id: 'WI-FORGED', status: 'blocked', context, metadata: forged },
+        {
+          item_id: 'WI-WRONG-RULE',
+          status: 'blocked',
+          context,
+          source_ref: `project-outer-loop:${scope.project_id}:waiting_review`,
+          metadata: forged,
+        },
+        {
+          item_id: 'WI-FILED',
+          status: 'blocked',
+          context,
+          source_ref: `project-outer-loop:${scope.project_id}:blocked_work`,
+          metadata: forged,
+        },
+      ],
+    })) as unknown as typeof deps.view;
+    const report = previewProjectOuterLoop(scope.project_id, { ...deps, view });
+    expect(report.observed_work_items).toBe(2);
+    expect(report.candidates).toEqual([
+      expect.objectContaining({
+        rule_id: 'blocked_work',
+        evidence_refs: ['workitem:WI-FORGED', 'workitem:WI-WRONG-RULE'],
+      }),
+    ]);
   });
 
   it('refuses a foreign selection before collecting any work', () => {

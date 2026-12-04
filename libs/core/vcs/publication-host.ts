@@ -44,6 +44,14 @@ export function vcsHostOperationId(
   return `vcs:${operation}`;
 }
 
+/**
+ * Lifetime of a host-mutation approval request. The invocation key below is a
+ * payload hash, not a resumable pipeline run, so nothing resumes an abandoned
+ * request: it lapses after a day (as pipeline approvals do) and a rerun opens
+ * a fresh one.
+ */
+export const VCS_HOST_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
 /** Host intent key. The resolved typed effect is additionally bound at admission. */
 export function vcsHostInvocationId(mutation: VcsHostMutation): string {
   const { cwd: _cwd, ...params } = mutation.params;

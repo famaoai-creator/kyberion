@@ -18,6 +18,12 @@
       "enum": ["personal", "confidential", "public"]
     },
     "organization_id": { "type": "string", "minLength": 1 },
+    "responsible_party_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Optional project override of the party improvement work is assigned to (for example user:<member_id>). When absent, the organization's accountable_human_resource_id applies."
+    },
     "tenant_slug": {
       "type": "string",
       "minLength": 1,

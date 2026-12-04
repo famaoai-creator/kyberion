@@ -1112,6 +1112,28 @@ class AuditChainImpl {
     return this.loadEntriesFromFiles(this.listAuditFiles());
   }
 
+  /**
+   * Entries from the daily files dated `since` (YYYY-MM-DD, UTC) or later, in
+   * chain order — a cross-check of a recent event without reading the whole chain.
+   */
+  loadSince(since: string): AuditEntry[] {
+    return this.loadEntriesFromFiles(
+      this.listAuditFiles().filter((fileName) => {
+        const fileDate = this.extractAuditDate(fileName);
+        return !fileDate || fileDate >= since;
+      })
+    );
+  }
+
+  /** UTC day of the oldest retained daily audit file, or null when there is none. */
+  earliestAuditDate(): string | null {
+    for (const fileName of this.listAuditFiles()) {
+      const fileDate = this.extractAuditDate(fileName);
+      if (fileDate) return fileDate;
+    }
+    return null;
+  }
+
   /** Read only records visible to an explicit system/entity scope filter. */
   loadForScope(filter: EventScopeFilter): AuditEntry[] {
     return this.loadAll().filter((entry) => {
