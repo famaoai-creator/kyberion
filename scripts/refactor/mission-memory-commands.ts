@@ -30,7 +30,10 @@ import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { getOptionValue } from './mission-cli-args.js';
 import { ScriptExitError } from '../lib/harness.js';
 
-import { requestScopedLearningApproval } from '@agent/core/knowledge/scoped-learning-approval';
+import {
+  requestLearningHumanApproval,
+  requestScopedLearningApproval,
+} from '@agent/core/knowledge/scoped-learning-approval';
 import { isScopedLearningCandidate } from '@agent/core/knowledge/scoped-learning-domain';
 import { resolveCliApprovalRequester } from '@agent/core/governance/cli-operator-principal';
 import { pathResolver } from '@agent/core/path-resolver';
@@ -344,12 +347,27 @@ export function approveMemoryCandidate(
     if (approvalOptions.requestApproval && approvalOptions.approvalRef)
       throw new Error('Use --request-approval or --approval-ref, not both.');
     if (approvalOptions.requestApproval) {
-      if (!isScopedLearningCandidate(effectiveCandidate))
-        throw new Error('--request-approval supports exact-scope organization SOPs only.');
-      const opened = requestScopedLearningApproval({
-        candidate: effectiveCandidate,
-        requester: () => resolveCliApprovalRequester({ legacy: 'memory-review-cli' }),
-      });
+      const requester = () => resolveCliApprovalRequester({ legacy: 'memory-review-cli' });
+      // Exact-scope organization SOPs use their publication-bound review; any
+      // other candidate gets a human-only approval of its exact content (the
+      // path for a candidate the running agent proposed and may not approve).
+      const opened = isScopedLearningCandidate(effectiveCandidate)
+        ? requestScopedLearningApproval({ candidate: effectiveCandidate, requester })
+        : requestLearningHumanApproval({
+            candidate: {
+              ...effectiveCandidate,
+              ...(selectedDomain === 'personal' && personalOwnerNhi
+                ? {
+                    scope: {
+                      ...(review.candidate.scope || {}),
+                      tier: 'personal' as const,
+                      owner_nhi: personalOwnerNhi,
+                    },
+                  }
+                : {}),
+            },
+            requester,
+          });
       print(
         JSON.stringify(
           {

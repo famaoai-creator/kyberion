@@ -12,7 +12,11 @@
  */
 import { pathResolver } from '@agent/core/path-resolver';
 import { withRuntimeExternalOperationAuthority } from '@agent/core/governance/external-operation-runtime';
-import { vcsHostInvocationId, type VcsHostMutation } from '@agent/core/vcs/publication-host';
+import {
+  VCS_HOST_APPROVAL_TTL_MS,
+  vcsHostInvocationId,
+  type VcsHostMutation,
+} from '@agent/core/vcs/publication-host';
 import { vcsHostPrMergeWhenGreen, type VcsHostPrMergeParams } from '@agent/core/vcs/vcs-host-verbs';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import { cliPositionals, guardCliArgsNormalized, type CliGuardSpec } from '../lib/cli/cli-guard.js';
@@ -44,7 +48,7 @@ export function governedMergeStep(print: Print) {
     };
     const invocationId = vcsHostInvocationId(mutation);
     const result = await withRuntimeExternalOperationAuthority(
-      { stepId: 'pr:merge', runId: invocationId },
+      { stepId: 'pr:merge', runId: invocationId, approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS },
       () => runVcsMutationWithWorktreeGovernance(mutation, invocationId, print)
     );
     if (result.error || result.status !== 0)

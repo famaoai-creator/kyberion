@@ -651,6 +651,31 @@ describe('external operation common admission', () => {
       accountability: { effectBinding: input.operationId, payloadHash: expect.any(String) },
     });
     expect(reserveExternalOperation).not.toHaveBeenCalled();
+    // No TTL on the authority: the request keeps the prior no-expiry shape.
+    expect(request).not.toHaveProperty('expiresAt');
+  });
+
+  it('stamps an expiry on the request when the authority carries an approval TTL', () => {
+    const input = operation();
+    input.authority = {
+      ...input.authority!,
+      hasHuman: true,
+      charter: undefined,
+      approvalTtlMs: 60 * 60 * 1000,
+      pipelineContext: {
+        surface: 'system',
+        actorId: 'pipeline:host-key',
+        actorRole: 'pipeline',
+        pipelineRunId: 'host-key',
+        stepId: 'pr:merge',
+      },
+    };
+    const before = Date.now();
+    expect(() => admitExternalOperation(input)).toThrow(ExternalOperationApprovalRequired);
+    const request = vi.mocked(createApprovalRequest).mock.calls[0]![1];
+    const expiresAt = Date.parse(String(request.expiresAt));
+    expect(expiresAt).toBeGreaterThanOrEqual(before + 60 * 60 * 1000);
+    expect(expiresAt).toBeLessThanOrEqual(Date.now() + 60 * 60 * 1000);
   });
 
   it('requires admission without a charter even when the base policy allows', () => {

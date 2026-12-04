@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as pathResolver from '@agent/core/path-resolver';
-import { safeRmSync } from '@agent/core/secure-io';
+import { safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 vi.mock('@agent/core/governance/charter-service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@agent/core/governance/charter-service')>()),
   // The host's installed runtime must not be activated or change the statement.
@@ -185,6 +185,40 @@ describe('relayed charter (remote session)', () => {
       'agent-relayed:claude-code:cse_t'
     );
     expect(Date.parse(charter.accountable.expires_at) - NOW.getTime()).toBe(86_400_000);
+  });
+
+  it('refuses to show or accept a relayed draft edited in the store', async () => {
+    const deps = { locale: 'en' as const, now: NOW, rootDir, remoteSession: 'claude-code:cse_t' };
+    const out: string[] = [];
+    await runCharterCommand(
+      ['propose', '--relayed', '--decision', 'internal_document_approval', '--json'],
+      (text) => out.push(text),
+      deps
+    );
+    const shown = JSON.parse(out.at(-1)!) as { statement_sha256: string };
+    const pendingFile = path.join(
+      rootDir,
+      'knowledge',
+      'personal',
+      'governance',
+      'charter-proposals',
+      'pending.json'
+    );
+    const raw = JSON.parse(String(safeReadFile(pendingFile, { encoding: 'utf8' })));
+    raw.note = 'edited after the human read it';
+    safeWriteFile(pendingFile, JSON.stringify(raw, null, 2) + '\n', { encoding: 'utf8' });
+    await expect(runCharterCommand(['show', '--json'], () => {}, deps)).rejects.toThrow(
+      /^\[CHARTER_PROPOSAL_TAMPERED\].*pending_digest_mismatch/
+    );
+    await expect(
+      runCharterCommand(
+        ['accept-relayed', '--statement-sha256', shown.statement_sha256],
+        () => {},
+        deps
+      )
+    ).rejects.toThrow(
+      /^\[CHARTER_PROPOSAL_TAMPERED\].*re-draft with pnpm kyberion charter propose/
+    );
   });
 });
 

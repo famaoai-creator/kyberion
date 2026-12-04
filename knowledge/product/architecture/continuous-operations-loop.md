@@ -1,7 +1,7 @@
 ---
 title: 'Continuous Operations Loop'
 tags: [architecture, organization, autonomy, continuous-operations]
-last_updated: 2026-11-22
+last_updated: 2026-12-04
 concepts:
   [
     organization-work-loop,
@@ -75,7 +75,11 @@ owner は各副作用の前に元の承認 hash・scope・charter・claim・leas
 
 ## 定期観測と実行の障害分離
 
-単独 Project は、対象の scope を選択したうえで `pnpm project outer-loop <PROJECT_ID> --json` から改善候補を確認できる。Project レコードと同一 scope の作業を観測し、blocked と review の件数および根拠を返す。起票・実行は Project に適用される責任者の割り当て・予算・操作承認を解決できる段階で接続する。
+単独 Project は、対象の scope を選択したうえで `pnpm project outer-loop <PROJECT_ID> --json` から改善候補を確認できる。Project レコードと同一 scope の作業を観測し、blocked と review の件数および根拠を返す。ループ自身が起票した作業は観測対象に含めない。
+
+起票に必要なのは割り当て先の責任者だけである。責任者は Project の `responsible_party_id`（任意の上書き。`pnpm project update <PROJECT_ID> --responsible-party user:<MEMBER_ID>` で設定し、`--clear-responsible-party` で外す）→ 所属組織のプロファイルの `accountable_human_resource_id` の順に解決する。組織は Project と同じテナント・組織のプロファイルだけを読む。責任者は人のプリンシパル（`user:<member_id>`）で、Project のテナントに所属する active なメンバーでなければならない。エージェント、サービス、オンボーディングの仮値 `human:operator`、未登録・停止中のメンバーは責任者として扱わない。上書きが条件を満たさない場合、組織の責任者には切り替えず保留する。解決できれば `admission.filing` が `ready` になり、責任者とその出どころ（`project` / `organization`）を返す。責任者が未設定なら `admission.status` は `held` のまま、理由は `project_responsibility_binding_required` で不足する責任者だけを示す。設定された責任者が条件を満たさなければ、理由 `project_responsible_party_unresolved` と `unresolved_party`（対象・出どころ・`not_human_principal` / `not_active_member`）を返す。
+
+`--file` を付けると、候補ごとに作業を 1 件、`backlog` 状態で責任者に割り当てて起票する。作業には Project・組織・テナントの型付き context と `work_shape: routine_operation` を設定する。ループが起票した作業は、ループ自身の `source_ref`（`project-outer-loop:<PROJECT_ID>:<rule_id>`）と同じルールの metadata を両方持つものだけを指す。metadata だけを付けた作業は通常の作業として観測する。ルールと Project ごとに未完了の作業は 1 件までで、再実行しても既存の作業を返す。完了または archived になった後に同じ候補が再び現れた場合は、新しく起票する。ループは作業を claim・開始・dispatch しない。実行は人が判断する。将来の実行 admission には、別途予算と操作承認ポリシーが必要になる（`admission.execution` に `held` として表示する）。組織 cadence の tick は組織 Operation を実行する仕組みで、Project 単位の選択 scope 照合を持たないため、起票は CLI から行う。
 
 組織の運用周期は active のテナント組織を構成元とする。対象がなければ登録を待ち、システムの常駐処理は継続する。正規の組織 CLI が登録し、supervisor は参照できるスコープの定期照合と実行を担う。テナント・tier・組織から導出した一意な charter ID を使い、既存の手動 cadence と charter の pause・retire を尊重する。既定 charter は既存の組織 tick・standup・retro のみを担当し、モデル wake や提案の実行権限を持たない。レビュー済みの観測ルールを持つ個別の continuous operations 設定は、引き続き個別設定の契約に従う。
 

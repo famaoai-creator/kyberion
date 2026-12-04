@@ -111,6 +111,40 @@ describe('organization learning on the single MemoryCandidate queue (D8)', () =>
     ).toMatchObject({ status: 'approved', decision_note: 'useful' });
   });
 
+  it('records the proposing agent and refuses its own approval; another agent may approve', () => {
+    vi.stubEnv('KYBERION_AGENT_ID', 'org-proposer');
+    const record = enqueueOrganizationLearningCandidate({
+      learningId: 'lrn-sod',
+      organizationId: ORG,
+      sourceType: 'routine_exception',
+      sourceRef: 'routine-sod',
+      title: 'Self-approval guard',
+      summary: 'A learning must be approved by someone other than its proposer.',
+      targetKind: 'pattern',
+      tier: 'confidential',
+      tenantSlug: TENANT,
+      rootDir,
+    });
+    const query = {
+      organizationId: ORG,
+      tier: 'confidential' as const,
+      tenantSlug: TENANT,
+      rootDir,
+    };
+    const [listed] = listOrganizationLearningCandidates(query);
+    expect(listed?.proposed_by).toEqual({ actor_id: 'agent:org-proposer' });
+
+    const approved = transitionOrganizationLearningCandidate(listed!, 'approved', { note: 'ok' });
+    expect(() => saveOrganizationLearningDecision(record, approved)).toThrow(
+      'LEARNING_SELF_APPROVAL'
+    );
+    expect(listOrganizationLearningCandidates(query)[0]?.status).toBe('proposed');
+
+    vi.stubEnv('KYBERION_AGENT_ID', 'org-reviewer');
+    const row = saveOrganizationLearningDecision(record, approved);
+    expect(row).toMatchObject({ status: 'approved', approved_by_actor: 'agent:org-reviewer' });
+  });
+
   it('captures a tenant-free personal learning under its owner and keeps its organization', () => {
     const ownerNhi = `kyberion://agent/_/_/queue-owner-${process.pid}`;
     const scope = { tier: 'personal', owner_nhi: ownerNhi } as const;
@@ -200,6 +234,7 @@ describe('organization learning on the single MemoryCandidate queue (D8)', () =>
       expect.objectContaining({ learning_id: 'lrn-personal', tier: 'personal' }),
     ]);
 
+    vi.stubEnv('KYBERION_AGENT_ID', 'org-migrator');
     migrateLegacyOrganizationLearningCandidates({
       ...query,
       tier: 'confidential',
@@ -214,6 +249,8 @@ describe('organization learning on the single MemoryCandidate queue (D8)', () =>
       }).already_on_queue
     ).toEqual([`${ORG}/lrn-pending`]);
     const [row] = listMemoryPromotionCandidates({ tier: 'confidential', tenant_slug: TENANT });
+    // The migrator is never recorded as the legacy record's proposer.
+    expect(row?.proposed_by).toBeUndefined();
     expect(row).toMatchObject({
       scope: { tier: 'confidential', tenant_slug: TENANT, organization_id: ORG },
       origin: { migrated_from: 'organization-learning-store' },

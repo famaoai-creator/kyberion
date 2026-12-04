@@ -153,6 +153,45 @@
       "type": "string",
       "minLength": 1
     },
+    "proposed_by": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor_id"],
+      "properties": {
+        "actor_id": { "type": "string", "minLength": 1 },
+        "actor_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "mission_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "approved_by_actor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "human_approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "payload_digest", "approval_ref", "decided_by", "approved_at"],
+      "properties": {
+        "version": { "const": 1 },
+        "payload_digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "approval_ref": { "type": "string", "minLength": 1 },
+        "decided_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": { "const": "human" },
+            "id": { "type": "string", "pattern": "^user:[a-z][a-z0-9-]{1,30}$" },
+            "display_name": { "type": "string", "minLength": 1 },
+            "role": { "enum": ["owner", "approver", "viewer"] }
+          }
+        },
+        "approved_at": { "type": "string", "format": "date-time" }
+      }
+    },
     "audit_ref": {
       "type": "string",
       "minLength": 1

@@ -171,3 +171,6 @@ export function recordScopedLearningPublicationConsumption(
     }
   );
 }
+
+// Same approval family, one package subpath: the non-SOP learning request.
+export { requestLearningHumanApproval } from './learning-human-approval.js';

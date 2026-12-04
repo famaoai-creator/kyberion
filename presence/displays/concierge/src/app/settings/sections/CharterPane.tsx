@@ -460,6 +460,26 @@ export function CharterPane({ t }: { t: SettingsTranslate }) {
           </div>
         ) : null}
 
+        {!current?.draft && current?.draft_issue ? (
+          <div className="charter-draft settings-row-block">
+            <h4>{t('setup.charter_draft_title')}</h4>
+            {/* The store check refused this draft: say why; it can only be set aside. */}
+            <p role="alert" style={{ whiteSpace: 'pre-wrap' }}>
+              {current.draft_issue}
+            </p>
+            {current.can_sign_draft || current.can_create ? (
+              <div className="settings-row-actions">
+                <Button
+                  label={t('setup.charter_draft_dismiss')}
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void dismissDraft()}
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {current?.can_create || current?.can_propose ? (
           <>
             <h4>{t('setup.charter_form_title')}</h4>

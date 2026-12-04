@@ -187,6 +187,8 @@ export interface CharterTenantView {
   can_propose?: boolean;
   /** The approver's draft waiting for the owner (owner and approvers only). */
   draft?: CharterDraft | null;
+  /** Why a pending draft was refused by the proposal-store check (it cannot be signed). */
+  draft_issue?: string | null;
   /** May sign the pending draft exactly as proposed (keeps fields the form cannot edit). */
   can_sign_draft?: boolean;
   can_stop: boolean;

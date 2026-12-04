@@ -63,6 +63,30 @@ describe('buildOperatorNow', () => {
     expect(snapshot.next).toEqual([{ kind: 'propose_charter' }]);
   });
 
+  it('asks for a fresh draft and says why when the pending draft was refused', () => {
+    const refused = { scope: 'person', reason: 'pending_digest_mismatch: edited' };
+    const snapshot = buildOperatorNow(sources({ refused_charter_proposal: refused }));
+    expect(snapshot.next).toEqual([{ kind: 'redraft_charter', ...refused }]);
+    for (const locale of ['en', 'ja'] as const) {
+      const text = renderOperatorNowText(snapshot, { locale });
+      expect(text).not.toMatch(/cli:now_/u);
+      expect(text).toContain('pending_digest_mismatch: edited');
+      expect(text).toContain('pnpm kyberion charter propose');
+    }
+    const chartered = buildOperatorNow(
+      sources({
+        refused_charter_proposal: refused,
+        charters: [
+          {
+            charter: charter(),
+            usage: { spent_today: 0, spent_this_month: 0, tripwires_hit: [] },
+          },
+        ],
+      })
+    );
+    expect(chartered.next.map((n) => n.kind)).toContain('redraft_charter');
+  });
+
   it('stays in safe mode instead of halting when onboarding has not run (D2)', () => {
     const snapshot = buildOperatorNow(sources({ identity_name: null }));
     expect(snapshot.mode).toBe('safe');

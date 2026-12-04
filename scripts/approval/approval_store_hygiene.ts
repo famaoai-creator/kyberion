@@ -10,9 +10,18 @@ import {
   type ExpiredPasskeyChallenge,
   type ExpirablePendingApproval,
   type FixtureApprovalRecord,
+  type PipelineRunState,
   type TenantPartitionMigrationResult,
 } from '@agent/core/governance/approval-store-hygiene';
-import { listApprovalRequests } from '@agent/core/governance/approval-store';
+import {
+  listApprovalRequests,
+  type ApprovalRequestRecord,
+} from '@agent/core/governance/approval-store';
+import { KNOWLEDGE_TIERS, KNOWLEDGE_TIER_RANK } from '@agent/core/foundation/knowledge-tier';
+import {
+  loadPipelineRunJournal,
+  type PipelineJournalScope,
+} from '@agent/core/pipeline/pipeline-run-journal';
 import { withExecutionContext } from '@agent/core/authority';
 import { cliOptionValue, hasCliFlag } from '../lib/cli/cli-guard.js';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
@@ -145,11 +154,72 @@ export function formatApprovalStoreHygieneReport(report: ApprovalStoreHygieneRep
   return lines.join('\n');
 }
 
+const JOURNAL_RUN_NOT_FOUND = '[PIPELINE_JOURNAL] run not found';
+
+type JournalLoader = typeof loadPipelineRunJournal;
+
+/**
+ * Where a pipeline-owned approval's run journal can live — the same probes the
+ * approval resume path (pipeline-approval-resume.ts) makes: the record scope's
+ * partition, a higher tier for the same tenant, the owning mission, and the
+ * unbound default locations.
+ */
+function journalProbes(
+  record: ApprovalRequestRecord,
+  runId: string
+): Array<(load: JournalLoader) => ReturnType<JournalLoader>> {
+  const missionId = record.requestedByContext?.missionId?.trim() || undefined;
+  const probes: Array<(load: JournalLoader) => ReturnType<JournalLoader>> = [];
+  const tier = record.scope?.tier;
+  if (tier) {
+    for (const candidate of KNOWLEDGE_TIERS) {
+      if (KNOWLEDGE_TIER_RANK[candidate] < KNOWLEDGE_TIER_RANK[tier]) continue;
+      const scope: PipelineJournalScope = {
+        tier: candidate,
+        tenantSlug: record.scope?.tenant_slug,
+      };
+      probes.push((load) => load(runId, missionId, scope));
+    }
+  }
+  if (missionId) probes.push((load) => load(runId, missionId));
+  probes.push((load) => load(runId));
+  return probes;
+}
+
+/**
+ * Pipeline run state for the stale-pending sweep. `ended` needs proof that
+ * nothing can resume the request: the run finished, or no probe finds its
+ * journal. Any other read failure is `unknown`, which keeps the request.
+ */
+export function resolvePipelineRunState(
+  record: ApprovalRequestRecord,
+  load: JournalLoader = loadPipelineRunJournal
+): PipelineRunState {
+  const runId = record.requestedByContext?.pipelineRunId?.trim();
+  if (!runId) return 'unknown';
+  let unreadable = false;
+  for (const probe of journalProbes(record, runId)) {
+    let state: ReturnType<JournalLoader>;
+    try {
+      state = probe(load);
+    } catch (error) {
+      if (!(error instanceof Error && error.message.startsWith(JOURNAL_RUN_NOT_FOUND)))
+        unreadable = true;
+      continue;
+    }
+    if (state.finished) return 'ended';
+    return 'live';
+  }
+  return unreadable ? 'unknown' : 'ended';
+}
+
 export function runApprovalStoreHygieneSweeps(options: {
   dryRun: boolean;
   staleAfterDays: number;
   /** false skips the trash move (it needs the sovereign persona); expiry still runs. */
   purgeFixtures?: boolean;
+  /** Test seam; defaults to the run-journal lookup. */
+  pipelineRunState?: (record: ApprovalRequestRecord) => PipelineRunState;
 }): ApprovalStoreHygieneReport {
   const records = withExecutionContext('mission_controller', () => listApprovalRequests());
   const fixturePurge =
@@ -160,6 +230,10 @@ export function runApprovalStoreHygieneSweeps(options: {
   const pendingExpiry = sweepExpirablePendingApprovals({
     dryRun: options.dryRun,
     staleAfterMs: options.staleAfterDays * DAY_MS,
+    pipelineRunState:
+      options.pipelineRunState ??
+      ((record) =>
+        withExecutionContext('mission_controller', () => resolvePipelineRunState(record))),
     records: records.filter((record) => record.status === 'pending' && !trashed.has(record.id)),
   });
   const passkeyChallenges = sweepExpiredPasskeyChallenges({ dryRun: options.dryRun });

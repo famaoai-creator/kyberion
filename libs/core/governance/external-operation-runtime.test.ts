@@ -165,6 +165,20 @@ describe('trusted external authority at production pipeline dispatch', () => {
     ).not.toBe(createRuntimeExternalOperationAuthority({ stepId: 'send' })(facts)?.invocationId);
   });
 
+  it('carries an approval TTL only when the caller sets one, without changing the identity', () => {
+    const bounded = createRuntimeExternalOperationAuthority({
+      runId: 'run-1',
+      stepId: 'send',
+      approvalTtlMs: 3_600_000,
+    })(facts);
+    const unbounded = createRuntimeExternalOperationAuthority({ runId: 'run-1', stepId: 'send' })(
+      facts
+    );
+    expect(bounded?.approvalTtlMs).toBe(3_600_000);
+    expect(unbounded).not.toHaveProperty('approvalTtlMs');
+    expect(bounded?.invocationId).toBe(unbounded?.invocationId);
+  });
+
   it('uses envelope identity and gives only explicitly mapped operations conservative charter facts', () => {
     vi.mocked(currentScopeEnvelope).mockReturnValue({
       identity: { tenant_slug: 'envelope-tenant' },

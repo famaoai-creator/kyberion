@@ -745,7 +745,7 @@ export function safeWriteFile(
       logger.warn(
         `[secure-io] policy evaluation failed — failing closed: path=${resolved} error=${err?.message || String(err)}`
       );
-      throw new Error(`Policy engine unavailable for ${resolved}: ${err?.message || err}`);
+      throw new Error(`[SECURITY] Policy engine unavailable (${resolved}): ${err?.message ?? err}`);
     } finally {
       _policyCheckInProgress = false;
     }
@@ -937,7 +937,7 @@ function assertRuntimeStateAggregateAccess(resolved: string, canonical: string):
     const write = validateWritePermission(tenantContainer);
     if (!read.allowed || !write.allowed)
       throw new Error(
-        '[SECURITY] derivation.aggregate_denied — tenant index container requires read/write authority'
+        `[SECURITY] derivation.aggregate_denied — tenant index container requires read/write authority (target: '${resolved}')`
       );
   }
 }

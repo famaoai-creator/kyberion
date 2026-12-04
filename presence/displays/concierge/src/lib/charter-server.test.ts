@@ -30,7 +30,7 @@ vi.mock('@agent/core/governance/charter-service', async (importOriginal) => ({
 }));
 
 import * as pathResolver from '@agent/core/path-resolver';
-import { safeRmSync } from '@agent/core/secure-io';
+import { safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 import { submitCharterProposal } from '@agent/core/governance/charter-proposal';
 import { findActiveCharter } from '@agent/core/governance/accountability-charter-registry';
 import {
@@ -413,6 +413,54 @@ describe('charter-server', () => {
         ok: false,
         error: 'no_pending_draft',
       });
+    });
+
+    it('a draft edited in the store after it was shown is neither offered nor accepted', () => {
+      proposeCharter(viewer('carol', ['acme']), form({ per_action: 9 }), 'x', opts(), NOW);
+      const shown = previewPendingProposal(viewer('owner'), 'acme', null, opts(), NOW);
+      if (!shown.ok) throw new Error(shown.error);
+      const pendingFile = path.join(
+        root,
+        'knowledge',
+        'confidential',
+        'acme',
+        'charter-proposals',
+        'pending.json'
+      );
+      const raw = JSON.parse(String(safeReadFile(pendingFile, { encoding: 'utf8' })));
+      raw.form.per_action = 90_000;
+      safeWriteFile(pendingFile, JSON.stringify(raw, null, 2) + '\n', { encoding: 'utf8' });
+      const before = findActiveCharter({ kind: 'organization', tenant_slug: 'acme' }, NOW, opts());
+      const accepted = acceptPendingProposal(
+        viewer('owner'),
+        'acme',
+        shown.statement_sha256,
+        null,
+        opts(),
+        NOW
+      );
+      expect(accepted).toMatchObject({ ok: false, status: 409 });
+      expect(accepted.ok ? '' : accepted.error).toMatch(/^\[CHARTER_PROPOSAL_TAMPERED\]/);
+      expect(previewPendingProposal(viewer('owner'), 'acme', null, opts(), NOW)).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(
+        findActiveCharter({ kind: 'organization', tenant_slug: 'acme' }, NOW, opts())?.charter_id
+      ).toBe(before?.charter_id);
+      const listed = readCharterOverview(viewer('owner'), null, opts(), NOW);
+      const acme = listed.tenants.find((entry) => entry.tenant_slug === 'acme');
+      expect(acme?.draft).toBeNull();
+      expect(acme?.draft_issue).toMatch(/^\[CHARTER_PROPOSAL_TAMPERED\].*pending_digest_mismatch/);
+      expect(dismissCharterProposal(viewer('owner'), 'acme', opts(), NOW)).toMatchObject({
+        ok: true,
+        dismissed: true,
+      });
+      expect(
+        readCharterOverview(viewer('owner'), null, opts(), NOW).tenants.find(
+          (entry) => entry.tenant_slug === 'acme'
+        )
+      ).toMatchObject({ draft: null, draft_issue: null });
     });
   });
   describe('one signature also activates the provisioned personal identity', () => {

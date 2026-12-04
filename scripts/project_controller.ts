@@ -134,11 +134,11 @@ function printHelp(): void {
       '  show <PROJECT_ID> [--json]',
       '  create --project-id <ID> --name <NAME> --summary <TEXT> --tier <personal|confidential|public> [--organization-id <ID>] [--tenant-slug <SLUG>] [--project-path <PATH>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] --plan <JSON> [--deliverables <JSON array>] [--status <STATUS>] [--primary-locale <LOCALE>] [--metadata <JSON>] [--dry-run] [--json]',
       '  scaffold <PROJECT_ID> [--json]',
-      '  outer-loop <PROJECT_ID> [--json]  Preview scoped improvement candidates',
+      '  outer-loop <PROJECT_ID> [--file] [--json]  Preview scoped improvement candidates; --file files them as backlog work items assigned to the responsible party (never starts them)',
       '  track create --track-id <ID> --project-id <ID> --name <NAME> --summary <TEXT> [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--status <STATUS>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--primary-locale <LOCALE>] [--required-artifacts <CSV>] [--required-deliverable-ids <CSV>] [--metadata <JSON>] [--json]',
       '  track update <TRACK_ID> [--name <TEXT>] [--summary <TEXT>] [--status <planned|active|paused|completed|archived>] [--tenant-slug <SLUG>] [--track-type <TYPE>] [--lifecycle-model <MODEL>] [--primary-locale <LOCALE>] [--release-id <ID>] [--change-scope <TEXT>] [--gate-profile-id <ID>] [--required-artifacts <CSV>] [--required-deliverable-ids <CSV>] [--metadata <JSON>] [--json]',
       '  track pause|resume|complete|archive <TRACK_ID> [--reason <TEXT>] [--json]',
-      '  update|update-status <PROJECT_ID> [--name <NAME>] [--summary <TEXT>] [--status <STATUS>] [--primary-locale <LOCALE>] [--pipeline-refs <CSV>] [--objective-ids <CSV>] [--deliverables <JSON array>] [--plan <JSON>] [--metadata <JSON>] [--json]',
+      '  update|update-status <PROJECT_ID> [--name <NAME>] [--summary <TEXT>] [--status <STATUS>] [--primary-locale <LOCALE>] [--responsible-party user:<MEMBER_ID> | --clear-responsible-party] [--pipeline-refs <CSV>] [--objective-ids <CSV>] [--deliverables <JSON array>] [--plan <JSON>] [--metadata <JSON>] [--json]',
       '  submit-deliverable <PROJECT_ID> --deliverable-id <ID> --artifacts <CSV> [--evidence <JSON object>] [--phase-id <ID>] [--mission-id <ID>] [--task-id <ID>] [--json]',
       '  archive <PROJECT_ID> [--reason <TEXT>] [--dry-run] [--json]',
       '  restore <PROJECT_ID> [--reason <TEXT>] [--dry-run] [--json]',
@@ -205,6 +205,34 @@ function parseTrackStatus(value: string | undefined): ProjectTrackRecord['status
   throw new Error(`Invalid track status: ${value || '(missing)'}`);
 }
 
+/**
+ * `--responsible-party` sets the project's override; it must be a human principal that resolves to
+ * an active member of the project's tenant. `--clear-responsible-party` removes the override so the
+ * organization's accountable human applies again.
+ */
+export async function responsiblePartyPatch(
+  argv: string[],
+  projectId: string
+): Promise<Pick<ProjectRecord, 'responsible_party_id'> | Record<string, never>> {
+  const value = optionValue(argv, '--responsible-party')?.trim();
+  const clear = hasFlag(argv, '--clear-responsible-party');
+  if (value && clear)
+    throw usageError('Use either --responsible-party or --clear-responsible-party, not both');
+  if (clear) return { responsible_party_id: undefined };
+  if (!value) return {};
+  const { isHumanPrincipal, responsiblePartyProblem } =
+    await import('./project/project_outer_loop_preview.js');
+  if (!isHumanPrincipal(value))
+    throw usageError('--responsible-party must be a human principal: user:<member_id>');
+  const project = loadProjectRecord(projectId);
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  if (responsiblePartyProblem(value, project))
+    throw usageError(
+      `--responsible-party ${value} is not an active member of this project's tenant`
+    );
+  return { responsible_party_id: value };
+}
+
 async function mainImpl(args: string[] = []): Promise<void> {
   const [command, ...argv] = args;
   const positional = argv[0] && !argv[0].startsWith('--') ? argv[0] : undefined;
@@ -217,8 +245,13 @@ async function mainImpl(args: string[] = []): Promise<void> {
 
   switch (command) {
     case 'outer-loop': {
-      validateOptions(argv, ['--project-id']);
+      validateOptions(argv, ['--project-id'], ['--json', '--file']);
       const projectId = positional || requiredOption(argv, '--project-id');
+      if (hasFlag(argv, '--file')) {
+        const { fileProjectOuterLoop } = await import('./project/project_outer_loop_filing.js');
+        jsonOutput(fileProjectOuterLoop(projectId));
+        return;
+      }
       const { previewProjectOuterLoop } = await import('./project/project_outer_loop_preview.js');
       jsonOutput(previewProjectOuterLoop(projectId));
       return;
@@ -584,19 +617,25 @@ async function mainImpl(args: string[] = []): Promise<void> {
     }
     case 'update':
     case 'update-status': {
-      validateOptions(argv, [
-        '--project-id',
-        '--name',
-        '--summary',
-        '--status',
-        '--primary-locale',
-        '--pipeline-refs',
-        '--objective-ids',
-        '--metadata',
-        '--deliverables',
-        '--plan',
-      ]);
+      validateOptions(
+        argv,
+        [
+          '--project-id',
+          '--name',
+          '--summary',
+          '--status',
+          '--primary-locale',
+          '--responsible-party',
+          '--pipeline-refs',
+          '--objective-ids',
+          '--metadata',
+          '--deliverables',
+          '--plan',
+        ],
+        ['--json', '--clear-responsible-party']
+      );
       const projectId = positional || requiredOption(argv, '--project-id');
+      const responsibleParty = await responsiblePartyPatch(argv, projectId);
       const metadataRaw = optionValue(argv, '--metadata');
       const deliverablesRaw = optionValue(argv, '--deliverables');
       const deliverables =
@@ -618,6 +657,7 @@ async function mainImpl(args: string[] = []): Promise<void> {
         ...(optionValue(argv, '--primary-locale')
           ? { primary_locale: optionValue(argv, '--primary-locale') }
           : {}),
+        ...responsibleParty,
         ...(csvOption(argv, '--pipeline-refs')
           ? { pipeline_refs: csvOption(argv, '--pipeline-refs') }
           : {}),

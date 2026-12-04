@@ -27,7 +27,7 @@ import { t } from '@agent/core/t';
 import { resolveOperatorDisplayName } from '@agent/core/surface/operator-identity';
 import {
   clearCharterProposal,
-  readPendingProposal,
+  readPendingProposalForAcceptance,
   submitCharterProposal,
   type CharterProposal,
 } from '@agent/core/governance/charter-proposal';
@@ -294,9 +294,12 @@ export async function runCharterCommand(
     const digest = parsed.values.get('--statement-sha256') ?? '';
     if (!/^[0-9a-f]{64}$/u.test(digest))
       throw new ScriptExitError(1, '[charter] --statement-sha256 <digest> is required');
-    const proposal = withExecutionContext('mission_controller', () =>
-      readPendingProposal('', options)
+    const pending = withExecutionContext('mission_controller', () =>
+      readPendingProposalForAcceptance('', options)
     );
+    // A draft whose store fails its integrity check is never accepted.
+    if (pending.ok === false) throw new ScriptExitError(1, pending.error);
+    const proposal = pending.proposal;
     if (!proposal) throw new ScriptExitError(1, '[charter] no pending personal draft to accept');
     let charter;
     try {
@@ -349,12 +352,15 @@ export async function runCharterCommand(
     return result.proposal;
   }
   if (parsed.sub === 'show') {
-    const proposal = withExecutionContext(
+    const pending = withExecutionContext(
       'mission_controller',
-      () => readPendingProposal(parsed.values.get('--tenant') ?? '', options),
+      () => readPendingProposalForAcceptance(parsed.values.get('--tenant') ?? '', options),
       undefined,
       charterDraftTenant(parsed.values.get('--tenant') || undefined)
     );
+    // A refused draft is reported with its reason, never shown as signable.
+    if (pending.ok === false) throw new ScriptExitError(1, pending.error);
+    const proposal = pending.proposal;
     if (!proposal) {
       print(
         parsed.flags.has('--json')

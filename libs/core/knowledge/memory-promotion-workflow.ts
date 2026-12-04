@@ -651,6 +651,7 @@ async function promoteMemoryCandidateToKnowledgeUnlocked(input: {
       candidateId,
       status: 'approved',
       ratificationNote: `lane:${lane.lane}${lane.reason ? ` (${lane.reason})` : ''} — self-ratified by promotion-lanes policy`,
+      laneSelfRatification: lane.lane,
       ...(candidate.scope ? { scope: candidate.scope } : {}),
       ...(input.capability ? { capability: input.capability } : {}),
     });

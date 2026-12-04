@@ -795,6 +795,8 @@ function toProcessImprovementMemoryCandidate(
     sensitivityTier: scope.tier,
     queuedAt: proposal.created_at,
     scope,
+    // A migrated legacy proposal's proposer is unknown; never attribute it to the migrator.
+    ...(migratedFrom ? { proposedBy: null } : { proposerMissionId: proposal.mission_id }),
   });
   return {
     ...candidate,

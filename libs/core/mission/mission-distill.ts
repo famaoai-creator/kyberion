@@ -11,6 +11,7 @@ import { z } from 'zod';
 import {
   enqueueMemoryPromotionCandidate,
   loadMemoryPromotionCandidate,
+  runtimeLearningProposer,
   validateMemoryPromotionCandidate,
   type MemoryCandidate,
 } from '../knowledge/memory-promotion-queue.js';
@@ -575,6 +576,11 @@ export async function distillMission(id: string, rootDir: string): Promise<void>
     kind: 'lesson',
     source_type: 'mission',
     source_ref: `mission:${upperId}`,
+    // The distilling process is the proposer (separation of duties at approve).
+    ...(() => {
+      const proposer = runtimeLearningProposer(upperId);
+      return proposer ? { proposed_by: proposer } : {};
+    })(),
     proposed_memory_kind:
       distillation.category === 'Incident'
         ? 'risk_rule'

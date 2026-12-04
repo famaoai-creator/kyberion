@@ -143,6 +143,12 @@ export function toOrganizationLearningMemoryCandidate(
     sensitivityTier: record.tier,
     queuedAt: record.created_at,
     scope,
+    // A migrated legacy record's proposer is unknown; never attribute it to the migrator.
+    ...(record.proposed_by
+      ? { proposedBy: record.proposed_by }
+      : options.migratedFrom
+        ? { proposedBy: null }
+        : {}),
   });
   return {
     ...candidate,
@@ -200,6 +206,7 @@ export function fromOrganizationLearningMemoryCandidate(
     ...(tenant ? { tenant_slug: tenant } : {}),
     ...(row.ratification_note ? { decision_note: row.ratification_note } : {}),
     ...(row.promoted_ref ? { promoted_ref: row.promoted_ref } : {}),
+    ...(row.proposed_by ? { proposed_by: row.proposed_by } : {}),
     created_at: row.queued_at,
     updated_at: row.last_seen || row.queued_at,
     ...(attributes.metadata && typeof attributes.metadata === 'object'

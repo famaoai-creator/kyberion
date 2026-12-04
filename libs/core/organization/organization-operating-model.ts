@@ -400,6 +400,11 @@ export interface OrganizationLearningCandidate {
   decision_note?: string;
   /** The knowledge/ document the learning landed in (set when promoted). */
   promoted_ref?: string;
+  /**
+   * The runtime agent that captured the learning (projected from the queue
+   * row). Approval by that same actor is refused (`[LEARNING_SELF_APPROVAL]`).
+   */
+  proposed_by?: { actor_id: string; actor_ids?: string[]; mission_id?: string };
   created_at: string;
   updated_at: string;
   metadata?: Record<string, unknown>;

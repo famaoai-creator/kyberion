@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   formatApprovalStoreHygieneReport,
   formatTenantPartitionMigrationReport,
+  resolvePipelineRunState,
   runApprovalStoreHygiene,
   type ApprovalStoreHygieneReport,
   type TenantPartitionMigrationReport,
@@ -160,5 +161,70 @@ describe('approval_store_hygiene', () => {
       errors.mockRestore();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('resolvePipelineRunState', () => {
+  type Loader = NonNullable<Parameters<typeof resolvePipelineRunState>[1]>;
+  const notFound = (runId: string) => new Error(`[PIPELINE_JOURNAL] run not found: ${runId}`);
+  const pending = (overrides: Record<string, unknown> = {}) =>
+    ({
+      id: 'req-1',
+      status: 'pending',
+      requestedByContext: { surface: 'system', pipelineRunId: 'run-1', missionId: 'MSN-1' },
+      ...overrides,
+    }) as unknown as Parameters<typeof resolvePipelineRunState>[0];
+  const journal = (state: { finished?: object; suspended?: object }) =>
+    state as unknown as ReturnType<Loader>;
+
+  it('is ended when no probe finds the journal, after checking every location', () => {
+    const calls: unknown[][] = [];
+    const load = ((...args: unknown[]) => {
+      calls.push(args);
+      throw notFound(String(args[0]));
+    }) as Loader;
+    const record = pending({ scope: { tier: 'confidential', tenant_slug: 'acme' } });
+    expect(resolvePipelineRunState(record, load)).toBe('ended');
+    expect(calls).toEqual([
+      ['run-1', 'MSN-1', { tier: 'confidential', tenantSlug: 'acme' }],
+      ['run-1', 'MSN-1', { tier: 'personal', tenantSlug: 'acme' }],
+      ['run-1', 'MSN-1'],
+      ['run-1'],
+    ]);
+  });
+
+  it('is ended for a finished run and live for a suspended or running one', () => {
+    const finished = (() => journal({ finished: { status: 'succeeded' } })) as Loader;
+    const suspended = (() => journal({ suspended: { step_id: 's' } })) as Loader;
+    const running = (() => journal({})) as Loader;
+    expect(resolvePipelineRunState(pending(), finished)).toBe('ended');
+    expect(resolvePipelineRunState(pending(), suspended)).toBe('live');
+    expect(resolvePipelineRunState(pending(), running)).toBe('live');
+  });
+
+  it('uses a journal found by a later probe', () => {
+    const load = ((runId: string, missionId?: string) => {
+      if (missionId) throw notFound(runId);
+      return journal({ suspended: { step_id: 's' } });
+    }) as Loader;
+    expect(resolvePipelineRunState(pending(), load)).toBe('live');
+  });
+
+  it('is unknown when a journal cannot be read for any other reason', () => {
+    const load = ((runId: string, missionId?: string) => {
+      if (missionId)
+        throw new Error('[PIPELINE_JOURNAL] corrupt JSONL journal; refusing to resume');
+      throw notFound(runId);
+    }) as Loader;
+    expect(resolvePipelineRunState(pending(), load)).toBe('unknown');
+    const denied = (() => {
+      throw new Error('[SECURITY] read denied');
+    }) as Loader;
+    expect(resolvePipelineRunState(pending(), denied)).toBe('unknown');
+  });
+
+  it('is unknown for a record without a run binding', () => {
+    const load = (() => journal({})) as Loader;
+    expect(resolvePipelineRunState(pending({ requestedByContext: {} }), load)).toBe('unknown');
   });
 });
