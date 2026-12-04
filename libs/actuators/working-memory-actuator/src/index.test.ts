@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeExistsSync, safeReadFile, safeRmSync, safeWriteFile } from '@agent/core/secure-io';
 import { MAX_FACTS } from '@agent/core/knowledge/memory-notebook';
-import { handleAction } from './index.js';
+import { actuator, handleAction } from './index.js';
 
 const TEST_SCOPE_REF = 'working-memory-actuator-test';
 const TEST_ROOT = pathResolver.shared(`runtime/session/${TEST_SCOPE_REF}`);
@@ -34,6 +34,24 @@ describe('working-memory-actuator', () => {
     );
     expect(safeExistsSync(mdPath)).toBe(true);
     expect(String(safeReadFile(mdPath, { encoding: 'utf8' }))).toContain('baseline note');
+  });
+
+  it('returns the op payload for a catalog export channel instead of echoing context', async () => {
+    const result = await actuator.dispatch(
+      'note',
+      {
+        scope: 'session',
+        scope_ref: TEST_SCOPE_REF,
+        content: 'catalog export regression',
+        export_as: 'memory_note',
+      },
+      { seed: 1, run: 'context-echo-regression' }
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toMatchObject({ path: `${TEST_ROOT}/MEMORY.md` });
+    expect(result.output).not.toHaveProperty('memory_note');
+    expect(result.output).not.toHaveProperty('seed');
   });
 
   it('rejects unknown operations', async () => {

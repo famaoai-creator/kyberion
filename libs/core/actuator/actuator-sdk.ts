@@ -96,23 +96,46 @@ function defaultChannelForKind(kind: PipelineStepType): string | undefined {
   return undefined;
 }
 
+function exactLegacyContextEchoDelta(
+  output: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> | null {
+  const contextKeys = Object.keys(context);
+  if (contextKeys.length === 0) return null;
+  if (!contextKeys.every((key) => Object.hasOwn(output, key))) return null;
+  const addedKeys = Object.keys(output).filter((key) => !Object.hasOwn(context, key));
+  if (addedKeys.length > 1) return null;
+  const changedKeys = contextKeys.filter((key) => !Object.is(output[key], context[key]));
+  if (changedKeys.length > 1 || addedKeys.length + changedKeys.length !== 1) return null;
+  const key = addedKeys[0] ?? changedKeys[0];
+  return { [key]: output[key] };
+}
+
 /**
- * Collapse legacy one-step pipeline run reports into a dispatch payload:
- * channel value when export_as / last_* is present, otherwise a branded
- * context patch for top-level merge. Bare action payloads pass through.
+ * Collapse legacy one-step pipeline run reports and exact context echoes into
+ * a dispatch payload: channel value when export_as / last_* is present,
+ * otherwise a branded context patch for top-level merge. Bare action payloads
+ * pass through.
  */
 export function normalizeCatalogDispatchOutput(
   result: unknown,
   kind: PipelineStepType,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  inputContext?: Record<string, unknown>
 ): unknown {
-  if (!isPipelineRunEnvelope(result)) return result;
-  const context = result.context;
   const explicitExport =
     typeof params.export_as === 'string' && params.export_as.trim()
       ? params.export_as.trim()
       : undefined;
   const exportKey = explicitExport || defaultChannelForKind(kind);
+  if (!isPipelineRunEnvelope(result)) {
+    if (!inputContext || !isRecord(result)) return result;
+    const echoDelta = exactLegacyContextEchoDelta(result, inputContext);
+    if (!echoDelta) return result;
+    if (exportKey && Object.hasOwn(echoDelta, exportKey)) return echoDelta[exportKey];
+    return asActuatorContextPatch(echoDelta);
+  }
+  const context = result.context;
   if (exportKey && Object.hasOwn(context, exportKey)) {
     return context[exportKey];
   }
@@ -836,7 +859,7 @@ export function defineCatalogBackedActuator(options: {
                   `Actuator sub-pipeline reported failure for ${options.id}:${description.op}`
               );
             }
-            return normalizeCatalogDispatchOutput(result, description.kind, params);
+            return normalizeCatalogDispatchOutput(result, description.kind, params, context);
           },
         } satisfies ActuatorOpDefinition,
       ];

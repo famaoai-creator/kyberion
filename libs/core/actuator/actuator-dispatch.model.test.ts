@@ -645,6 +645,54 @@ describe('catalog dispatch output normalization', () => {
     }
   });
 
+  it('collapses exact legacy context echoes through the same channel rules', () => {
+    const context = { seed: 1, nested: { flag: true } };
+    for (const kind of KINDS) {
+      const payload = { value: `payload-${kind}` };
+      expect(
+        normalizeCatalogDispatchOutput(
+          { ...context, got: payload },
+          kind,
+          { export_as: 'got' },
+          context
+        )
+      ).toBe(payload);
+
+      const defaultChannel =
+        kind === 'capture' ? 'last_capture' : kind === 'transform' ? 'last_transform' : undefined;
+      if (defaultChannel) {
+        expect(
+          normalizeCatalogDispatchOutput(
+            { ...context, [defaultChannel]: payload },
+            kind,
+            {},
+            context
+          )
+        ).toBe(payload);
+      } else {
+        const patch = normalizeCatalogDispatchOutput(
+          { ...context, working_memory_result: payload },
+          kind,
+          {},
+          context
+        );
+        expect(isActuatorContextPatch(patch)).toBe(true);
+        if (!isActuatorContextPatch(patch)) throw new Error('expected a branded context patch');
+        expect(stripActuatorContextPatchBrand(patch)).toEqual({
+          working_memory_result: payload,
+        });
+      }
+    }
+  });
+
+  it('does not collapse non-echo payloads even when they contain an export-looking key', () => {
+    const context = { seed: 1, nested: { flag: true } };
+    const payload = { status: 'success', got: 'secret-value' };
+    expect(normalizeCatalogDispatchOutput(payload, 'apply', { export_as: 'got' }, context)).toBe(
+      payload
+    );
+  });
+
   it('passes non-envelope payloads through unchanged', () => {
     for (const value of [42, 'text', { status: 'x' }, { context: { a: 1 } }, null]) {
       expect(normalizeCatalogDispatchOutput(value, 'capture', {})).toBe(value);
