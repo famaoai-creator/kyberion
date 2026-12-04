@@ -10,6 +10,7 @@
  *   pnpm security:ledger --tenant <slug> --draft <file> [options]
  *   pnpm security:ledger --tenant <slug> --retire svc:<id> [options]
  *   pnpm security:ledger --tenant <slug> --list
+ *   pnpm security:ledger --tenant <slug> --apply-dispositions <plan.json> [--approval-id <id>]
  */
 
 import * as path from 'node:path';
@@ -29,6 +30,16 @@ import {
   type SecurityCheckResult,
 } from '@agent/core/security-asset-ledger';
 import { getRegisteredEnvText, nowIso } from '@agent/core/foundation';
+import {
+  applyShadowDispositions,
+  assertDispositionApproval,
+  bindShadowDispositions,
+  decideShadowDispositionsUnderCharter,
+  describeShadowDispositions,
+  dispositionCorrelationId,
+  parseShadowDispositions,
+  SECURITY_LEDGER_APPROVAL_CHANNEL,
+} from '@agent/core';
 import { createApprovalRequest, listApprovalRequests } from '@agent/core/governance/approval-store';
 import { pathResolver } from '@agent/core/path-resolver';
 import { tenantProfilePath } from '@agent/core/organization/tenant-registry';
@@ -56,6 +67,13 @@ Actions (pick one):
   --list                   Print latest record per service_id
   --report                 Print the risk matrix (exposure × data_classification) + shadow summary
   --request-approvals      Phase 5: file one approval request covering all shadow entries
+  --apply-dispositions <file>
+                           Phase 5: apply a shadow review plan
+                           ({dispositions: [{service_id, action: retire|govern|accept,
+                           justification, set?}]}). A tenant charter naming
+                           security_ledger_disposition decides and applies it at once;
+                           otherwise one approval request is filed for the plan, and
+                           re-running with --approval-id <id> applies it once approved.
 
 Options:
   --verify <ids>           Comma-separated service_ids promoted with review_status 'verified'
@@ -76,6 +94,7 @@ interface CliArgs {
   tenant?: string;
   draft?: string;
   recordChecks?: string;
+  applyDispositions?: string;
   retire?: string;
   list: boolean;
   report: boolean;
@@ -130,6 +149,10 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case '--record-checks':
         args.recordChecks = takeValue('--record-checks', i);
+        i += 1;
+        break;
+      case '--apply-dispositions':
+        args.applyDispositions = takeValue('--apply-dispositions', i);
         i += 1;
         break;
       case '--report':
@@ -295,6 +318,82 @@ function buildReport(tenant: string, pathOptions: Record<string, unknown>) {
   };
 }
 
+/**
+ * Phase 5 shadow review: decide the plan under the tenant charter and apply it,
+ * or apply it against the person's approval of this exact plan, or file that
+ * approval request.
+ */
+function applyDispositions(
+  args: CliArgs,
+  rootDir: string,
+  pathOptions: Record<string, unknown>,
+  print: Print
+): void {
+  const tenant = args.tenant!;
+  const promotedBy = resolveIdentity(args);
+  const file = path.isAbsolute(args.applyDispositions!)
+    ? args.applyDispositions!
+    : path.resolve(rootDir, args.applyDispositions!);
+  if (!safeExistsSync(file)) throw new Error(`--apply-dispositions not found: ${file}`);
+  const plan = bindShadowDispositions(tenant, parseShadowDispositions(readJson(file)), pathOptions);
+  const details = describeShadowDispositions(plan);
+  if (args.dryRun) {
+    print(JSON.stringify({ dry_run: true, digest: plan.digest, details }, null, 2));
+    print('[security-ledger] DRY RUN — nothing was decided or appended');
+    return;
+  }
+  const report = (approvalId: string) => {
+    const applied = applyShadowDispositions(plan, { ...pathOptions, promotedBy, approvalId });
+    print(`[security-ledger] applied ${applied.length} disposition(s) under ${approvalId}`);
+    print(JSON.stringify(applied, null, 2));
+  };
+  if (args.approvalId) {
+    assertDispositionApproval(plan, args.approvalId);
+    report(args.approvalId);
+    return;
+  }
+  const charterRef = decideShadowDispositionsUnderCharter(plan, { agentId: promotedBy });
+  if (charterRef) {
+    report(charterRef);
+    return;
+  }
+  if (args.rootDir) {
+    print('[security-ledger] no charter decided — fixture runs never file a real approval request');
+    return;
+  }
+  const correlationId = dispositionCorrelationId(plan);
+  const existing = listApprovalRequests({
+    storageChannels: [SECURITY_LEDGER_APPROVAL_CHANNEL],
+    status: 'pending',
+  }).find((r) => r.correlationId === correlationId);
+  const request =
+    existing ??
+    createApprovalRequest('mission_controller', {
+      channel: SECURITY_LEDGER_APPROVAL_CHANNEL,
+      threadTs: `security-ledger-dispositions-${tenant}`,
+      correlationId,
+      requestedBy: promotedBy,
+      kind: 'mission_gate',
+      draft: {
+        title: `External-asset shadow dispositions (${tenant})`,
+        summary: `${plan.items.length} shadow-flagged ledger entries, one disposition each (plan ${plan.digest.slice(0, 12)}).`,
+        details,
+        severity: 'high',
+      },
+      requestedByContext: {
+        surface: 'terminal',
+        actorId: promotedBy,
+        actorRole: 'mission_controller',
+      },
+    });
+  print(
+    `[security-ledger] no charter names security_ledger_disposition — approval request ${existing ? 'already filed' : 'filed'}: ${request.id}`
+  );
+  print(
+    `[security-ledger] once approved, apply with --apply-dispositions ${args.applyDispositions} --approval-id ${request.id}`
+  );
+}
+
 export function main(argv: string[] = [], print: Print = () => undefined): void {
   const args = parseArgs(argv);
   if (args.help || argv.length === 0) {
@@ -319,11 +418,16 @@ export function main(argv: string[] = [], print: Print = () => undefined): void 
     args.report,
     args.requestApprovals,
     args.lineage,
+    args.applyDispositions,
   ].filter(Boolean).length;
   if (actions > 1) {
     throw new Error(
-      'actions are mutually exclusive — pick one of --draft, --record-checks, --retire, --list, --report, --request-approvals, --lineage'
+      'actions are mutually exclusive — pick one of --draft, --record-checks, --retire, --list, --report, --request-approvals, --apply-dispositions, --lineage'
     );
+  }
+  if (args.applyDispositions) {
+    applyDispositions(args, rootDir, pathOptions, print);
+    return;
   }
 
   if (args.list) {
@@ -402,6 +506,9 @@ export function main(argv: string[] = [], print: Print = () => undefined): void 
     print(`[security-ledger] approval request filed: ${request.id}`);
     print(
       `[security-ledger] when approved, apply dispositions via --retire <id> --approval-id ${request.id} or --draft … --set owner=… --approval-id ${request.id}`
+    );
+    print(
+      '[security-ledger] or write the dispositions as a plan and run --apply-dispositions <plan.json> — a tenant charter naming security_ledger_disposition decides and applies it'
     );
     return;
   }
@@ -483,7 +590,7 @@ export function main(argv: string[] = [], print: Print = () => undefined): void 
 
   if (!args.draft)
     throw new Error(
-      'one action is required: --draft, --record-checks, --retire, --list, --report, --request-approvals, or --lineage'
+      'one action is required: --draft, --record-checks, --retire, --list, --report, --request-approvals, --apply-dispositions, or --lineage'
     );
   const absDraft = path.isAbsolute(args.draft) ? args.draft : path.resolve(rootDir, args.draft);
   if (!safeExistsSync(absDraft)) throw new Error(`--draft not found: ${absDraft}`);

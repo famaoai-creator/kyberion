@@ -3,7 +3,7 @@ title: 'Procedure: External Asset Inventory (外部公開資産・外部サー�
 tags: [capability, security, procedure, asset-inventory, exposure, shadow-it, compliance]
 importance: 10
 author: Ecosystem Architect
-last_updated: 2026-10-12
+last_updated: 2026-12-04
 kind: capability
 scope: global
 authority: policy
@@ -136,6 +136,10 @@ Terraform コードは単なるインフラ定義ではなく、**外部サー�
 
 - `security:ledger --report` の `shadow_entries` / `coverage_gaps` / `stale_checks` / `critical_public_sensitive` を経営層/セキュリティ責任者へ報告（Phase 0 の合意方針に従い停止・届出・存続を個別承認）
 - `security:ledger --request-approvals` で shadow エントリの disposition を一括の承認リクエスト（terminal channel、`mission_gate`）として起票 — 承認後は `--approval-id <request_id>` を付けて `--retire`（停止）または `--draft --set owner=… contract_ref=…`（ガバナンス供給）を適用。`owner` 不明資産は廃止候補として承認ゲートに送る（停止・解約は常に `approval:request` 経由。自律実行しない）
+- エージェントが見直しを進める場合は、shadow エントリごとの扱いを計画ファイルに書き、`security:ledger --tenant <slug> --apply-dispositions <plan.json>` で適用する。計画は `{dispositions: [{service_id, action, justification, set?}]}` で、`action` は `retire`（台帳上の廃止）・`govern`（`set` で owner・contract_ref などを補う）・`accept`(理由を記録して現状のまま受け入れる)のどれか。計画は台帳の現在の版に結び付いた digest を持つ
+  - テナントの憲章が業務判断 `security_ledger_disposition` を名指ししていれば、憲章の台帳にその digest で判断を記録し、その場で追記する(`approval_id` は `charter:<id>`)
+  - 名指しがなければ、その計画に対する承認リクエストを 1 件起票する。人が承認したら、同じコマンドに `--approval-id <request_id>` を付けて再実行すると適用される。承認は相関 id が計画の digest と一致し、職務分離の判定を通るものだけが使える。適用後は台帳の版が進むので、同じ承認で二度は適用できない
+  - 台帳上の `retire` は記録であり、実際のサービスの停止・解約はこれまでどおり `approval:request` を通す
 - 棚卸し結果サマリを `writeScopedArtifact` で台帳と同じ tenant scope に保存
 
 ### Phase 6: 定常化

@@ -1,7 +1,7 @@
 ---
 title: 'Approval Gate Design: Store First, Surface as Renderer'
 tags: [governance, approval, mission, gate, human-in-the-loop]
-last_updated: 2026-11-25
+last_updated: 2026-12-04
 ---
 
 # Approval Gate Design
@@ -258,7 +258,8 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
   - その他の効果: `project_trust`、`secret_introduction`、`background_review_patch`、`peer_runtime_recovery`、
     `marketing_publication`、`held_action_apply`（held action は取り消され、依存する held action も取り消される。
     drain は他の held action を続ける）、`agent_prompt_approval`、`system_actuator_computer`、
-    `approval_actuator_request_review`
+    `approval_actuator_request_review`、`security_ledger_disposition`（外部資産台帳の見直し計画。相関 id が計画の
+    digest と一致する承認だけを適用する）
   - script: `audit_mirror_reconcile`、`entity_governance_cleanup`、`mission_alignment_gate`、`video_production`（動画の原型画像・全編視聴の採用確認）、
     `mission_admission_activation`（実行直前のミッション受入承認）、
     `scoped_learning_publication`（スコープ付き SOP の認証済み内容承認）、

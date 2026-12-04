@@ -313,6 +313,19 @@
       "reputational_class": "A",
       "systems": 1,
       "requires_delegation": true
+    },
+    {
+      "decision_type": "security_ledger_disposition",
+      "label": {
+        "ja": "外部資産台帳で、持ち主や契約が不明な項目の扱いを決めて適用する",
+        "en": "Deciding and applying dispositions for shadow entries in the external-asset ledger"
+      },
+      "action_class": "internal_decision",
+      "reversible": true,
+      "amount_semantics": "none",
+      "reputational_class": "A",
+      "systems": 1,
+      "requires_delegation": true
     }
   ]
 }

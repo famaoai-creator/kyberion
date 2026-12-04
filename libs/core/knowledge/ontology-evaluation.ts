@@ -1,5 +1,6 @@
 import { canonicalJson } from '../decision-ledger/model.js';
 import { readIngestedCardRevision } from '../information-assets/ingest-asset-ledger.js';
+import { refreshOntologyIngestEvidence } from './ontology-ingest-evidence.js';
 import { resolveIdentityContext, withExecutionContext } from '../authority.js';
 import { auditChain } from '../governance/audit-chain.js';
 import { withLockSync } from '../foundation/lock-utils.js';
@@ -54,6 +55,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { scrubContent } from '../governance/pii-scrubber.js';
 import { isValidTenantSlug } from '../entity-scope.js';
+import {
+  decideOntologyRatificationUnderCharter,
+  isOntologyCharterRef,
+  verifyOntologyCharterRef,
+  type OntologyCharterBinding,
+} from './ontology-ratification-charter.js';
 import {
   evaluateContextFragment,
   type ContextSecurityScope,
@@ -929,6 +936,9 @@ export function requestOntologyRatification(
 ) {
   const binding = ontologyRatificationBinding(revision);
   ensureOntologyQueueEntry(revision, binding, options);
+  // A tenant charter naming learning_promotion decides instead of a reviewer.
+  const charterRef = decideOntologyRatificationUnderCharter(charterBindingOf(revision, binding));
+  if (charterRef) return { ref: charterRef, status: 'approved' as const };
   const role = 'infrastructure_sentinel';
   const storageChannel = 'ontology-ratification';
   return withExecutionContext(role, () =>
@@ -1012,48 +1022,68 @@ function assertOntologyRatificationDecision(
     );
 }
 
-async function refreshOntologyIngestEvidence(
+/** Verify the unchanged candidate again and publish it with its decision receipt. */
+function publishRatifiedRevision(
   binding: ReturnType<typeof ontologyRatificationBinding>,
-  ownerFragments: readonly OntologyFragment[]
-): Promise<OntologyFragment[]> {
-  const citations = [
-    ...binding.draft.assertions,
-    ...[...binding.draft.concepts, ...binding.draft.assertions].flatMap(({ provenance }) =>
-      (provenance ?? []).map(({ evidence_id, asset_ref, source_revision }) => ({
-        evidenceId: evidence_id,
-        evidenceSourceRef: asset_ref,
-        evidenceRevision: source_revision,
-      }))
-    ),
-  ].filter(({ evidenceSourceRef }) => evidenceSourceRef.startsWith('asset:ing-'));
-  if (!citations.length) return [...ownerFragments];
-  const evidence = new Map<string, OntologyFragment>();
-  for (const { evidenceId, evidenceSourceRef, evidenceRevision } of citations) {
-    const match = /^asset:(ing-[a-f0-9]{16})@v([1-9][0-9]*)$/u.exec(evidenceSourceRef);
-    if (!match || evidenceId !== evidenceSourceRef)
-      throw new Error('[ONTOLOGY_EVIDENCE] Invalid ingest provenance binding');
-    const earlier = evidence.get(evidenceId);
-    if (earlier?.content.kind === 'evidence' && earlier.content.revision === evidenceRevision)
-      continue;
-    const current = await readIngestedCardRevision(binding.context, {
-      assetId: match[1],
-      version: Number(match[2]),
+  revision: string,
+  approvalRef: string,
+  decided: { decidedBy: string; decidedAt: string },
+  currentFragments: OntologyFragment[],
+  options: { capability?: MemoryWriteCapability }
+): { destination: string; revision: string; status: 'ratified' } {
+  const queued = ensureOntologyQueueEntry(revision, binding, options);
+  assertQueueWriteCapability(options.capability, queued);
+  if (queued.status !== 'queued')
+    throw new Error('[ONTOLOGY_QUEUE] The review is no longer queued');
+  const evaluation = evaluateOntologyCandidate(binding.context, binding.draft, currentFragments);
+  if (
+    evaluation.unresolvedAssertions.length ||
+    evaluation.diagnostics.length ||
+    evaluation.questions.some(({ passed }) => !passed)
+  )
+    throw new Error('[ONTOLOGY_EVIDENCE] Candidate verification changed after review');
+  const bytes =
+    JSON.stringify(
+      {
+        status: 'ratified',
+        revision,
+        approval_ref: approvalRef,
+        decided_by: decided.decidedBy,
+        decided_at: decided.decidedAt,
+        scope: binding.approvalScope,
+        draft: binding.draft,
+      },
+      null,
+      2
+    ) + '\n';
+  withExecutionContext('ecosystem_architect', () => {
+    const file = assertSafeRepositoryPath(pathResolver.rootResolve(binding.destination), {
+      allowMissingLeaf: true,
     });
-    if (current.sourceRef !== evidenceSourceRef || current.digest !== evidenceRevision)
-      throw new Error('[ONTOLOGY_EVIDENCE] The approved ingest revision changed');
-    evidence.set(evidenceId, {
-      fragment_id: evidenceId,
-      source_ref: current.sourceRef,
-      source_tier: tier,
-      tenant_slug: binding.context.tenant_slug,
-      content: { kind: 'evidence', revision: current.digest },
-    });
-  }
-  return [
-    ...ownerFragments.filter(({ fragment_id }) => !evidence.has(fragment_id)),
-    ...evidence.values(),
-  ];
+    if (safeExistsSync(file)) {
+      if (
+        !safeLstat(file).isFile() ||
+        safeReadFile(file, { encoding: 'utf8' }).toString() !== bytes
+      )
+        throw new Error('[ONTOLOGY_PUBLICATION] Destination already contains different content');
+    } else {
+      safePublishExclusiveFileSync(file, bytes);
+    }
+  });
+  return { destination: binding.destination, revision, status: 'ratified' };
 }
+
+const charterBindingOf = (
+  revision: string,
+  binding: ReturnType<typeof ontologyRatificationBinding>
+): OntologyCharterBinding => ({
+  effect: binding.effect,
+  revision,
+  tenantSlug: binding.approvalScope.tenant_slug!,
+  ...(binding.approvalScope.organization_id
+    ? { organizationId: binding.approvalScope.organization_id }
+    : {}),
+});
 
 /** Publish an unchanged candidate under an authenticated tenant member's exact approval. */
 export async function ratifyOntologyDraft(
@@ -1063,11 +1093,41 @@ export async function ratifyOntologyDraft(
   options: { capability?: MemoryWriteCapability } = {}
 ): Promise<{ destination: string; revision: string; status: 'ratified' }> {
   const binding = ontologyRatificationBinding(revision);
+  const role = 'infrastructure_sentinel';
+  if (isOntologyCharterRef(approvalRef)) {
+    const currentFragments = await refreshOntologyIngestEvidence(
+      binding.context,
+      binding.draft,
+      ownerFragments
+    );
+    const charterBinding = charterBindingOf(revision, binding);
+    const publication = withExecutionContext(
+      role,
+      () => {
+        const decided = verifyOntologyCharterRef(approvalRef, charterBinding);
+        return publishRatifiedRevision(
+          binding,
+          revision,
+          approvalRef,
+          decided,
+          currentFragments,
+          options
+        );
+      },
+      undefined,
+      binding.approvalScope.tenant_slug
+    );
+    reconcileOntologyPromotionQueue(revision, options);
+    return publication;
+  }
   const [channel, requestId, extra] = approvalRef.split(':');
   if (channel !== 'ontology-ratification' || !requestId || extra)
     throw new Error('[ONTOLOGY_APPROVAL] Expected a ratification approval reference');
-  const currentFragments = await refreshOntologyIngestEvidence(binding, ownerFragments);
-  const role = 'infrastructure_sentinel';
+  const currentFragments = await refreshOntologyIngestEvidence(
+    binding.context,
+    binding.draft,
+    ownerFragments
+  );
   const consumer = 'ontology-ratification';
   const publication = withExecutionContext(
     role,
@@ -1093,53 +1153,16 @@ export async function ratifyOntologyDraft(
               '[ONTOLOGY_APPROVAL] The reviewer lacks current tenant approval authority'
             );
 
-          const queued = ensureOntologyQueueEntry(revision, binding, options);
-          assertQueueWriteCapability(options.capability, queued);
-          if (queued.status !== 'queued')
-            throw new Error('[ONTOLOGY_QUEUE] The review is no longer queued');
-          const evaluation = evaluateOntologyCandidate(
-            binding.context,
-            binding.draft,
-            currentFragments
+          const published = publishRatifiedRevision(
+            binding,
+            revision,
+            approvalRef,
+            { decidedBy: record.decidedBy!, decidedAt: record.decidedAt! },
+            currentFragments,
+            options
           );
-          if (
-            evaluation.unresolvedAssertions.length ||
-            evaluation.diagnostics.length ||
-            evaluation.questions.some(({ passed }) => !passed)
-          )
-            throw new Error('[ONTOLOGY_EVIDENCE] Candidate verification changed after review');
-          const bytes =
-            JSON.stringify(
-              {
-                status: 'ratified',
-                revision,
-                approval_ref: approvalRef,
-                decided_by: record.decidedBy,
-                decided_at: record.decidedAt,
-                scope: binding.approvalScope,
-                draft: binding.draft,
-              },
-              null,
-              2
-            ) + '\n';
-          withExecutionContext('ecosystem_architect', () => {
-            const file = assertSafeRepositoryPath(pathResolver.rootResolve(binding.destination), {
-              allowMissingLeaf: true,
-            });
-            if (safeExistsSync(file)) {
-              if (
-                !safeLstat(file).isFile() ||
-                safeReadFile(file, { encoding: 'utf8' }).toString() !== bytes
-              )
-                throw new Error(
-                  '[ONTOLOGY_PUBLICATION] Destination already contains different content'
-                );
-            } else {
-              safePublishExclusiveFileSync(file, bytes);
-            }
-          });
           consume();
-          return { destination: binding.destination, revision, status: 'ratified' as const };
+          return published;
         }
       ),
     undefined,
@@ -1158,6 +1181,19 @@ function readRatifiedOntologyProof(revision: string) {
     return loadJson<Record<string, unknown>>(file);
   });
   const approvalRef = receipt.approval_ref;
+  if (typeof approvalRef === 'string' && isOntologyCharterRef(approvalRef)) {
+    const decided = verifyOntologyCharterRef(approvalRef, charterBindingOf(revision, binding));
+    if (
+      receipt.status !== 'ratified' ||
+      receipt.revision !== revision ||
+      receipt.decided_by !== decided.decidedBy ||
+      receipt.decided_at !== decided.decidedAt ||
+      !isDeepStrictEqual(receipt.scope, JSON.parse(JSON.stringify(binding.approvalScope))) ||
+      !isDeepStrictEqual(receipt.draft, binding.draft)
+    )
+      throw new Error('[ONTOLOGY_PUBLICATION] Publication differs from its authorized revision');
+    return { binding, approval: { decidedBy: decided.decidedBy }, approvalRef };
+  }
   const [channel, id, extra] = typeof approvalRef === 'string' ? approvalRef.split(':') : [];
   if (
     channel !== 'ontology-ratification' ||
@@ -1230,7 +1266,11 @@ export async function openRatifiedDomainOntology(
   ownerFragments: readonly OntologyFragment[]
 ) {
   const { binding } = readRatifiedOntologyProof(revision);
-  const currentFragments = await refreshOntologyIngestEvidence(binding, ownerFragments);
+  const currentFragments = await refreshOntologyIngestEvidence(
+    binding.context,
+    binding.draft,
+    ownerFragments
+  );
   const evaluated = evaluateOntologyCandidate(binding.context, binding.draft, currentFragments);
   if (
     evaluated.unresolvedAssertions.length ||
