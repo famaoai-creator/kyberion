@@ -40,6 +40,16 @@ try {
     console.error(formatBuildRequiredMessage(relative(ROOT, entry)));
     process.exit(1);
   }
+  if (
+    error instanceof Error &&
+    /\[REASONING_PROVIDER_REGISTRY_INVALID\].*cli\.permission_profiles\.[\w-]+ is not a KD-05 tier/u.test(
+      error.message
+    )
+  ) {
+    console.error(
+      '  next: If this checkout was recently updated, run pnpm build and retry before editing the provider registry.'
+    );
+  }
   try {
     const { renderScriptError } = await import(
       pathToFileURL(resolve(ROOT, 'libs/core/dist/script-harness.js')).href

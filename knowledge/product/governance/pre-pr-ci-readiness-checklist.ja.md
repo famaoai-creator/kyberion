@@ -76,6 +76,10 @@ gh pr checks <number> --watch
 pnpm kyberion pr merge <number> [--checks-timeout-minutes 30]
 ```
 
+`gh pr checks` の `pending` が続く場合は、該当 workflow の
+`gh run view <run-id> --json jobs` でジョブの `queued` と `in_progress`
+を確認する。ランナー待ちは待機を続け、失敗したジョブはログを確認してから再実行を判断する。
+
 守ること:
 
 - **`pr merge` は `vcs:pr_merge` の承認ゲートを通る**。全チェックが成功するまで待ち、成功した head commit だけを
@@ -112,7 +116,9 @@ pnpm kyberion pr merge <number> [--checks-timeout-minutes 30]
 - **`[EXTERNAL_APPROVAL_REQUIRED]` は失敗ではなく正常な終点**。公開操作は人間ゲートで止まるのが
   設計どおり。表示された依頼 ID を人間が
   `pnpm kyberion approvals --approve <id>` で承認したあと、**同じ `pr create` コマンドを再実行する**
-  （その時点で `gh pr create` が走る）。
+  （readiness と Knowledge を再検査し、承認した公開内容が一致してから PR を作る）。
+  承認者には依頼 ID とともに、作成コマンドが表示した公開内容の確認先と、承認コマンドを
+  実行するディレクトリを伝える。
   **charter の `vcs:pr_create` grant に委任して人間承認を省略するには3条件が必要**:
   (a) grant が charter の `external_operations` に admission 済みであること、
   (b) `--body-file` が public partition 上にあること。非公開本文の場合は、本人person／同一tenant organization、明示したsource-tier read grant・runtime ceiling、完全一致のprivate destination grant、実repositoryのprivate検証が必要（[tier条件](../orchestration/onboarding-action-authority.md#実行と制限)）、
@@ -232,6 +238,10 @@ CI の `lint-and-validate`（`--scope full`）でしか落ちなかった op-reg
 
 3.5 **影響テストを実行する**（gate は test suite を実行しない）。`pnpm kyberion pr preflight` が次の 2 つを自動で実行する
 （`scripts/lib/ci/affected-tests.ts`）。単独で回すときは同じものを手で実行する:
+
+依存モジュールや戻り値を変えたときは、対象ファイルの単体テストに続けて、コミット前にも
+`pnpm exec vitest run --changed origin/main` を実行する。呼び出し側にあるモックの不足や
+古い期待値を、この段階で修正する。
 
 ```bash
 pnpm exec vitest run --changed origin/main          # コード: import graph で選ばれるテスト

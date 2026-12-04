@@ -156,8 +156,15 @@ If you want the voice first-win after the screenshot smoke:
 pnpm pipeline --input pipelines/voice-hello.json
 ```
 
-The browser session smoke writes `active/shared/tmp/first-win-session.png`.
-If browser launch is blocked, the pipeline now automatically falls back to `active/shared/tmp/first-win-fallback.txt`.
+The browser session smoke reports `[FIRST WIN] Browser screenshot` and writes
+`active/shared/tmp/first-win-session.png`. If browser launch is denied and the
+fallback succeeds, look for `[FIRST WIN] Fallback only` and
+`active/shared/tmp/first-win-fallback.txt`. Both outcomes exit successfully.
+For JSON output, `recovered: true` identifies a run completed using fallback.
+
+If a compiled command rejects a provider permission tier just after updating
+the checkout, rerun `pnpm build` first. Investigate the registry entry if the
+same error persists after the rebuild.
 
 If the smoke fails because a surface looks stale or a permission is missing, open [docs/user/TROUBLESHOOTING.md](./user/TROUBLESHOOTING.md) and run `pnpm surfaces repair` or `pnpm kyberion setup report --persona first-time-user` before retrying.
 
