@@ -14,9 +14,8 @@ describe('setup report entrypoint', () => {
       'function formatSetupReport(report: SetupReport, persona: SetupPersona)'
     );
     expect(source).toContain("status: 'ok'");
-    expect(source).toContain(
-      'first_request_readiness: result.report.recommendedSurfaces[0].readiness'
-    );
+    expect(source).toContain('first_request_readiness:');
+    expect(source).toContain('result.report.firstRequest?.readiness');
     expect(source).toContain("const normalizedArgs = args.filter((arg) => arg !== '--');");
     expect(source).toContain('runReasoningSetup({ quiet })');
     expect(source).toContain('const quiet = options.quiet || options.persona ===');

@@ -3,6 +3,7 @@ import type { SurfaceRuntimeDefinition } from '@agent/core/surface/surface-runti
 import {
   buildProfileSetupNextAction,
   buildFirstTimeUserNextActions,
+  buildFirstRequestRoute,
   buildRecommendedSurfaces,
   collectSetupSurfaceHealth,
   formatSetupReport,
@@ -361,6 +362,41 @@ describe('task-oriented setup readiness', () => {
     expect(text).toContain('Optional service and messaging setup is informational');
     expect(text).not.toContain('pnpm chronos:dev');
     expect(text).not.toContain('Everything looks ready');
+  });
+});
+
+describe('first request routes', () => {
+  it('offers both routes and keeps a local task available while Concierge is down', () => {
+    const report = readyInput();
+    report.surfaceHealth.concierge = { status: 'unhealthy', detail: 'connect_failed' };
+    expect(buildFirstRequestRoute(report).nextAction.suggested_followup_request).toContain(
+      '--via cli'
+    );
+    expect(buildFirstRequestRoute(report).nextAction.suggested_followup_request).toContain(
+      '--via web'
+    );
+    expect(buildFirstRequestRoute(report, 'cli')).toMatchObject({
+      readiness: 'ready',
+      nextAction: { suggested_command: 'pnpm kyberion read docs/QUICKSTART.md' },
+    });
+  });
+
+  it('offers initial startup, targeted repair, and browser sign-in checks from live evidence', () => {
+    const report = readyInput();
+    const healthy = report.surfaceHealth.concierge;
+    report.surfaceHealth.concierge = { status: 'unhealthy', detail: 'connect_failed' };
+    report.conciergeStartedBefore = false;
+    expect(buildFirstRequestRoute(report, 'web').nextAction.suggested_command).toBe(
+      'pnpm surfaces reconcile'
+    );
+    report.conciergeStartedBefore = true;
+    expect(buildFirstRequestRoute(report, 'web').nextAction.suggested_command).toContain(
+      'surfaces repair'
+    );
+    report.surfaceHealth.concierge = healthy;
+    expect(buildFirstRequestRoute(report, 'web').nextAction.suggested_command).toBe(
+      'pnpm organization first-run status'
+    );
   });
 });
 

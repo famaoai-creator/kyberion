@@ -192,7 +192,7 @@ Choose the surface for the task (full role map: [SURFACES](./SURFACES.md)):
 - **Try voice and live transcripts:** Presence Studio at `http://127.0.0.1:3031`, with a healthy `voice-hub` and the voice prerequisites reported by `pnpm kyberion doctor --runtime voice`.
 - **Use a terminal control view:** `pnpm tui`.
 
-These are the default registry URLs. The setup report probes the configured local endpoints and gives one next step for the Concierge request flow. If you changed ports, use the report and manifest values. A healthy UI confirms reachability; individual requests still check their own permissions and service requirements.
+These are the default registry URLs. If you changed ports, use the report and manifest values. Run `pnpm kyberion setup report --persona first-time-user` to choose a first-request route. Add `--via cli` for a local task or `--via web` for Concierge startup and browser sign-in guidance. A healthy UI confirms reachability. Individual requests still check their own permissions and service requirements.
 
 External messaging bridges such as Slack are optional and disabled by default. Their missing credentials do not block local Concierge use, and `reconcile` deliberately skips disabled surfaces. Set up a bridge only when you need that channel; inspect `pnpm surfaces setup`, then explicitly opt in with `pnpm surfaces enable --surface slack-bridge` once its prerequisites are ready.
 
