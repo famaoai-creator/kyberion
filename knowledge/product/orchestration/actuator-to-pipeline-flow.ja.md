@@ -4,7 +4,7 @@ category: Orchestration
 tags: [actuator, playground, collaboration, adf, pipeline-promote, procedure, trust]
 importance: 8
 author: Kyberion
-last_updated: 2026-11-25
+last_updated: 2026-12-04
 role_affinity: [ecosystem_architect, mission_controller, operator, researcher]
 phase_affinity: [alignment, execution, review]
 ---
@@ -220,11 +220,17 @@ pnpm pipeline --input $P --project-trust-approval <request-id>
   `results` / `context` / `total_steps`）ではない。SDK がレガシー envelope
   を剥がし、`export_as` / `last_capture` / `last_transform` があればその
   channel 値、なければ ad-hoc キー用の branded context patch（例:
-  `file:exists` → `exists`）を返す。エンジンは channel 載せか merge のみ。
-  PTC の `callOp` も同じ channel 値を見る。
+  `file:exists` → `exists`）を返す。さらに、handler 出力を dispatch 入力
+  context と比較し、正確なレガシー context echo（`{ ...inputContext,
+[key]: result }`、1キーの上書きを含む）も畳む。そのキーが宣言 channel
+  なら op payload、そうでなければそのキーだけの branded patch を返すため、
+  `weekly_face.weekly_face` のような二重包装を防ぐ。エンジンは channel 載せ
+  か merge のみ。PTC の `callOp` も同じ channel 値を見る。
 
 follow-up（今回外）: 残る ad-hoc context キーを宣言 channel へ寄せて
-context-patch を減らす。`actionInput` は維持。
+context-patch を減らす。`actionInput` は維持。新しい actuator は
+context-echo 検出に依存せず、bare op payload か明示的な branded patch を
+返すこと。
 
 ## 6. 詰まり地図（今回直した箇所）
 

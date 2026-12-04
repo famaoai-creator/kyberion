@@ -673,6 +673,49 @@ describe('actuator SDK', () => {
     });
   });
 
+  it('collapses exact legacy context echoes without double-wrapping export channels', () => {
+    const context = { seed: 1, nested: { flag: true } };
+    const payload = { weeklyPath: '/active/shared/tmp/weekly.md' };
+    const echoed = { ...context, weekly_face: payload };
+
+    expect(
+      normalizeCatalogDispatchOutput(echoed, 'apply', { export_as: 'weekly_face' }, context)
+    ).toBe(payload);
+
+    const defaultEcho = { ...context, working_memory_result: payload };
+    const patch = normalizeCatalogDispatchOutput(defaultEcho, 'apply', {}, context);
+    expect(isActuatorContextPatch(patch)).toBe(true);
+    expect(patch).toMatchObject({ working_memory_result: payload });
+    expect(patch).not.toHaveProperty('seed');
+    expect(patch).not.toHaveProperty('nested');
+
+    const overwritten = { ...context, weekly_face: payload };
+    expect(
+      normalizeCatalogDispatchOutput(
+        overwritten,
+        'apply',
+        { export_as: 'weekly_face' },
+        {
+          ...context,
+          weekly_face: 'stale',
+        }
+      )
+    ).toBe(payload);
+  });
+
+  it('does not mistake ordinary payloads for context echoes', () => {
+    const context = { seed: 1, nested: { flag: true } };
+    const payload = { status: 'success', weekly_face: 'secret-value' };
+    expect(
+      normalizeCatalogDispatchOutput(payload, 'apply', { export_as: 'weekly_face' }, context)
+    ).toBe(payload);
+    expect(
+      normalizeCatalogDispatchOutput({ weekly_face: 'ambiguous' }, 'apply', {
+        export_as: 'weekly_face',
+      })
+    ).toEqual({ weekly_face: 'ambiguous' });
+  });
+
   it('strips run envelopes from defineCatalogBackedActuator dispatch output', async () => {
     const actuator = defineCatalogBackedActuator({
       id: 'envelope-demo',

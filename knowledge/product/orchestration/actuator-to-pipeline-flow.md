@@ -4,7 +4,7 @@ category: Orchestration
 tags: [actuator, playground, collaboration, adf, pipeline-promote, procedure, trust]
 importance: 8
 author: Kyberion
-last_updated: 2026-11-29
+last_updated: 2026-12-04
 role_affinity: [ecosystem_architect, mission_controller, operator, researcher]
 phase_affinity: [alignment, execution, review]
 ---
@@ -298,12 +298,20 @@ Two different seams are easy to conflate:
   pipeline run report (`status` / `results` / `context` / `total_steps`).
   The SDK collapses legacy sub-pipeline envelopes: a channel value when
   `export_as` / `last_capture` / `last_transform` is present, otherwise a
-  branded context patch for ad-hoc keys (`file:exists` → `exists`). The
-  pipeline engine then assigns capture/transform/`export_as` to a context
-  key or merges a patch. PTC `callOp` sees the same channel value.
+  branded context patch for ad-hoc keys (`file:exists` → `exists`). It also
+  recognizes an exact legacy context echo (`{ ...inputContext, [key]: result }`,
+  including one overwritten key) by comparing the handler output with the
+  dispatch input context. When that key is the declared channel, dispatch
+  returns the op payload; otherwise dispatch returns a branded patch containing
+  only that key. This keeps compatibility without double-wrapping channels as
+  `weekly_face.weekly_face`. The pipeline engine then assigns
+  capture/transform/`export_as` to a context key or merges a patch. PTC
+  `callOp` sees the same channel value.
 
 Follow-up (not this change): migrate remaining ad-hoc context keys onto
 declared channels so context-patch returns become rare. `actionInput` stays.
+Do not rely on context-echo detection for new actuators: return the bare op
+payload or an explicit branded patch instead.
 
 ## 6. Known gaps (verified 2026-10-26)
 
