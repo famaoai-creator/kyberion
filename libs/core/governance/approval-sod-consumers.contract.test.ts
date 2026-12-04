@@ -28,6 +28,10 @@ const SOD_CONSUMERS: ReadonlyArray<{ file: string; consumer: string }> = [
   { file: 'libs/core/dot/dot-autonomy.ts', consumer: 'dot_autonomy_promotion' },
   { file: 'libs/core/surface/front-desk-execution.ts', consumer: 'front_desk_execution' },
   { file: 'libs/core/discussion/discussion-mission.ts', consumer: 'discussion_mission' },
+  {
+    file: 'libs/core/information-assets/security-ledger-disposition.ts',
+    consumer: 'security_ledger_disposition',
+  },
   { file: 'libs/core/plugin/plugin-view-actions.ts', consumer: 'plugin_view_action' },
   { file: 'libs/core/plugin/plugin-activation-status.ts', consumer: 'plugin_activation' },
   { file: 'libs/shared-network/src/mcp-server-engine.ts', consumer: 'mcp_governed_tool' },

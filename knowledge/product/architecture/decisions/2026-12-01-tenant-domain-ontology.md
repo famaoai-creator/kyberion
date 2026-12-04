@@ -2,7 +2,7 @@
 title: Tenant domain ontology and canonical concept references
 tags: [architecture, knowledge, ontology, tenant]
 concepts: [domain-ontology, competency-question, asset]
-last_updated: 2026-12-01
+last_updated: 2026-12-04
 ---
 
 # Tenant domain ontology and canonical concept references
@@ -125,6 +125,8 @@ A confidential ADF can run `wisdom:ontology_candidate_extract` after a successfu
 ### Ratification review requests
 
 An authorized caller can use `requestOntologyRatification(revision, requester)` to register the exact candidate in the scoped memory promotion queue and open a human review in the canonical approval store. The queue entry points to the draft artifact and uses the ontology-owned review path. The decision proof is shared with scoped learning approval. The request presents the stored candidate and its citations and binds the immutable revision to the full work scope and exact confidential destination. Repeated requests for the same revision reuse the existing decision record. The separate `ratifyOntologyDraft(revision, approvalRef, ownerFragments)` operation checks the authenticated decision and current tenant approver membership. It re-evaluates citations, competency questions and constraints against a fresh trusted owner projection. A valid result is published at the approved confidential destination, and the one-shot approval records the exact consumed effect. The promotion queue is then updated with the destination and decision provenance. If a queue write is interrupted, `reconcileOntologyPromotionQueue(revision)` reapplies the projection from the verified publication and consumption receipt.
+
+When the tenant's owner or approver has signed an accountability charter naming `learning_promotion`, `requestOntologyRatification` decides the revision under that charter instead of opening a human review. The charter ledger records a consumption whose correlation id is the revision's exact effect binding, and the call returns `{ref: 'charter:<id>', status: 'approved'}`. `ratifyOntologyDraft` with that reference, and every later read of the publication, checks again that the ledger still holds the decision, that the charter was valid when it decided, and that the signer still holds tenant owner or approver authority. The destination is always the tenant's confidential tier. Cross-tenant alignment disclosure is not covered and stays with a human.
 
 Use `openRatifiedDomainOntology(revision, ownerFragments)` in the owning work scope to query the published revision. It verifies the stored candidate, scope and approval consumption before building the graph, and evaluates current trusted owner fragments again. Its ordinary `answer` and `neighborhood` methods return the cited owner evidence. Await both ratification and opening the published graph. For ingest citations, each call loads the exact active ledger version and verifies the current card bytes. A supplied owner fragment cannot replace the ledger-backed proof.
 

@@ -76,6 +76,12 @@ beforeAll(async () => {
     'knowledge/product/governance/concept-registry.json',
     'knowledge/product/governance/mission-management-config.json',
     'knowledge/product/schemas/scoped-artifact-index-entry.schema.json',
+    'knowledge/product/governance/charter-decision-vocabulary.json',
+    'knowledge/product/governance/authorization-registry.json',
+    'knowledge/product/schemas/authorization-registry.schema.json',
+    'knowledge/product/governance/charter-observation-policy.json',
+    'knowledge/product/schemas/charter-observation-policy.schema.json',
+    'knowledge/product/schemas/charter-decision-vocabulary.schema.json',
   ]) {
     bootstrap.safeMkdir(path.dirname(path.join(root, file)), { recursive: true });
     bootstrap.safeCopyFileSync(path.join(source, file), path.join(root, file));
@@ -667,6 +673,128 @@ describe('ontology draft artifacts', () => {
       });
     }
   );
+
+  it('ratifies under a tenant charter naming learning_promotion and re-verifies the ledger proof', async () => {
+    const { writeMemberProfile } = await import('../organization/member-registry.js');
+    const { acceptCharterFromForm, parseCharterForm, renderAcceptanceStatement, statementDigest } =
+      await import('../governance/charter-service.js');
+    const { retireCharter } = await import('../governance/accountability-charter-registry.js');
+    const { humanActor } = await import('../contracts/actor.js');
+    const { loadMemoryPromotionCandidate } = await import('./memory-promotion-queue.js');
+    const charteredTenant = 'ontology-chartered';
+    const charteredMission = 'MSN-ONTOLOGY-CHARTERED';
+    const dir = path.join(root, 'active/missions/confidential', charteredTenant, charteredMission);
+    io.safeMkdir(dir, { recursive: true });
+    io.safeWriteFile(
+      path.join(dir, 'mission-state.json'),
+      JSON.stringify({
+        mission_id: charteredMission,
+        tenant_slug: charteredTenant,
+        tier: 'confidential',
+        status: 'active',
+        execution_mode: 'local',
+        priority: 1,
+        org_role: 'worker',
+        confidence_score: 1,
+        git: { branch: 'fixture', start_commit: 'a', latest_commit: 'a', checkpoints: [] },
+        history: [],
+      })
+    );
+    const scope = { tenant: charteredTenant, mission: charteredMission };
+    const member = 'ontology-steward';
+    const profile = (role: 'owner' | 'viewer') =>
+      authority.withExecutionContext('sovereign_concierge', () =>
+        writeMemberProfile({
+          member_id: member,
+          display_name: 'Ontology steward',
+          status: 'active',
+          memberships: [{ tenant_slug: charteredTenant, role }],
+          access_registrations: [],
+          created_at: '2026-10-20T00:00:00.000Z',
+          updated_at: '2026-10-20T00:00:00.000Z',
+        })
+      );
+    profile('owner');
+    const now = new Date();
+    const parsed = parseCharterForm({
+      scope_kind: 'organization',
+      tenant_slug: charteredTenant,
+      per_action: 0,
+      per_day: 0,
+      per_month: 0,
+      max_loss_per_incident: 0,
+      expires_in_days: 30,
+      delegated_decisions: ['learning_promotion'],
+    });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const statement = renderAcceptanceStatement({
+      form: parsed.form,
+      accountableId: 'user:' + member,
+      displayName: 'Ontology steward',
+      now,
+    });
+    const charter = authority.withExecutionContext(
+      'mission_controller',
+      () =>
+        acceptCharterFromForm({
+          form: parsed.form,
+          acceptedBy: humanActor(member),
+          displayName: 'Ontology steward',
+          holderRole: 'owner',
+          statementSha256: statementDigest(statement),
+          now,
+        }),
+      'sovereign',
+      charteredTenant
+    );
+    const charterId = charter.charter_id;
+    const draft = {
+      ...candidate,
+      tenant: charteredTenant,
+      concepts: [{ ...candidate.concepts[0], id: charteredTenant + ':change' }],
+    };
+    const revision = run(() => evaluation.saveOntologyDraft(draft), scope).revision;
+    const review = run(
+      () => evaluation.requestOntologyRatification(revision, { requestedBy: 'agent:fixture' }),
+      scope
+    );
+    expect(review).toEqual({ ref: 'charter:' + charterId, status: 'approved' });
+    await expect(
+      run(() => evaluation.ratifyOntologyDraft(revision, 'charter:CHR-FORGED-0000', []), scope)
+    ).rejects.toThrow('[ONTOLOGY_APPROVAL]');
+    const published = await run(
+      () => evaluation.ratifyOntologyDraft(revision, review.ref, []),
+      scope
+    );
+    expect(published.status).toBe('ratified');
+    run(() => evaluation.reconcileOntologyPromotionQueue(revision), scope);
+    expect(
+      run(
+        () =>
+          loadMemoryPromotionCandidate('ontology-' + revision, {
+            tier: 'confidential',
+            tenant_slug: charteredTenant,
+            mission_id: charteredMission,
+          }),
+        scope
+      )
+    ).toMatchObject({ status: 'promoted', promoted_ref: published.destination });
+    await expect(
+      run(() => evaluation.openRatifiedDomainOntology(revision, []), scope)
+    ).resolves.toBeDefined();
+    // The signer's authority is checked again on every read.
+    profile('viewer');
+    await expect(
+      run(() => evaluation.openRatifiedDomainOntology(revision, []), scope)
+    ).rejects.toThrow('[ONTOLOGY_APPROVAL]');
+    profile('owner');
+    authority.withExecutionContext(
+      'mission_controller',
+      () => retireCharter(charter, humanActor(member), 'fixture done'),
+      'sovereign',
+      charteredTenant
+    );
+  });
 
   it('opens independently scoped reviews for the same metadata-only alignment', async () => {
     const { loadApprovalRequest } = await import('../governance/approval-store-reader.js');

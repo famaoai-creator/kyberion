@@ -264,6 +264,7 @@ export * from './entity-scope.js';
 export * from './organization/tenant-knowledge-retrieval.js';
 
 export * from './information-assets/ingest-asset-ledger.js';
+export * from './information-assets/security-ledger-disposition.js';
 
 export * from './governance/pii-scrubber.js';
 
