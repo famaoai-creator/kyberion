@@ -10,7 +10,10 @@
  *   2. `citePromotedKnowledgeForSession` — records `used` / `not_used` /
  *      `missing_topics` against that session's delivered refs via
  *      `recordKnowledgeUsageFeedback` (rejecting paths never delivered to the
- *      session).
+ *      session). Lessons prompt-time recall delivered to a direct host
+ *      session (`host_session`) are proposal-only here: a person confirms
+ *      them in `kyberion done --lessons-used`, so cite records nothing for
+ *      them and says how to confirm.
  *   3. `captureSessionCorrection` — delegates to IL-05
  *      `captureConversationalCorrectionLearning` (fail-closed scope + secret/PII
  *      scrubbing before persistence).
@@ -20,10 +23,13 @@ import {
   type CaptureConversationalCorrectionResult,
 } from './conversational-correction-learning.js';
 import {
+  findDeliveredKnowledgeRefs,
   recordKnowledgeDelivery,
   recordKnowledgeUsageFeedback,
 } from './knowledge-feedback-loop.js';
 import { assertMemoryScope, type MemoryScopeEnvelope } from './memory-scope.js';
+import { hostLessonSession, openFrozenSessionLedger } from './host-session-lessons.js';
+import type { HostSessionRecallHost } from './host-session-recall.js';
 import {
   findRelevantPromotedKnowledge,
   PROMOTED_KNOWLEDGE_MIN_SCORE,
@@ -160,6 +166,31 @@ export interface CitePromotedKnowledgeForSessionResult {
   rejected_used_paths: string[];
   promotion_candidate_ids: string[];
   receipt_id?: string;
+  /**
+   * Cited paths that prompt-time recall delivered to this direct host
+   * session: not recorded here (a person confirms them in `kyberion done`).
+   */
+  proposal_only_paths?: string[];
+  /** How to confirm the proposal-only paths. */
+  next?: string;
+}
+
+/** Recipient kind of prompt-time recall (host-session-recall.ts `HOST_SESSION_RECIPIENT_KIND`). */
+const HOST_SESSION_RECIPIENT = 'host_session';
+const RECALL_HOSTS: readonly HostSessionRecallHost[] = ['claude', 'devin', 'codex'];
+
+/** Paths recall delivered to a `<host>-<id>` session id, from its frozen ledger; empty otherwise. */
+function hostSessionLedgerPaths(sessionId: string): string[] {
+  const dash = sessionId.indexOf('-');
+  const host = RECALL_HOSTS.find((candidate) => candidate === sessionId.slice(0, dash));
+  if (dash <= 0 || !host) return [];
+  try {
+    const session = hostLessonSession(host, sessionId.slice(dash + 1));
+    const frozen = session ? openFrozenSessionLedger(session) : null;
+    return frozen ? frozen.ledger.items.map((item) => item.path) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function citePromotedKnowledgeForSession(
@@ -177,6 +208,45 @@ export function citePromotedKnowledgeForSession(
     );
   }
 
+  // Lessons recalled into a direct host session are a person's to confirm.
+  let hostSessionPaths = new Set<string>();
+  try {
+    hostSessionPaths = new Set(
+      findDeliveredKnowledgeRefs({
+        missionId,
+        taskId: sessionId,
+        ...(canonicalScope ? { scope: canonicalScope } : {}),
+        recipientKind: HOST_SESSION_RECIPIENT,
+      }).map((ref) => ref.path)
+    );
+  } catch {
+    hostSessionPaths = new Set();
+  }
+  // The session ledger names them whatever scope this command resolved.
+  for (const documentPath of hostSessionLedgerPaths(sessionId)) hostSessionPaths.add(documentPath);
+  const proposalOnly = [...used, ...notUsed].filter((p) => hostSessionPaths.has(p));
+  const proposal =
+    proposalOnly.length > 0
+      ? {
+          proposal_only_paths: proposalOnly,
+          next: sessionId.startsWith('codex-')
+            ? `these lessons were shown in a Codex session, which has no permission dialog: the person confirms them in their own terminal when closing — \`KYBERION_HOST_SESSION=codex:${sessionId.slice('codex-'.length)} pnpm kyberion done ok|tweak --decided-by user:<member-id> --lessons-used <n>\` (the numbers of the injected block); nothing was recorded for them here`
+            : 'these lessons were shown in a direct host session: confirm them with the person when closing — `pnpm kyberion done ok|tweak --decided-by user:<member-id> --lessons-used <n>` (the numbers of the injected block); nothing was recorded for them here',
+        }
+      : {};
+  const workerUsed = used.filter((p) => !hostSessionPaths.has(p));
+  const workerNotUsed = notUsed.filter((p) => !hostSessionPaths.has(p));
+  if (workerUsed.length === 0 && workerNotUsed.length === 0 && missingTopics.length === 0)
+    return {
+      session_id: sessionId,
+      mission_id: missionId,
+      usage_updated: false,
+      used_paths: [],
+      rejected_used_paths: [],
+      promotion_candidate_ids: [],
+      ...proposal,
+    };
+
   const recordUsage = input.recordUsage ?? recordKnowledgeUsageFeedback;
   const feedbackResult = recordUsage({
     missionId,
@@ -184,16 +254,17 @@ export function citePromotedKnowledgeForSession(
     ...(canonicalScope ? { scope: canonicalScope } : {}),
     ...(input.resultId?.trim() ? { resultId: input.resultId.trim() } : {}),
     outcome: 'worker_report_complete',
+    excludeRecipientKinds: [HOST_SESSION_RECIPIENT],
     feedback: {
-      used,
-      not_used: notUsed,
+      used: workerUsed,
+      not_used: workerNotUsed,
       missing_topics: missingTopics,
     },
   });
 
   const usedPaths = (feedbackResult.usedRefs ?? []).map((ref) => ref.path);
   const acceptedSet = new Set(usedPaths);
-  const rejectedUsedPaths = used.filter((documentPath) => !acceptedSet.has(documentPath));
+  const rejectedUsedPaths = workerUsed.filter((documentPath) => !acceptedSet.has(documentPath));
 
   return {
     session_id: sessionId,
@@ -203,6 +274,7 @@ export function citePromotedKnowledgeForSession(
     rejected_used_paths: rejectedUsedPaths,
     promotion_candidate_ids: feedbackResult.promotionCandidateIds,
     ...(feedbackResult.receiptId ? { receipt_id: feedbackResult.receiptId } : {}),
+    ...proposal,
   };
 }
 

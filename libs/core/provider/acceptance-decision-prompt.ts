@@ -8,6 +8,16 @@
  * when that person taps Allow. The card is built from the command's own words;
  * the CLI recomputes the digest from its argv, so a card that differs from
  * what runs never names a human.
+ *
+ * `done ok|tweak … --lessons-used <n>[,<n>…]|none` adds one line naming the
+ * past lessons (titles from the session ledger only; no paths or ids) the
+ * agent reports as helpful: Allow confirms them too, Deny records nothing
+ * (host-session-lessons.ts). The card is built from the same plan the CLI
+ * checks, and the ticket stores that plan's digest, so Allow confirms only
+ * the set shown; when no set applies the card says lessons cannot be
+ * confirmed there and the CLI refuses the command. The titles stay in the
+ * dialog's reason: the command comment, which the audit chain records with
+ * the command, never carries them.
  */
 import {
   ACCEPTANCE_VERDICT_WORDS,
@@ -24,6 +34,11 @@ import type { VocabularyKey } from '../knowledge/vocabulary-keys.generated.js';
 import { approvalCardComment, type ApprovalHostPrompt } from './approval-decision-prompt.js';
 import { findAcceptanceCandidate } from '../governance/acceptance-candidate-store.js';
 import type { AcceptanceCandidate } from '../governance/acceptance-candidate.js';
+import {
+  hostLessonSession,
+  lessonsCardSummary,
+  type LessonsCardSummary,
+} from '../knowledge/host-session-lessons.js';
 
 const CLI_ENTRY_WORD = /^kyberion(?:_cli_entry)?(?:\.(?:ts|js|mjs|cjs))?$/u;
 const COMMANDS = new Set<AcceptanceCommand>(['done', 'goal']);
@@ -125,11 +140,59 @@ function cardParams(
   };
 }
 
+/** Verdict words lessons may go with (a rework or a rejection confirms none). */
+const LESSON_VERDICT_WORDS: ReadonlySet<string> = new Set(['ok', 'tweak']);
+
+/**
+ * The lessons the card asks the person to confirm with the verdict:
+ * undefined without `--lessons-used`, null when the flag cannot be confirmed
+ * in this dialog (the CLI then refuses the command).
+ */
+function cardLessons(
+  statement: AcceptanceStatement,
+  host: { session: string; name: string }
+): LessonsCardSummary | null | undefined {
+  if (statement.command !== 'done') return undefined;
+  const value = statement.values['--lessons-used'];
+  if (value === undefined) return undefined;
+  const word = statement.positional[0];
+  if (
+    (host.name !== 'claude' && host.name !== 'devin') ||
+    (word !== undefined && !LESSON_VERDICT_WORDS.has(word))
+  )
+    return null;
+  return lessonsCardSummary(hostLessonSession(host.name, host.session), value);
+}
+
+function lessonsLine(
+  lessons: LessonsCardSummary | null | undefined,
+  locale: SupportedLocale
+): string {
+  if (lessons === undefined) return '';
+  const line =
+    lessons === null
+      ? t('decision:acceptance_host_prompt_lessons_unavailable', undefined, locale)
+      : lessons.kind === 'none'
+        ? t(
+            'decision:acceptance_host_prompt_lessons_none',
+            { count: String(lessons.count) },
+            locale
+          )
+        : t(
+            'decision:acceptance_host_prompt_lessons',
+            { titles: lessons.titles.join('; ') },
+            locale
+          );
+  return `\n${line}`;
+}
+
 /** Record the dialog and return what the person reads in it. */
 export function prepareAcceptanceHostPrompt(
   statement: AcceptanceStatement,
   host: { session: string; name: string }
 ): ApprovalHostPrompt {
+  // Planned before the ticket: the ticket binds the exact set the card shows.
+  const lessons = cardLessons(statement, host);
   let ticket: AcceptanceHostPromptTicket | undefined;
   try {
     if (host.session)
@@ -137,6 +200,9 @@ export function prepareAcceptanceHostPrompt(
         statement,
         hostSession: host.session,
         host: host.name,
+        ...(lessons !== undefined
+          ? { lessons: { shown: lessons !== null, digest: lessons?.digest ?? null } }
+          : {}),
       });
   } catch {
     // Without a ticket the CLI refuses to name a human; the dialog still shows.
@@ -153,7 +219,7 @@ export function prepareAcceptanceHostPrompt(
     'en'
   );
   return {
-    reason: [ja, en].join('\n\n'),
+    reason: [ja + lessonsLine(lessons, 'ja'), en + lessonsLine(lessons, 'en')].join('\n\n'),
     title: oneLine(
       t(
         'decision:acceptance_host_prompt_title',

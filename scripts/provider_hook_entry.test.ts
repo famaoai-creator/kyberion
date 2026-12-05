@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import {
   bootstrapCommandFromPayload,
   isBootstrapCommand,
+  knowledgeReadPayload,
   runProviderHook,
 } from './provider_hook_entry.mjs';
 
@@ -357,5 +358,87 @@ describe('stable provider hook bootstrap', () => {
       expect(deniedRun.status).toBe(0);
       expect(JSON.parse(deniedRun.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
     });
+  });
+});
+
+describe('Read hook fast path (PostToolUseRead, memory opened)', () => {
+  const read = (filePath: string) =>
+    JSON.stringify({
+      session_id: 'S1',
+      cwd: '/repo',
+      tool_name: 'Read',
+      tool_input: { file_path: filePath },
+      tool_response: { file: { content: 'x'.repeat(100_000) } },
+    });
+
+  it('keeps only Markdown under a knowledge/ directory', () => {
+    expect(knowledgeReadPayload(read('/repo/knowledge/product/a.md'))).not.toBeNull();
+    expect(knowledgeReadPayload(read('C:\\repo\\Knowledge\\product\\A.MD'))).not.toBeNull();
+    expect(knowledgeReadPayload(read('/repo/knowledge/product/a.json'))).toBeNull();
+    expect(knowledgeReadPayload(read('/repo/src/knowledge.md'))).toBeNull();
+    expect(knowledgeReadPayload(read('/repo/libs/core/index.ts'))).toBeNull();
+    expect(knowledgeReadPayload('{not json knowledge')).toBeNull();
+  });
+
+  it('decides from the path, not from the file content', () => {
+    // Content naming knowledge/ never keeps a read of another file.
+    const content = JSON.stringify({
+      session_id: 'S1',
+      tool_name: 'Read',
+      tool_input: { file_path: '/repo/libs/core/index.ts' },
+      tool_response: { file: { content: 'see knowledge/product/a.md' } },
+    });
+    expect(knowledgeReadPayload(content)).toBeNull();
+    // Another key order falls back to the full parse, still judged on the path.
+    const reordered = JSON.stringify({
+      tool_response: { file: { content: 'x' } },
+      tool_input: { limit: 3, file_path: '/repo/knowledge/product/a.md' },
+    });
+    expect(knowledgeReadPayload(reordered)).not.toBeNull();
+    // An escaped quote inside the path is read as JSON, not cut short.
+    expect(knowledgeReadPayload(read('/repo/know"ledge/a.md'))).toBeNull();
+    expect(knowledgeReadPayload(read('/repo/knowledge/"quoted".md'))).not.toBeNull();
+  });
+
+  it('returns before importing dist/ for any other read', async () => {
+    const load = vi.fn();
+    const stdout = vi.fn();
+    const stderr = vi.fn();
+    await runProviderHook('claude', 'PostToolUseRead', {
+      load,
+      stdout,
+      stderr,
+      readInput: async () => read('/repo/libs/core/index.ts'),
+    });
+    expect(load).not.toHaveBeenCalled();
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderr).not.toHaveBeenCalled();
+  });
+
+  it('hands a knowledge read to the built hook, and never blocks on its failure', async () => {
+    const recordClaudeKnowledgeRead = vi.fn();
+    const stdout = vi.fn();
+    await runProviderHook('claude', 'PostToolUseRead', {
+      load: async () => ({ recordClaudeKnowledgeRead }),
+      stdout,
+      readInput: async () => read('/repo/knowledge/product/a.md'),
+    });
+    expect(recordClaudeKnowledgeRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        session_id: 'S1',
+        tool_input: { file_path: '/repo/knowledge/product/a.md' },
+      })
+    );
+    const stderr = vi.fn();
+    await runProviderHook('claude', 'PostToolUseRead', {
+      load: async () => {
+        throw new Error('dist missing');
+      },
+      stdout,
+      stderr,
+      readInput: async () => read('/repo/knowledge/product/a.md'),
+    });
+    expect(stdout).not.toHaveBeenCalled();
+    expect(stderr).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,12 @@ vi.mock('@agent/core/knowledge/host-session-recall', async (importOriginal) => {
   return { ...actual, recallForHostPrompt: vi.fn(actual.recallForHostPrompt) };
 });
 
+vi.mock('@agent/core/knowledge/host-session-lessons', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@agent/core/knowledge/host-session-lessons')>();
+  return { ...actual, recordHostSessionOpened: vi.fn(() => ({ recorded: 1 })) };
+});
+
 vi.mock('@agent/core/provider/co-session-hook', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@agent/core/provider/co-session-hook')>();
   return { ...actual, coSessionHookDrain: vi.fn(actual.coSessionHookDrain) };
@@ -12,6 +18,7 @@ vi.mock('@agent/core/provider/co-session-hook', async (importOriginal) => {
 
 import { recallForHostPrompt } from '@agent/core/knowledge/host-session-recall';
 import { coSessionHookDrain } from '@agent/core/provider/co-session-hook';
+import { recordHostSessionOpened } from '@agent/core/knowledge/host-session-lessons';
 import {
   acquireCoSessionLease,
   clearCoSessionNamespace,
@@ -223,5 +230,48 @@ describe('Codex prompt-time memory recall', () => {
       await handleCodexHookEvent('PostToolUse', { session_id: 'thread-s', prompt: 'x' })
     ).toBeUndefined();
     expect(recallForHostPrompt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Codex shell reads of recalled lessons (opened)', () => {
+  const record = 'knowledge/product/evolution/wisdom/generated/mem-ZEPHYR.md';
+  beforeEach(() => vi.mocked(recordHostSessionOpened).mockClear());
+
+  it('marks a delivered record opened when a read command names it', async () => {
+    await handleCodexHookEvent('PostToolUse', {
+      session_id: 'thread-r',
+      cwd: '/repo',
+      tool_input: { command: `sed -n 1,40p ${record} | head -5` },
+    });
+    expect(recordHostSessionOpened).toHaveBeenCalledWith({
+      host: 'codex',
+      hostSession: 'thread-r',
+      filePaths: ['1,40p', record],
+      cwd: '/repo',
+    });
+  });
+
+  it('ignores commands that do not read and events other than PostToolUse', async () => {
+    await handleCodexHookEvent('PostToolUse', {
+      session_id: 'thread-r',
+      tool_input: { command: `rm ${record}` },
+    });
+    await handleCodexHookEvent('PostToolUse', {
+      session_id: 'thread-r',
+      tool_input: { command: 'cat README.md' },
+    });
+    vi.mocked(recallForHostPrompt).mockResolvedValueOnce({
+      text: null,
+      injected: 0,
+      considered: 0,
+      skipped: 'trivial_prompt',
+      elapsedMs: 0,
+    });
+    await handleCodexHookEvent('UserPromptSubmit', {
+      session_id: 'thread-r',
+      prompt: `cat ${record}`,
+      tool_input: { command: `cat ${record}` },
+    });
+    expect(recordHostSessionOpened).not.toHaveBeenCalled();
   });
 });

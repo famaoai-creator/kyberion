@@ -30,10 +30,12 @@ import {
   type HostSessionRecallPolicy,
 } from './knowledge-feedback-loop.js';
 import {
+  HOST_SESSION_RECALL_FOOTER,
   HOST_SESSION_RECALL_HEADER,
   hostMemorySessionId,
   hostMemorySessionKey,
   hostPromptRecallQuery,
+  hostSessionRecallFooter,
   inRecallLane,
   hostSessionRecallAuditSummary,
   buildRecallTermRarity,
@@ -42,6 +44,7 @@ import {
   recallItemGist,
   sanitizeRecallText,
   summarizeHostSessionRecall,
+  writeHostSessionLedger,
   type HostSessionLedger,
 } from './host-session-recall.js';
 import { findRelevantPromotedKnowledge } from './promoted-knowledge-retrieval.js';
@@ -353,6 +356,8 @@ describe('recallForHostPrompt', () => {
     expect(result.skipped).toBeUndefined();
     expect(result.injected).toBe(3);
     expect(result.text?.startsWith(HOST_SESSION_RECALL_HEADER)).toBe(true);
+    // A lesson counts as used only when a person confirms it in `kyberion done`.
+    expect(result.text?.endsWith(HOST_SESSION_RECALL_FOOTER)).toBe(true);
     expect(result.text).toContain(
       '1. Zephyr ledger rotation keeps quorum during failover (2026-11)'
     );
@@ -500,6 +505,79 @@ describe('recallForHostPrompt', () => {
     expect(usageLocks).toHaveLength(1);
     expect(usageLocks[0]![2]).toBeGreaterThanOrEqual(0);
     expect(usageLocks[0]![2]).toBeLessThanOrEqual(DEFAULT_HOST_SESSION_RECALL_POLICY.deadline_ms);
+  });
+
+  it('merges onto the stored ledger under its lock: what other writers set while it ranked survives', async () => {
+    const options = { policy: policy({ max_per_session: 10 }) };
+    await recall(TASK_PROMPT, 'sess-m', options);
+    const actual = await vi.importActual<typeof import('./promoted-knowledge-retrieval.js')>(
+      './promoted-knowledge-retrieval.js'
+    );
+    const concurrent = 'knowledge/product/evolution/wisdom/generated/mem-CONCURRENT-PROMPT.md';
+    vi.mocked(findRelevantPromotedKnowledge).mockImplementationOnce(async (input) => {
+      // While this prompt ranks: the session opened lesson 1, a person
+      // resolved the lessons, and another prompt appended lesson 4.
+      const stored = ledgerFor('sess-m');
+      stored.items[0]!.opened_at = '2026-12-05T01:00:00.000Z';
+      stored.items[1]!.confirmed = 'used';
+      stored.items[1]!.confirmed_at = '2026-12-05T01:00:01.000Z';
+      stored.lessons_resolved_at = '2026-12-05T01:00:01.000Z';
+      stored.items.push({
+        ordinal: 4,
+        path: concurrent,
+        title: 'Concurrent prompt',
+        delivery_id: 'd-4',
+        snapshot_sha: '',
+        delivered_at: '2026-12-05T01:00:02.000Z',
+      });
+      writeHostSessionLedger(stored, { tier: 'public' });
+      return actual.findRelevantPromotedKnowledge(input);
+    });
+    vi.mocked(withLockSync).mockClear();
+    const second = await recall(TASK_PROMPT, 'sess-m', options);
+    expect(second.injected).toBeGreaterThan(0);
+    // Ordinals continue after what the other prompt appended.
+    expect(second.text).toMatch(/^5\. /m);
+    const ledger = ledgerFor('sess-m');
+    expect(ledger.items[0]!.opened_at).toBe('2026-12-05T01:00:00.000Z');
+    expect(ledger.items[1]).toMatchObject({ confirmed: 'used' });
+    expect(ledger.lessons_resolved_at).toBe('2026-12-05T01:00:01.000Z');
+    expect(ledger.items.map((item) => item.path)).toContain(concurrent);
+    const ordinals = ledger.items.map((item) => item.ordinal);
+    expect(new Set(ordinals).size).toBe(ordinals.length);
+    // The ledger lock waits no longer than the prompt's budget.
+    const ledgerLocks = vi
+      .mocked(withLockSync)
+      .mock.calls.filter(([resource]) => String(resource).startsWith('host-session-ledger:'));
+    expect(ledgerLocks.length).toBeGreaterThan(0);
+    for (const call of ledgerLocks)
+      expect(call[2]).toBeLessThanOrEqual(DEFAULT_HOST_SESSION_RECALL_POLICY.deadline_ms);
+  });
+
+  it('injects and records nothing when the ledger lock is not had in time', async () => {
+    const actual = await vi.importActual<typeof import('../foundation/lock-utils.js')>(
+      '../foundation/lock-utils.js'
+    );
+    vi.mocked(withLockSync).mockImplementation((resource, run, timeoutMs) => {
+      if (String(resource).startsWith('host-session-ledger:'))
+        throw new Error('[LOCK_TIMEOUT] held by another writer');
+      return actual.withLockSync(resource, run, timeoutMs);
+    });
+    try {
+      const result = await recall(TASK_PROMPT, 'sess-l');
+      expect(result).toMatchObject({ text: null, injected: 0, skipped: 'deadline' });
+      expect(deliveryFiles()).toHaveLength(0);
+    } finally {
+      vi.mocked(withLockSync).mockImplementation(actual.withLockSync);
+    }
+  });
+
+  it('tells a Codex session how its person confirms lessons from their own terminal', async () => {
+    const result = await recall(TASK_PROMPT, 'thread-9', { host: 'codex' });
+    expect(result.injected).toBe(3);
+    expect(result.text?.endsWith(hostSessionRecallFooter('codex', 'codex-thread-9'))).toBe(true);
+    expect(result.text).toContain('KYBERION_HOST_SESSION=codex:thread-9 pnpm kyberion done ok');
+    expect(hostSessionRecallFooter('claude', 'claude-x')).toBe(HOST_SESSION_RECALL_FOOTER);
   });
 
   it('injects and ledgers a delivery whose receipt row exists even if the usage counters fail', async () => {
@@ -665,6 +743,8 @@ describe('direct-session health channel', () => {
     expect(channel.p95_ms).toBeGreaterThanOrEqual(0);
     expect(summarizeHostSessionRecall({ since: new Date(Date.now() + 60_000) })).toEqual({
       delivered: 0,
+      opened: 0,
+      confirmed_used: 0,
       prompts_considered: 0,
       prompts_injected: 0,
       p95_ms: 0,
@@ -673,10 +753,17 @@ describe('direct-session health channel', () => {
     const health = computeMemoryLoopHealth({
       rootDir: ROOT,
       loadAggregate: () => [],
-      directSessions: { delivered: 3, prompts_considered: 2, prompts_injected: 1, p95_ms: 240 },
+      directSessions: {
+        delivered: 3,
+        opened: 2,
+        confirmed_used: 1,
+        prompts_considered: 2,
+        prompts_injected: 1,
+        p95_ms: 240,
+      },
     });
     expect(formatMemoryLoopChannelLine(health)).toBe(
-      'memory_loop_channel: direct sessions: delivered 3 (prompts considered 2, injected 1, p95 240 ms)'
+      'memory_loop_channel: direct sessions: delivered 3 → opened 2 → confirmed used 1 (prompts considered 2, injected 1, p95 240 ms); worker reports: used 0'
     );
     expect(
       formatMemoryLoopChannelLine(

@@ -13,16 +13,21 @@
  *   - retrieved: distinct promoted records delivered — included in a context
  *     pack (`recordKnowledgeDelivery` → usage aggregate `last_delivered_at`)
  *     — within the window;
- *   - opened: distinct promoted records a worker opened (usage aggregate
- *     `opened_count` / `last_opened_at`) within the window. The slot is wired
- *     but no producer records it yet, so it reads 0 until one lands;
- *   - used: distinct promoted records a worker reported as used
- *     (`recordKnowledgeUsageFeedback` → `last_used_at`) within the window.
+ *   - opened: distinct promoted records their recipient opened (usage
+ *     aggregate `opened_count` / `last_opened_at`, written by
+ *     `recordKnowledgeOpened`: the direct-session Read hook and Codex shell
+ *     reads) within the window. Opening is never using;
+ *   - used: distinct promoted records reported or confirmed as used
+ *     (`last_used_at`) within the window, over every channel.
  *
  * Per-channel detail (advisory, counts only): `direct_sessions` is prompt-time
- * recall into direct host sessions (host-session-recall.ts session ledgers).
- * Its deliveries are already inside `retrieved` (same usage aggregate); the
+ * recall into direct host sessions (host-session-recall.ts session ledgers:
+ * delivered → opened → used a person confirmed in `kyberion done`). Its
+ * deliveries are already inside `retrieved` (same usage aggregate); the
  * channel line only shows how much of it came from direct sessions.
+ * `worker_reported_used` is the other channel: records whose use a worker or
+ * operator reported (`record-evidence --knowledge-used`,
+ * `dot_cite_knowledge_used`, `knowledge cite`) rather than a person confirmed.
  *
  * Counts only: no record path, title or tenant appears in the result, so it
  * is safe for public surfaces.
@@ -65,9 +70,11 @@ export interface MemoryLoopHealth {
   /** Present only when reach was measured (see `ComputeMemoryLoopHealthOptions.reach`). */
   reach?: MemoryLoopReach;
   retrieved: number;
-  /** Opened promoted records in the window; 0 until an `opened_count` producer exists. */
+  /** Opened promoted records in the window (never counted as used). */
   opened: number;
   used: number;
+  /** Of the used channels: records whose use was reported by a worker, not confirmed by a person. */
+  worker_reported_used?: number;
   loop_status: MemoryLoopStatus;
   retrieval_rate: number;
   utilization_rate: number;
@@ -172,6 +179,7 @@ export function computeMemoryLoopHealth(
   const retrieved = new Set<string>();
   const opened = new Set<string>();
   const used = new Set<string>();
+  const workerReported = new Set<string>();
   for (const tenant of [undefined, ...tenants]) {
     let entries: KnowledgeUsageAggregateEntry[];
     try {
@@ -188,7 +196,10 @@ export function computeMemoryLoopHealth(
       if (entry.delivered_count > 0 && withinWindow(deliveredAt, startMs)) retrieved.add(key);
       if ((entry.opened_count ?? 0) > 0 && withinWindow(entry.last_opened_at, startMs))
         opened.add(key);
-      if (entry.used_count > 0 && withinWindow(usedAt, startMs)) used.add(key);
+      if (entry.used_count > 0 && withinWindow(usedAt, startMs)) {
+        used.add(key);
+        if (entry.used_count > (entry.confirmed_used_count ?? 0)) workerReported.add(key);
+      }
     }
   }
 
@@ -204,6 +215,7 @@ export function computeMemoryLoopHealth(
     retrieved: retrievedCount,
     opened: opened.size,
     used: usedCount,
+    worker_reported_used: workerReported.size,
     loop_status: loopStatus,
     retrieval_rate: roundRate(retrievedCount, promoted),
     utilization_rate: roundRate(usedCount, retrievedCount),
@@ -217,7 +229,8 @@ export function computeMemoryLoopHealth(
   } else if (retrievedCount > 0 && usedCount === 0) {
     health.usage_warning =
       `memory loop usage unmeasured — ${retrievedCount} promoted record(s) delivered, none reported used in the last ${windowDays} day(s)` +
-      ' | next: report used refs via dot_cite_knowledge_used or mission record-evidence --knowledge-used' +
+      ' | next: report used refs via dot_cite_knowledge_used or mission record-evidence --knowledge-used;' +
+      ' in direct sessions, confirm the lessons that helped with the person in `kyberion done --lessons-used <n>`' +
       ' | evidence: KP-05 usage aggregate (runtime/feedback-loop/knowledge-usage)';
   }
   return health;
@@ -240,13 +253,15 @@ export function formatMemoryLoopReachLine(health: MemoryLoopHealth): string | un
 }
 
 /**
- * Direct-session channel line (counts only):
- * `direct sessions: delivered N (prompts considered C, injected I, p95 E ms)`.
+ * Channel line (counts only): `direct sessions: delivered N → opened O →
+ * confirmed used U (prompts considered C, injected I, p95 E ms); worker
+ * reports: used W`. Confirmed (a person, in `kyberion done`) and
+ * worker-reported use stay separate channels.
  */
 export function formatMemoryLoopChannelLine(health: MemoryLoopHealth): string | undefined {
   const channel = health.direct_sessions;
   if (!channel) return undefined;
-  return `memory_loop_channel: direct sessions: delivered ${channel.delivered} (prompts considered ${channel.prompts_considered}, injected ${channel.prompts_injected}, p95 ${channel.p95_ms} ms)`;
+  return `memory_loop_channel: direct sessions: delivered ${channel.delivered} → opened ${channel.opened ?? 0} → confirmed used ${channel.confirmed_used ?? 0} (prompts considered ${channel.prompts_considered}, injected ${channel.prompts_injected}, p95 ${channel.p95_ms} ms); worker reports: used ${health.worker_reported_used ?? 0}`;
 }
 
 /** Detailed multi-part summary including status and retrieval/utilization rates. */

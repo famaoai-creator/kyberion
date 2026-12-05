@@ -24,12 +24,18 @@ export interface KnowledgeUsageAggregateEntry {
   /** Portion of used_count projected from explicit usage receipts. */
   explicit_used_count?: number;
   /**
-   * How often a delivered document was actually opened (read) by a worker.
-   * Slot only: no producer records it yet — a later memory-reach change fills
-   * it; memory-loop health reports `opened` from it.
+   * Portion of used_count a person confirmed (`kyberion done --lessons-used`
+   * through the host dialog, or their own terminal). The rest is
+   * worker-reported; memory-loop health keeps the two channels apart.
+   */
+  confirmed_used_count?: number;
+  /**
+   * How often a delivered document was opened (read) by its recipient
+   * (`recordKnowledgeOpened`: the host-session Read hook and Codex shell
+   * reads). Opening is never using; memory-loop health reports `opened`.
    */
   opened_count?: number;
-  /** When a worker last opened the document. */
+  /** When the recipient last opened the document. */
   last_opened_at?: string;
 }
 

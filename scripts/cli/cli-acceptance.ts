@@ -26,6 +26,18 @@
  * permission dialog for `--decided-by user:<id>`, or an explicit
  * `--decided-by relayed`), and the candidate is used once.
  * `--reject-candidate <id>` dismisses it; nothing is recorded.
+ *
+ * `done … --lessons-used <n>[,<n>…]|none` also confirms which past lessons
+ * prompt-time recall showed this host session helped (host-session-lessons.ts):
+ * the ordinals of the injected block, checked against the session ledger
+ * before the dialog ticket is spent. It needs a person — `--decided-by
+ * user:<id>` confirmed in the host dialog, or typed in their own terminal
+ * (an interactive one: stdin must be a TTY) — and is refused with `relayed`,
+ * with `redo` / `no`, and when the dialog's ticket does not carry the digest
+ * of the exact lesson set this command resolves to (then the ticket is left
+ * unclaimed and nothing is recorded). Lessons are resolved once per session.
+ * A Codex session's lessons are confirmed from the person's own terminal with
+ * `KYBERION_HOST_SESSION=codex:<session id>`.
  */
 import { withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
@@ -64,6 +76,14 @@ import {
   resolveAcceptanceCandidate,
   type AcceptanceCandidate,
 } from '@agent/core/governance/acceptance-candidate-store';
+import {
+  applyHostSessionLessons,
+  hostLessonSessionFromEnv,
+  LessonsRefusedError,
+  planHostSessionLessons,
+  type HostSessionLessonsOutcome,
+  type HostSessionLessonsPlan,
+} from '@agent/core/knowledge/host-session-lessons';
 
 export const GOAL_USAGE = `Usage: pnpm kyberion goal "<condition>" [--mission <ID>] [--decided-by user:<member-id>] [--actor <id>] [--json]
 
@@ -78,7 +98,7 @@ An agreed condition is never replaced here; use \`pnpm mission scope-approve\`.
                 (\`pnpm kyberion now\` asks for it); needs --decided-by user:<id> or relayed
   --reject-candidate <id>   Dismiss that captured condition; nothing is recorded`;
 
-export const DONE_USAGE = `Usage: pnpm kyberion done ok|tweak|redo|no [--mission <ID>] [--note "<text>"] [--decided-by user:<member-id>] [--actor <id>] [--json]
+export const DONE_USAGE = `Usage: pnpm kyberion done ok|tweak|redo|no [--mission <ID>] [--note "<text>"] [--decided-by user:<member-id>] [--lessons-used <n,n…|none>] [--actor <id>] [--json]
 
 Record the requester's verdict on what was delivered:
   ok     accepted as is            tweak  accepted after edits
@@ -86,6 +106,9 @@ Record the requester's verdict on what was delivered:
 Silence is never acceptance: no verdict stays "no verdict", then "silent".
 With no active mission, the light lane (see \`pnpm kyberion now\`) records it for this session.
   --decided-by  The human who gave the verdict; without it (or with "relayed") the verdict is "relayed"
+  --lessons-used <n,n…|none>  Which past lessons shown in this session helped (their numbers), or none;
+                the person confirms them with an ok or tweak verdict (needs --decided-by user:<id>), once per session;
+                from the person's own terminal, KYBERION_HOST_SESSION=<claude|codex|devin>:<session id> names the session
   --confirm-candidate <id>  Record the verdict captured from the person's prompt
                 (\`pnpm kyberion now\` asks for it); needs --decided-by user:<id> or relayed
   --reject-candidate <id>   Dismiss that captured verdict; nothing is recorded`;
@@ -109,6 +132,7 @@ const VALUE_FLAGS = new Set([
   '--decided-by-role',
   '--confirm-candidate',
   '--reject-candidate',
+  '--lessons-used',
 ]);
 
 /** `--decided-by relayed`: explicitly no human named (an agent reporting what it heard). */
@@ -200,6 +224,8 @@ interface HostProofDeps {
   env?: NodeJS.ProcessEnv;
   findHostPrompt?: typeof findAcceptanceHostPrompt;
   markUsed?: typeof markAcceptanceHostPromptUsed;
+  /** Test seam: whether stdin is an interactive terminal (default: `process.stdin.isTTY`). */
+  stdinIsTTY?: () => boolean;
 }
 
 /**
@@ -207,17 +233,21 @@ interface HostProofDeps {
  * statement: it is marked used before anything is recorded, so one dialog
  * names its human once even if the record then fails. Refuses `--decided-by`
  * without a ticket. Does nothing outside an agent session or without
- * `--decided-by`.
+ * `--decided-by`. With `lessons` (a planned `--lessons-used`), the ticket
+ * must carry that plan's digest — the set the card showed — or the command
+ * is refused and the ticket stays unclaimed.
  */
 function claimHostPrompt(
   command: AcceptanceCommand,
   argv: string[],
   args: ParsedArgs,
   missionId: string | null,
-  deps: HostProofDeps
-): void {
+  deps: HostProofDeps,
+  lessons: HostSessionLessonsPlan | null = null
+): 'host_permission_prompt' | 'terminal' | null {
   const env = deps.env ?? process.env;
-  if (!args.decidedBy || !detectCliAgentPrincipal(env)) return;
+  if (!args.decidedBy) return null;
+  if (!detectCliAgentPrincipal(env)) return 'terminal';
   const hostSession = hostSessionFromEnv(env);
   const ticket: AcceptanceHostPromptTicket | null = (
     deps.findHostPrompt ?? findAcceptanceHostPrompt
@@ -225,12 +255,19 @@ function claimHostPrompt(
     statement: acceptanceStatementFromArgv(command, argv),
     hostSession,
   });
+  if (ticket && lessons && (!ticket.lessons?.shown || ticket.lessons.digest !== lessons.digest))
+    throw new ScriptExitError(
+      1,
+      `[LESSONS_USED_REFUSED] --lessons-used refused — the permission dialog did not show this exact set of lessons, so the person did not confirm it; nothing was recorded, not even the verdict ` +
+        `| next: run the same command again so the dialog shows the lessons it will record, or drop --lessons-used ` +
+        `| evidence: kyberion ${command}, host session ${hostSession}, dialog ${ticket.lessons?.shown ? 'showed another set' : 'showed no lessons'}`
+    );
   if (ticket) {
     (deps.markUsed ?? markAcceptanceHostPromptUsed)(ticket, {
       ...(missionId ? { missionId } : {}),
       decidedBy: args.decidedBy.id,
     });
-    return;
+    return 'host_permission_prompt';
   }
   throw new ScriptExitError(
     1,
@@ -462,6 +499,93 @@ function confirmCandidate(
   }
 }
 
+interface LessonsDeps {
+  planLessons?: typeof planHostSessionLessons;
+  applyLessons?: typeof applyHostSessionLessons;
+}
+
+/**
+ * `--lessons-used`, checked in full before the dialog ticket is spent: a
+ * person must be named (never `relayed`), and the ordinals must name lessons
+ * this host session was shown and has not resolved yet.
+ */
+function planLessons(
+  args: ParsedArgs,
+  deps: LessonsDeps & HostProofDeps
+): HostSessionLessonsPlan | null {
+  const value = args.values.get('--lessons-used');
+  if (value === undefined) return null;
+  if (!args.decidedBy)
+    throw new ScriptExitError(
+      1,
+      `[LESSONS_USED_REFUSED] --lessons-used needs the person: a lesson counts as used only when they confirm it, never on an agent's word ` +
+        `| next: add --decided-by user:<member-id> (the host asks them in its permission dialog), or drop --lessons-used ` +
+        `| evidence: decided-by ${args.relayed ? RELAYED : 'none'}`
+    );
+  const env = deps.env ?? process.env;
+  // In a person's own terminal the statement is theirs only when they type it.
+  if (!detectCliAgentPrincipal(env) && !(deps.stdinIsTTY ?? (() => process.stdin.isTTY === true))())
+    throw new ScriptExitError(
+      1,
+      `[LESSONS_USED_REFUSED] --lessons-used refused — outside an agent session it needs an interactive terminal (stdin is not a TTY), so it is not known that the person typed it; nothing was recorded ` +
+        `| next: have the person run the command themselves in their own terminal, or drop --lessons-used`
+    );
+  try {
+    return (deps.planLessons ?? planHostSessionLessons)(hostLessonSessionFromEnv(env), value);
+  } catch (error) {
+    if (!(error instanceof LessonsRefusedError)) fail(error);
+    const next =
+      error.refusal === 'no_session'
+        ? 'run it inside the Claude Code or Devin session that was shown the lessons; for a Codex session (it has no permission dialog), the person runs it in their own terminal with KYBERION_HOST_SESSION=codex:<session id>; or drop --lessons-used'
+        : error.refusal === 'already_resolved' || error.refusal === 'no_lessons'
+          ? 'drop --lessons-used'
+          : 'use the numbers of the lessons shown in this session (the injected block), or none';
+    throw new ScriptExitError(
+      1,
+      `[LESSONS_USED_REFUSED] --lessons-used refused — ${error.detail}; nothing was recorded | next: ${next}`
+    );
+  }
+}
+
+/** Records the confirmed lessons after the verdict; a failure is reported, never hidden. */
+function applyLessons(
+  plan: HostSessionLessonsPlan | null,
+  args: ParsedArgs,
+  method: 'host_permission_prompt' | 'terminal' | null,
+  deps: LessonsDeps & { locale?: SupportedLocale }
+): { outcome: HostSessionLessonsOutcome; line: string } | null {
+  if (!plan || !args.decidedBy || !method) return null;
+  let outcome: HostSessionLessonsOutcome;
+  try {
+    outcome = (deps.applyLessons ?? applyHostSessionLessons)(plan, {
+      member_id: args.decidedBy.id,
+      method,
+    });
+  } catch {
+    outcome = {
+      recorded: 0,
+      status: plan.spec.kind === 'none' ? 'not_used' : 'used',
+      failed: plan.items.map((item) => item.path),
+      unconfirmed: [],
+    };
+  }
+  const locale = deps.locale ?? 'en';
+  const line =
+    outcome.failed.length > 0
+      ? t('cli:done_lessons_failed', { count: String(outcome.failed.length) }, locale)
+      : outcome.status === 'not_used'
+        ? t('cli:done_lessons_none_confirmed', { count: String(outcome.recorded) }, locale)
+        : t('cli:done_lessons_confirmed', { count: String(outcome.recorded) }, locale);
+  const unconfirmed = outcome.unconfirmed?.length ?? 0;
+  return {
+    outcome,
+    line:
+      unconfirmed > 0
+        ? `${line}\n${t('cli:done_lessons_unconfirmed', { count: String(unconfirmed) }, locale)}`
+        : line,
+  };
+}
+
 export async function runGoalCommand(
   argv: string[],
   print: (text: string) => void,
@@ -480,6 +604,11 @@ export async function runGoalCommand(
     print(GOAL_USAGE);
     return undefined;
   }
+  if (args.values.has('--lessons-used'))
+    throw new ScriptExitError(
+      1,
+      `--lessons-used belongs to \`kyberion done\` (the verdict), not to goal.\n\n${GOAL_USAGE}`
+    );
   const flags = candidateFlags(args, GOAL_USAGE);
   if (flags.reject) return rejectCandidate('goal', flags.reject, argv, args, print, deps);
   let candidate: AcceptanceCandidate | null = null;
@@ -594,7 +723,8 @@ export async function runDoneCommand(
     lane?: () => WorkLaneEvaluation;
     sessionCondition?: (hostSession: string) => { at: string; condition: string } | null;
   } & HostProofDeps &
-    CandidateDeps = {}
+    CandidateDeps &
+    LessonsDeps = {}
 ) {
   const args = parseArgs(argv, DONE_USAGE);
   if (args.help) {
@@ -602,6 +732,11 @@ export async function runDoneCommand(
     return undefined;
   }
   const flags = candidateFlags(args, DONE_USAGE);
+  if (flags.reject && args.values.has('--lessons-used'))
+    throw new ScriptExitError(
+      1,
+      `--lessons-used goes with a verdict, not with --reject-candidate.\n\n${DONE_USAGE}`
+    );
   if (flags.reject) return rejectCandidate('done', flags.reject, argv, args, print, deps);
   let candidate: AcceptanceCandidate | null = null;
   let word = args.positional[0];
@@ -623,7 +758,18 @@ export async function runDoneCommand(
   if (candidate) assertSessionCandidateStaysInSession(candidate, target);
   if (candidate && target.missionId !== null)
     assertMissionAccepts(target.missionId, candidate, null, deps);
-  claimHostPrompt('done', argv, args, target.missionId, deps);
+  if (
+    args.values.has('--lessons-used') &&
+    verdict !== 'accepted' &&
+    verdict !== 'accepted_with_edits'
+  )
+    throw new ScriptExitError(
+      1,
+      `[LESSONS_USED_REFUSED] --lessons-used goes with ok or tweak — a rework or a rejection confirms no lesson; nothing was recorded | next: drop --lessons-used`
+    );
+  // Every lessons precondition is checked before the dialog ticket is spent.
+  const lessonsPlan = planLessons(args, deps);
+  const method = claimHostPrompt('done', argv, args, target.missionId, deps, lessonsPlan);
   const note = args.values.get('--note');
   if (target.missionId === null) {
     const lane = target.lane ?? { lane: 'full' as const, reasons: [] };
@@ -647,18 +793,22 @@ export async function runDoneCommand(
     } catch (error) {
       fail(error);
     }
+    const lessons = applyLessons(lessonsPlan, args, method, deps);
     print(
       args.json
-        ? JSON.stringify(session, null, 2)
-        : t(
-            session.source === 'human'
-              ? 'cli:done_session_recorded_human'
-              : 'cli:done_session_recorded_relayed',
-            {
-              verdict: t(VERDICT_LABEL_KEYS[session.verdict], undefined, deps.locale ?? 'en'),
-            },
-            deps.locale ?? 'en'
-          )
+        ? JSON.stringify(lessons ? { ...session, lessons: lessons.outcome } : session, null, 2)
+        : [
+            t(
+              session.source === 'human'
+                ? 'cli:done_session_recorded_human'
+                : 'cli:done_session_recorded_relayed',
+              {
+                verdict: t(VERDICT_LABEL_KEYS[session.verdict], undefined, deps.locale ?? 'en'),
+              },
+              deps.locale ?? 'en'
+            ),
+            ...(lessons ? [lessons.line] : []),
+          ].join('\n')
     );
     return session;
   }
@@ -674,17 +824,29 @@ export async function runDoneCommand(
       ...(note ? { note } : {}),
     })
   ).catch(fail);
+  const lessons = applyLessons(lessonsPlan, args, method, deps);
   print(
     args.json
-      ? JSON.stringify({ mission_id: missionId, ...result }, null, 2)
-      : t(
-          result.source === 'human' ? 'cli:done_recorded_human' : 'cli:done_recorded_relayed',
+      ? JSON.stringify(
           {
-            mission: missionId,
-            verdict: t(VERDICT_LABEL_KEYS[result.verdict], undefined, deps.locale ?? 'en'),
+            mission_id: missionId,
+            ...result,
+            ...(lessons ? { lessons: lessons.outcome } : {}),
           },
-          deps.locale ?? 'en'
+          null,
+          2
         )
+      : [
+          t(
+            result.source === 'human' ? 'cli:done_recorded_human' : 'cli:done_recorded_relayed',
+            {
+              mission: missionId,
+              verdict: t(VERDICT_LABEL_KEYS[result.verdict], undefined, deps.locale ?? 'en'),
+            },
+            deps.locale ?? 'en'
+          ),
+          ...(lessons ? [lessons.line] : []),
+        ].join('\n')
   );
   return result;
 }

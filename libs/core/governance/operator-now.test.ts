@@ -769,3 +769,28 @@ describe('repeated delegable approvals', () => {
     ).toEqual([]);
   });
 });
+
+describe('lessons hint (MSN-MEMORY-REACH B2)', () => {
+  const delivered = {
+    mission_id: 'MSN-A',
+    success_criteria: ['I can decide'],
+    verification_method: 'human_acceptance',
+    status: 'validating',
+    last_event_at: '2026-12-02T04:00:00.000Z',
+  };
+
+  it('says how many lessons were shown when a verdict is pending', () => {
+    const snapshot = buildOperatorNow(sources({ missions: [delivered], session_lessons_shown: 3 }));
+    expect(snapshot.lessons_hint).toEqual({ count: 3 });
+    const text = renderOperatorNowText(snapshot, { locale: 'en' });
+    expect(text).toContain(
+      '3 past lessons were shown in this session. When you confirm the result you can also confirm which ones helped.'
+    );
+    expect(renderOperatorNowText(snapshot, { locale: 'ja' })).toContain('過去の教訓を 3 件');
+  });
+
+  it('stays quiet without a pending verdict or without lessons', () => {
+    expect(buildOperatorNow(sources({ session_lessons_shown: 3 })).lessons_hint).toBeUndefined();
+    expect(buildOperatorNow(sources({ missions: [delivered] })).lessons_hint).toBeUndefined();
+  });
+});

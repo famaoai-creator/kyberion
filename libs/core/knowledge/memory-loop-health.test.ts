@@ -7,6 +7,7 @@ import {
   computeMemoryLoopHealth,
   formatMemoryLoopHealthDetail,
   formatMemoryLoopHealthLine,
+  formatMemoryLoopChannelLine,
   formatMemoryLoopReachLine,
 } from './memory-loop-health.js';
 
@@ -169,5 +170,42 @@ describe('memory loop health', () => {
     });
     expect(health.warning).toBeUndefined();
     expect(health.usage_warning).toBeUndefined();
+  });
+
+  it('keeps confirmed and worker-reported use as separate channels (counts only)', () => {
+    const health = computeMemoryLoopHealth({
+      now: NOW,
+      rootDir: ROOT,
+      loadAggregate: () => [
+        // Confirmed by a person only.
+        entry(PRODUCT, {
+          delivered_count: 1,
+          used_count: 1,
+          confirmed_used_count: 1,
+          last_delivered_at: '2026-11-09T00:00:00.000Z',
+          last_used_at: '2026-11-09T00:00:00.000Z',
+        }),
+        // Reported by a worker.
+        entry(PRODUCT_B, {
+          delivered_count: 1,
+          used_count: 2,
+          last_delivered_at: '2026-11-09T00:00:00.000Z',
+          last_used_at: '2026-11-09T00:00:00.000Z',
+        }),
+      ],
+      directSessions: {
+        delivered: 5,
+        opened: 3,
+        confirmed_used: 1,
+        prompts_considered: 7,
+        prompts_injected: 4,
+        p95_ms: 300,
+      },
+    });
+    expect(health).toMatchObject({ used: 2, worker_reported_used: 1 });
+    expect(formatMemoryLoopChannelLine(health)).toBe(
+      'memory_loop_channel: direct sessions: delivered 5 → opened 3 → confirmed used 1 (prompts considered 7, injected 4, p95 300 ms); worker reports: used 1'
+    );
+    expect(JSON.stringify(health)).not.toContain('knowledge/');
   });
 });

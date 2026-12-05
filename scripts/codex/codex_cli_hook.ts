@@ -1,7 +1,9 @@
 /** Codex native hooks: pull coordination at safe boundaries, never resume Stop.
  * No model calls, automatic replies, acknowledgements, or shell execution.
  * UserPromptSubmit also appends prompt-time memory recall (host-session-recall.ts):
- * fail-open, deadline-bound, and skipped without a session id. */
+ * fail-open, deadline-bound, and skipped without a session id. PostToolUse marks
+ * a recalled lesson opened when a shell command read it (`cat`, `sed`, `head`,
+ * `tail`, `less`, `nl`, `kyberion read`; host-session-lessons.ts). */
 import {
   coSessionHookDrain,
   coSessionHookEnd,
@@ -33,6 +35,33 @@ async function codexPromptRecall(
   }
 }
 
+/** Marks recalled lessons a shell read opened; isolated and never throwing. */
+async function codexShellReads(
+  sessionKey: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    const input = isRecord(payload.tool_input) ? payload.tool_input : {};
+    const command = input.command;
+    const text =
+      typeof command === 'string' ? command : Array.isArray(command) ? command.join(' ') : '';
+    // Most commands name no knowledge path: skip loading the recall modules.
+    if (!text.toLowerCase().includes('knowledge')) return;
+    const { recordHostSessionOpened, shellReadOperands } =
+      await import('@agent/core/knowledge/host-session-lessons');
+    const operands = shellReadOperands(command);
+    if (operands.length > 0)
+      recordHostSessionOpened({
+        host: 'codex',
+        hostSession: sessionKey,
+        filePaths: operands,
+        cwd: payload.cwd,
+      });
+  } catch {
+    // `opened` is a count, never a gate.
+  }
+}
+
 export async function handleCodexHookEvent(
   event: string,
   payload: Record<string, unknown>,
@@ -43,6 +72,8 @@ export async function handleCodexHookEvent(
   // Stop and unknown events are deliberately inert, including continued turns.
   if (!['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'SessionEnd'].includes(event))
     return undefined;
+  // Its own failure domain: a co-session error never drops it.
+  if (event === 'PostToolUse') await codexShellReads(sessionKey, payload);
   const lines: string[] = [];
   try {
     if (event === 'SessionEnd') {

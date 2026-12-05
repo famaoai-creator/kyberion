@@ -12165,6 +12165,31 @@
         "ja": "{mission} について、受け取るか（ok / tweak / redo / no）を聞く",
         "qps-ploc": "⟦Ȧşķ ƒőř ȧ ṽėřḓïƈŧ őñ {mission}: őķ, ŧẇėȧķ, řėḓő őř ñő ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
       },
+      "now_lessons_hint": {
+        "en": "{count} past lessons were shown in this session. When you confirm the result you can also confirm which ones helped.",
+        "ja": "このセッションでは過去の教訓を {count} 件表示しました。結果を確認するときに、どれが役立ったかも一緒に確認できます。",
+        "qps-ploc": "⟦{count} ṗȧşŧ ŀėşşőñş ẇėřė şħőẇñ ïñ ŧħïş şėşşïőñ. Ẇħėñ ẏőů ƈőñƒïřɱ ŧħė řėşůŀŧ ẏőů ƈȧñ ȧŀşő ƈőñƒïřɱ ẇħïƈħ őñėş ħėŀṗėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧ⟧"
+      },
+      "done_lessons_confirmed": {
+        "en": "Confirmed by the person: {count} past lesson(s) helped.",
+        "ja": "本人の確認: 過去の教訓 {count} 件が役立ちました。",
+        "qps-ploc": "⟦Ƈőñƒïřɱėḓ ƀẏ ŧħė ṗėřşőñ: {count} ṗȧşŧ ŀėşşőñ(ş) ħėŀṗėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "done_lessons_none_confirmed": {
+        "en": "Confirmed by the person: none of the {count} past lessons shown helped.",
+        "ja": "本人の確認: 表示した過去の教訓 {count} 件はどれも使いませんでした。",
+        "qps-ploc": "⟦Ƈőñƒïřɱėḓ ƀẏ ŧħė ṗėřşőñ: ñőñė őƒ ŧħė {count} ṗȧşŧ ŀėşşőñş şħőẇñ ħėŀṗėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "done_lessons_unconfirmed": {
+        "en": "{count} lesson(s) had already been reported as used without a person's confirmation; they stay unconfirmed and are not counted as confirmed.",
+        "ja": "教訓 {count} 件は、人の確認なしに使用済みとしてすでに報告されていました。未確認のままとし、確認済みには数えません。",
+        "qps-ploc": "⟦{count} ŀėşşőñ(ş) ħȧḓ ȧŀřėȧḓẏ ƀėėñ řėṗőřŧėḓ ȧş ůşėḓ ẇïŧħőůŧ ȧ ṗėřşőñ'ş ƈőñƒïřɱȧŧïőñ; ŧħėẏ şŧȧẏ ůñƈőñƒïřɱėḓ ȧñḓ ȧřė ñőŧ ƈőůñŧėḓ ȧş ƈőñƒïřɱėḓ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñ⟧"
+      },
+      "done_lessons_failed": {
+        "en": "The verdict is recorded, but {count} lesson(s) could not be recorded; the session's lessons stay open. Run kyberion done again with --lessons-used to retry.",
+        "ja": "判定は記録しましたが、教訓 {count} 件を記録できませんでした。このセッションの教訓は未確定のままです。--lessons-used を付けて kyberion done をもう一度実行してください。",
+        "qps-ploc": "⟦Ŧħė ṽėřḓïƈŧ ïş řėƈőřḓėḓ, ƀůŧ {count} ŀėşşőñ(ş) ƈőůŀḓ ñőŧ ƀė řėƈőřḓėḓ; ŧħė şėşşïőñ'ş ŀėşşőñş şŧȧẏ őṗėñ. Řůñ ķẏƀėřïőñ ḓőñė ȧɠȧïñ ẇïŧħ --ŀėşşőñş-ůşėḓ ŧő řėŧřẏ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřė⟧"
+      },
       "explain_remaining_verdict": {
         "en": "{mission}: delivered, waiting for a verdict",
         "ja": "{mission}: 納品済み・判定待ち",
@@ -40686,6 +40711,21 @@
         "ja": "アクティブなミッション(1 件のみのとき)。なければこのセッション",
         "en": "the only active mission, or this session when there is none",
         "qps-ploc": "⟦ŧħė őñŀẏ ȧƈŧïṽė ɱïşşïőñ, őř ŧħïş şėşşïőñ ẇħėñ ŧħėřė ïş ñőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "acceptance_host_prompt_lessons": {
+        "en": "The agent reports these past lessons helped: {titles}. Allow confirms this too.",
+        "ja": "エージェントは、次の過去の教訓が役立ったと報告しています: {titles}。「許可」を押すと、これも確認したことになります。",
+        "qps-ploc": "⟦Ŧħė ȧɠėñŧ řėṗőřŧş ŧħėşė ṗȧşŧ ŀėşşőñş ħėŀṗėḓ: {titles}. Ȧŀŀőẇ ƈőñƒïřɱş ŧħïş ŧőő. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ⟧"
+      },
+      "acceptance_host_prompt_lessons_none": {
+        "en": "The agent reports none of the {count} past lessons shown in this session helped. Allow confirms this too.",
+        "ja": "エージェントは、このセッションで表示した過去の教訓 {count} 件はどれも役立たなかったと報告しています。「許可」を押すと、これも確認したことになります。",
+        "qps-ploc": "⟦Ŧħė ȧɠėñŧ řėṗőřŧş ñőñė őƒ ŧħė {count} ṗȧşŧ ŀėşşőñş şħőẇñ ïñ ŧħïş şėşşïőñ ħėŀṗėḓ. Ȧŀŀőẇ ƈőñƒïřɱş ŧħïş ŧőő. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧ⟧"
+      },
+      "acceptance_host_prompt_lessons_unavailable": {
+        "en": "Past lessons cannot be confirmed here: this command will be refused. Allow records nothing about lessons.",
+        "ja": "過去の教訓はここでは確認できません。このコマンドは拒否されます。「許可」を押しても、教訓については何も記録されません。",
+        "qps-ploc": "⟦Ṗȧşŧ ŀėşşőñş ƈȧññőŧ ƀė ƈőñƒïřɱėḓ ħėřė: ŧħïş ƈőɱɱȧñḓ ẇïŀŀ ƀė řėƒůşėḓ. Ȧŀŀőẇ řėƈőřḓş ñőŧħïñɠ ȧƀőůŧ ŀėşşőñş. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧ⟧"
       }
     },
     "surface_login": {

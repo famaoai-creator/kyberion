@@ -29,6 +29,81 @@ const BOOTSTRAP_HINT =
 /** Largest hook payload we parse in the fallback path; anything bigger is denied. */
 const MAX_PAYLOAD_BYTES = 64 * 1024;
 
+/**
+ * Claude Code `PostToolUse` for the Read tool (memory `opened`, see
+ * host-session-lessons.ts). It runs on every Read, so it returns before
+ * importing dist/ unless the read file is Markdown under a `knowledge/`
+ * directory: the cost of a non-knowledge Read is node start-up only.
+ */
+const READ_EVENT = 'PostToolUseRead';
+/** The Read payload carries the file text; a bigger one is skipped (fail open). */
+const MAX_READ_PAYLOAD_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The parsed Read payload when its `tool_input.file_path` is a `.md` file
+ * whose path contains `knowledge/` (either separator, any case); else null.
+ */
+export function knowledgeReadPayload(raw) {
+  if (typeof raw !== 'string') return null;
+  // Claude Code sends tool_input before tool_response (the file's content), so
+  // a non-knowledge Read is answered from the path alone, without parsing.
+  const probed = probeToolInputFilePath(raw);
+  if (
+    probed !== undefined ? !isKnowledgeMarkdown(probed) : !raw.toLowerCase().includes('knowledge')
+  )
+    return null;
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  return isKnowledgeMarkdown(payload?.tool_input?.file_path) ? payload : null;
+}
+
+function isKnowledgeMarkdown(filePath) {
+  if (typeof filePath !== 'string') return false;
+  const normalized = filePath.replaceAll('\\', '/').toLowerCase();
+  return normalized.endsWith('.md') && normalized.includes('knowledge/');
+}
+
+/** How far into the payload the probe looks for `tool_input` and its path. */
+const PROBE_CHARS = 4096;
+const PROBE_KEY = '"tool_input"';
+const PROBE_PATH_KEY = '"file_path"';
+
+/**
+ * `tool_input.file_path` read from the payload text without parsing all of
+ * it, when the payload is laid out as Claude Code sends it (`tool_input` near
+ * the start, `file_path` its first key); undefined otherwise. Linear scan, no
+ * regex. It only ever rules a payload out: a kept payload is parsed in full.
+ */
+function probeToolInputFilePath(raw) {
+  const key = raw.indexOf(PROBE_KEY);
+  if (key < 0 || key > PROBE_CHARS) return undefined;
+  let i = key + PROBE_KEY.length;
+  while (i < raw.length && ' \t\r\n:{'.includes(raw[i])) i += 1;
+  if (!raw.startsWith(PROBE_PATH_KEY, i)) return undefined;
+  i += PROBE_PATH_KEY.length;
+  while (i < raw.length && ' \t\r\n:'.includes(raw[i])) i += 1;
+  if (raw[i] !== '"') return undefined;
+  const start = i;
+  for (i += 1; i < raw.length && i - start < PROBE_CHARS; i += 1) {
+    if (raw[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (raw[i] !== '"') continue;
+    try {
+      const value = JSON.parse(raw.slice(start, i + 1));
+      return typeof value === 'string' ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 // Plain words only: no quotes, globs, `$`, `;`, `&`, `|`, backticks, redirects,
 // parentheses, backslashes, carets or newlines can survive this, so nothing can
 // be chained. `~` is not a shell metachar and stays for HEAD~N revision forms.
@@ -192,13 +267,13 @@ export function bootstrapCommandFromPayload(raw) {
   return isBootstrapCommand(command) ? command.trim() : null;
 }
 
-async function readProcessStdin() {
+async function readProcessStdin(maxBytes = MAX_PAYLOAD_BYTES) {
   if (process.stdin.isTTY) return '';
   const chunks = [];
   let size = 0;
   for await (const chunk of process.stdin) {
     size += chunk.length;
-    if (size > MAX_PAYLOAD_BYTES) return '';
+    if (size > maxBytes) return '';
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -212,6 +287,24 @@ export async function runProviderHook(provider, event, options = {}) {
   const stdout = options.stdout ?? ((text) => process.stdout.write(text));
   const stderr = options.stderr ?? ((text) => process.stderr.write(text));
   const readInput = options.readInput ?? readProcessStdin;
+  if (provider === 'claude' && event === READ_EVENT) {
+    let raw = '';
+    try {
+      raw = await readInput(MAX_READ_PAYLOAD_BYTES);
+    } catch {
+      raw = '';
+    }
+    const payload = knowledgeReadPayload(raw);
+    if (!payload) return;
+    try {
+      const module = await load(new URL(`../dist/scripts/${config[0]}`, import.meta.url).href);
+      if (typeof module.recordClaudeKnowledgeRead === 'function')
+        await module.recordClaudeKnowledgeRead(payload);
+    } catch {
+      // `opened` is a count, never a gate: a Read is never blocked or delayed by it.
+    }
+    return;
+  }
   let run;
   try {
     const module = await load(new URL(`../dist/scripts/${config[0]}`, import.meta.url).href);

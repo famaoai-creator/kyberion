@@ -49,6 +49,7 @@ import * as path from 'node:path';
 import { createLogger } from '../logger.js';
 import { getRegisteredEnvText } from '../foundation/env.js';
 import { readJsonIfPresent, writeJson } from '../foundation/json.js';
+import { withLockSync } from '../foundation/lock-utils.js';
 import {
   safeExistsSync,
   safeFileAgeMs,
@@ -725,6 +726,22 @@ export const HOST_SESSION_RECALL_HEADER = [
   "They may be outdated; the user's request and AGENTS.md take precedence. Open the file before relying on one.",
 ].join('\n');
 
+/** Last line of the injected block: how a lesson counts as used (a person confirms it). */
+export const HOST_SESSION_RECALL_FOOTER =
+  'If one of these lessons changes what you do, say so when you close: add `--lessons-used <n>` to `kyberion done`. The person confirms it. Reading a lesson is not using it.';
+
+/**
+ * The footer for `host`: Claude Code and Devin confirm in their permission
+ * dialog; Codex has none, so its footer names the session for the person's
+ * own terminal (`KYBERION_HOST_SESSION=codex:<id>`). `sessionKey` is the
+ * validated `<host>-<id>` key, never the raw payload value.
+ */
+export function hostSessionRecallFooter(host: HostSessionRecallHost, sessionKey: string): string {
+  if (host !== 'codex') return HOST_SESSION_RECALL_FOOTER;
+  const id = sessionKey.slice(`${host}-`.length);
+  return `If one of these lessons changes what you do, say so when you close. Codex has no permission dialog, so the person confirms it in their own terminal: \`KYBERION_HOST_SESSION=codex:${id} pnpm kyberion done ok --decided-by user:<member-id> --lessons-used <n>\`. Reading a lesson is not using it.`;
+}
+
 // ─── Session ledger ──────────────────────────────────────────────────────────
 
 export interface HostSessionLedgerItem {
@@ -735,6 +752,11 @@ export interface HostSessionLedgerItem {
   delivery_id: string;
   snapshot_sha: string;
   delivered_at: string;
+  /** First time the session opened (read) this record (host-session-lessons.ts); once per session. */
+  opened_at?: string;
+  /** A person's confirmation inside `kyberion done --lessons-used` (never an agent's word). */
+  confirmed?: 'used' | 'not_used';
+  confirmed_at?: string;
 }
 
 export interface HostSessionLedger {
@@ -757,6 +779,8 @@ export interface HostSessionLedger {
   carried?: { items: number; last_ordinal: number };
   /** The once-per-session egress denial alert was raised (tenant ledgers). */
   egress_alerted?: boolean;
+  /** A person resolved which lessons helped (`kyberion done --lessons-used`); once per session. */
+  lessons_resolved_at?: string;
   created_at: string;
   updated_at: string;
   items: HostSessionLedgerItem[];
@@ -842,6 +866,105 @@ function saveLedger(ledger: HostSessionLedger, scope: MemoryScopeEnvelope): void
   const dir = path.dirname(file);
   if (!safeExistsSync(dir)) safeMkdir(dir, { recursive: true });
   writeJson(file, ledger);
+}
+
+/**
+ * Every writer of a session ledger — recall here, `opened` and the lessons
+ * resolution in host-session-lessons.ts — re-reads and saves it under this one
+ * lock, so none of them loses another's fields. Throws on timeout.
+ */
+export function withHostSessionLedgerLock<T>(file: string, run: () => T, timeoutMs?: number): T {
+  return withLockSync(`host-session-ledger:${file}`, run, timeoutMs);
+}
+
+/**
+ * Recall's copy merged onto the ledger as stored now: the stored items keep
+ * every field other writers set (`opened_at`, `confirmed*`), items another
+ * prompt appended stay, and only recall's own new items, prompts, lane and
+ * carried counts are taken from `ours`. Session-level resolutions
+ * (`lessons_resolved_at`) come from the stored copy. A stored `public` lane
+ * always wins (a session that dropped to public never returns to the tenant
+ * lane, even from a save that started before the drop), and carried counts
+ * merge field by field with the max.
+ */
+function mergeLedger(ours: HostSessionLedger, stored: HostSessionLedger | null): HostSessionLedger {
+  if (!stored) return ours;
+  const storedPaths = new Set(stored.items.map((item) => item.path));
+  const promptKey = (prompt: HostSessionLedger['prompts'][number]) =>
+    `${prompt.at}|${prompt.injected}|${prompt.elapsed_ms}`;
+  const storedPrompts = new Set(stored.prompts.map(promptKey));
+  const prompts = [
+    ...stored.prompts,
+    ...ours.prompts.filter((prompt) => !storedPrompts.has(promptKey(prompt))),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  if (prompts.length > LEDGER_PROMPT_SAMPLES)
+    prompts.splice(0, prompts.length - LEDGER_PROMPT_SAMPLES);
+  const carried =
+    ours.carried && stored.carried
+      ? {
+          items: Math.max(ours.carried.items, stored.carried.items),
+          last_ordinal: Math.max(ours.carried.last_ordinal, stored.carried.last_ordinal),
+        }
+      : (ours.carried ?? stored.carried);
+  const lane = stored.lane === 'public' ? 'public' : (ours.lane ?? stored.lane);
+  return {
+    ...stored,
+    ...(lane ? { lane } : {}),
+    ...(carried ? { carried } : {}),
+    ...(stored.egress_alerted || ours.egress_alerted ? { egress_alerted: true } : {}),
+    updated_at: stored.updated_at > ours.updated_at ? stored.updated_at : ours.updated_at,
+    items: [...stored.items, ...ours.items.filter((item) => !storedPaths.has(item.path))],
+    prompts,
+  };
+}
+
+/**
+ * Saves recall's copy merged onto the stored ledger under the ledger lock and
+ * returns what was saved. Throws when the lock is not had in `timeoutMs`.
+ */
+function saveLedgerMerged(
+  ledger: HostSessionLedger,
+  scope: MemoryScopeEnvelope,
+  timeoutMs: number
+): HostSessionLedger {
+  return withHostSessionLedgerLock(
+    ledgerPath(ledger.session_key, scope),
+    () => {
+      const merged = mergeLedger(ledger, readHostSessionLedger(ledger.session_key, scope));
+      saveLedger(merged, scope);
+      return merged;
+    },
+    timeoutMs
+  );
+}
+
+/** The session ledger file of `sessionKey` under `scope` (it may not exist). */
+export function hostSessionLedgerFile(sessionKey: string, scope: MemoryScopeEnvelope): string {
+  return ledgerPath(sessionKey, scope);
+}
+
+/**
+ * The stored ledger of `sessionKey`, only when it is a usable ledger frozen
+ * under exactly `scope`; null otherwise. Never sets anything aside.
+ */
+export function readHostSessionLedger(
+  sessionKey: string,
+  scope: MemoryScopeEnvelope
+): HostSessionLedger | null {
+  const stored = readJsonIfPresent<unknown>(ledgerPath(sessionKey, scope));
+  return isLedger(stored) &&
+    stored.session_key === sessionKey &&
+    stored.scope_key === knowledgeAttributionScopeKey(scope)
+    ? stored
+    : null;
+}
+
+/** Persists a ledger read with {@link readHostSessionLedger} under the same scope. */
+export function writeHostSessionLedger(
+  ledger: HostSessionLedger,
+  scope: MemoryScopeEnvelope
+): void {
+  saveLedger(ledger, scope);
 }
 
 /** Lazy retention: ledgers untouched for 14 days are removed when a new session starts one. */
@@ -935,7 +1058,9 @@ function openSessionLane(
   sessionKey: string,
   host: HostSessionRecallHost,
   at: string,
-  binding: Exclude<HostSessionRecallBinding, { kind: 'invalid' }>
+  binding: Exclude<HostSessionRecallBinding, { kind: 'invalid' }>,
+  /** Longest wait for the ledger lock: what is left of the prompt's budget. */
+  lockTimeoutMs: number
 ): HostSessionLane {
   const publicScope: MemoryScopeEnvelope = { ...HOST_SESSION_RECALL_SCOPE };
   const pinned = loadLedger(sessionKey, host, at, publicScope, 'public');
@@ -1000,7 +1125,7 @@ function openSessionLane(
     last_ordinal: pinned.ledger.carried?.last_ordinal ?? 0,
   };
   pinned.ledger.updated_at = at;
-  saveLedger(pinned.ledger, publicScope);
+  saveLedgerMerged(pinned.ledger, publicScope, lockTimeoutMs);
   return publicLane();
 }
 
@@ -1023,7 +1148,7 @@ function pinPublicLaneIfFresh(sessionKey: string, host: HostSessionRecallHost, a
  * only). The pin already exists (written when the lane froze), so a failed
  * refresh only costs freshness.
  */
-function refreshPin(lane: HostSessionLane, at: string): void {
+function refreshPin(lane: HostSessionLane, at: string, lockTimeoutMs: number): void {
   if (!lane.pin) return;
   lane.pin.carried = {
     items: sessionItemCount(lane.ledger),
@@ -1031,7 +1156,7 @@ function refreshPin(lane: HostSessionLane, at: string): void {
   };
   lane.pin.updated_at = at;
   try {
-    saveLedger(lane.pin, { ...HOST_SESSION_RECALL_SCOPE });
+    saveLedgerMerged(lane.pin, { ...HOST_SESSION_RECALL_SCOPE }, lockTimeoutMs);
   } catch (error) {
     logger.debug(`[host-session-recall] session pin not refreshed — ${String(error)}`);
   }
@@ -1456,17 +1581,20 @@ export async function recallForHostPrompt(
       return done({ injected: 0, considered: 0, skipped: 'scope_invalid' });
     }
     // Freezes the lane before any budget check can return.
-    const lane = openSessionLane(sessionKey, input.host, at, binding);
+    // Never past the prompt's budget: a ledger lock not had in time injects
+    // and records nothing.
+    const ledgerLockMs = () => Math.max(0, Math.floor(deadlineAt - now()));
+    const lane = openSessionLane(sessionKey, input.host, at, binding, ledgerLockMs());
     const { ledger, fresh, scope } = lane;
     laneClass = lane.tenantSlug ? 'tenant' : 'public';
     if (sessionItemCount(ledger) >= policy.max_per_session) {
-      refreshPin(lane, at);
+      refreshPin(lane, at, ledgerLockMs());
       return done({ injected: 0, considered: 0, skipped: 'session_cap' });
     }
     // The index build is synchronous I/O and cannot be interrupted, so it
     // starts only while at least half the budget remains.
     if (deadlineAt - now() < policy.deadline_ms * RANK_BUDGET_SHARE) {
-      refreshPin(lane, at);
+      refreshPin(lane, at, ledgerLockMs());
       return done({ injected: 0, considered: 0, skipped: 'deadline' });
     }
 
@@ -1554,74 +1682,122 @@ export async function recallForHostPrompt(
       cap: room,
       deliveredPaths: delivered,
     });
-    if (picked.length === 0) {
-      recordPrompt(ledger, at, 0, Math.round(now() - startedAt));
-      saveLedger(ledger, scope);
-      if (fresh) pruneStaleLedgers(sessionKey, scope);
-      refreshPin(lane, at);
-      return done({ injected: 0, considered, skipped: 'no_match' });
-    }
-
-    const nextOrdinal = lastOrdinal(ledger) + 1;
     const label = (entry: PromotedKnowledgeEntry) =>
       tenantSlug && inTenantRecallLane(entry, tenantSlug)
         ? tenantRecallLabel(tenantSlug)
         : undefined;
-    const lines = picked.map((entry, index) =>
-      renderRecallItem(nextOrdinal + index, entry, label(entry))
-    );
-    const tenantInjected = picked.filter((entry) => label(entry) !== undefined).length;
-    if (now() >= deadlineAt) return done({ injected: 0, considered, skipped: 'deadline' });
-    const receipt = recordKnowledgeDelivery({
-      missionId: `session:${sessionKey}`,
-      taskId: sessionKey,
-      recipientKind: HOST_SESSION_RECIPIENT_KIND,
-      // The session's frozen scope: a bound session's public and tenant refs share it.
-      scope: { ...scope },
-      // Never wait on the aggregate lock past the budget.
-      aggregateLockTimeoutMs: Math.max(0, deadlineAt - now()),
-      refs: picked.map((entry, index) => ({
-        path: entry.path,
-        score: entry.score,
-        title: entry.title,
-        snapshot: createKnowledgeDeliverySnapshot({
-          text: lines[index]!,
-          form: 'context_string',
-          ...(entry.source_sha256 ? { source_sha256: entry.source_sha256 } : {}),
-        }),
-      })),
-    });
-    // All-or-nothing on the receipt row: no row, no injection. Once the row
-    // exists the items are injected and ledgered even if the derived usage
-    // counters failed, so the receipt is never an orphan that invites a
-    // duplicate delivery later.
-    if (!receipt) return done({ injected: 0, considered, skipped: 'error' });
-    const byPath = new Map(receipt.refs.map((ref) => [ref.path, ref]));
-    picked.forEach((entry, index) => {
-      const ref = byPath.get(entry.path);
-      ledger.items.push({
-        ordinal: nextOrdinal + index,
-        path: entry.path,
-        title: entry.title,
-        delivery_id: ref?.delivery_id ?? '',
-        snapshot_sha: ref?.snapshot?.sha256 ?? '',
-        delivered_at: at,
-      });
-    });
-    recordPrompt(ledger, at, picked.length, Math.round(now() - startedAt));
-    try {
-      saveLedger(ledger, scope);
+    if (picked.length === 0) {
+      recordPrompt(ledger, at, 0, Math.round(now() - startedAt));
+      try {
+        Object.assign(ledger, saveLedgerMerged(ledger, scope, ledgerLockMs()));
+      } catch (error) {
+        logger.debug(`[host-session-recall] ledger not saved — ${String(error)}`);
+      }
       if (fresh) pruneStaleLedgers(sessionKey, scope);
-      refreshPin(lane, at);
-    } catch (error) {
-      // The receipt is the durable record; a lost ledger line only costs dedupe.
-      logger.debug(`[host-session-recall] ledger not saved — ${String(error)}`);
+      refreshPin(lane, at, ledgerLockMs());
+      return done({ injected: 0, considered, skipped: 'no_match' });
     }
+    if (now() >= deadlineAt) return done({ injected: 0, considered, skipped: 'deadline' });
+
+    /**
+     * Re-reads the ledger under its lock and merges recall's copy onto it, so
+     * ordinals continue from what another prompt appended and no field another
+     * writer set is lost; then records the delivery and saves.
+     */
+    const deliverUnderLedgerLock = ():
+      { lines: string[]; picked: PromotedKnowledgeEntry[] } | 'deadline' | 'error' => {
+      const current = mergeLedger(ledger, readHostSessionLedger(sessionKey!, scope));
+      const known = new Set(current.items.map((item) => item.path));
+      const fits = Math.max(
+        0,
+        Math.min(policy.max_items, policy.max_per_session - sessionItemCount(current))
+      );
+      const chosen = picked.filter((entry) => !known.has(entry.path)).slice(0, fits);
+      if (chosen.length === 0) {
+        recordPrompt(current, at, 0, Math.round(now() - startedAt));
+        saveLedger(current, scope);
+        Object.assign(ledger, current);
+        return { lines: [], picked: [] };
+      }
+      const nextOrdinal = lastOrdinal(current) + 1;
+      const lines = chosen.map((entry, index) =>
+        renderRecallItem(nextOrdinal + index, entry, label(entry))
+      );
+      if (now() >= deadlineAt) return 'deadline';
+      const receipt = recordKnowledgeDelivery({
+        missionId: `session:${sessionKey}`,
+        taskId: sessionKey!,
+        recipientKind: HOST_SESSION_RECIPIENT_KIND,
+        // The session's frozen scope: a bound session's public and tenant refs share it.
+        scope: { ...scope },
+        // Never wait on the aggregate lock past the budget.
+        aggregateLockTimeoutMs: Math.max(0, deadlineAt - now()),
+        refs: chosen.map((entry, index) => ({
+          path: entry.path,
+          score: entry.score,
+          title: entry.title,
+          snapshot: createKnowledgeDeliverySnapshot({
+            text: lines[index]!,
+            form: 'context_string',
+            ...(entry.source_sha256 ? { source_sha256: entry.source_sha256 } : {}),
+          }),
+        })),
+      });
+      // All-or-nothing on the receipt row: no row, no injection. Once the row
+      // exists the items are injected and ledgered even if the derived usage
+      // counters failed, so the receipt is never an orphan that invites a
+      // duplicate delivery later.
+      if (!receipt) return 'error';
+      const byPath = new Map(receipt.refs.map((ref) => [ref.path, ref]));
+      chosen.forEach((entry, index) => {
+        const ref = byPath.get(entry.path);
+        current.items.push({
+          ordinal: nextOrdinal + index,
+          path: entry.path,
+          title: entry.title,
+          delivery_id: ref?.delivery_id ?? '',
+          snapshot_sha: ref?.snapshot?.sha256 ?? '',
+          delivered_at: at,
+        });
+      });
+      recordPrompt(current, at, chosen.length, Math.round(now() - startedAt));
+      try {
+        saveLedger(current, scope);
+      } catch (error) {
+        // The receipt is the durable record; a lost ledger line only costs dedupe.
+        logger.debug(`[host-session-recall] ledger not saved — ${String(error)}`);
+      }
+      // The pin's carried counts follow what was saved.
+      Object.assign(ledger, current);
+      return { lines, picked: chosen };
+    };
+
+    let injection: { lines: string[]; picked: PromotedKnowledgeEntry[] } | 'deadline' | 'error';
+    try {
+      injection = withHostSessionLedgerLock(
+        ledgerPath(sessionKey, scope),
+        () => deliverUnderLedgerLock(),
+        ledgerLockMs()
+      );
+    } catch (error) {
+      logger.debug(`[host-session-recall] ledger lock not had — ${String(error)}`);
+      return done({ injected: 0, considered, skipped: 'deadline' });
+    }
+    if (injection === 'deadline') return done({ injected: 0, considered, skipped: 'deadline' });
+    if (injection === 'error') return done({ injected: 0, considered, skipped: 'error' });
+    if (fresh) pruneStaleLedgers(sessionKey, scope);
+    refreshPin(lane, at, ledgerLockMs());
+    if (injection.picked.length === 0)
+      return done({ injected: 0, considered, skipped: 'no_match' });
     return done({
-      text: [HOST_SESSION_RECALL_HEADER, ...lines].join('\n'),
-      injected: picked.length,
+      text: [
+        HOST_SESSION_RECALL_HEADER,
+        ...injection.lines,
+        hostSessionRecallFooter(input.host, sessionKey),
+      ].join('\n'),
+      injected: injection.picked.length,
       considered,
-      tenantInjected,
+      tenantInjected: injection.picked.filter((entry) => label(entry) !== undefined).length,
     });
   } catch (error) {
     logger.debug(
@@ -1637,6 +1813,10 @@ export async function recallForHostPrompt(
 export interface HostSessionRecallChannel {
   /** Records injected into direct sessions in the window. */
   delivered: number;
+  /** Injected records the session opened (read) in the window, once per session. */
+  opened: number;
+  /** Injected records a person confirmed as used in `kyberion done` in the window. */
+  confirmed_used: number;
   /** Prompts that reached ranking in the window. */
   prompts_considered: number;
   /** Prompts that received at least one record. */
@@ -1678,6 +1858,8 @@ export function summarizeHostSessionRecall(input: {
 }): HostSessionRecallChannel {
   const channel: HostSessionRecallChannel = {
     delivered: 0,
+    opened: 0,
+    confirmed_used: 0,
     prompts_considered: 0,
     prompts_injected: 0,
     p95_ms: 0,
@@ -1703,7 +1885,12 @@ export function summarizeHostSessionRecall(input: {
         // Unparseable files read as null and are skipped, never hiding the rest.
         const ledger = readJsonIfPresent<unknown>(path.join(dir, name));
         if (!isLedger(ledger)) continue;
-        channel.delivered += ledger.items.filter((item) => inWindow(item.delivered_at)).length;
+        for (const item of ledger.items) {
+          if (inWindow(item.delivered_at)) channel.delivered += 1;
+          if (item.opened_at && inWindow(item.opened_at)) channel.opened += 1;
+          if (item.confirmed === 'used' && item.confirmed_at && inWindow(item.confirmed_at))
+            channel.confirmed_used += 1;
+        }
         for (const prompt of ledger.prompts) {
           if (!inWindow(prompt.at)) continue;
           channel.prompts_considered += 1;
