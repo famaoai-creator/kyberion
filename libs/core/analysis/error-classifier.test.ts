@@ -146,6 +146,14 @@ describe('error-classifier', () => {
       expect(classifyError('429 Too Many Requests').category).toBe('rate_limit');
     });
 
+    it('recognizes browser permission denial when a timestamp contains the digits 429', () => {
+      expect(
+        classifyError(
+          'browserType.launch: Browser logs:\n[1204/144338.255429:WARNING] DNS config watch failed to start.\n[FATAL] bootstrap_check_in: Permission denied (1100)'
+        ).category
+      ).toBe('permission_denied');
+    });
+
     it('classifies provider-specific timeouts', () => {
       const c = classifyError('[shell-claude-cli] timed out after 300000ms');
       expect(c.category).toBe('timeout');

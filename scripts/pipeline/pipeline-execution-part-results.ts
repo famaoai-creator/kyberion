@@ -931,6 +931,14 @@ interface PipelineInputRun {
   runScope: RunScope;
 }
 
+function logFirstWinFallback(pipelineId: string) {
+  if (pipelineId === 'verify-session') {
+    logger.warn(
+      '[FIRST WIN] Fallback only. This run did not produce a browser PNG. Artifact: active/shared/tmp/first-win-fallback.txt'
+    );
+  }
+}
+
 async function runPipelineInput({
   argv,
   print,
@@ -1285,7 +1293,19 @@ async function runPipelineInput({
       }
     }
     if (result.status === 'succeeded' || recovered) {
-      logger.success(`✅ [PIPELINE] Completed: ${pipeline.name || argv.input}`);
+      if (recovered) {
+        logFirstWinFallback(pipelineId);
+      } else if (pipelineId === 'verify-session') {
+        const screenshot = result.context.first_win_screenshot as { path?: unknown } | undefined;
+        if (typeof screenshot?.path === 'string') {
+          logger.info(
+            `[FIRST WIN] Browser screenshot: ${nodePath.relative(pathResolver.rootDir(), screenshot.path)}`
+          );
+        }
+      }
+      logger.success(
+        `✅ [PIPELINE] Completed${recovered ? ' with fallback' : ''}: ${pipeline.name || argv.input}`
+      );
       // LC-02: success-first, promote-on-reuse. An ad-hoc ADF (outside the
       // pipelines/ catalog) that just succeeded is a promotion candidate —
       // one advisory line, never forced.
@@ -1415,6 +1435,7 @@ async function runPipelineInput({
       { pipeline_id: pipelineId, ...(missionId ? { mission_id: missionId } : {}) }
     );
     if (recovered) {
+      logFirstWinFallback(pipelineId);
       const persisted = finalizePipelineTrace(trace, true);
       await recordPipelineFeedback('succeeded', persisted.trace);
       logger.info(
