@@ -15,6 +15,21 @@ export interface ViewOption {
   impact?: { cost?: string; schedule?: string; scope?: string; rework?: string };
 }
 
+export type AvatarExpression = 'neutral' | 'joy' | 'thinking' | 'listening';
+
+export interface ViewEntryPresentation {
+  expression?: AvatarExpression;
+  spotlight?: 'question' | 'options' | 'attachments' | 'draft';
+  suggested_replies?: string[];
+  follow_up_hints?: string[];
+}
+
+export interface ViewAgendaPresentation {
+  default_mode?: 'avatar' | 'form';
+  opening_greeting?: string;
+  delegation_boundary?: string;
+}
+
 export interface ViewEntry {
   entry_id: string;
   kind: EntryKind;
@@ -36,6 +51,8 @@ export interface ViewEntry {
   attachments?: ViewAttachment[];
   /** External links shown with the item (already https and non-internal). */
   links?: ViewLink[];
+  /** HR-05: optional hints for conversational / avatar presentation. */
+  presentation?: ViewEntryPresentation;
 }
 
 export type AttachmentMediaType = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -77,6 +94,8 @@ export interface ViewOpen {
     respond_by?: string;
     /** HR-01: the hearing goal; only when set. */
     objective?: { statement: string; success_criteria?: string[] };
+    /** HR-05: optional presentation hints; only when set. */
+    presentation?: ViewAgendaPresentation;
   };
   participant: ViewParticipant;
   content_hash: string;
@@ -578,4 +597,143 @@ export function screenForReason(reason: unknown): ScreenState {
     default:
       return 'unavailable';
   }
+}
+
+// ---------------------------------------------------------------------------
+// HR-05: conversational dialogue patches & snapshots
+// ---------------------------------------------------------------------------
+
+export interface DialogueDraftPatch {
+  entry_id: string;
+  choice: AnswerChoice;
+  value?: unknown;
+  text?: string;
+  comment?: string;
+}
+
+export interface DialogueDraftSnapshot {
+  entry_id: string;
+  choice?: string;
+  value?: unknown;
+  text?: string;
+  comment?: string;
+}
+
+export function draftToSnapshot(
+  entry: ViewEntry,
+  draft: Draft | undefined
+): DialogueDraftSnapshot | null {
+  if (!draft) return null;
+  if (draft.choice === 'keep') return { entry_id: entry.entry_id, choice: 'keep' };
+  if (draft.choice === 'approve') return { entry_id: entry.entry_id, choice: 'approve' };
+  if (draft.choice === 'request_changes' || draft.choice === 'reject') {
+    return {
+      entry_id: entry.entry_id,
+      choice: draft.choice,
+      ...(draft.comment.trim() ? { comment: draft.comment.trim() } : {}),
+    };
+  }
+  if (draft.choice === 'option' && draft.optionIndex !== undefined) {
+    const opt = entry.options[draft.optionIndex];
+    if (!opt) return null;
+    return { entry_id: entry.entry_id, choice: 'option', value: opt.value };
+  }
+  if (entry.kind === 'ranking' && draft.ranking.length > 0) {
+    const values = draft.ranking.map((i) => entry.options[i]?.value).filter((v) => v !== undefined);
+    if (values.length > 0) return { entry_id: entry.entry_id, choice: 'option', value: values };
+  }
+  if (draft.text.trim()) {
+    return { entry_id: entry.entry_id, choice: 'free_text', text: draft.text.trim() };
+  }
+  return null;
+}
+
+/**
+ * Purely apply validated dialogue patches onto the room's mutable `drafts` map.
+ * Returns the list of entry_ids actually updated.
+ */
+export function applyDialoguePatches(
+  entries: readonly ViewEntry[],
+  drafts: Map<string, Draft>,
+  patches: readonly DialogueDraftPatch[]
+): string[] {
+  const byId = new Map(entries.map((e) => [e.entry_id, e]));
+  const updated: string[] = [];
+  for (const patch of patches) {
+    const entry = byId.get(patch.entry_id);
+    if (!entry) continue;
+    const draft = drafts.get(entry.entry_id) ?? emptyDraft();
+    let changed = false;
+
+    if (entry.kind === 'hearing') {
+      if (patch.choice === 'keep' && keepAvailable(entry)) {
+        draft.choice = 'keep';
+        draft.optionIndex = undefined;
+        changed = true;
+      } else if (typeof patch.text === 'string' && patch.text.trim()) {
+        draft.choice = undefined;
+        draft.optionIndex = undefined;
+        draft.text = patch.text.trim();
+        changed = true;
+      }
+    } else if (entry.kind === 'choice') {
+      if (patch.choice === 'keep' && keepAvailable(entry)) {
+        draft.choice = 'keep';
+        draft.optionIndex = undefined;
+        changed = true;
+      } else if (patch.choice === 'option') {
+        const idx = entry.options.findIndex((o) => sameValue(o.value, patch.value));
+        if (idx >= 0) {
+          draft.choice = 'option';
+          draft.optionIndex = idx;
+          draft.text = '';
+          changed = true;
+        }
+      } else if (
+        patch.choice === 'free_text' &&
+        typeof patch.text === 'string' &&
+        patch.text.trim()
+      ) {
+        draft.choice = undefined;
+        draft.optionIndex = undefined;
+        draft.text = patch.text.trim();
+        changed = true;
+      }
+    } else if (entry.kind === 'approval') {
+      if (patch.choice === 'approve') {
+        draft.choice = 'approve';
+        changed = true;
+      } else if (patch.choice === 'request_changes' || patch.choice === 'reject') {
+        draft.choice = patch.choice;
+        if (typeof patch.comment === 'string') draft.comment = patch.comment;
+        changed = true;
+      }
+    } else if (entry.kind === 'ranking') {
+      if (patch.choice === 'keep' && keepAvailable(entry)) {
+        draft.choice = 'keep';
+        draft.ranking = [];
+        changed = true;
+      } else if (patch.choice === 'option' && Array.isArray(patch.value)) {
+        const indices: number[] = [];
+        for (const item of patch.value) {
+          const idx = entry.options.findIndex((o) => sameValue(o.value, item));
+          if (idx >= 0 && !indices.includes(idx)) indices.push(idx);
+        }
+        if (indices.length > 0) {
+          draft.choice = undefined;
+          draft.ranking = indices;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      if (typeof patch.comment === 'string' && patch.comment.trim() && entry.kind !== 'approval') {
+        draft.comment = patch.comment.trim();
+      }
+      drafts.set(entry.entry_id, draft);
+      updated.push(entry.entry_id);
+    }
+  }
+  return updated;
 }

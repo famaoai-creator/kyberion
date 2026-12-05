@@ -9,3 +9,4 @@ export * from './reply-structure.js';
 export * from './user-rhythm.js';
 export * from './automation-blueprint-slack.js';
 export * from './utterance-intent.js';
+export * from './thought-space/index.js';

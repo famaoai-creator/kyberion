@@ -79,6 +79,27 @@ export interface AgendaObjective {
   success_criteria?: string[];
 }
 
+/** HR-05: avatar expression hints supported by conversational / avatar presentation. */
+export type AvatarExpressionHint = 'neutral' | 'joy' | 'thinking' | 'listening';
+
+/** HR-05: spotlight area on the customer-room screen during conversational guidance. */
+export type AgendaSpotlightHint = 'question' | 'options' | 'attachments' | 'draft';
+
+/** HR-05: top-level presentation hints resolved onto the agenda. */
+export interface AgendaPresentation {
+  default_mode?: 'avatar' | 'form';
+  opening_greeting?: string;
+  delegation_boundary?: string;
+}
+
+/** HR-05: per-entry presentation hints resolved onto the agenda. */
+export interface AgendaEntryPresentation {
+  expression?: AvatarExpressionHint;
+  spotlight?: AgendaSpotlightHint;
+  suggested_replies?: string[];
+  follow_up_hints?: string[];
+}
+
 export interface AgendaEntry {
   entry_id: string;
   item: string;
@@ -97,6 +118,8 @@ export interface AgendaEntry {
   attachments?: AgendaAttachment[];
   /** CD-10: external links shown with the entry. In the content hash. */
   links?: AgendaLink[];
+  /** HR-05: optional hints for conversational / avatar presentation. In the content hash when present. */
+  presentation?: AgendaEntryPresentation;
 }
 
 export type AgendaStatus =
@@ -136,6 +159,8 @@ export interface DecisionAgenda {
    * content hash when set. Concept: knowledge/product/architecture/hearing-model.md.
    */
   objective?: AgendaObjective;
+  /** HR-05: optional presentation hints for conversational / avatar delivery. */
+  presentation?: AgendaPresentation;
   entries: AgendaEntry[];
   status: AgendaStatus;
   approval?: {

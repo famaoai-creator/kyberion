@@ -22,8 +22,12 @@ import { safeExistsSync, safeReaddir } from '../secure-io.js';
 import { t, type VocabularyKey } from '../localization/t.js';
 import type {
   AgendaEntryKind,
+  AgendaEntryPresentation,
   AgendaObjective,
   AgendaOptionImpact,
+  AgendaPresentation,
+  AgendaSpotlightHint,
+  AvatarExpressionHint,
   DecisionAgenda,
 } from './model.js';
 import { AGENDA_ID_PATTERN } from './model.js';
@@ -50,6 +54,24 @@ export interface DecisionTemplateEntry {
   }>;
   org_default?: { value: unknown; source: string };
   requires_customer: boolean;
+  presentation?: DecisionTemplateEntryPresentation;
+}
+
+/** HR-05: optional top-level presentation hints on a hearing template. */
+export interface DecisionTemplatePresentation {
+  default_mode?: 'avatar' | 'form';
+  opening_greeting_key?: string;
+  opening_greeting?: LocalizedText;
+  delegation_boundary_key?: string;
+  delegation_boundary?: LocalizedText;
+}
+
+/** HR-05: optional per-entry presentation hints on a hearing template. */
+export interface DecisionTemplateEntryPresentation {
+  expression?: AvatarExpressionHint;
+  spotlight?: AgendaSpotlightHint;
+  suggested_replies?: Array<string | LocalizedText>;
+  follow_up_hints?: Array<string | LocalizedText>;
 }
 
 /** HR-01: the hearing goal a template sets. */
@@ -66,6 +88,7 @@ export interface DecisionTemplate {
   title_key?: string;
   title?: LocalizedText;
   objective?: DecisionTemplateObjective;
+  presentation?: DecisionTemplatePresentation;
   entries: DecisionTemplateEntry[];
 }
 
@@ -256,6 +279,80 @@ function objectiveText(
   };
 }
 
+function resolveTextList(
+  items: Array<string | LocalizedText> | undefined,
+  locale: 'ja' | 'en',
+  resolve: TemplateTextResolver,
+  slotPrefix: string
+): string[] | undefined {
+  if (!items || items.length === 0) return undefined;
+  return items.map((item, index) =>
+    typeof item === 'string'
+      ? resolve(item, locale)
+      : slotText(undefined, item, locale, resolve, `${slotPrefix}[${index}]`)
+  );
+}
+
+function resolveAgendaPresentation(
+  presentation: DecisionTemplatePresentation,
+  locale: 'ja' | 'en',
+  resolve: TemplateTextResolver
+): AgendaPresentation {
+  const out: AgendaPresentation = {};
+  if (presentation.default_mode !== undefined) out.default_mode = presentation.default_mode;
+  if (
+    presentation.opening_greeting_key !== undefined ||
+    presentation.opening_greeting !== undefined
+  ) {
+    out.opening_greeting = slotText(
+      presentation.opening_greeting_key,
+      presentation.opening_greeting,
+      locale,
+      resolve,
+      'presentation.opening_greeting'
+    );
+  }
+  if (
+    presentation.delegation_boundary_key !== undefined ||
+    presentation.delegation_boundary !== undefined
+  ) {
+    out.delegation_boundary = slotText(
+      presentation.delegation_boundary_key,
+      presentation.delegation_boundary,
+      locale,
+      resolve,
+      'presentation.delegation_boundary'
+    );
+  }
+  return out;
+}
+
+function resolveEntryPresentation(
+  presentation: DecisionTemplateEntryPresentation,
+  locale: 'ja' | 'en',
+  resolve: TemplateTextResolver,
+  entryId: string
+): AgendaEntryPresentation {
+  const out: AgendaEntryPresentation = {};
+  if (presentation.expression !== undefined) out.expression = presentation.expression;
+  if (presentation.spotlight !== undefined) out.spotlight = presentation.spotlight;
+  const suggested = resolveTextList(
+    presentation.suggested_replies,
+    locale,
+    resolve,
+    `entries.${entryId}.presentation.suggested_replies`
+  );
+  if (suggested) out.suggested_replies = suggested;
+  const followUps = resolveTextList(
+    presentation.follow_up_hints,
+    locale,
+    resolve,
+    `entries.${entryId}.presentation.follow_up_hints`
+  );
+  if (followUps) out.follow_up_hints = followUps;
+  return out;
+}
+
 /** A draft agenda (revision 1) from a template; no `our_decision` yet (CD-04 fills it). */
 export function instantiateTemplate(
   template: DecisionTemplate,
@@ -280,6 +377,9 @@ export function instantiateTemplate(
     ...(opts.projectId ? { project_id: opts.projectId } : {}),
     ...(template.objective
       ? { objective: objectiveText(template.objective, locale, resolve) }
+      : {}),
+    ...(template.presentation
+      ? { presentation: resolveAgendaPresentation(template.presentation, locale, resolve) }
       : {}),
     entries: template.entries.map((entry) => {
       const at = (slot: string) => `entries.${entry.entry_id}.${slot}`;
@@ -329,6 +429,16 @@ export function instantiateTemplate(
           : {}),
         ...(entry.org_default ? { org_default: structuredClone(entry.org_default) } : {}),
         requires_customer: entry.requires_customer,
+        ...(entry.presentation
+          ? {
+              presentation: resolveEntryPresentation(
+                entry.presentation,
+                locale,
+                resolve,
+                entry.entry_id
+              ),
+            }
+          : {}),
       };
     }),
     status: 'draft',

@@ -58,6 +58,16 @@
         }
       }
     },
+    "presentation": {
+      "description": "HR-05: resolved presentation hints for conversational / avatar delivery. Part of the content hash when present.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_mode": { "type": "string", "enum": ["avatar", "form"] },
+        "opening_greeting": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "delegation_boundary": { "type": "string", "minLength": 1, "maxLength": 2000 }
+      }
+    },
     "entries": { "type": "array", "items": { "$ref": "#/definitions/entry" } },
     "status": {
       "type": "string",
@@ -386,6 +396,31 @@
             "properties": {
               "label": { "type": "string", "minLength": 1, "maxLength": 200 },
               "url": { "type": "string", "pattern": "^https://", "maxLength": 2000 }
+            }
+          }
+        },
+        "presentation": {
+          "description": "HR-05: resolved per-entry hints for conversational / avatar delivery. In the content hash when present.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "expression": {
+              "type": "string",
+              "enum": ["neutral", "joy", "thinking", "listening"]
+            },
+            "spotlight": {
+              "type": "string",
+              "enum": ["question", "options", "attachments", "draft"]
+            },
+            "suggested_replies": {
+              "type": "array",
+              "maxItems": 6,
+              "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+            },
+            "follow_up_hints": {
+              "type": "array",
+              "maxItems": 6,
+              "items": { "type": "string", "minLength": 1, "maxLength": 500 }
             }
           }
         }

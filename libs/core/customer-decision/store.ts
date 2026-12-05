@@ -72,6 +72,7 @@ import {
   attachmentExtension,
   checkAttachmentBytes,
   linkProblem,
+  sniffImageMediaType,
 } from './bolt-review.js';
 import {
   AGENDA_ID_PATTERN,
@@ -890,4 +891,49 @@ export function readLearningReport(
   if (report.tenant_slug !== tenantSlug || report.report_date !== reportDate)
     throw new Error('[CUSTOMER_DECISION_REPORT_MISMATCH] report does not match its file');
   return report;
+}
+
+// ---------------------------------------------------------------------------
+// Tenant-published customer-room avatar (HR-05, never personal/)
+// ---------------------------------------------------------------------------
+
+export const CUSTOMER_DECISION_AVATAR_DIR = '_avatar';
+export const TENANT_AVATAR_EXPRESSIONS = [
+  'neutral',
+  'joy',
+  'thinking',
+  'listening',
+  'blink',
+] as const;
+export type TenantAvatarExpression = (typeof TENANT_AVATAR_EXPRESSIONS)[number];
+
+const AVATAR_CANDIDATE_EXTS = ['png', 'jpg', 'jpeg', 'webp'] as const;
+
+export function isTenantAvatarExpression(value: string): value is TenantAvatarExpression {
+  return (TENANT_AVATAR_EXPRESSIONS as readonly string[]).includes(value);
+}
+
+/**
+ * Read a tenant-published avatar frame under
+ * `knowledge/confidential/<tenant>/decisions/_avatar/<expr>.{png,jpg,jpeg,webp}`.
+ * Never touches `personal/`. Returns null if absent or invalid.
+ */
+export function readTenantAvatarAsset(
+  tenantSlug: string,
+  expression: TenantAvatarExpression
+): { media_type: AgendaAttachmentMediaType; bytes: Buffer } | null {
+  if (!isTenantAvatarExpression(expression)) return null;
+  const baseDir = path.join(tenantDecisionsRoot(tenantSlug), CUSTOMER_DECISION_AVATAR_DIR);
+  for (const ext of AVATAR_CANDIDATE_EXTS) {
+    const file = assertSafeRepositoryPath(path.join(baseDir, `${expression}.${ext}`), {
+      allowMissingLeaf: true,
+    });
+    if (!safeExistsSync(file)) continue;
+    const raw = safeReadFile(file);
+    if (!Buffer.isBuffer(raw) || raw.length === 0 || raw.length > MAX_ATTACHMENT_BYTES) continue;
+    const sniffed = sniffImageMediaType(raw);
+    if (!sniffed) continue;
+    return { media_type: sniffed, bytes: raw };
+  }
+  return null;
 }

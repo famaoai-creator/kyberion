@@ -65,17 +65,24 @@ Invite links are produced by `pnpm kyberion customer-decision send` as
 
 Routes — everything else is a plain 404:
 
-| Route                   | Purpose                                                            |
-| ----------------------- | ------------------------------------------------------------------ |
-| `GET /health`           | liveness                                                           |
-| `GET /r`                | the page; the token is in the URL **fragment** and never sent here |
-| `GET /assets/<css>`     | the page's stylesheets (fixed list)                                |
-| `GET /js/app/<name>.js` | the page's compiled modules (no tests, no source maps)             |
-| `POST /api/view`        | `Authorization: Bearer <token>`                                    |
-| `POST /api/respond`     | `Authorization: Bearer <token>`, body `{content_hash, answers}`    |
-| `POST /api/attachment`  | `Authorization: Bearer <token>`, body `{attachment_id}` (64 hex)   |
+| Route                     | Purpose                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /health`             | liveness                                                                            |
+| `GET /r`                  | the page; the token is in the URL **fragment** and never sent here                  |
+| `GET /assets/<css>`       | the page's stylesheets (fixed list)                                                 |
+| `GET /assets/avatars/<f>` | product talking-avatar SVGs (`kyberion-{neutral,joy,thinking,listening,blink}.svg`) |
+| `GET /js/app/<name>.js`   | the page's compiled modules (no tests, no source maps)                              |
+| `GET /js/ui/<name>.js`    | shared vanilla UI modules (fixed allowlist for `ui:talking-avatar` / speech / mic)  |
+| `POST /api/view`          | `Authorization: Bearer <token>`                                                     |
+| `POST /api/respond`       | `Authorization: Bearer <token>`, body `{content_hash, answers}`                     |
+| `POST /api/attachment`    | `Authorization: Bearer <token>`, body `{attachment_id}` (64 hex)                    |
+| `POST /api/converse`      | `Authorization: Bearer <token>`, turn-based agenda-scoped dialogue (`converse`)     |
+| `POST /api/avatar`        | `Authorization: Bearer <token>`, optional tenant-published `_avatar` expression     |
+| `POST /api/speak`         | `Authorization: Bearer <token>`, loopback `voice-hub` TTS WAV proxy (or 501)        |
+| `POST /api/live/session`  | `Authorization: Bearer <token>`, mints one-time 60s WS ticket for `/api/live`       |
+| `WS /api/live`            | same-origin Gemini Multimodal Live relay (ticket auth in first frame, max 10 min)   |
 
-- `view` / `respond` / `attachment` run `dist/scripts/customer/customer_decision.js <verb> --tenant <tenant> --json`
+- `view` / `respond` / `attachment` / `converse` / `avatar` run `dist/scripts/customer/customer_decision.js <verb> --tenant <tenant> --json`
   as a child process (`src/server/facade.ts`), request on STDIN, with a time
   and output-size limit. The tenant comes only from the process environment;
   a `tenant`/`case`/`dir` in a body or query string is ignored (and the facade
@@ -83,7 +90,30 @@ Routes — everything else is a plain 404:
 - The child gets a minimal env (`facadeChildEnv`): the secure-io exec allowlist
   with any ambient `MISSION_ROLE` / `KYBERION_BASE_ROLE` / `KYBERION_SUDO` /
   `MISSION_ID` blanked, `KYBERION_TENANT`, and `KYBERION_ROOT` when set — never
-  `SYSTEM_ROLE`. The facade assumes its own narrow tenant-bound roles.
+  `SYSTEM_ROLE`. Only `converse` additionally forwards the registered reasoning
+  selection/API keys (`converseChildEnv`), keeping `view` / `respond` /
+  `attachment` / `avatar` strictly without model credentials. The facade assumes
+  its own narrow tenant-bound roles and never touches `knowledge/personal/`.
+- **Conversational avatar & voice (HR-05)**:
+  - **1a (`ui:talking-avatar`)**: renders the product avatar SVGs by default and
+    optionally swaps in tenant-published frames from `decisions/_avatar/` via
+    `POST /api/avatar` (strict allowlist + magic-byte validation, same limits as
+    `/api/attachment`).
+  - **2a (turn-based voice/text)**: `POST /api/converse` runs a toolless,
+    approved-agenda-only turn (`libs/core/customer-decision/converse.ts`) that
+    returns draft sheet patches and escalation notes (`general_question`) without
+    ever committing final decisions; final submission always goes through
+    `POST /api/respond`. `POST /api/speak` proxies validated speech text (max
+    800 chars) over loopback `127.0.0.1` (`node:http`) to `voice-hub` and falls
+    back cleanly with `501 synthesis_unavailable` so the browser uses
+    `window.speechSynthesis` + synthetic lipsync.
+  - **2b (low-latency live voice)**: `POST /api/live/session` verifies the
+    Bearer token via `view`, checks `KYBERION_GEMINI_API_KEY` / `GEMINI_API_KEY`
+    (returning `501 live_unavailable` when unconfigured), and mints a one-time
+    60s ticket (`live-<32hex>`). `WS /api/live` consumes that ticket on the first
+    JSON frame (`{type:'auth',ticket}` within 5s) so neither the invite token nor
+    the Gemini API key ever enters a URL or browser context, and relays bounded
+    16kHz/24kHz PCM16 frames against `buildLiveHearingSystemInstruction(view)`.
 - An unexpected facade failure answers `unavailable` to the customer; the room
   logs the facade's `diagnostic_code` (a reason code, never the token) as a
   warning, and the facade records it in the audit chain.
@@ -120,13 +150,17 @@ by the agenda itself.
 ## Layout
 
 ```
-server.ts                 entry (loopback, tenant gate, process guards)
+server.ts                 entry (loopback, tenant gate, process guards, WS upgrade)
 src/server/routes.ts      the route table, headers, limits, reason mapping
 src/server/facade.ts      the child-process door to customer_decision.js
+src/server/voice-speak.ts loopback node:http proxy to voice-hub TTS
+src/server/live-relay.ts  two-step ticket + same-origin Gemini Live WS relay
 src/server/page.ts        page template + vocabulary embedding
-src/app/model.ts          fragment, drafts -> answers, wording, failure screens (no DOM)
+src/app/model.ts          fragment, drafts -> answers, dialogue patches, failure screens (no DOM)
 src/app/api.ts            the calls (token in the header only)
-src/app/main.ts           the page
+src/app/live-client.ts    2b WebSocket + Web Audio PCM16 client with AnalyserNode lipsync
+src/app/converse-view.ts  1a + 2a + 2b conversational avatar hearing UI
+src/app/main.ts           the page + mode switcher (avatar / form)
 static/                   index.html, app.css, generated kyberion-ui(.tokens).css
 ```
 

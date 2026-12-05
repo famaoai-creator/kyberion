@@ -1,0 +1,328 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "thought-space-state.schema.json",
+  "title": "Shared Thought Space State",
+  "description": "Governed persistent state for a Shared Thought Space dialogue session across presence-studio and customer-room.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "session_id",
+    "revision",
+    "created_at",
+    "updated_at",
+    "scope",
+    "running_summary",
+    "nodes",
+    "clusters",
+    "edges",
+    "shelf",
+    "opened_artifacts",
+    "attention",
+    "background_tasks"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": ["1.0.0"]
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^ts-[A-Za-z0-9][A-Za-z0-9_-]{2,80}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "created_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "updated_at": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "$ref": "#/definitions/scope"
+    },
+    "running_summary": {
+      "$ref": "#/definitions/running_summary"
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 120,
+      "items": {
+        "$ref": "#/definitions/node"
+      }
+    },
+    "clusters": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/definitions/cluster"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/definitions/edge"
+      }
+    },
+    "shelf": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/definitions/shelf_item"
+      }
+    },
+    "opened_artifacts": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/definitions/opened_artifact"
+      }
+    },
+    "attention": {
+      "$ref": "#/definitions/attention"
+    },
+    "background_tasks": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/definitions/background_task"
+      }
+    },
+    "last_background_batch_at_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "definitions": {
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surface"],
+      "properties": {
+        "surface": {
+          "type": "string",
+          "enum": ["presence-studio", "customer-room"]
+        },
+        "tenant_slug": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,30}$"
+        },
+        "organization_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "track_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "outcome_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "agenda_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "running_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "bullets", "updated_at"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bullets": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "updated_at": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind", "pinned", "source_turn_ids"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "cluster_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": {
+          "type": "string",
+          "enum": ["topic", "decision", "question", "risk", "requirement", "agenda_item"]
+        },
+        "pinned": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 80 },
+        "position": { "$ref": "#/definitions/position" },
+        "source_turn_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "highlight_until_ms": { "type": "integer", "minimum": 0 },
+        "updated_at": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "order"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "color_token": { "type": "string", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "relation"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "to": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "relation": {
+          "type": "string",
+          "enum": ["supports", "contrasts", "depends_on", "detail_of"]
+        }
+      }
+    },
+    "shelf_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "snippet", "kind", "source_ref", "provenance_tier", "opened"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "snippet": { "type": "string", "maxLength": 600 },
+        "kind": {
+          "type": "string",
+          "enum": ["knowledge", "project_artifact", "decision", "web", "media", "agenda_attachment"]
+        },
+        "source_ref": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "provenance_tier": {
+          "type": "string",
+          "enum": ["personal", "confidential", "public"]
+        },
+        "opened": { "type": "boolean" }
+      }
+    },
+    "opened_artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "pinned"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": {
+          "type": "string",
+          "enum": ["a2ui", "shelf_preview", "media"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "a2ui_messages": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "type": "object" }
+        },
+        "shelf_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "media_url": { "type": "string", "minLength": 1, "maxLength": 800000 },
+        "media_mime": { "type": "string", "maxLength": 80 },
+        "media_alt": { "type": "string", "maxLength": 200 },
+        "caption": { "type": "string", "maxLength": 400 },
+        "pinned": { "type": "boolean" }
+      }
+    },
+    "attention_target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "since_ms"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["node", "shelf", "artifact"]
+        },
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "since_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "attention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pinned_ids", "active_view", "attention_mode"],
+      "properties": {
+        "hover_target": { "$ref": "#/definitions/attention_target" },
+        "pinned_ids": {
+          "type": "array",
+          "maxItems": 120,
+          "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "active_view": {
+          "type": "string",
+          "enum": ["board", "graph", "mindmap", "outline"]
+        },
+        "attention_mode": {
+          "type": "string",
+          "enum": ["calm", "balanced", "active"]
+        }
+      }
+    },
+    "background_task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "kind", "status", "label"],
+      "properties": {
+        "task_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "concept_extract",
+            "summarize",
+            "knowledge_retrieve",
+            "web_retrieve",
+            "visual_synthesize",
+            "deep_consult"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["running", "done", "throttled"]
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "updated_at": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

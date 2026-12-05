@@ -82,4 +82,25 @@ describe('customer decision templates', () => {
       expect('org_default' in agenda.entries[i]).toBe(Boolean(src.org_default));
     });
   });
+
+  for (const locale of ['ja', 'en'] as const) {
+    it(`instantiates new-project-hearing with presentation hints in ${locale}`, () => {
+      const template = loadDecisionTemplate('new-project-hearing');
+      const agenda = instantiateTemplate(template, { ...base, locale });
+      expect(() => agendaSchemaValidate(agenda)).not.toThrow();
+      expect(agenda.entries).toHaveLength(6);
+      expect(agenda.objective?.statement).toBeTruthy();
+      expect(agenda.objective?.success_criteria?.length).toBeGreaterThan(0);
+      expect(agenda.presentation?.default_mode).toBe('avatar');
+      expect(agenda.presentation?.opening_greeting).toBeTruthy();
+      expect(agenda.presentation?.delegation_boundary).toBeTruthy();
+      for (const entry of agenda.entries) {
+        expect(entry.question).not.toMatch(/^customer_decision:/);
+        expect(entry.presentation?.expression).toBeTruthy();
+      }
+      const priority = agenda.entries.find((e) => e.entry_id === 'delivery_priority')!;
+      expect(priority.presentation?.suggested_replies).toHaveLength(3);
+      expect(priority.presentation?.suggested_replies?.[0]).not.toMatch(/^customer_decision:/);
+    });
+  }
 });

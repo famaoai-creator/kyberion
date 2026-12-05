@@ -15,3 +15,4 @@ export * from './overview.js';
 export * from './learning.js';
 export * from './case-detail.js';
 export * from './learning-view.js';
+export * from './converse.js';

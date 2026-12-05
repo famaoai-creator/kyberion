@@ -1,16 +1,20 @@
 /**
  * Customer-room routes — exactly these, everything else is a plain 404:
  *
- *   GET  /health        liveness
- *   GET  /r             the page (the invite token is in the URL fragment, never sent here)
- *   GET  /assets/<f>    the page's stylesheets
- *   GET  /js/app/*.js   the page's compiled modules
- *   POST /api/view      Authorization: Bearer <token>            -> facade `view`
- *   POST /api/respond   Authorization: Bearer <token>, {content_hash, answers, general_question?} -> facade `respond`
- *   POST /api/attachment Authorization: Bearer <token>, {attachment_id}       -> facade `attachment`
- *                        (the image bytes; png / jpeg / webp only, nosniff, no-store)
- *                        Own per-address budget and an in-flight cap, separate from the
- *                        view/respond budget: every image costs one facade child process.
+ *   GET  /health          liveness
+ *   GET  /r               the page (the invite token is in the URL fragment, never sent here)
+ *   GET  /assets/<f>      the page's stylesheets
+ *   GET  /assets/avatars/<f> product talking-avatar SVGs (fixed allowlist)
+ *   GET  /js/app/*.js     the page's compiled modules
+ *   GET  /js/ui/<f>       shared vanilla UI modules (fixed allowlist)
+ *   POST /api/view        Authorization: Bearer <token> -> facade `view`
+ *   POST /api/respond     Authorization: Bearer <token> -> facade `respond`
+ *   POST /api/attachment  Authorization: Bearer <token> -> facade `attachment`
+ *   POST /api/converse    Authorization: Bearer <token> -> facade `converse`
+ *   POST /api/avatar      Authorization: Bearer <token> -> facade `avatar`
+ *   POST /api/speak       Authorization: Bearer <token> -> loopback voice-hub WAV proxy
+ *   POST /api/live/session Authorization: Bearer <token> -> mint one-time WS ticket
+ *   WS   /api/live        same-origin Gemini Live relay (ticket auth)
  *
  * One process serves one tenant, fixed at start; nothing in a request can
  * change it. The token is read from the Authorization header only, handed to
@@ -26,7 +30,11 @@ import {
   type TrustedProxies,
 } from '@agent/core/foundation/rate-limit';
 import * as path from 'node:path';
+import { sha256Hex } from '@agent/core/foundation/hash';
+import { pathResolver } from '@agent/core/path-resolver';
 import type { FacadeSpawner, FacadeVerb } from './facade.js';
+import { SPEAK_MAX_TEXT_CHARS, synthesizeViaVoiceHub } from './voice-speak.js';
+import { LIVE_WS_PATH, type LiveHearingAgendaView, type LiveSessionManager } from './live-relay.js';
 
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
@@ -85,10 +93,54 @@ export const ASSET_FILES: readonly string[] = [
   'kyberion-ui-tokens.css',
 ];
 
+export const UI_MODULE_FILES: readonly string[] = [
+  'avatar.js',
+  'charts.js',
+  'charts-cartesian.js',
+  'charts-compact.js',
+  'charts-core.js',
+  'charts-diagram.js',
+  'charts-scale.js',
+  'dialog.js',
+  'drawing.js',
+  'drawing-core.js',
+  'drawing-engine.js',
+  'forms.js',
+  'forms-camera.js',
+  'forms-core.js',
+  'kyberion-ui.js',
+  'kyberion-ui-vocabulary.js',
+  'lipsync.js',
+  'pads.js',
+  'speech-player.js',
+  'thought-space-layout.js',
+  'thought-space.js',
+  'toolbar.js',
+  'voice.js',
+  'voice-controller.js',
+];
+
+export const AVATAR_ASSET_FILES: readonly string[] = [
+  'kyberion-neutral.svg',
+  'kyberion-joy.svg',
+  'kyberion-thinking.svg',
+  'kyberion-listening.svg',
+  'kyberion-blink.svg',
+];
+
+export const AVATAR_EXPRESSION_PARAMS: readonly string[] = [
+  'neutral',
+  'joy',
+  'thinking',
+  'listening',
+  'blink',
+];
+
 /** Customer-safe failure reasons the facade may return, and their HTTP status. */
 const REASON_STATUS: Record<string, number> = {
   invalid_request: 400,
   invalid_link: 404,
+  not_found: 404,
   expired: 410,
   revoked: 410,
   closed: 410,
@@ -96,6 +148,8 @@ const REASON_STATUS: Record<string, number> = {
   stale_version: 409,
   invalid_answers: 422,
   not_entitled: 403,
+  live_unavailable: 501,
+  synthesis_unavailable: 501,
   unavailable: 503,
 };
 
@@ -104,11 +158,24 @@ export interface CustomerRoomRouteOptions {
   staticDir: string;
   /** Directory holding the compiled browser modules (served under `/js/app`). */
   jsDir: string;
+  /** Directory holding the shared vanilla UI modules (served under `/js/ui`). */
+  uiDir?: string;
+  /** Directory holding product avatar SVGs (served under `/assets/avatars`). */
+  avatarsDir?: string;
+  /** Optional voice-hub synthesis override (tests). */
+  synthesizeSpeech?: typeof synthesizeViaVoiceHub;
+  /** Optional Gemini Live relay session manager (2b). */
+  liveManager?: LiveSessionManager;
   /** The page, already filled with its language data. */
   renderPage: (acceptLanguage: string | undefined) => string;
   log?: (message: string) => void;
   apiLimitPerMinute?: number;
   pageLimitPerMinute?: number;
+  converseLimitPerMinute?: number;
+  converseConcurrency?: number;
+  speakLimitPerMinute?: number;
+  speakConcurrency?: number;
+  liveSessionLimitPerMinute?: number;
   /** Image fetches per client address per minute (not counted against `apiLimitPerMinute`). */
   attachmentLimitPerMinute?: number;
   /** Image fetches (facade child processes) in flight at once, across every caller. */
@@ -124,10 +191,16 @@ export interface CustomerRoomRouteOptions {
   trustedProxies?: TrustedProxies;
 }
 
+const SPEAK_LANGUAGES: readonly ('en' | 'ja')[] = ['en', 'ja'];
 export const DEFAULT_ATTACHMENT_LIMIT_PER_MINUTE = 120;
 export const DEFAULT_ATTACHMENT_CONCURRENCY = 4;
 export const DEFAULT_ATTACHMENT_CONCURRENCY_PER_ADDRESS = 2;
 export const DEFAULT_ATTACHMENT_MAX_KEYS = 1024;
+export const DEFAULT_CONVERSE_LIMIT_PER_MINUTE = 30;
+export const DEFAULT_CONVERSE_CONCURRENCY = 4;
+export const DEFAULT_SPEAK_LIMIT_PER_MINUTE = 30;
+export const DEFAULT_SPEAK_CONCURRENCY = 2;
+export const DEFAULT_LIVE_SESSION_LIMIT_PER_MINUTE = 10;
 
 interface Failure {
   ok: false;
@@ -266,18 +339,22 @@ function limiter(limit: number, clientAddress: (req: express.Request) => string)
  * dropped connection does not stop the child, so it must keep its slot.
  */
 function attachmentGuard(
-  options: CustomerRoomRouteOptions,
+  limits: {
+    limitPerMinute: number;
+    concurrency: number;
+    perAddressConcurrency: number;
+    maxKeys: number;
+  },
   clientAddress: (req: express.Request) => string
 ) {
-  const limit = options.attachmentLimitPerMinute ?? DEFAULT_ATTACHMENT_LIMIT_PER_MINUTE;
-  const concurrency = options.attachmentConcurrency ?? DEFAULT_ATTACHMENT_CONCURRENCY;
+  const limit = limits.limitPerMinute;
+  const concurrency = limits.concurrency;
   const window = fixedWindowLimiter({
     windowMs: 60_000,
-    maxKeys: options.attachmentMaxKeys ?? DEFAULT_ATTACHMENT_MAX_KEYS,
+    maxKeys: limits.maxKeys,
     eviction: 'deny',
   });
-  const perAddressConcurrency =
-    options.attachmentConcurrencyPerAddress ?? DEFAULT_ATTACHMENT_CONCURRENCY_PER_ADDRESS;
+  const perAddressConcurrency = limits.perAddressConcurrency;
   let inFlight = 0;
   // Only addresses with a run in flight are kept (at most `concurrency` entries).
   const perAddress = new Map<string, number>();
@@ -330,7 +407,45 @@ export function registerCustomerRoomRoutes(
   const clientAddress = clientAddressOf(options.trustedProxies ?? parseTrustedProxies('').proxies);
   const apiLimiter = limiter(options.apiLimitPerMinute ?? 60, clientAddress);
   const pageLimiter = limiter(options.pageLimitPerMinute ?? 120, clientAddress);
-  const attachmentLimiter = attachmentGuard(options, clientAddress);
+  const liveSessionLimiter = limiter(
+    options.liveSessionLimitPerMinute ?? DEFAULT_LIVE_SESSION_LIMIT_PER_MINUTE,
+    clientAddress
+  );
+  const attachmentLimiter = attachmentGuard(
+    {
+      limitPerMinute: options.attachmentLimitPerMinute ?? DEFAULT_ATTACHMENT_LIMIT_PER_MINUTE,
+      concurrency: options.attachmentConcurrency ?? DEFAULT_ATTACHMENT_CONCURRENCY,
+      perAddressConcurrency:
+        options.attachmentConcurrencyPerAddress ?? DEFAULT_ATTACHMENT_CONCURRENCY_PER_ADDRESS,
+      maxKeys: options.attachmentMaxKeys ?? DEFAULT_ATTACHMENT_MAX_KEYS,
+    },
+    clientAddress
+  );
+  const converseLimiter = attachmentGuard(
+    {
+      limitPerMinute: options.converseLimitPerMinute ?? DEFAULT_CONVERSE_LIMIT_PER_MINUTE,
+      concurrency: options.converseConcurrency ?? DEFAULT_CONVERSE_CONCURRENCY,
+      perAddressConcurrency: 2,
+      maxKeys: options.attachmentMaxKeys ?? DEFAULT_ATTACHMENT_MAX_KEYS,
+    },
+    clientAddress
+  );
+  const speakLimiter = attachmentGuard(
+    {
+      limitPerMinute: options.speakLimitPerMinute ?? DEFAULT_SPEAK_LIMIT_PER_MINUTE,
+      concurrency: options.speakConcurrency ?? DEFAULT_SPEAK_CONCURRENCY,
+      perAddressConcurrency: 2,
+      maxKeys: options.attachmentMaxKeys ?? DEFAULT_ATTACHMENT_MAX_KEYS,
+    },
+    clientAddress
+  );
+  const uiDir = options.uiDir ?? pathResolver.rootResolve('libs/shared-ui/vanilla');
+  const avatarsDir =
+    options.avatarsDir ??
+    pathResolver.rootResolve('presence/displays/presence-studio/static/assets/avatars');
+  const synthesizeSpeech = options.synthesizeSpeech ?? synthesizeViaVoiceHub;
+  const verifiedTokenCache = new Map<string, number>();
+  const TOKEN_CACHE_TTL_MS = 60_000;
 
   app.disable('x-powered-by');
   app.use(securityHeaders);
@@ -353,6 +468,25 @@ export function registerCustomerRoomRoutes(
     }
     res.setHeader('Cache-Control', 'no-store');
     res.sendFile(path.join(options.staticDir, file));
+  });
+  app.get('/assets/avatars/:file', pageLimiter, (req, res, next) => {
+    const file = String(req.params.file);
+    if (!AVATAR_ASSET_FILES.includes(file)) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(avatarsDir, file));
+  });
+  app.get('/js/ui/:file', pageLimiter, (req, res, next) => {
+    const file = String(req.params.file);
+    if (!UI_MODULE_FILES.includes(file)) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('application/javascript; charset=utf-8');
+    res.sendFile(path.join(uiDir, file));
   });
   const moduleFile = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (/\.js$/u.test(req.path) && !/\.test\.js$/u.test(req.path)) {
@@ -401,6 +535,35 @@ export function registerCustomerRoomRoutes(
           return;
         }
         input = { token, attachment_id: body.attachment_id };
+      } else if (verb === 'avatar') {
+        const expr = typeof body.expression === 'string' ? body.expression : '';
+        if (!AVATAR_EXPRESSION_PARAMS.includes(expr)) {
+          res.status(404).json(failure('not_found'));
+          return;
+        }
+        input = { token, expression: expr };
+      } else if (verb === 'converse') {
+        if (
+          typeof body.content_hash !== 'string' ||
+          typeof body.utterance !== 'string' ||
+          body.utterance.length > 4000 ||
+          (body.history !== undefined &&
+            (!Array.isArray(body.history) || body.history.length > 32)) ||
+          (body.drafts !== undefined && (!Array.isArray(body.drafts) || body.drafts.length > 100))
+        ) {
+          res.status(400).json(failure('invalid_request'));
+          return;
+        }
+        input = {
+          token,
+          content_hash: body.content_hash,
+          utterance: body.utterance,
+          ...(typeof body.focus_entry_id === 'string'
+            ? { focus_entry_id: body.focus_entry_id }
+            : {}),
+          ...(Array.isArray(body.history) ? { history: body.history } : {}),
+          ...(Array.isArray(body.drafts) ? { drafts: body.drafts } : {}),
+        };
       } else {
         // Only these fields are forwarded; a `tenant` (or anything else) in the body is dropped.
         // `general_question` goes through untouched: the facade owns its validation.
@@ -420,7 +583,7 @@ export function registerCustomerRoomRoutes(
               body: failure('unavailable') as unknown as Record<string, unknown>,
               diagnostic: outcomeDiagnostic(outcome),
             };
-      if (verb === 'attachment' && result.body.ok === true) {
+      if ((verb === 'attachment' || verb === 'avatar') && result.body.ok === true) {
         const image = decodeAttachment(result.body);
         if (image) {
           log(`[customer-room] ${verb} -> 200`);
@@ -432,8 +595,11 @@ export function registerCustomerRoomRoutes(
           return;
         }
         result = {
-          status: 503,
-          body: failure('unavailable') as unknown as Record<string, unknown>,
+          status: verb === 'avatar' ? 404 : 503,
+          body: failure(verb === 'avatar' ? 'not_found' : 'unavailable') as unknown as Record<
+            string,
+            unknown
+          >,
           diagnostic: 'attachment_not_servable',
         };
       }
@@ -456,6 +622,108 @@ export function registerCustomerRoomRoutes(
   });
   app.post('/api/attachment', attachmentLimiter.window, jsonBody, (req, res, next) => {
     void attachmentLimiter.run(req, res, () => handleApi('attachment')(req, res)).catch(next);
+  });
+  app.post('/api/converse', converseLimiter.window, jsonBody, (req, res, next) => {
+    void converseLimiter.run(req, res, () => handleApi('converse')(req, res)).catch(next);
+  });
+  app.post('/api/avatar', attachmentLimiter.window, jsonBody, (req, res, next) => {
+    void attachmentLimiter.run(req, res, () => handleApi('avatar')(req, res)).catch(next);
+  });
+
+  app.post('/api/speak', speakLimiter.window, jsonBody, (req, res, next) => {
+    void speakLimiter
+      .run(req, res, async () => {
+        res.setHeader('Cache-Control', 'no-store');
+        const token = bearerToken(req);
+        if (!token) {
+          res.status(404).json(failure('invalid_link'));
+          return;
+        }
+        if (!isRecord(req.body) || typeof req.body.text !== 'string') {
+          res.status(400).json(failure('invalid_request'));
+          return;
+        }
+        const text = req.body.text.trim();
+        if (!text || text.length > SPEAK_MAX_TEXT_CHARS) {
+          res.status(400).json(failure('invalid_request'));
+          return;
+        }
+        const rawLang =
+          typeof req.body.language === 'string'
+            ? req.body.language.toLowerCase().split('-')[0]
+            : '';
+        const language: 'ja' | 'en' = SPEAK_LANGUAGES.find((code) => code === rawLang) ?? 'en';
+        const tokenHash = sha256Hex(token);
+        const nowMs = Date.now();
+        const cachedUntil = verifiedTokenCache.get(tokenHash);
+        if (!cachedUntil || cachedUntil <= nowMs) {
+          const outcome = await options.spawner('view', { token }).catch(() => null);
+          const viewRes =
+            outcome && !outcome.aborted && outcome.stdout.trim()
+              ? interpretFacadeOutput(outcome.stdout)
+              : { status: 503, body: failure('unavailable') as unknown as Record<string, unknown> };
+          if (viewRes.status !== 200 || viewRes.body.state !== 'open') {
+            res
+              .status(viewRes.status === 200 ? 410 : viewRes.status)
+              .json(viewRes.status === 200 ? failure('closed') : viewRes.body);
+            return;
+          }
+          if (verifiedTokenCache.size > 1024) verifiedTokenCache.clear();
+          verifiedTokenCache.set(tokenHash, nowMs + TOKEN_CACHE_TTL_MS);
+        }
+        const synth = await synthesizeSpeech(text, language);
+        if (synth.ok === false) {
+          res.status(synth.status).json(failure(synth.reason));
+          return;
+        }
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Content-Length', String(synth.audio.length));
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        for (const [k, v] of Object.entries(synth.headers)) res.setHeader(k, v);
+        res.status(200).end(synth.audio);
+      })
+      .catch(next);
+  });
+
+  app.post('/api/live/session', liveSessionLimiter, jsonBody, (req, res, next) => {
+    void (async () => {
+      res.setHeader('Cache-Control', 'no-store');
+      const token = bearerToken(req);
+      if (!token) {
+        res.status(404).json(failure('invalid_link'));
+        return;
+      }
+      const manager = options.liveManager;
+      if (!manager || !manager.isConfigured()) {
+        res.status(501).json(failure('live_unavailable'));
+        return;
+      }
+      const outcome = await options.spawner('view', { token }).catch(() => null);
+      const viewRes =
+        outcome && !outcome.aborted && outcome.stdout.trim()
+          ? interpretFacadeOutput(outcome.stdout)
+          : { status: 503, body: failure('unavailable') as unknown as Record<string, unknown> };
+      if (viewRes.status !== 200) {
+        res.status(viewRes.status).json(viewRes.body);
+        return;
+      }
+      if (viewRes.body.state !== 'open') {
+        res.status(410).json(failure('closed'));
+        return;
+      }
+      const ticketRes = manager.issueTicket(viewRes.body as unknown as LiveHearingAgendaView);
+      if (ticketRes.ok === false) {
+        res.status(REASON_STATUS[ticketRes.reason] ?? 503).json(failure(ticketRes.reason));
+        return;
+      }
+      log('[customer-room] live/session -> 200');
+      res.status(200).json({
+        ok: true,
+        ticket: ticketRes.ticket,
+        ws_path: LIVE_WS_PATH,
+        max_duration_ms: ticketRes.max_duration_ms,
+      });
+    })().catch(next);
   });
 
   // Body-parser failures (too large, malformed) and anything unexpected: a plain reason code.
