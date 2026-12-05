@@ -170,7 +170,8 @@ export function findAcceptanceHostPrompt(params: {
 /** A ticket names its human once. */
 export function markAcceptanceHostPromptUsed(
   ticket: AcceptanceHostPromptTicket,
-  params: { missionId: string; decidedBy: string }
+  /** `missionId` is absent for a session-scoped record (light lane, no mission). */
+  params: { missionId?: string; decidedBy: string }
 ): void {
   auditChain.record({
     agentId: params.decidedBy,
@@ -181,7 +182,7 @@ export function markAcceptanceHostPromptUsed(
     metadata: {
       ticketAuditId: ticket.auditId,
       statementDigest: ticket.statementDigest,
-      missionId: params.missionId,
+      ...(params.missionId ? { missionId: params.missionId } : { scope: 'session' }),
       decidedBy: params.decidedBy,
       hostSession: ticket.hostSession,
     },

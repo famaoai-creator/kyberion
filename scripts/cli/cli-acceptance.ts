@@ -14,6 +14,11 @@
  * Inside an agent session the agent could type any name, so `--decided-by`
  * holds only when the person allowed this exact statement in the host's own
  * permission dialog (acceptance-host-prompt.ts); otherwise it is refused.
+ *
+ * With no active mission and no `--mission`, the light lane reported by
+ * `kyberion now` (work-lane.ts) records the condition / verdict for the
+ * session — to the audit chain, with no mission id. In the full lane the
+ * command still refuses and says how to start a mission.
  */
 import { withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
@@ -33,8 +38,12 @@ import {
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
   recordMissionGoalBaseline,
+  recordSessionAcceptanceCondition,
+  recordSessionAcceptanceVerdict,
   type AcceptanceVerdict,
 } from '@agent/core/mission/mission-acceptance';
+import type { WorkLaneEvaluation } from '@agent/core/governance/work-lane';
+import { readSessionAcceptanceCondition, readWorkLane } from '../lib/work-lane-facts.js';
 import type { HumanDecidedBy } from '@agent/core/mission/mission-types';
 import { resolveDecidedByFromArgv } from '../lib/decided-by-args.js';
 import { ScriptExitError } from '../lib/harness.js';
@@ -45,7 +54,7 @@ Record what "done" means, in the requester's own words. The condition becomes
 the mission's acceptance criterion, checked by the requester (human_acceptance).
 An agreed condition is never replaced here; use \`pnpm mission scope-approve\`.
   --summary     Also record the mission's goal, when it has none yet (first record, no approval)
-  --mission     Mission (default: the only active mission)
+  --mission     Mission (default: the only active mission; with none, this session in the light lane)
   --decided-by  The human who stated the condition (user:<member-id>)
   --actor       Who typed it (default: agent)`;
 
@@ -55,6 +64,7 @@ Record the requester's verdict on what was delivered:
   ok     accepted as is            tweak  accepted after edits
   redo   sent back for rework      no     rejected
 Silence is never acceptance: no verdict stays "no verdict", then "silent".
+With no active mission, the light lane (see \`pnpm kyberion now\`) records it for this session.
   --decided-by  The human who gave the verdict; without it the verdict is "relayed"`;
 
 const VERDICTS: Record<string, AcceptanceVerdict> = ACCEPTANCE_VERDICT_WORDS;
@@ -109,19 +119,39 @@ function parseArgs(argv: string[], usage: string): ParsedArgs {
   return parsed;
 }
 
-function resolveMission(explicit: string | undefined, activeMission?: () => string[]): string {
-  if (explicit) return explicit.toUpperCase();
+/**
+ * The mission to act on, or `missionId: null` with the evaluated light lane
+ * for a session-scoped record (no active mission).
+ */
+interface AcceptanceTarget {
+  missionId: string | null;
+  lane: WorkLaneEvaluation | null;
+}
+
+function resolveTarget(
+  explicit: string | undefined,
+  activeMission?: () => string[],
+  lane: () => WorkLaneEvaluation = readWorkLane
+): AcceptanceTarget {
+  if (explicit) return { missionId: explicit.toUpperCase(), lane: null };
   const active =
     activeMission?.() ??
     withExecutionContext('mission_controller', () =>
       listActiveMissions().map((entry) => entry.missionId)
     );
-  if (active.length === 1) return active[0];
+  if (active.length === 1) return { missionId: active[0], lane: null };
+  if (active.length > 1)
+    throw new ScriptExitError(
+      1,
+      `Several missions are active (${active.join(', ')}) — name one with --mission <ID>.`
+    );
+  const evaluation = lane();
+  if (evaluation.lane === 'light') return { missionId: null, lane: evaluation };
   throw new ScriptExitError(
     1,
-    active.length === 0
-      ? 'No active mission — name one with --mission <ID>.'
-      : `Several missions are active (${active.join(', ')}) — name one with --mission <ID>.`
+    `No active mission — this work is in the full lane (${evaluation.reasons.join(', ')}), so it needs one ` +
+      `| next: create and start one (\`pnpm mission create <ID> --tier public\`, then \`pnpm mission start <ID> --goal "<goal>"\`) and run this again, ` +
+      `or name an existing one with --mission <ID> | evidence: \`pnpm kyberion now\` shows the lane and why`
   );
 }
 
@@ -136,24 +166,35 @@ interface HostProofDeps {
 }
 
 /**
- * In an agent session, the ticket the host's dialog left for this exact
- * statement; refuses `--decided-by` without one. Undefined outside an agent
- * session or without `--decided-by`.
+ * In an agent session, claim the ticket the host's dialog left for this exact
+ * statement: it is marked used before anything is recorded, so one dialog
+ * names its human once even if the record then fails. Refuses `--decided-by`
+ * without a ticket. Does nothing outside an agent session or without
+ * `--decided-by`.
  */
-function requireHostPrompt(
+function claimHostPrompt(
   command: AcceptanceCommand,
   argv: string[],
   args: ParsedArgs,
+  missionId: string | null,
   deps: HostProofDeps
-): AcceptanceHostPromptTicket | undefined {
+): void {
   const env = deps.env ?? process.env;
-  if (!args.decidedBy || !detectCliAgentPrincipal(env)) return undefined;
+  if (!args.decidedBy || !detectCliAgentPrincipal(env)) return;
   const hostSession = hostSessionFromEnv(env);
-  const ticket = (deps.findHostPrompt ?? findAcceptanceHostPrompt)({
+  const ticket: AcceptanceHostPromptTicket | null = (
+    deps.findHostPrompt ?? findAcceptanceHostPrompt
+  )({
     statement: acceptanceStatementFromArgv(command, argv),
     hostSession,
   });
-  if (ticket) return ticket;
+  if (ticket) {
+    (deps.markUsed ?? markAcceptanceHostPromptUsed)(ticket, {
+      ...(missionId ? { missionId } : {}),
+      decidedBy: args.decidedBy.id,
+    });
+    return;
+  }
   throw new ScriptExitError(
     1,
     `[APPROVAL_HUMAN_PROOF_REQUIRED] --decided-by refused — this runs in an agent session and no host permission dialog confirmed it ` +
@@ -171,6 +212,8 @@ export async function runGoalCommand(
     activeMissions?: () => string[];
     record?: typeof recordMissionAcceptanceCondition;
     recordGoal?: typeof recordMissionGoalBaseline;
+    recordSession?: typeof recordSessionAcceptanceCondition;
+    lane?: () => WorkLaneEvaluation;
   } & HostProofDeps = {}
 ) {
   const args = parseArgs(argv, GOAL_USAGE);
@@ -179,9 +222,35 @@ export async function runGoalCommand(
     return undefined;
   }
   if (args.positional.length === 0) throw new ScriptExitError(1, GOAL_USAGE);
-  const missionId = resolveMission(args.values.get('--mission'), deps.activeMissions);
-  const hostPrompt = requireHostPrompt('goal', argv, args, deps);
+  const target = resolveTarget(args.values.get('--mission'), deps.activeMissions, deps.lane);
+  claimHostPrompt('goal', argv, args, target.missionId, deps);
   const summary = args.values.get('--summary');
+  const hostSession = hostSessionFromEnv(deps.env ?? process.env);
+  if (target.missionId === null) {
+    const lane = target.lane ?? { lane: 'full' as const, reasons: [] };
+    let session: ReturnType<typeof recordSessionAcceptanceCondition>;
+    try {
+      session = withExecutionContext('mission_controller', () =>
+        (deps.recordSession ?? recordSessionAcceptanceCondition)({
+          condition: args.positional.join(' '),
+          recordedBy: args.values.get('--actor') ?? 'agent',
+          lane,
+          ...(hostSession ? { hostSession } : {}),
+          ...(summary ? { goal: summary } : {}),
+          ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
+        })
+      );
+    } catch (error) {
+      fail(error);
+    }
+    print(
+      args.json
+        ? JSON.stringify(session, null, 2)
+        : t('cli:goal_session_recorded', { condition: session.condition }, deps.locale ?? 'en')
+    );
+    return session;
+  }
+  const missionId = target.missionId;
   const lines: string[] = [];
   let goalResult: Awaited<ReturnType<typeof recordMissionGoalBaseline>> | undefined;
   if (summary) {
@@ -211,11 +280,6 @@ export async function runGoalCommand(
       ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
     })
   ).catch(fail);
-  if (hostPrompt && args.decidedBy)
-    (deps.markUsed ?? markAcceptanceHostPromptUsed)(hostPrompt, {
-      missionId,
-      decidedBy: args.decidedBy.id,
-    });
   lines.push(
     t(
       result.changed ? 'cli:goal_recorded' : 'cli:goal_unchanged',
@@ -238,6 +302,9 @@ export async function runDoneCommand(
     locale?: SupportedLocale;
     activeMissions?: () => string[];
     record?: typeof recordMissionAcceptanceVerdict;
+    recordSession?: typeof recordSessionAcceptanceVerdict;
+    lane?: () => WorkLaneEvaluation;
+    sessionCondition?: (hostSession: string) => { at: string; condition: string } | null;
   } & HostProofDeps = {}
 ) {
   const args = parseArgs(argv, DONE_USAGE);
@@ -248,10 +315,46 @@ export async function runDoneCommand(
   const word = args.positional[0];
   const verdict = word ? VERDICTS[word] : undefined;
   if (!verdict || args.positional.length > 1) throw new ScriptExitError(1, DONE_USAGE);
-  const missionId = resolveMission(args.values.get('--mission'), deps.activeMissions);
-  const hostPrompt = requireHostPrompt('done', argv, args, deps);
-  const record = deps.record ?? recordMissionAcceptanceVerdict;
+  const target = resolveTarget(args.values.get('--mission'), deps.activeMissions, deps.lane);
+  claimHostPrompt('done', argv, args, target.missionId, deps);
   const note = args.values.get('--note');
+  if (target.missionId === null) {
+    const lane = target.lane ?? { lane: 'full' as const, reasons: [] };
+    const hostSession = hostSessionFromEnv(deps.env ?? process.env);
+    const sessionCondition = (deps.sessionCondition ?? readSessionAcceptanceCondition)(hostSession);
+    let session: ReturnType<typeof recordSessionAcceptanceVerdict>;
+    try {
+      session = withExecutionContext('mission_controller', () =>
+        (deps.recordSession ?? recordSessionAcceptanceVerdict)({
+          verdict,
+          recordedBy: args.values.get('--actor') ?? 'agent',
+          lane,
+          sessionCondition,
+          ...(hostSession ? { hostSession } : {}),
+          ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
+          ...(note ? { note } : {}),
+        })
+      );
+    } catch (error) {
+      fail(error);
+    }
+    print(
+      args.json
+        ? JSON.stringify(session, null, 2)
+        : t(
+            session.source === 'human'
+              ? 'cli:done_session_recorded_human'
+              : 'cli:done_session_recorded_relayed',
+            {
+              verdict: t(VERDICT_LABEL_KEYS[session.verdict], undefined, deps.locale ?? 'en'),
+            },
+            deps.locale ?? 'en'
+          )
+    );
+    return session;
+  }
+  const missionId = target.missionId;
+  const record = deps.record ?? recordMissionAcceptanceVerdict;
   const result = await withExecutionContext('mission_controller', () =>
     record({
       missionId,
@@ -261,11 +364,6 @@ export async function runDoneCommand(
       ...(note ? { note } : {}),
     })
   ).catch(fail);
-  if (hostPrompt && args.decidedBy)
-    (deps.markUsed ?? markAcceptanceHostPromptUsed)(hostPrompt, {
-      missionId,
-      decidedBy: args.decidedBy.id,
-    });
   print(
     args.json
       ? JSON.stringify({ mission_id: missionId, ...result }, null, 2)

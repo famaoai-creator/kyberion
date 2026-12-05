@@ -177,3 +177,90 @@ describe('renderOperatorExplanationText', () => {
     expect(renderOperatorExplanationText(account, { locale: 'ja' })).toContain('残っていること');
   });
 });
+
+describe('session-scoped acceptance in the account (light lane, no mission)', () => {
+  const condition = entry({
+    timestamp: '2026-12-02T04:00:00.000Z',
+    action: 'session.acceptance_condition',
+    operation: 'goal:session',
+    metadata: {
+      scope: 'session',
+      lane: 'light',
+      condition: 'The doc reads well',
+      source: 'relayed',
+    },
+  });
+  const verdict = entry({
+    timestamp: '2026-12-02T05:00:00.000Z',
+    action: 'session.acceptance_verdict',
+    operation: 'done:session',
+    metadata: { scope: 'session', lane: 'light', verdict: 'accepted', source: 'human', note: 'ok' },
+  });
+
+  it('shows the condition and verdict, and asks for a verdict while none follows', () => {
+    const waiting = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      entries: [condition],
+      missions: [],
+    });
+    expect(waiting.session_acceptance).toEqual([
+      {
+        ts: '2026-12-02T04:00:00.000Z',
+        kind: 'condition',
+        text: 'The doc reads well',
+        source: 'relayed',
+        note: null,
+      },
+    ]);
+    expect(waiting.remaining).toEqual([{ kind: 'session_awaiting_verdict' }]);
+
+    const decided = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      entries: [condition, verdict],
+      missions: [],
+    });
+    expect(decided.session_acceptance.map((r) => [r.kind, r.text, r.source])).toEqual([
+      ['condition', 'The doc reads well', 'relayed'],
+      ['verdict', 'accepted', 'human'],
+    ]);
+    expect(decided.remaining).toEqual([]);
+    for (const locale of ['en', 'ja'] as const) {
+      const text = renderOperatorExplanationText(decided, { locale });
+      expect(text).not.toMatch(/cli:(explain|now|verdict)_/u);
+      expect(text).toContain('The doc reads well');
+    }
+    expect(renderOperatorExplanationText(decided, { locale: 'en' })).toContain(
+      'Verdict: accepted — ok'
+    );
+  });
+
+  it("shows only this host session's records when the host session is known", () => {
+    const mine = { ...condition, metadata: { ...condition.metadata, host_session: 'S1' } };
+    const other = {
+      ...condition,
+      timestamp: '2026-12-02T04:30:00.000Z',
+      metadata: { ...condition.metadata, condition: 'Someone else', host_session: 'S2' },
+    };
+    const account = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      entries: [mine, other],
+      missions: [],
+      host_session: 'S1',
+    });
+    expect(account.session_acceptance.map((r) => r.text)).toEqual(['The doc reads well']);
+  });
+
+  it('leaves session records out of a one-mission account', () => {
+    const account = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      entries: [condition],
+      missions: [mission()],
+      mission_id: 'MSN-A',
+    });
+    expect(account.session_acceptance).toEqual([]);
+  });
+});

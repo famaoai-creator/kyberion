@@ -1,4 +1,5 @@
 import { auditChain } from '../governance/audit-chain.js';
+import type { WorkLaneEvaluation } from '../governance/work-lane.js';
 import { emitMissionLifecycleIntentSnapshot } from './mission-intent-delta.js';
 import { loadState, saveState } from './mission-state.js';
 import type {
@@ -160,6 +161,120 @@ export async function recordMissionAcceptanceVerdict(input: {
     },
   });
   return record;
+}
+
+/**
+ * Session-scoped acceptance (light lane, work-lane.ts): with no active mission
+ * in the light lane, the condition and the verdict are still recorded — to the
+ * audit chain, with no mission id. Same rules as the mission records: a
+ * verdict names a human only through `decidedBy` (the CLI honours it only
+ * through the host permission dialog), otherwise it is `relayed`; silence is
+ * never recorded and never acceptance. The writers take the evaluated lane and
+ * refuse outside the light lane, and a verdict needs a condition recorded
+ * earlier for the same session (the caller looks it up in the lane window).
+ * `hostSession` ties the records to the agent host's session so `explain`
+ * can show this session's records.
+ */
+export const SESSION_ACCEPTANCE_CONDITION_ACTION = 'session.acceptance_condition';
+export const SESSION_ACCEPTANCE_VERDICT_ACTION = 'session.acceptance_verdict';
+
+export interface SessionAcceptanceConditionResult {
+  scope: 'session';
+  condition: string;
+  goal?: string;
+  changed: true;
+}
+
+function assertLightLane(lane: WorkLaneEvaluation): void {
+  if (lane.lane !== 'light') {
+    throw new Error(
+      `[ACCEPTANCE] Session-scoped records exist only in the light lane; this work is in the full lane (${lane.reasons.join(', ')}) | next: start a mission and record it there`
+    );
+  }
+}
+
+export function recordSessionAcceptanceCondition(input: {
+  condition: string;
+  recordedBy: string;
+  lane: WorkLaneEvaluation;
+  hostSession?: string;
+  goal?: string;
+  decidedBy?: HumanDecidedBy;
+}): SessionAcceptanceConditionResult {
+  assertLightLane(input.lane);
+  const condition = normalize(input.condition);
+  if (!condition) throw new Error('[ACCEPTANCE] An acceptance condition needs words.');
+  if (condition.length > 500) {
+    throw new Error('[ACCEPTANCE] Keep the acceptance condition to one sentence (500 characters).');
+  }
+  const goal = normalize(input.goal);
+  if (goal.length > 500) {
+    throw new Error('[ACCEPTANCE] Keep the goal to one sentence (500 characters).');
+  }
+  auditChain.record({
+    agentId: input.recordedBy,
+    action: SESSION_ACCEPTANCE_CONDITION_ACTION,
+    operation: 'goal:session',
+    result: 'completed',
+    metadata: {
+      scope: 'session',
+      lane: input.lane.lane,
+      ...(input.hostSession ? { host_session: input.hostSession } : {}),
+      condition,
+      ...(goal ? { goal } : {}),
+      source: input.decidedBy ? 'human' : 'relayed',
+      ...(input.decidedBy ? { decided_by: input.decidedBy.id } : {}),
+    },
+  });
+  return { scope: 'session', condition, ...(goal ? { goal } : {}), changed: true };
+}
+
+export function recordSessionAcceptanceVerdict(input: {
+  verdict: AcceptanceVerdict;
+  recordedBy: string;
+  lane: WorkLaneEvaluation;
+  /** The session's acceptance condition recorded earlier in the lane window, if any. */
+  sessionCondition: { at: string; condition: string } | null;
+  hostSession?: string;
+  decidedBy?: HumanDecidedBy;
+  note?: string;
+  now?: Date;
+}): AcceptanceVerdictRecord & { scope: 'session' } {
+  assertLightLane(input.lane);
+  if (!ACCEPTANCE_VERDICTS.includes(input.verdict)) {
+    throw new Error(`[ACCEPTANCE] Unknown verdict: ${String(input.verdict)}`);
+  }
+  if (!input.sessionCondition) {
+    throw new Error(
+      `[ACCEPTANCE] This session has no acceptance condition in the requester's words — a verdict needs one | next: \`pnpm kyberion goal "<condition>"\``
+    );
+  }
+  const note = normalize(input.note);
+  const record: AcceptanceVerdictRecord = {
+    verdict: input.verdict,
+    at: (input.now ?? new Date()).toISOString(),
+    recorded_by: input.recordedBy,
+    source: input.decidedBy ? 'human' : 'relayed',
+    ...(input.decidedBy ? { decided_by: input.decidedBy } : {}),
+    ...(note ? { note } : {}),
+  };
+  auditChain.record({
+    agentId: input.recordedBy,
+    action: SESSION_ACCEPTANCE_VERDICT_ACTION,
+    operation: 'done:session',
+    result: 'completed',
+    metadata: {
+      scope: 'session',
+      lane: input.lane.lane,
+      ...(input.hostSession ? { host_session: input.hostSession } : {}),
+      condition: input.sessionCondition.condition,
+      verdict: record.verdict,
+      source: record.source,
+      ...(input.decidedBy ? { decided_by: input.decidedBy.id } : {}),
+      ...(note ? { note } : {}),
+    },
+  });
+  return { scope: 'session', ...record };
 }
 
 /** The latest verdict, or null when none was recorded. */

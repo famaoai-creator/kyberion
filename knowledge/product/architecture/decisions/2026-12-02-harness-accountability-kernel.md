@@ -2,7 +2,7 @@
 title: Harness accountability kernel — charter, explained result, human acceptance
 tags: [architecture, decision, harness, autonomy, accountability, charter, result, outcome]
 concepts: [accountability-charter, result, outcome]
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 ---
 
 # Harness accountability kernel
@@ -16,6 +16,24 @@ The agent's single pre-work call is `kyberion now`. Its default output is short 
 ## D2 — No charter or no identity means safe mode, not a halt
 
 When no accountability charter covers the work, or the identity is not yet onboarded, the agent continues in safe mode: reads, reversible changes, no external effects and zero spend. Anything else becomes an escalation. Baseline `needs_onboarding` follows the same rule for read-only and reversible work. Hard gates and runtime floors are unchanged.
+
+**Light lane (2026-12-05).** `kyberion now` also reports a work lane (`lane`, `lane_reasons`; `libs/core/governance/work-lane.ts`). The lane is `light` only when all of these hold:
+
+- **Public tier.** No tenant is bound in the environment, the persisted scope or the execution scope, and the process tier is public. No active mission is confidential, personal or tenant-bound; that includes a mission whose state cannot be read under a non-public tier directory and a `MISSION_ID` that does not resolve to a public mission.
+- **Narrow charter.** A person-scope charter signed on a surface is in force. An agent-relayed charter never qualifies. The narrow envelope has:
+  - no external effect, external or manifest operation, or outside information flow;
+  - zero spend per action and per day;
+  - no irreversible action (`allow`, or `named_actions_only` with a named action);
+  - public data only;
+  - no override of the decision-rights matrix;
+  - delegated decisions only for reversible internal decision types;
+  - no tripwire hit.
+- **No mandatory trigger** applies.
+- **No escalation.** The window starts at the later of the latest surface-signed person-charter signature and 24 hours ago, and the audit chain records nothing that escalates in it: a tier-guard tenant-scope denial or brokered access, a denied file write, a tenant-bound entry, any non-loopback egress request, or any approval-gate decision other than "no approval required".
+
+Otherwise the lane is `full`, which is also the result when the facts cannot be read. Responsibility still comes only from the charter, never from the login.
+
+In the light lane, accumulation triggers alone do not promote work to a mission (`light-lane-accumulation-pass-through` in `work-scope-policy.json`). Mandatory triggers, the catalog floor and approval-required work still promote. The decision input `lightLane` is set only by an internal caller that evaluated the lane on the server; it is never read from runtime context or a request. With no active mission, `goal` and `done` record a session-scoped condition and verdict in the audit chain, tied to the agent host session. A session verdict needs an earlier session condition, and `explain` shows the current session's records. D3 is unchanged: an agent-reported verdict is recorded as `relayed`, and silence is not acceptance.
 
 ## D3 — Silence is not acceptance
 

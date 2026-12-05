@@ -28,6 +28,10 @@ const {
   recordMissionGoalBaseline,
   recordMissionAcceptanceCondition,
   recordMissionAcceptanceVerdict,
+  recordSessionAcceptanceCondition,
+  recordSessionAcceptanceVerdict,
+  SESSION_ACCEPTANCE_CONDITION_ACTION,
+  SESSION_ACCEPTANCE_VERDICT_ACTION,
 } = await import('./mission-acceptance.js');
 
 function seed(id: string, overrides: Partial<MissionState> = {}): void {
@@ -245,5 +249,115 @@ describe('recordMissionGoalBaseline', () => {
       recordMissionGoalBaseline({ missionId: 'MSN-A', goal: 'Rewrite billing', recordedBy: 'a' })
     ).rejects.toThrow(/scope-approve/u);
     expect(store.get('MSN-A')!.intent?.goal_summary).toBe('Ship the report');
+  });
+});
+
+describe('session-scoped acceptance (light lane, no mission)', () => {
+  const LIGHT = { lane: 'light' as const, reasons: [] };
+  const FULL = { lane: 'full' as const, reasons: ['tenant_selected' as const] };
+  const CONDITION = { at: '2026-12-05T00:30:00.000Z', condition: 'The doc reads well' };
+
+  it('records the condition to the audit chain with no mission id and no mission write', () => {
+    const result = recordSessionAcceptanceCondition({
+      condition: '  The doc   reads well ',
+      recordedBy: 'agent',
+      lane: LIGHT,
+      hostSession: 'S1',
+      goal: 'Tidy the doc',
+    });
+    expect(result).toEqual({
+      scope: 'session',
+      condition: 'The doc reads well',
+      goal: 'Tidy the doc',
+      changed: true,
+    });
+    expect(store.size).toBe(0);
+    expect(auditRecords).toEqual([
+      expect.objectContaining({
+        action: SESSION_ACCEPTANCE_CONDITION_ACTION,
+        operation: 'goal:session',
+        metadata: {
+          scope: 'session',
+          lane: 'light',
+          host_session: 'S1',
+          condition: 'The doc reads well',
+          goal: 'Tidy the doc',
+          source: 'relayed',
+        },
+      }),
+    ]);
+    expect(JSON.stringify(auditRecords)).not.toMatch(/mission_id/u);
+  });
+
+  it('refuses outside the light lane, and an empty or overlong condition', () => {
+    expect(() =>
+      recordSessionAcceptanceCondition({ condition: 'x', recordedBy: 'a', lane: FULL })
+    ).toThrow(/full lane \(tenant_selected\)/u);
+    expect(() =>
+      recordSessionAcceptanceCondition({ condition: ' ', recordedBy: 'a', lane: LIGHT })
+    ).toThrow(/needs words/u);
+    expect(() =>
+      recordSessionAcceptanceCondition({ condition: 'x'.repeat(501), recordedBy: 'a', lane: LIGHT })
+    ).toThrow(/one sentence/u);
+    expect(auditRecords).toEqual([]);
+  });
+
+  it('needs a session condition before a verdict, and refuses outside the light lane', () => {
+    expect(() =>
+      recordSessionAcceptanceVerdict({
+        verdict: 'accepted',
+        recordedBy: 'agent',
+        lane: LIGHT,
+        sessionCondition: null,
+      })
+    ).toThrow(/no acceptance condition.*kyberion goal/su);
+    expect(() =>
+      recordSessionAcceptanceVerdict({
+        verdict: 'accepted',
+        recordedBy: 'agent',
+        lane: FULL,
+        sessionCondition: CONDITION,
+      })
+    ).toThrow(/full lane/u);
+    expect(auditRecords).toEqual([]);
+  });
+
+  it('records a verdict as relayed unless a human is named', () => {
+    const relayed = recordSessionAcceptanceVerdict({
+      verdict: 'accepted',
+      recordedBy: 'agent',
+      lane: LIGHT,
+      sessionCondition: CONDITION,
+      hostSession: 'S1',
+      now: new Date('2026-12-05T01:00:00.000Z'),
+    });
+    expect(relayed).toMatchObject({ scope: 'session', verdict: 'accepted', source: 'relayed' });
+    const human = recordSessionAcceptanceVerdict({
+      verdict: 'reworked',
+      recordedBy: 'agent',
+      lane: LIGHT,
+      sessionCondition: CONDITION,
+      decidedBy: OWNER,
+      note: 'shorter',
+    });
+    expect(human).toMatchObject({ source: 'human', decided_by: OWNER, note: 'shorter' });
+    expect(
+      auditRecords.map((r) => [r.action, (r.metadata as Record<string, unknown>).source])
+    ).toEqual([
+      [SESSION_ACCEPTANCE_VERDICT_ACTION, 'relayed'],
+      [SESSION_ACCEPTANCE_VERDICT_ACTION, 'human'],
+    ]);
+    expect(auditRecords[0]!.metadata).toMatchObject({
+      host_session: 'S1',
+      condition: 'The doc reads well',
+    });
+    expect(() =>
+      recordSessionAcceptanceVerdict({
+        verdict: 'silent' as never,
+        recordedBy: 'agent',
+        lane: LIGHT,
+        sessionCondition: CONDITION,
+      })
+    ).toThrow(/Unknown verdict/u);
   });
 });

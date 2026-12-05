@@ -239,6 +239,94 @@ describe('renderOperatorNowText', () => {
   });
 });
 
+describe('work lane', () => {
+  const narrow = charter({
+    envelope: {
+      money: { currency: 'JPY', per_action: 0, per_day: 0, per_month: 0 },
+      data_tier: { read: ['public'], write: ['public'] },
+      external_effects: { payment: 'forbid' },
+      irreversible: 'named_actions_only',
+    },
+  });
+  const laneFacts = (overrides: Partial<NonNullable<OperatorNowSources['lane_facts']>> = {}) => ({
+    operations_halted: false,
+    tenant_selected: false,
+    active_missions: [],
+    person_charters: [{ charter: narrow, tripwires_hit: [] }],
+    escalations: [],
+    ...overrides,
+  });
+  const usage = { spent_today: 0, spent_this_month: 0, tripwires_hit: [] };
+
+  it('is full without lane facts, and keeps the current next actions', () => {
+    const snapshot = buildOperatorNow(sources());
+    expect(snapshot.lane).toBe('full');
+    expect(snapshot.lane_reasons).toEqual(['lane_facts_unavailable']);
+    expect(snapshot.next).toEqual([{ kind: 'propose_charter' }]);
+  });
+
+  it('is light under a narrow person charter and says to proceed, never to start a mission', () => {
+    const snapshot = buildOperatorNow(
+      sources({ charters: [{ charter: narrow, usage }], lane_facts: laneFacts() })
+    );
+    expect(snapshot.lane).toBe('light');
+    expect(snapshot.lane_reasons).toEqual([]);
+    expect(snapshot.next).toEqual([{ kind: 'proceed' }]);
+  });
+
+  it('does not say proceed while an acceptance condition is still to be asked', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: laneFacts({ active_missions: [{ mission_id: 'MSN-A', tier: 'public' }] }),
+        missions: [{ mission_id: 'MSN-A', success_criteria: [] }],
+      })
+    );
+    expect(snapshot.lane).toBe('light');
+    expect(snapshot.next).toEqual([{ kind: 'ask_acceptance_condition', mission_id: 'MSN-A' }]);
+  });
+
+  it('is full with reasons when a tenant is selected or an approval was requested', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: laneFacts({
+          tenant_selected: true,
+          escalations: [
+            { kind: 'approval_request', at: NOW.toISOString(), action: 'approval_gate' },
+          ],
+        }),
+        missions: [{ mission_id: 'MSN-A', success_criteria: [] }],
+      })
+    );
+    expect(snapshot.lane).toBe('full');
+    expect(snapshot.lane_reasons).toEqual(['tenant_selected', 'escalated_approval_request']);
+    expect(snapshot.next).toEqual([{ kind: 'ask_acceptance_condition', mission_id: 'MSN-A' }]);
+  });
+
+  it('renders the lane line in both locales without leaking vocabulary keys', () => {
+    const light = buildOperatorNow(
+      sources({ charters: [{ charter: narrow, usage }], lane_facts: laneFacts() })
+    );
+    const full = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: laneFacts({ tenant_selected: true }),
+      })
+    );
+    for (const locale of ['en', 'ja'] as const) {
+      for (const snapshot of [light, full]) {
+        expect(renderOperatorNowText(snapshot, { locale })).not.toMatch(/cli:now_/u);
+      }
+    }
+    expect(renderOperatorNowText(light, { locale: 'en' })).toContain('Lane: light');
+    expect(renderOperatorNowText(full, { locale: 'en' })).toContain(
+      'Lane: full — the mission gate applies (a tenant is selected)'
+    );
+    expect(renderOperatorNowText(full, { locale: 'ja' })).toContain('テナントを選択中');
+  });
+});
+
 describe('deriveVerdictState (D3: silence is not acceptance)', () => {
   const base = { verification_method: 'human_acceptance', status: 'completed' };
   it('reports the latest recorded verdict as is', () => {

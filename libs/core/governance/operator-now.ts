@@ -6,6 +6,12 @@ import {
   type ApprovalDelegationDemand,
 } from './approval-delegation-demand.js';
 import { isAgentRelayedCharter } from './relayed-charter-evidence.js';
+import {
+  evaluateWorkLane,
+  type WorkLane,
+  type WorkLaneFacts,
+  type WorkLaneReason,
+} from './work-lane.js';
 import type { CharterScope } from '../foundation/charter-scope.js';
 import type {
   Charter,
@@ -27,6 +33,11 @@ export { summarizeApprovalDelegationDemand } from './approval-delegation-demand.
  * Mode follows D2: a halt or a standing tripwire stops work; otherwise an
  * in-force charter means `chartered`, and no charter or no onboarded identity
  * means `safe` (reads, reversible changes, no external effects, zero spend).
+ *
+ * Lane (work-lane.ts) says how much ceremony the work needs: `light` (public
+ * tier, narrow person charter, nothing escalated) means accumulation triggers
+ * alone do not ask for a mission; `full` keeps the mission gate. Without lane
+ * facts the lane is `full`.
  */
 
 export type OperatorNowMode = 'chartered' | 'safe' | 'halted';
@@ -118,6 +129,8 @@ export interface OperatorNowSources {
   delegation_demand?: ApprovalDelegationDemand[];
   /** Repository-relative active profile directory, for printed commands. */
   profile_dir?: string;
+  /** Facts for the work lane; absent or null means the lane is `full`. */
+  lane_facts?: WorkLaneFacts | null;
 }
 
 export interface OperatorNowCharterView {
@@ -163,6 +176,10 @@ export interface OperatorNowSnapshot {
   baseline: { reads: boolean; reversible_changes: boolean };
   charters: OperatorNowCharterView[];
   work: OperatorNowWorkView[];
+  /** How much ceremony the work needs (work-lane.ts). */
+  lane: WorkLane;
+  /** Why the lane is `full`; empty in the light lane. */
+  lane_reasons: WorkLaneReason[];
   next: OperatorNowNextAction[];
 }
 
@@ -286,7 +303,13 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
     else if (item.verdict === 'awaiting' || item.verdict === 'silent')
       next.push({ kind: 'ask_verdict', mission_id: item.mission_id });
   }
-  if (next.length === 0) next.push({ kind: 'proceed' });
+  const lane = evaluateWorkLane(sources.lane_facts);
+  // Light lane: proceed without a mission, unless the human still has to be
+  // asked for an acceptance condition or a verdict first.
+  const asksHuman = next.some(
+    (n) => n.kind === 'ask_acceptance_condition' || n.kind === 'ask_verdict'
+  );
+  if (next.length === 0 || (lane.lane === 'light' && !asksHuman)) next.push({ kind: 'proceed' });
 
   return {
     generated_at: sources.now.toISOString(),
@@ -296,8 +319,21 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
     baseline: { reads: true, reversible_changes: mode !== 'halted' },
     charters,
     work,
+    lane: lane.lane,
+    lane_reasons: lane.reasons,
     next,
   };
+}
+
+/** One line on the work lane, with the reasons in plain words when it is full. */
+export function renderLaneLine(
+  lane: WorkLane,
+  reasons: readonly WorkLaneReason[],
+  locale: SupportedLocale
+): string {
+  if (lane === 'light') return t('cli:now_lane_light', undefined, locale);
+  const words = reasons.map((reason) => t(`cli:now_lane_reason_${reason}`, undefined, locale));
+  return t('cli:now_lane_full', { reasons: words.join(', ') }, locale);
 }
 
 function scopeLabel(scope: CharterScope, locale: SupportedLocale): string {
@@ -416,6 +452,7 @@ export function renderOperatorNowText(
         : t('cli:now_responsible_none', undefined, locale)
   );
   lines.push(modeLine(snapshot, locale));
+  lines.push(renderLaneLine(snapshot.lane, snapshot.lane_reasons, locale));
 
   if (snapshot.charters.length === 0) {
     lines.push(t('cli:now_charters_none', undefined, locale));
