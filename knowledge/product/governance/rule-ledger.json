@@ -1,0 +1,307 @@
+{
+  "$schema": "../schemas/rule-ledger.schema.json",
+  "version": "1",
+  "purpose": "One entry per operating rule in AGENTS.md sections 1 and 2, naming what enforces it. The rule-ledger gate (scripts/check/check_rule_ledger.ts) derives each rule's class from its refs (ci-gate/test/lint = gate, shell-policy/module = runtime, none = advisory), fails on a rule with no entry, a stale entry or a ref that does not resolve, holds the advisory count to budget.max_advisory, and lists advisory rules past the review horizon as retirement candidates. Workflow: knowledge/product/governance/rule-ledger.md.",
+  "budget": {
+    "max_advisory": 10,
+    "review_horizon_days": 180
+  },
+  "sources": [
+    {
+      "doc": "AGENTS.md",
+      "sections": ["## 1. Invariants", "## 2. Defaults"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "file-io-secure-io",
+      "doc": "AGENTS.md",
+      "lead_in": "File I/O",
+      "enforced_by": [
+        "ci-gate:registration-tests",
+        "test:tests/foundation-io-boundary.test.ts",
+        "test:tests/core-fs-exception-boundary.test.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "missions-via-controller",
+      "doc": "AGENTS.md",
+      "lead_in": "Missions",
+      "enforced_by": [
+        "ci-gate:entity-governance",
+        "test:tests/mission-lookup-boundary.test.ts",
+        "module:scripts/mission_controller.ts"
+      ],
+      "coverage": "partial",
+      "advisory_reason": "Mission directory layout and mission lookup callers are checked; that start/checkpoint/finish go through mission_controller (and not a hand edit of mission state) is not.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "data-tiers-tenant-scope",
+      "doc": "AGENTS.md",
+      "lead_in": "Data tiers & tenant scope",
+      "enforced_by": [
+        "ci-gate:knowledge-scope",
+        "ci-gate:tier-hygiene",
+        "ci-gate:tenant-registry",
+        "module:libs/core/tier-guard.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "organization-governed-facades",
+      "doc": "AGENTS.md",
+      "lead_in": "Organization & projects",
+      "enforced_by": ["ci-gate:mos-no-write-api", "ci-gate:entity-governance"],
+      "coverage": "partial",
+      "advisory_reason": "The operator surface write boundary is checked; a direct edit under active/organizations/, labels used instead of the typed context, and reserved scope names used as tenants are not.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "http-viewer-scope",
+      "doc": "AGENTS.md",
+      "lead_in": "HTTP visibility scope",
+      "enforced_by": [
+        "test:tests/viewer-untenanted-admission-contract.test.ts",
+        "test:tests/viewer-custody-admission-contract.test.ts",
+        "module:libs/core/surface/surface-viewer-scope-contract.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "adf-validated-contracts",
+      "doc": "AGENTS.md",
+      "lead_in": "ADF",
+      "enforced_by": [
+        "ci-gate:pipeline-op-schemas",
+        "ci-gate:pipeline-dry-run",
+        "module:libs/core/pipeline/adf-repair-agent.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "storage-placement",
+      "doc": "AGENTS.md",
+      "lead_in": "Storage placement",
+      "enforced_by": [
+        "ci-gate:runtime-store-retention",
+        "ci-gate:store-roots",
+        "test:tests/shared-tmp-ratchet.test.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "multi-provider-coexecution",
+      "doc": "AGENTS.md",
+      "lead_in": "Multi-provider co-execution",
+      "enforced_by": ["module:libs/core/workforce/work-item-lease.ts"],
+      "coverage": "partial",
+      "advisory_reason": "The write-claim half is held by the work-item lease; '.git and repo config are mission-owner only' has no check, so a worker CLI that commits is not caught.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "agent-communication-surface",
+      "doc": "AGENTS.md",
+      "lead_in": "Agent communication",
+      "enforced_by": [],
+      "advisory_reason": "A design choice per integration (Co-Session vs Peer Messaging vs WorkItems); reviewed in architecture review, no mechanical signal.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "verify-checkout",
+      "doc": "AGENTS.md",
+      "lead_in": "Verify the checkout before implementation",
+      "enforced_by": [],
+      "advisory_reason": "Agent habit before work starts; nothing records the checkout base yet. Candidate signal: a mission kickoff that records HEAD vs origin/main.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "reuse-deterministic-first",
+      "doc": "AGENTS.md",
+      "lead_in": "Reuse, most-deterministic-first — except discovery",
+      "enforced_by": [],
+      "advisory_reason": "Judgement about which rung fits; the ladder is guidance for planning.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "perceive-through-actuator",
+      "doc": "AGENTS.md",
+      "lead_in": "Perceive through the actuator — never hand-roll a parser",
+      "enforced_by": [
+        "shell-policy:document-hand-extraction",
+        "shell-policy:media-hand-perception",
+        "shell-policy:gui-hand-automation"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "promote-pipeline-on-reuse",
+      "doc": "AGENTS.md",
+      "lead_in": "Promote into a pipeline only on reuse",
+      "enforced_by": [],
+      "advisory_reason": "Depends on whether the work will run again, which only the requester knows.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "layer-logic",
+      "doc": "AGENTS.md",
+      "lead_in": "Layer logic where it belongs",
+      "enforced_by": ["ci-gate:pipeline-shell-independence"],
+      "coverage": "partial",
+      "advisory_reason": "system:exec wrappers are checked; core:transform JS-in-a-string and inline style literals are not.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "html-output-playbook",
+      "doc": "AGENTS.md",
+      "lead_in": "HTML a person will read, present, or print",
+      "enforced_by": [],
+      "advisory_reason": "Editorial quality of a deliverable; judged by its reader.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "delegate-heavy-work",
+      "doc": "AGENTS.md",
+      "lead_in": "Delegate heavy or specialized work",
+      "enforced_by": [],
+      "advisory_reason": "Context-economy guidance for the main loop; no signal distinguishes heavy from light work.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "place-knowledge",
+      "doc": "AGENTS.md",
+      "lead_in": "Place knowledge, don't paste it",
+      "enforced_by": ["ci-gate:catalogs"],
+      "coverage": "partial",
+      "advisory_reason": "Frontmatter and index integrity are checked; whether context was pasted into a prompt instead of placed is not observable.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "plugins-provenance",
+      "doc": "AGENTS.md",
+      "lead_in": "Plugins are provenance-gated",
+      "enforced_by": [
+        "module:libs/core/plugin/skill-plugin-loader.ts",
+        "test:tests/plugin-execution-guard-boundary.test.ts"
+      ],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "provider-declarations-approval",
+      "doc": "AGENTS.md",
+      "lead_in": "Provider declarations are approval-gated",
+      "enforced_by": ["module:libs/core/provider/provider-managed-install-governance.ts"],
+      "coverage": "partial",
+      "advisory_reason": "The managed-install path enforces approval; a hand edit of provider-egress-policy.json is not detected.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "sandbox-approval-first",
+      "doc": "AGENTS.md",
+      "lead_in": "Treat sandbox-sensitive tools as approval-first",
+      "enforced_by": [],
+      "advisory_reason": "Host sandbox behaviour differs per provider CLI; Kyberion cannot see the host's sandbox decision.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "mission-gate-substantive-work",
+      "doc": "AGENTS.md",
+      "lead_in": "Mission-gate substantive work",
+      "enforced_by": ["ci-gate:work-scope-policy", "ci-gate:mission-gate-docs"],
+      "coverage": "partial",
+      "advisory_reason": "The policy and its emitters are checked; whether an agent actually opened a mission for substantive direct work is not.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "reasoning-backend-preference",
+      "doc": "AGENTS.md",
+      "lead_in": "Reasoning backend",
+      "enforced_by": ["ci-gate:reasoning-provider-registry"],
+      "coverage": "partial",
+      "advisory_reason": "The provider registry is kept consistent; the order of backend preference is guidance, not checked.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "working-philosophy",
+      "doc": "AGENTS.md",
+      "lead_in": "Apply the working philosophy",
+      "enforced_by": [],
+      "advisory_reason": "Injected into every worker prompt by libs/core/workforce/working-principles.ts, but injection is delivery, not enforcement; adherence is only seen in review.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "log-through-shared-engine",
+      "doc": "AGENTS.md",
+      "lead_in": "Log through the shared engine",
+      "enforced_by": ["lint:no-console"],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "record-direct-mission-work",
+      "doc": "AGENTS.md",
+      "lead_in": "Record direct mission work as it happens",
+      "enforced_by": ["module:libs/core/mission/mission-lifecycle.ts"],
+      "coverage": "partial",
+      "advisory_reason": "finish refuses open tasks and missing evidence; recording 'as it happens' rather than in a closing burst is only reported (retrospective evidence_timing).",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "make-defect-fixes-stick",
+      "doc": "AGENTS.md",
+      "lead_in": "Fixed an operational defect? Make it stick",
+      "enforced_by": [],
+      "advisory_reason": "Whether a fix is a recurrence is a review judgement; the runbook's own gates enforce each recorded procedure.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "development-practices",
+      "doc": "AGENTS.md",
+      "lead_in": "Changing this repo? Follow the development practices",
+      "enforced_by": ["ci-gate:registration-tests", "ci-gate:max-file-lines"],
+      "coverage": "partial",
+      "advisory_reason": "Registration ceremonies and the file-size limit are checked; cross-platform determinism, hermetic tests and build order are left to review.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "extend-through-domain-contract",
+      "doc": "AGENTS.md",
+      "lead_in": "Extend through the domain contract",
+      "enforced_by": ["ci-gate:union-literal-branches", "ci-gate:seam-multiplicity"],
+      "coverage": "partial",
+      "advisory_reason": "Duplicate seams and union-literal branching are caught; adapter-vs-core placement is a design review.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "docs-ride-with-change",
+      "doc": "AGENTS.md",
+      "lead_in": "Docs ride with the change",
+      "enforced_by": [],
+      "advisory_reason": "pnpm check:docs-impact exists but is not a ci-gate and docs-impact-map.json declares its rules advisory; only mission docs-sync tasks run it.",
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "one-definition-per-concept",
+      "doc": "AGENTS.md",
+      "lead_in": "One definition per concept; retire, don't accumulate",
+      "enforced_by": ["ci-gate:concept-registry"],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "platform-layer",
+      "doc": "AGENTS.md",
+      "lead_in": "Platform differences resolve through the platform layer",
+      "enforced_by": ["test:tests/platform-read-boundary.test.ts"],
+      "last_reviewed": "2026-12-05"
+    },
+    {
+      "id": "before-opening-pr",
+      "doc": "AGENTS.md",
+      "lead_in": "Before opening a PR",
+      "enforced_by": ["module:scripts/publish/publish_pull_request.ts"],
+      "coverage": "partial",
+      "advisory_reason": "The readiness gate runs only on the governed path (pnpm kyberion pr create); a PR opened with gh pr create skips it. That bypass is recorded by shell-policy governed_paths pr-create-direct.",
+      "last_reviewed": "2026-12-05"
+    }
+  ]
+}

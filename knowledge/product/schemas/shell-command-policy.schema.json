@@ -16,7 +16,12 @@
       "required": ["require_approval_message", "deny_message"]
     },
     "allowlist": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
-    "denylist": { "type": "array", "items": { "$ref": "#/$defs/rule" } }
+    "denylist": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+    "governed_paths": {
+      "type": "array",
+      "description": "Commands that are allowed but have a governed equivalent. They never change the verdict; a match is recorded as a governed-path bypass signal so the governed path can be improved.",
+      "items": { "$ref": "#/$defs/governedPath" }
+    }
   },
   "required": ["version", "defaults", "allowlist", "denylist"],
   "$defs": {
@@ -30,6 +35,17 @@
         "reason": { "type": "string", "minLength": 1 }
       },
       "required": ["id", "reason"]
+    },
+    "governedPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "command_regex": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "governed_command": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "command_regex", "governed_command", "reason"]
     }
   }
 }

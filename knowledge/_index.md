@@ -297,6 +297,7 @@
 - [PR前CI準備チェックリスト](./product/governance/pre-pr-ci-readiness-checklist.ja.md) (public | Codex)
 - [Provenance, authorization and recoverable repair boundaries](./product/governance/provenance-authorization-controls.md) (public | Unknown)
 - [Review independence assurance and migration](./product/governance/review-independence-assurance.md) (public | Unknown)
+- [Rule Ledger: what enforces each operating rule, and the advisory budget](./product/governance/rule-ledger.md) (public | Unknown)
 - [Running and Probing Tenant-Bound Pipelines Without Policy Violations](./product/governance/tenant-bound-runtime-probing.md) (public | Unknown)
 - [SOP: Multi-Agent Software Development & Review](./product/governance/multi-agent-development-sop.md) (public | Ecosystem Architect)
 - [SOP: TypeScript Core Base Stabilization](./product/governance/ts-base-stabilization-sop.md) (public | Ecosystem Architect)
