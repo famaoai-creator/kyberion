@@ -20,7 +20,13 @@ import {
   prPublicationBodySourceForPath,
   type PrBodySourceTier,
 } from './github.js';
-import { runVcsMutationWithApproval, type VcsHostMutation } from './publication-host.js';
+import {
+  boundedVcsHostApprovalTtlMs,
+  runVcsMutationWithApproval,
+  VCS_HOST_APPROVAL_TTL_MS,
+  type VcsHostMutation,
+  type VcsHostRuntimeAuthority,
+} from './publication-host.js';
 import { computeApprovalPayloadHash } from '../governance/approval-presentation.js';
 import {
   withPrPublicationRuntime,
@@ -67,10 +73,14 @@ try {
   if (target.root !== input.mutation.params.cwd) throw new Error('[PR_GOVERNANCE_ROOT] Worktree root mismatch');
   const result = await withScopeEnvOnly(() => {
     if (JSON.stringify(resolveScopeContext()) !== JSON.stringify(input.sourceScope)) throw new Error('[PR_GOVERNANCE_SCOPE_MISMATCH] Child must preserve the worktree scope');
+    const runtime = input.runtimeAuthority;
+    const options = runtime && typeof runtime.stepId === 'string'
+      ? { runtimeAuthority: { stepId: runtime.stepId, approvalTtlMs: Number.isSafeInteger(runtime.approvalTtlMs) && runtime.approvalTtlMs > 0 && runtime.approvalTtlMs <= ${VCS_HOST_APPROVAL_TTL_MS} ? runtime.approvalTtlMs : ${VCS_HOST_APPROVAL_TTL_MS} } }
+      : undefined;
     return withPrPublicationBodySource(input.bodySourceTier, () => runVcsMutationWithApproval({
       ...input.mutation,
       params: { ...input.mutation.params, env: { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN } },
-    }, input.invocationId, (line) => lines.push(String(line))));
+    }, input.invocationId, (line) => lines.push(String(line)), ...(options ? [undefined, options] : [])));
   }, input.sourceScope);
   response = { ok: true, result, lines };
 } catch (error) { response = { ok: false, error: sanitizeGhOutput(error instanceof Error ? error.message : String(error)), lines }; }
@@ -100,6 +110,14 @@ export interface VcsGovernanceHostOptions {
   gitRunner?: GitRunner;
   /** Trusted host provenance only; never populate from an action parameter. */
   bodySourceTier?: PrBodySourceTier;
+  /**
+   * Step authority installed by the process that runs the mutation: locally
+   * for the primary checkout, by the governance-root child for a linked
+   * worktree. Callers pass it here instead of wrapping this call, so the
+   * forwarding decision is not pre-empted and the installed onboarding
+   * identity/charter resolve under the installation root. Trusted CLI only.
+   */
+  runtimeAuthority?: VcsHostRuntimeAuthority;
 }
 
 /**
@@ -167,12 +185,18 @@ export async function runVcsMutationWithWorktreeGovernance(
     mutation.operation === 'pr_create' && mutation.params.bodyFile
       ? publicationBodySourceTier(mutation.params.bodyFile)
       : options.bodySourceTier;
-  const local = (): Promise<VcsCommandResult> =>
-    source
-      ? withPrPublicationBodySource(source, () =>
-          runVcsMutationWithApproval(mutation, invocationId, print)
-        )
+  const runtimeAuthority = options.runtimeAuthority
+    ? {
+        stepId: options.runtimeAuthority.stepId,
+        approvalTtlMs: boundedVcsHostApprovalTtlMs(options.runtimeAuthority.approvalTtlMs),
+      }
+    : undefined;
+  const approve = (): Promise<VcsCommandResult> =>
+    runtimeAuthority
+      ? runVcsMutationWithApproval(mutation, invocationId, print, undefined, { runtimeAuthority })
       : runVcsMutationWithApproval(mutation, invocationId, print);
+  const local = (): Promise<VcsCommandResult> =>
+    source ? withPrPublicationBodySource(source, approve) : approve();
   if (
     currentScopeEnvelope() ||
     hasExternalOperationAuthority() ||
@@ -250,6 +274,7 @@ export async function runVcsMutationWithWorktreeGovernance(
       invocationId,
       bodySourceTier,
       sourceScope: scope,
+      ...(runtimeAuthority ? { runtimeAuthority } : {}),
     }),
   });
   const line = result.stdout

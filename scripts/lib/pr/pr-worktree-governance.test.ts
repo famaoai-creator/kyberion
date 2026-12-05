@@ -5,7 +5,10 @@ import { safeWriteFile, safeRmSync } from '@agent/core/secure-io';
 import type { GitRunner } from '@agent/core/knowledge/memory-promotion-git';
 
 const mocks = vi.hoisted(() => ({ local: vi.fn(), body: vi.fn(() => 'protected PR text') }));
-vi.mock('@agent/core/vcs/publication-host', () => ({ runVcsMutationWithApproval: mocks.local }));
+vi.mock('@agent/core/vcs/publication-host', async (original) => ({
+  ...(await original<typeof import('@agent/core/vcs/publication-host')>()),
+  runVcsMutationWithApproval: mocks.local,
+}));
 vi.mock('@agent/core/secure-io', async (original) => {
   const actual = await original<typeof import('@agent/core/secure-io')>();
   return {
@@ -20,10 +23,15 @@ vi.mock('@agent/core/secure-io', async (original) => {
 });
 
 import {
+  PR_GOVERNANCE_CHILD,
   publicationBodySourceTier,
   publishWithWorktreeGovernance,
   resolvePrGovernanceRoot,
 } from './pr-worktree-governance.js';
+import {
+  boundedVcsHostApprovalTtlMs,
+  VCS_HOST_APPROVAL_TTL_MS,
+} from '@agent/core/vcs/publication-host';
 
 const current = pathResolver.rootDir();
 const fixtureDir = pathResolver.sharedTmp(`pr-worktree-governance-tests-${process.pid}`);
@@ -87,6 +95,76 @@ describe('PR governance root continuity', () => {
       { operation: 'pr_create', params: publication },
       'invocation',
       expect.any(Function)
+    );
+  });
+
+  it('hands step authority to the local host and to the governance-root child alike', async () => {
+    const runtimeAuthority = { stepId: 'pr:publish', approvalTtlMs: 60_000 };
+    const publication = { title: 'fix(ci): fixture', head: 'work', base: 'main' };
+    const receipt = { status: 0, stdout: 'fixture', stderr: '' };
+    mocks.local.mockReturnValue(receipt);
+    await expect(
+      publishWithWorktreeGovernance(publication, 'invocation', () => undefined, {
+        runtimeAuthority,
+      })
+    ).resolves.toBe(receipt);
+    expect(mocks.local).toHaveBeenLastCalledWith(
+      { operation: 'pr_create', params: publication },
+      'invocation',
+      expect.any(Function),
+      undefined,
+      { runtimeAuthority }
+    );
+    const transport = vi.fn(({ payload }: { payload: string }) => {
+      expect(JSON.parse(payload).runtimeAuthority).toEqual(runtimeAuthority);
+      return {
+        status: 0,
+        stderr: '',
+        stdout:
+          'KYBERION_PR_GOVERNANCE_RESULT:' + JSON.stringify({ ok: true, result: receipt }) + '\n',
+      };
+    });
+    mocks.local.mockClear();
+    await expect(
+      publishWithWorktreeGovernance(publication, 'invocation', () => undefined, {
+        governanceRoot: installation,
+        gitRunner: run,
+        transport,
+        runtimeAuthority,
+      })
+    ).resolves.toEqual(receipt);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(mocks.local).not.toHaveBeenCalled();
+  });
+
+  it('bounds the requested approval lifetime to (0, one day], resolving anything else to one day', async () => {
+    const day = VCS_HOST_APPROVAL_TTL_MS;
+    expect(boundedVcsHostApprovalTtlMs(60_000)).toBe(60_000);
+    expect(boundedVcsHostApprovalTtlMs(day)).toBe(day);
+    for (const invalid of [undefined, 0, -1, day + 1, 1.5, Number.NaN, Infinity, '60000'])
+      expect(boundedVcsHostApprovalTtlMs(invalid)).toBe(day);
+    // The child program re-applies the same bound to the forwarded payload.
+    expect(PR_GOVERNANCE_CHILD).toContain(`runtime.approvalTtlMs <= ${day}`);
+    const receipt = { status: 0, stdout: 'fixture', stderr: '' };
+    const payloads: Array<{ runtimeAuthority?: unknown }> = [];
+    const transport = vi.fn(({ payload }: { payload: string }) => {
+      payloads.push(JSON.parse(payload));
+      return {
+        status: 0,
+        stderr: '',
+        stdout:
+          'KYBERION_PR_GOVERNANCE_RESULT:' + JSON.stringify({ ok: true, result: receipt }) + '\n',
+      };
+    });
+    for (const approvalTtlMs of [-5, 0, day * 30])
+      await publishWithWorktreeGovernance({ title: 'fix(ci): fixture' }, 'stable', () => {}, {
+        governanceRoot: installation,
+        gitRunner: run,
+        transport,
+        runtimeAuthority: { stepId: 'pr:publish', approvalTtlMs },
+      });
+    expect(payloads.map((input) => input.runtimeAuthority)).toEqual(
+      Array(3).fill({ stepId: 'pr:publish', approvalTtlMs: day })
     );
   });
 
