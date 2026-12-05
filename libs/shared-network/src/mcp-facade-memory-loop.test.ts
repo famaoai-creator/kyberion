@@ -28,25 +28,37 @@ type ToolHandler = (args: Record<string, unknown>, ctx: McpRequestContext) => Pr
 
 describe('mcp-facade-memory-loop', () => {
   const handlers = new Map<string, ToolHandler>();
+  const schemas = new Map<string, Record<string, { parse: (value: unknown) => unknown }>>();
 
   beforeEach(() => {
     vi.clearAllMocks();
     handlers.clear();
+    schemas.clear();
     const registerGovernedTool = ((
       _server: unknown,
       _catalog: unknown,
       name: string,
       _desc: string,
-      _schema: Record<string, unknown>,
+      schema: Record<string, { parse: (value: unknown) => unknown }>,
       handler: ToolHandler
     ) => {
       handlers.set(name, handler);
+      schemas.set(name, schema);
     }) as unknown as RegisterGovernedTool;
     registerMcpFacadeMemoryLoopTools({
       server: {} as never,
       catalog: {} as never,
       registerGovernedTool,
     });
+  });
+
+  it('defaults recall min_score to the promoted-knowledge delivery floor', async () => {
+    const { PROMOTED_KNOWLEDGE_MIN_SCORE } =
+      await vi.importActual<typeof import('@agent/core/knowledge')>('@agent/core/knowledge');
+    expect(schemas.get('kyberion.knowledge.recall')!.min_score.parse(undefined)).toBe(
+      PROMOTED_KNOWLEDGE_MIN_SCORE
+    );
+    expect(PROMOTED_KNOWLEDGE_MIN_SCORE).toBe(0.08);
   });
 
   it('registers recall, cite, and capture_correction using server-resolved scope', async () => {

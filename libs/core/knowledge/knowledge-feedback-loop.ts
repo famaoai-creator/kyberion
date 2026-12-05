@@ -83,6 +83,13 @@ export interface KnowledgeDeliveryRecord {
   mission_id: string;
   task_id?: string;
   team_role?: string;
+  /**
+   * Who received the refs: a dispatch recipient (`agent`, `subagent`,
+   * `reviewer`, …), an operator surface (`operator_cli`), an explicit session
+   * recall (`cli_session`, `mcp_session`), or prompt-time recall into a direct
+   * host session (`host_session`, host-session-recall.ts: mission id
+   * `session:<host>-<id>`, task id `<host>-<id>`).
+   */
   recipient_kind?: string;
   delivered_at: string;
   refs: DeliveredKnowledgeRef[];
@@ -154,11 +161,37 @@ const DEFAULT_KNOWLEDGE_FEEDBACK_CAP: KnowledgeFeedbackCap = {
   max_usage_bytes: 10 * 1024 * 1024,
 };
 
+/** Prompt-time recall into direct host sessions (host-session-recall.ts). */
+export interface HostSessionRecallPolicy {
+  enabled: boolean;
+  /** Items injected per prompt at most. */
+  max_items: number;
+  /** Items injected per host session at most; then recall is skipped (`session_cap`). */
+  max_per_session: number;
+  /** Recall budget from hook start; past it nothing is injected or recorded. */
+  deadline_ms: number;
+  /**
+   * A record is injected only when one matched query term is rare: present in
+   * at most this share of the promoted records (at least one record), and in
+   * the record's title, tags or gist sentence.
+   */
+  rare_term_max_df_ratio: number;
+}
+
+export const DEFAULT_HOST_SESSION_RECALL_POLICY: HostSessionRecallPolicy = {
+  enabled: true,
+  max_items: 3,
+  max_per_session: 12,
+  deadline_ms: 800,
+  rare_term_max_df_ratio: 0.03,
+};
+
 interface KnowledgeFeedbackPolicyFile {
   version?: string;
   description?: string;
   defaults?: Partial<KnowledgeFeedbackCap>;
   tenant_overrides?: Record<string, Partial<KnowledgeFeedbackCap>>;
+  host_session_recall?: Partial<HostSessionRecallPolicy>;
 }
 
 function feedbackPolicyPath(): string {
@@ -200,6 +233,35 @@ export function loadKnowledgeFeedbackCap(scope?: MemoryScopeEnvelope): Knowledge
       typeof values.max_usage_bytes === 'number' && values.max_usage_bytes > 0
         ? Math.floor(values.max_usage_bytes)
         : DEFAULT_KNOWLEDGE_FEEDBACK_CAP.max_usage_bytes,
+  };
+}
+
+/**
+ * Host-session recall settings, defaults filled in. Fail-closed to disabled
+ * when the policy file exists but cannot be read: recall is optional.
+ */
+export function loadHostSessionRecallPolicy(): HostSessionRecallPolicy {
+  const defaults = DEFAULT_HOST_SESSION_RECALL_POLICY;
+  let block: Partial<HostSessionRecallPolicy> | undefined;
+  try {
+    if (!safeExistsSync(feedbackPolicyPath())) return { ...defaults };
+    block = knowledgeFeedbackPolicyCatalog.load().host_session_recall;
+  } catch {
+    return { ...defaults, enabled: false };
+  }
+  const positive = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+  return {
+    enabled: typeof block?.enabled === 'boolean' ? block.enabled : defaults.enabled,
+    max_items: positive(block?.max_items, defaults.max_items),
+    max_per_session: positive(block?.max_per_session, defaults.max_per_session),
+    deadline_ms: positive(block?.deadline_ms, defaults.deadline_ms),
+    rare_term_max_df_ratio:
+      typeof block?.rare_term_max_df_ratio === 'number' &&
+      block.rare_term_max_df_ratio > 0 &&
+      block.rare_term_max_df_ratio <= 1
+        ? block.rare_term_max_df_ratio
+        : defaults.rare_term_max_df_ratio,
   };
 }
 
@@ -309,6 +371,20 @@ export function knowledgeDeliveryLogDir(scope?: MemoryScopeEnvelope): string {
 
 export function knowledgeUsageAggregatePath(scope?: MemoryScopeEnvelope): string {
   return usageAggregatePath(scope);
+}
+
+/**
+ * Per-host-session recall ledgers (host-session-recall.ts). Inside the
+ * feedback-loop partition, so tenant offboarding and retention cover them
+ * with the rest of the scope's feedback state.
+ */
+export function knowledgeSessionLedgerDir(scope?: MemoryScopeEnvelope): string {
+  const feedbackDir = getRegisteredEnvText('KYBERION_KNOWLEDGE_FEEDBACK_DIR')?.trim();
+  const base = safeRuntimeOverride(feedbackDir, pathResolver.shared('runtime/feedback-loop'));
+  if (scope?.tier === 'personal') return scopedRuntimePath(base, scope, 'session-ledger');
+  return assertSafeRepositoryPath(path.join(scopedRuntimePath(base, scope), 'session-ledger'), {
+    allowMissingLeaf: true,
+  });
 }
 
 function scopedFeedbackPath(kind: 'human' | 'gaps' | 'usage', scope?: MemoryScopeEnvelope): string {
@@ -514,12 +590,30 @@ function bumpUsageAggregate(
   at: string,
   scope?: MemoryScopeEnvelope
 ): void {
-  withUsageAggregateLock(scope, () => {
-    const entries = loadKnowledgeUsageAggregateAtPath(usageAggregatePath(scope));
-    if (applyBoundedUsageDelta(entries, documentPath, delta, at, scope)) {
-      saveUsageAggregate(entries, scope);
-    }
-  });
+  bumpUsageAggregateBatch([documentPath], delta, at, scope);
+}
+
+/** The same delta for several paths: one lock, one read and at most one rewrite. */
+function bumpUsageAggregateBatch(
+  documentPaths: readonly string[],
+  delta: Parameters<typeof bumpUsageAggregate>[1],
+  at: string,
+  scope?: MemoryScopeEnvelope,
+  lockTimeoutMs?: number
+): void {
+  if (documentPaths.length === 0) return;
+  withUsageAggregateLock(
+    scope,
+    () => {
+      const entries = loadKnowledgeUsageAggregateAtPath(usageAggregatePath(scope));
+      let changed = false;
+      for (const documentPath of documentPaths) {
+        if (applyBoundedUsageDelta(entries, documentPath, delta, at, scope)) changed = true;
+      }
+      if (changed) saveUsageAggregate(entries, scope);
+    },
+    lockTimeoutMs
+  );
 }
 
 function applyBoundedUsageDelta(
@@ -599,10 +693,16 @@ function withinUsageAggregateCap(
   );
 }
 
-function withUsageAggregateLock<T>(scope: MemoryScopeEnvelope | undefined, run: () => T): T {
+function withUsageAggregateLock<T>(
+  scope: MemoryScopeEnvelope | undefined,
+  run: () => T,
+  timeoutMs?: number
+): T {
   const aggregatePath = usageAggregatePath(scope);
   const resource = scope?.tier === 'personal' ? knowledgeTextSha256(aggregatePath) : aggregatePath;
-  return withLockSync('knowledge-usage:' + resource, run);
+  return timeoutMs === undefined
+    ? withLockSync('knowledge-usage:' + resource, run)
+    : withLockSync('knowledge-usage:' + resource, run, Math.max(0, Math.floor(timeoutMs)));
 }
 
 /**
@@ -629,7 +729,19 @@ export function recordKnowledgeDelivery(input: {
   recipientKind?: string;
   refs: DeliveredKnowledgeRef[];
   scope?: MemoryScopeEnvelope;
-}): { deliveryRecordPath: string; refs: DeliveredKnowledgeRef[] } | undefined {
+  /**
+   * Longest wait for the usage-aggregate lock (default: the lock's own).
+   * Deadline-bound callers pass their remaining budget.
+   */
+  aggregateLockTimeoutMs?: number;
+}):
+  | {
+      deliveryRecordPath: string;
+      refs: DeliveredKnowledgeRef[];
+      /** False when the receipt row was written but the derived counters were not. */
+      derivedUpdated: boolean;
+    }
+  | undefined {
   const deliveryId = randomUUID();
   const refs = normalizeRefs(input.refs || []).map((ref) => ({
     ...ref,
@@ -659,16 +771,6 @@ export function recordKnowledgeDelivery(input: {
   try {
     ensureRegularFeedbackFile(filePath);
     appendJsonLine(filePath, record);
-    recordKnowledgeReuseObservation({
-      documentSnapshots: refs,
-      receiptId: knowledgeTextSha256(deliveryId),
-      kind: 'delivered',
-      scope: input.scope,
-      at: now,
-    });
-    for (const ref of refs) {
-      bumpUsageAggregate(ref.path, { delivered_count: 1 }, now, input.scope);
-    }
   } catch (error: any) {
     // Delivery telemetry must never block task dispatch (fail-open, same
     // contract as the rest of the feedback loop — see runFeedbackLoop).
@@ -676,7 +778,33 @@ export function recordKnowledgeDelivery(input: {
     return undefined;
   }
 
-  return { deliveryRecordPath: filePath, refs };
+  // The receipt row is the durable fact; once it exists the delivery is
+  // returned, so a caller never re-delivers against an orphan receipt. The
+  // reuse observation and usage counters are derived and best-effort.
+  let derivedUpdated = true;
+  try {
+    recordKnowledgeReuseObservation({
+      documentSnapshots: refs,
+      receiptId: knowledgeTextSha256(deliveryId),
+      kind: 'delivered',
+      scope: input.scope,
+      at: now,
+    });
+    bumpUsageAggregateBatch(
+      refs.map((ref) => ref.path),
+      { delivered_count: 1 },
+      now,
+      input.scope,
+      input.aggregateLockTimeoutMs
+    );
+  } catch (error) {
+    derivedUpdated = false;
+    logger.warn(
+      `[KP-05] delivery receipt recorded but usage counters not updated — ${error instanceof Error ? error.message : String(error)} | next: inspect the usage aggregate and its lock | evidence: ${filePath}`
+    );
+  }
+
+  return { deliveryRecordPath: filePath, refs, derivedUpdated };
 }
 
 /** Resolve only receipts persisted for this exact dispatch scope and task. */

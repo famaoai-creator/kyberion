@@ -394,6 +394,7 @@ The kernel of the ecosystem. Important responsibilities:
 - runtime supervision for agent, PTY, and service ownership
 - live-state write provenance for the Vitest leak guard: `provider/session-hook-provenance.ts` (agent-session hook rows) and `provider/live-runtime-attribution.ts` (hosted-daemon rows and re-saved runtime stores, pid-liveness and delivery-correlation checked)
 - control-plane helpers for channel routing, feedback, and session-scoped artifacts
+- promoted-memory reach: `knowledge/promoted-knowledge-retrieval.ts` ranks the product/public promoted lane for context packs and operator surfaces; `knowledge/host-session-recall.ts` is the prompt-time recall the Claude Code / Devin (`scripts/claude/claude_code_hook.ts`) and Codex (`scripts/codex/codex_cli_hook.ts`) UserPromptSubmit hooks call (skip rules, word-boundary gate, `host_session` receipts, session ledger); `knowledge/memory-loop-health.ts` reports `promoted → reachable → retrieved → opened → used` plus the direct-session channel
 - mission orchestration worker and event contracts
 - agent collaboration observability: worker-event + mission-control JSONL projected into a nodes/edges/attention graph (`agent/agent-collaboration-projection.ts`, `agent/agent-collaboration-events.ts`) and folded into a `mission -> task -> agent -> child agent` wait-tree (`agent/agent-collaboration-tree.ts`, `composeCollaborationTree`)
 - generic surface outbox and delivery helpers

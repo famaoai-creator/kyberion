@@ -19,6 +19,11 @@
  *   - used: distinct promoted records a worker reported as used
  *     (`recordKnowledgeUsageFeedback` → `last_used_at`) within the window.
  *
+ * Per-channel detail (advisory, counts only): `direct_sessions` is prompt-time
+ * recall into direct host sessions (host-session-recall.ts session ledgers).
+ * Its deliveries are already inside `retrieved` (same usage aggregate); the
+ * channel line only shows how much of it came from direct sessions.
+ *
  * Counts only: no record path, title or tenant appears in the result, so it
  * is safe for public surfaces.
  *
@@ -31,6 +36,7 @@ import * as pathResolver from '../path-resolver.js';
 import { safeExistsSync, safeReaddir } from '../secure-io.js';
 import { loadKnowledgeUsageAggregate } from './knowledge-feedback-loop.js';
 import type { KnowledgeUsageAggregateEntry } from './knowledge-usage-aggregate.js';
+import type { HostSessionRecallChannel } from './host-session-recall.js';
 import {
   isPromotedKnowledgePath,
   type PromotedKnowledgeReach,
@@ -69,6 +75,8 @@ export interface MemoryLoopHealth {
   warning?: string;
   /** Advisory: present when retrieved > 0 and used === 0 in the window. */
   usage_warning?: string;
+  /** Direct-session channel (prompt-time recall); present only when measured. */
+  direct_sessions?: HostSessionRecallChannel;
 }
 
 export interface ComputeMemoryLoopHealthOptions {
@@ -82,6 +90,8 @@ export interface ComputeMemoryLoopHealthOptions {
   loadAggregate?: (tenantSlug?: string) => KnowledgeUsageAggregateEntry[];
   /** Pre-measured reach (`measurePromotedKnowledgeReach`); omitted = unmeasured. */
   reach?: PromotedKnowledgeReach;
+  /** Pre-measured direct-session channel (`summarizeHostSessionRecall`); omitted = unmeasured. */
+  directSessions?: HostSessionRecallChannel;
 }
 
 function countMarkdown(knowledgeBase: string, relativeDir: string): number {
@@ -197,6 +207,7 @@ export function computeMemoryLoopHealth(
     loop_status: loopStatus,
     retrieval_rate: roundRate(retrievedCount, promoted),
     utilization_rate: roundRate(usedCount, retrievedCount),
+    ...(options.directSessions ? { direct_sessions: { ...options.directSessions } } : {}),
   };
   if (promoted > 0 && retrievedCount === 0) {
     health.warning =
@@ -226,6 +237,16 @@ export function formatMemoryLoopReachLine(health: MemoryLoopHealth): string | un
   const reach = health.reach;
   if (!reach) return undefined;
   return `memory_loop_reach: reachable ${reach.reachable}/${reach.measured}, tagged ${reach.tagged}/${reach.measured}, titled ${reach.titled}/${reach.measured} (product/public promoted lane)`;
+}
+
+/**
+ * Direct-session channel line (counts only):
+ * `direct sessions: delivered N (prompts considered C, injected I, p95 E ms)`.
+ */
+export function formatMemoryLoopChannelLine(health: MemoryLoopHealth): string | undefined {
+  const channel = health.direct_sessions;
+  if (!channel) return undefined;
+  return `memory_loop_channel: direct sessions: delivered ${channel.delivered} (prompts considered ${channel.prompts_considered}, injected ${channel.prompts_injected}, p95 ${channel.p95_ms} ms)`;
 }
 
 /** Detailed multi-part summary including status and retrieval/utilization rates. */

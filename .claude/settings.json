@@ -36,7 +36,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/provider_hook_entry.mjs\" claude UserPromptSubmit"
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/provider_hook_entry.mjs\" claude UserPromptSubmit",
+            "timeout": 5
           }
         ]
       }

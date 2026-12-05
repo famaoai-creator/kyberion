@@ -1,0 +1,5 @@
+---
+category: Added
+---
+
+- **Direct sessions now receive relevant lessons from past Kyberion work** — when a person prompts Claude Code, Devin or Codex in this checkout, the UserPromptSubmit hook adds up to three promoted product/public lessons whose title or tags match the prompt and that share at least one uncommon word with it, so common words such as "test" never carry a lesson alone. Each comes as a reference line with title, month, a one-line gist and the file path. Commands, acknowledgements such as "ok thanks" or "はい", and short prompts are skipped without a search. Recall has an 800 ms budget counted after the hook's modules load, fails open, and never holds back the governance context. Each injection leaves a `host_session` delivery receipt and a session ledger entry, and neither stores the prompt. Memory-loop health gains a direct-session channel line. Turn it off with `KYBERION_MEMORY_RECALL=off` (also `0`, `false`, `no`) or `host_session_recall.enabled` in `knowledge-feedback-policy.json`; `rare_term_max_df_ratio` there sets how uncommon a word must be.

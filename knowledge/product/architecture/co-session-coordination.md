@@ -4,7 +4,7 @@ category: Architecture
 tags: [architecture, co-session, multi-provider, coordination, peer-messaging, work-coordination]
 importance: 8
 author: Ecosystem Architect
-last_updated: 2026-11-10
+last_updated: 2026-12-05
 ---
 
 # Co-Session Coordination
@@ -143,6 +143,7 @@ peer の文面は非信頼データとして扱い、通知・ack に機械的�
 Codex の生成設定には `Stop` を登録しない。`Stop` を直接呼んでも無処理で、`decision: block` を返さない。
 lease 解放はターン末ではなく `SessionEnd` のみ。
 Codex adapter は通知専用で lease による patch / shell 書き込みの強制拒否は行わない。
+Codex の `UserPromptSubmit` は Co-Session の新着に加えて、プロンプト時の memory recall（`libs/core/knowledge/host-session-recall.ts`）を追記する。hook payload に `session_id` がなければ何もしない。recall は Co-Session とは独立で、Co-Session が無くても動き、失敗や時間超過では何も追記しない（fail-open）。規則は [Corporate Memory Loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage) を参照。
 
 participant_id は `<provider>-<session_id>`（hook payload の `session_id`）。lease 取得コマンドは SessionStart 注入テキストに `--participant-id` 込みで提示される — hook 経由の CLI で `co-session lease acquire` を素のまま実行すると holder が `{provider}-{pid}` になり、lease gate の自己判定と一致しないため、注入どおりに引くこと。
 

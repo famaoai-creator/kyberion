@@ -446,6 +446,26 @@ describe('claude-code-hook — UserPromptSubmit and Stop', () => {
     expect(ctx).not.toContain('unconfirmed candidate');
   });
 
+  it('records the memory recall counts in the prompt audit row, never the recall text', () => {
+    recordSpy.mockClear();
+    const ctx = buildUserPromptSubmitContext(
+      { prompt: 'fix the zephyr ledger', session_id: 'sess-9', cwd: '/repo' },
+      { memoryRecall: { considered: 8, injected: 2, elapsed_ms: 120 } }
+    );
+    const row = recordSpy.mock.calls
+      .map(([entry]) => entry)
+      .find((entry) => entry.action === 'claude_code_user_prompt');
+    expect(row?.metadata.memory_recall).toEqual({ considered: 8, injected: 2, elapsed_ms: 120 });
+    expect(ctx).not.toContain('Possibly relevant lessons');
+
+    recordSpy.mockClear();
+    buildUserPromptSubmitContext({ prompt: 'ok', session_id: 'sess-9', cwd: '/repo' });
+    const plain = recordSpy.mock.calls
+      .map(([entry]) => entry)
+      .find((entry) => entry.action === 'claude_code_user_prompt');
+    expect(plain?.metadata).not.toHaveProperty('memory_recall');
+  });
+
   it('never fails the prompt when capture throws', () => {
     captureSpy.mockImplementationOnce(() => {
       throw new Error('boom');

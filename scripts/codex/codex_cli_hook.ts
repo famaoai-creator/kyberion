@@ -1,5 +1,7 @@
 /** Codex native hooks: pull coordination at safe boundaries, never resume Stop.
- * No model calls, automatic replies, acknowledgements, or shell execution. */
+ * No model calls, automatic replies, acknowledgements, or shell execution.
+ * UserPromptSubmit also appends prompt-time memory recall (host-session-recall.ts):
+ * fail-open, deadline-bound, and skipped without a session id. */
 import {
   coSessionHookDrain,
   coSessionHookEnd,
@@ -10,21 +12,43 @@ import { isRecord } from '@agent/core/foundation/text';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
 import { currentProcessArgv, defineScript, isDirectScript } from '../lib/harness.js';
 
-export function handleCodexHookEvent(
+/** Prompt-time memory recall, isolated from co-session failures and never throwing. */
+async function codexPromptRecall(
+  sessionKey: string,
+  payload: Record<string, unknown>,
+  startedAt: number | undefined
+): Promise<string | null> {
+  try {
+    // Loaded only for prompts, so other events never pay for the recall modules.
+    const { recallForHostPrompt } = await import('@agent/core/knowledge/host-session-recall');
+    const recall = await recallForHostPrompt({
+      host: 'codex',
+      hostSession: sessionKey,
+      prompt: payload.prompt,
+      ...(startedAt !== undefined ? { startedAt } : {}),
+    });
+    return recall.text;
+  } catch {
+    return null; // recall is optional; never wedge the prompt
+  }
+}
+
+export async function handleCodexHookEvent(
   event: string,
-  payload: Record<string, unknown>
-): string | undefined {
+  payload: Record<string, unknown>,
+  options: { startedAt?: number } = {}
+): Promise<string | undefined> {
   const sessionKey = typeof payload.session_id === 'string' ? payload.session_id : undefined;
   if (!sessionKey?.trim()) return undefined;
   // Stop and unknown events are deliberately inert, including continued turns.
   if (!['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'SessionEnd'].includes(event))
     return undefined;
+  const lines: string[] = [];
   try {
     if (event === 'SessionEnd') {
       coSessionHookEnd({ provider: 'codex', session_key: sessionKey });
       return undefined;
     }
-    const lines: string[] = [];
     if (event === 'SessionStart') {
       const joined = coSessionHookJoin({ provider: 'codex', session_key: sessionKey });
       if (joined.joined)
@@ -44,21 +68,27 @@ export function handleCodexHookEvent(
       })
     );
     if (block) lines.push(block);
-    return lines.length
-      ? JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: event,
-            additionalContext: lines.join('\n\n'),
-          },
-        })
-      : undefined;
   } catch {
     // Coordination failure must not wedge the CLI. Leases expire by TTL.
-    return undefined;
+    if (event !== 'UserPromptSubmit') return undefined;
   }
+  // Recall has its own failure domain: a co-session error never drops it.
+  if (event === 'UserPromptSubmit') {
+    const recall = await codexPromptRecall(sessionKey, payload, options.startedAt);
+    if (recall) lines.push(recall);
+  }
+  return lines.length
+    ? JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: event,
+          additionalContext: lines.join('\n\n'),
+        },
+      })
+    : undefined;
 }
 
 export async function main(args: string[] = currentProcessArgv()): Promise<void> {
+  const startedAt = Date.now();
   if (process.stdin.isTTY) return;
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
@@ -69,7 +99,7 @@ export async function main(args: string[] = currentProcessArgv()): Promise<void>
     return;
   }
   if (!isRecord(payload)) return;
-  const output = handleCodexHookEvent(args[2] ?? '', payload);
+  const output = await handleCodexHookEvent(args[2] ?? '', payload, { startedAt });
   if (output) process.stdout.write(output);
 }
 

@@ -75,6 +75,53 @@ export function appendLesson(opts: {
   return file;
 }
 
+/**
+ * Function words dropped from a lesson cue before token overlap — they match
+ * everything. Shared with prompt-time memory recall (host-session-recall.ts).
+ */
+export const LESSON_CUE_STOPWORDS: ReadonlySet<string> = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'into',
+  'when',
+  'then',
+  'are',
+  'was',
+  'were',
+  'have',
+  'has',
+  'had',
+  'not',
+  'but',
+  'can',
+  'all',
+  'any',
+  'its',
+  'our',
+  'their',
+  'they',
+  'them',
+  'will',
+  'would',
+  'should',
+  'could',
+  'use',
+  'used',
+  'using',
+  'via',
+  'per',
+  'out',
+  'how',
+  'why',
+  'who',
+  'what',
+]);
+
 export function lookupLessons(opts: {
   libraryRoot: string;
   domain: string;
@@ -93,52 +140,10 @@ export function lookupLessons(opts: {
   // text (Japanese, Chinese) is segmented with the shared ICU segmenter
   // (`segmentKeywordTerms`) so a Japanese cue matches Japanese lessons word by
   // word instead of tokenizing to nothing.
-  const STOPWORDS = new Set([
-    'the',
-    'and',
-    'for',
-    'with',
-    'that',
-    'this',
-    'from',
-    'into',
-    'when',
-    'then',
-    'are',
-    'was',
-    'were',
-    'have',
-    'has',
-    'had',
-    'not',
-    'but',
-    'can',
-    'all',
-    'any',
-    'its',
-    'our',
-    'their',
-    'they',
-    'them',
-    'will',
-    'would',
-    'should',
-    'could',
-    'use',
-    'used',
-    'using',
-    'via',
-    'per',
-    'out',
-    'how',
-    'why',
-    'who',
-    'what',
-  ]);
   const tokenize = (v: string) => {
     const lower = v.toLowerCase();
     const tokens = new Set(
-      lower.split(/[^a-z0-9_-]+/).filter((t) => t.length >= 3 && !STOPWORDS.has(t))
+      lower.split(/[^a-z0-9_-]+/).filter((t) => t.length >= 3 && !LESSON_CUE_STOPWORDS.has(t))
     );
     for (const term of segmentKeywordTerms(lower)) {
       if (SPACELESS_SCRIPT_CHAR.test(term)) tokens.add(term);
