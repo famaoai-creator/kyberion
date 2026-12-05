@@ -295,3 +295,444 @@ describe('light lane with no active mission (session-scoped records)', () => {
     expect(recordSession).not.toHaveBeenCalled();
   });
 });
+
+describe('--confirm-candidate / --reject-candidate (conversational capture)', () => {
+  const light = () => ({ lane: 'light' as const, reasons: [] });
+  const candidate = (overrides: Record<string, unknown> = {}) =>
+    ({
+      id: 'AUD-C1',
+      captured_at: 'x',
+      expires_at: 'y',
+      kind: 'condition',
+      text: 'CSV opens in Excel',
+      verdict: null,
+      text_withheld: false,
+      host_session: 'S1',
+      host: 'claude',
+      target: { scope: 'mission', mission_id: 'MSN-A' },
+      status: 'pending',
+      ...overrides,
+    }) as never;
+  const missionFacts = () => ({
+    status: 'active',
+    human_acceptance: false,
+    agreed_condition: null,
+    verdict: null,
+  });
+  const conditionResult = async (input: { missionId: string; condition: string }) => ({
+    mission_id: input.missionId,
+    condition: input.condition,
+    changed: true,
+  });
+
+  it('records the captured words on the candidate mission as relayed, and uses the candidate once', async () => {
+    const record = vi.fn(conditionResult);
+    const resolveCandidate = vi.fn();
+    const out: string[] = [];
+    await runGoalCommand(
+      ['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'],
+      (text) => out.push(text),
+      {
+        locale: 'en',
+        activeMissions: () => ['MSN-A'],
+        record: record as never,
+        missionFacts,
+        findCandidate: () => candidate(),
+        resolveCandidate,
+        env: {},
+      }
+    );
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ missionId: 'MSN-A', condition: 'CSV opens in Excel' })
+    );
+    expect(record.mock.calls[0]![0]).not.toHaveProperty('decidedBy');
+    expect(resolveCandidate).toHaveBeenCalledWith(expect.objectContaining({ id: 'AUD-C1' }), {
+      resolution: 'confirmed',
+      actor: 'agent',
+    });
+    expect(out[0]).toBe('Acceptance condition for MSN-A: CSV opens in Excel');
+  });
+
+  it('is never a default: confirming needs --decided-by user:<id> or relayed', async () => {
+    const record = vi.fn(conditionResult);
+    const resolveCandidate = vi.fn();
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-C1'], () => {}, {
+        activeMissions: () => ['MSN-A'],
+        record: record as never,
+        missionFacts,
+        findCandidate: () => candidate(),
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/--confirm-candidate needs --decided-by/u);
+    expect(record).not.toHaveBeenCalled();
+    expect(resolveCandidate).not.toHaveBeenCalled();
+  });
+
+  it('names the human only through the host dialog ticket for the confirming command', async () => {
+    const agentEnv = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'S1' } as NodeJS.ProcessEnv;
+    const argv = ['--confirm-candidate', 'AUD-C1', '--decided-by', 'user:owner'];
+    const record = vi.fn(conditionResult);
+    await expect(
+      runGoalCommand(argv, () => {}, {
+        activeMissions: () => ['MSN-A'],
+        record: record as never,
+        missionFacts,
+        findCandidate: () => candidate(),
+        resolveCandidate: vi.fn(),
+        env: agentEnv,
+        findHostPrompt: () => null,
+      })
+    ).rejects.toThrow(/APPROVAL_HUMAN_PROOF_REQUIRED/u);
+    expect(record).not.toHaveBeenCalled();
+    const ticket = { auditId: 'audit-9' } as never;
+    const markUsed = vi.fn();
+    const find = vi.fn(() => ticket);
+    await runGoalCommand(argv, () => {}, {
+      activeMissions: () => ['MSN-A'],
+      record: record as never,
+      missionFacts,
+      findCandidate: () => candidate(),
+      resolveCandidate: vi.fn(),
+      env: agentEnv,
+      findHostPrompt: find,
+      markUsed,
+    });
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statement: expect.objectContaining({
+          command: 'goal',
+          values: { '--confirm-candidate': 'AUD-C1', '--decided-by': 'user:owner' },
+        }),
+      })
+    );
+    expect(markUsed).toHaveBeenCalledWith(ticket, { missionId: 'MSN-A', decidedBy: 'user:owner' });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ decidedBy: expect.objectContaining({ id: 'user:owner' }) })
+    );
+  });
+
+  it('refuses a used, dismissed, expired, replaced, foreign or wrong-kind candidate', async () => {
+    const tries: Array<[Record<string, unknown>, RegExp, NodeJS.ProcessEnv?]> = [
+      [{ status: 'confirmed' }, /already confirmed — a candidate is used once/u],
+      [{ status: 'rejected' }, /was dismissed/u],
+      [{ status: 'expired' }, /expired unconfirmed — silence is not acceptance/u],
+      [{ status: 'superseded' }, /replaced by a newer candidate/u],
+      [{ kind: 'verdict', text: null, verdict: 'ok' }, /is a verdict, not a condition/u],
+      [
+        { host_session: 'OTHER' },
+        /captured in another host session/u,
+        { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'S1' } as NodeJS.ProcessEnv,
+      ],
+    ];
+    for (const [overrides, error, env] of tries) {
+      const record = vi.fn(conditionResult);
+      await expect(
+        runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+          activeMissions: () => ['MSN-A'],
+          record: record as never,
+          missionFacts,
+          findCandidate: () => candidate(overrides),
+          resolveCandidate: vi.fn(),
+          env: env ?? {},
+        })
+      ).rejects.toThrow(error);
+      expect(record).not.toHaveBeenCalled();
+    }
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-NONE', '--decided-by', 'relayed'], () => {}, {
+        missionFacts,
+        findCandidate: () => null,
+        env: {},
+      })
+    ).rejects.toThrow(/was not found/u);
+  });
+
+  it("keeps the person's words: no rewording, no moving to another mission", async () => {
+    const opts = {
+      activeMissions: () => ['MSN-A'],
+      record: vi.fn(conditionResult) as never,
+      missionFacts,
+      findCandidate: () => candidate(),
+      resolveCandidate: vi.fn(),
+      env: {},
+    };
+    await expect(
+      runGoalCommand(
+        ['Something', 'else', '--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'],
+        () => {},
+        opts
+      )
+    ).rejects.toThrow(/holds the person's words/u);
+    await expect(
+      runGoalCommand(
+        ['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed', '--mission', 'MSN-B'],
+        () => {},
+        opts
+      )
+    ).rejects.toThrow(/captured for MSN-A, not MSN-B/u);
+  });
+
+  it("needs the person's words again when the text was withheld (non-public work)", async () => {
+    const record = vi.fn(conditionResult);
+    const opts = {
+      activeMissions: () => ['MSN-A'],
+      record: record as never,
+      missionFacts,
+      findCandidate: () => candidate({ text: null, text_withheld: true }),
+      resolveCandidate: vi.fn(),
+      env: {},
+    };
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, opts)
+    ).rejects.toThrow(/kept no text/u);
+    await runGoalCommand(
+      ['Invoices', 'export', '--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'],
+      () => {},
+      opts
+    );
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ condition: 'Invoices export' }));
+  });
+
+  it('keeps a session candidate in the session (light lane) and refuses it once a mission is active', async () => {
+    const sessionCandidate = () => candidate({ target: { scope: 'session' } });
+    const recordSession = vi.fn((input: { condition: string }) => ({
+      scope: 'session' as const,
+      condition: input.condition,
+      changed: true as const,
+    }));
+    await runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+      activeMissions: () => [],
+      lane: light,
+      recordSession: recordSession as never,
+      missionFacts,
+      findCandidate: sessionCandidate,
+      resolveCandidate: vi.fn(),
+      env: {},
+    });
+    expect(recordSession).toHaveBeenCalledWith(
+      expect.objectContaining({ condition: 'CSV opens in Excel' })
+    );
+    const record = vi.fn(conditionResult);
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        activeMissions: () => ['MSN-NEW'],
+        record: record as never,
+        missionFacts,
+        findCandidate: sessionCandidate,
+        resolveCandidate: vi.fn(),
+        env: {},
+      })
+    ).rejects.toThrow(/captured for this session \(no mission\), but MSN-NEW is active/u);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('confirms a captured verdict through done, and keeps it if the session has no condition', async () => {
+    const verdictCandidate = () =>
+      candidate({ kind: 'verdict', text: null, verdict: 'redo', target: { scope: 'session' } });
+    const resolveCandidate = vi.fn();
+    const recordSession = vi.fn((input: { verdict: string }) => ({
+      scope: 'session' as const,
+      verdict: input.verdict,
+      at: 'x',
+      recorded_by: 'agent',
+      source: 'relayed',
+    }));
+    await runDoneCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+      locale: 'en',
+      activeMissions: () => [],
+      lane: light,
+      recordSession: recordSession as never,
+      sessionCondition: () => ({ at: 'x', condition: 'c' }),
+      missionFacts,
+      findCandidate: verdictCandidate,
+      resolveCandidate,
+      env: {},
+    });
+    expect(recordSession).toHaveBeenCalledWith(expect.objectContaining({ verdict: 'reworked' }));
+    expect(resolveCandidate).toHaveBeenCalledTimes(1);
+    resolveCandidate.mockClear();
+    await expect(
+      runDoneCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        activeMissions: () => [],
+        lane: light,
+        sessionCondition: () => null,
+        missionFacts,
+        findCandidate: verdictCandidate,
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/no acceptance condition/u);
+    expect(resolveCandidate).not.toHaveBeenCalled();
+    await expect(
+      runDoneCommand(['ok', '--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        activeMissions: () => [],
+        lane: light,
+        missionFacts,
+        findCandidate: verdictCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/holds the verdict "redo", not "ok"/u);
+  });
+
+  it('dismisses a candidate without recording anything', async () => {
+    const record = vi.fn();
+    const resolveCandidate = vi.fn();
+    const out: string[] = [];
+    await runDoneCommand(['--reject-candidate', 'AUD-C1'], (text) => out.push(text), {
+      locale: 'en',
+      record: record as never,
+      missionFacts,
+      findCandidate: () => candidate({ kind: 'verdict', text: null, verdict: 'ok' }),
+      resolveCandidate,
+      env: {},
+    });
+    expect(record).not.toHaveBeenCalled();
+    expect(resolveCandidate).toHaveBeenCalledWith(expect.objectContaining({ id: 'AUD-C1' }), {
+      resolution: 'rejected',
+      actor: 'agent',
+    });
+    expect(out[0]).toBe('Dismissed candidate AUD-C1; nothing was recorded.');
+    await expect(
+      runDoneCommand(['--reject-candidate', 'AUD-C1'], () => {}, {
+        missionFacts,
+        findCandidate: () =>
+          candidate({ kind: 'verdict', text: null, verdict: 'ok', status: 'confirmed' }),
+        env: {},
+      })
+    ).rejects.toThrow(/already confirmed/u);
+  });
+
+  it('checks the mission writer preconditions before using the candidate up (S1)', async () => {
+    const resolveCandidate = vi.fn();
+    const record = vi.fn(conditionResult);
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        activeMissions: () => ['MSN-A'],
+        record: record as never,
+        missionFacts: () => ({
+          status: 'active',
+          human_acceptance: true,
+          agreed_condition: 'Something agreed',
+          verdict: null,
+        }),
+        findCandidate: () => candidate(),
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/already has an agreed acceptance condition.*the candidate is kept/su);
+    await expect(
+      runDoneCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        activeMissions: () => ['MSN-A'],
+        record: vi.fn() as never,
+        missionFacts: () => ({
+          status: 'validating',
+          human_acceptance: false,
+          agreed_condition: null,
+          verdict: null,
+        }),
+        findCandidate: () => candidate({ kind: 'verdict', text: null, verdict: 'ok' }),
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/no acceptance condition in the requester's words/u);
+    expect(resolveCandidate).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('names who dismissed it only through the host dialog, otherwise relayed (M3)', async () => {
+    const agentEnv = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'S1' } as NodeJS.ProcessEnv;
+    const argv = ['--reject-candidate', 'AUD-C1', '--decided-by', 'user:owner'];
+    const resolveCandidate = vi.fn();
+    await expect(
+      runGoalCommand(argv, () => {}, {
+        findCandidate: () => candidate(),
+        resolveCandidate,
+        env: agentEnv,
+        findHostPrompt: () => null,
+      })
+    ).rejects.toThrow(/APPROVAL_HUMAN_PROOF_REQUIRED/u);
+    expect(resolveCandidate).not.toHaveBeenCalled();
+    const ticket = { auditId: 'audit-r' } as never;
+    const markUsed = vi.fn();
+    await runGoalCommand(argv, () => {}, {
+      findCandidate: () => candidate(),
+      resolveCandidate,
+      env: agentEnv,
+      findHostPrompt: () => ticket,
+      markUsed,
+    });
+    expect(markUsed).toHaveBeenCalledWith(ticket, { missionId: 'MSN-A', decidedBy: 'user:owner' });
+    expect(resolveCandidate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'AUD-C1' }), {
+      resolution: 'rejected',
+      actor: 'agent',
+      decidedBy: 'user:owner',
+    });
+  });
+
+  it('applies the same mission rule as `now` (F5)', async () => {
+    const resolveCandidate = vi.fn();
+    // A condition on a mission no longer in progress.
+    await expect(
+      runGoalCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        record: vi.fn() as never,
+        missionFacts: () => ({
+          status: 'validating',
+          human_acceptance: false,
+          agreed_condition: null,
+          verdict: null,
+        }),
+        findCandidate: () => candidate(),
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/the mission is validating/u);
+    const verdictCandidate = () =>
+      candidate({
+        kind: 'verdict',
+        text: null,
+        verdict: 'ok',
+        target: { scope: 'mission', mission_id: 'MSN-D' },
+      });
+    // A verdict on a mission that already has one.
+    await expect(
+      runDoneCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+        record: vi.fn() as never,
+        missionFacts: () => ({
+          status: 'completed',
+          human_acceptance: true,
+          agreed_condition: 'c',
+          verdict: 'accepted',
+        }),
+        findCandidate: verdictCandidate,
+        resolveCandidate,
+        env: {},
+      })
+    ).rejects.toThrow(/not waiting for a verdict/u);
+    expect(resolveCandidate).not.toHaveBeenCalled();
+    // A delivered mission waiting for a verdict records it.
+    const record = vi.fn(async () => ({
+      verdict: 'accepted',
+      at: 'x',
+      recorded_by: 'agent',
+      source: 'relayed',
+    }));
+    await runDoneCommand(['--confirm-candidate', 'AUD-C1', '--decided-by', 'relayed'], () => {}, {
+      record: record as never,
+      missionFacts: () => ({
+        status: 'validating',
+        human_acceptance: true,
+        agreed_condition: 'c',
+        verdict: 'awaiting',
+      }),
+      findCandidate: verdictCandidate,
+      resolveCandidate,
+      env: {},
+    });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ missionId: 'MSN-D', verdict: 'accepted' })
+    );
+    expect(resolveCandidate).toHaveBeenCalledTimes(1);
+  });
+});

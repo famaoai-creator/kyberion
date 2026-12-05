@@ -671,7 +671,8 @@
       "canonical_doc": "knowledge/product/architecture/organization-work-loop.md#92-outcome-artifact-evidence-delivery-and-result",
       "owner_modules": [
         "libs/core/task/outcome-contract.ts",
-        "libs/core/mission/mission-acceptance.ts"
+        "libs/core/mission/mission-acceptance.ts",
+        "libs/core/governance/acceptance-candidate.ts"
       ],
       "not_to_confuse_with": ["result", "artifact"]
     },

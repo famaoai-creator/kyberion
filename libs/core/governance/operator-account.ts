@@ -5,6 +5,11 @@ import {
   renderVerdictLine,
   type OperatorVerdictState,
 } from './operator-now.js';
+import {
+  projectAcceptanceCandidates,
+  type AcceptanceCandidateStatus,
+  type AcceptanceCandidateVerdictWord,
+} from './acceptance-candidate.js';
 
 /**
  * `kyberion why` / `kyberion explain` — the explanation half of the harness
@@ -21,6 +26,8 @@ export const RATIONALE_AUDIT_ACTION = 'agent.rationale';
 
 /** The subset of an audit entry this projection reads. */
 export interface ExplainAuditEntry {
+  /** Audit entry id; candidates are named by it (`--confirm-candidate <id>`). */
+  id?: string;
   timestamp: string;
   agentId: string;
   action: string;
@@ -57,6 +64,8 @@ export type ExplainRemaining =
   | { kind: 'awaiting_verdict'; mission_id: string; silent: boolean }
   /** A session condition (light lane, no mission) with no verdict after it. */
   | { kind: 'session_awaiting_verdict' }
+  /** A condition or verdict captured from a prompt waits for the person's confirmation. */
+  | { kind: 'candidate_unconfirmed'; candidate_id: string }
   | { kind: 'no_rationale' };
 
 /** One session-scoped acceptance record (light lane, no mission). */
@@ -69,6 +78,23 @@ export interface ExplainSessionAcceptance {
   note: string | null;
 }
 
+/**
+ * A condition or verdict captured from the person's prompt that was never
+ * confirmed (acceptance-candidate.ts). Shown apart from the records: it is
+ * what was heard, not what was agreed. Confirmed candidates are not listed —
+ * the record they became is.
+ */
+export interface ExplainAcceptanceCandidate {
+  ts: string;
+  candidate_id: string;
+  kind: 'condition' | 'verdict';
+  /** Null for a verdict, or when the text was withheld (non-public target). */
+  text: string | null;
+  verdict: AcceptanceCandidateVerdictWord | null;
+  status: Exclude<AcceptanceCandidateStatus, 'confirmed'>;
+  mission_id: string | null;
+}
+
 export interface OperatorExplanation {
   window: { since: string; until: string };
   requests: Array<{ ts: string; text: string }>;
@@ -76,6 +102,8 @@ export interface OperatorExplanation {
   activity: { tool_calls: number; by_tool: Record<string, number>; files_changed: string[] };
   /** Session-scoped `goal` / `done` records in the window (light lane, no mission). */
   session_acceptance: ExplainSessionAcceptance[];
+  /** Captured from prompts, not confirmed. */
+  acceptance_candidates: ExplainAcceptanceCandidate[];
   missions: Array<{
     mission_id: string;
     status: string;
@@ -192,6 +220,32 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
         })
         .filter((r) => r.text);
 
+  const acceptanceCandidates: ExplainAcceptanceCandidate[] = projectAcceptanceCandidates(
+    entries,
+    until
+  )
+    .filter((c) => !sources.host_session || c.host_session === sources.host_session)
+    .filter((c) =>
+      sources.mission_id
+        ? c.target.scope === 'mission' && c.target.mission_id === sources.mission_id
+        : true
+    )
+    .flatMap((c) =>
+      c.status === 'confirmed'
+        ? []
+        : [
+            {
+              ts: c.captured_at,
+              candidate_id: c.id,
+              kind: c.kind,
+              text: c.text,
+              verdict: c.verdict,
+              status: c.status,
+              mission_id: c.target.scope === 'mission' ? c.target.mission_id : null,
+            },
+          ]
+    );
+
   const byTool: Record<string, number> = {};
   const files: string[] = [];
   let toolCalls = 0;
@@ -263,6 +317,9 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
   }
   const lastSession = sessionAcceptance[sessionAcceptance.length - 1];
   if (lastSession?.kind === 'condition') remaining.push({ kind: 'session_awaiting_verdict' });
+  for (const c of acceptanceCandidates)
+    if (c.status === 'pending')
+      remaining.push({ kind: 'candidate_unconfirmed', candidate_id: c.candidate_id });
   const worked = toolCalls > 0 || missions.some((m) => m.events.length > 0);
   if (worked && rationale.length === 0) remaining.push({ kind: 'no_rationale' });
 
@@ -272,6 +329,7 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
     rationale,
     activity: { tool_calls: toolCalls, by_tool: byTool, files_changed: files },
     session_acceptance: sessionAcceptance,
+    acceptance_candidates: acceptanceCandidates,
     missions,
     remaining,
   };
@@ -302,6 +360,8 @@ function remainingLine(item: ExplainRemaining, locale: SupportedLocale): string 
       );
     case 'session_awaiting_verdict':
       return t('cli:explain_remaining_session_verdict', undefined, locale);
+    case 'candidate_unconfirmed':
+      return t('cli:explain_remaining_candidate', { id: item.candidate_id }, locale);
     case 'no_rationale':
       return t('cli:explain_remaining_no_rationale', undefined, locale);
   }
@@ -326,6 +386,35 @@ function sessionAcceptanceLine(item: ExplainSessionAcceptance, locale: Supported
       ? t('cli:now_verdict_relayed', { verdict }, locale)
       : t('cli:now_verdict', { verdict }, locale);
   return `${line.trim()}${item.note ? ` — ${clip(item.note)}` : ''}`;
+}
+
+const CANDIDATE_VERDICT_KEYS = {
+  ok: 'cli:verdict_accepted',
+  tweak: 'cli:verdict_accepted_with_edits',
+  redo: 'cli:verdict_reworked',
+  no: 'cli:verdict_rejected',
+} as const;
+
+const CANDIDATE_STATUS_KEYS = {
+  pending: 'cli:explain_candidate_status_pending',
+  rejected: 'cli:explain_candidate_status_rejected',
+  expired: 'cli:explain_candidate_status_expired',
+  superseded: 'cli:explain_candidate_status_superseded',
+} as const;
+
+function candidateLine(item: ExplainAcceptanceCandidate, locale: SupportedLocale): string {
+  const what =
+    item.kind === 'verdict' && item.verdict
+      ? t(
+          'cli:explain_candidate_verdict',
+          { verdict: t(CANDIDATE_VERDICT_KEYS[item.verdict], undefined, locale) },
+          locale
+        )
+      : item.text
+        ? t('cli:explain_candidate_condition', { condition: clip(item.text) }, locale)
+        : t('cli:explain_candidate_condition_withheld', undefined, locale);
+  const tag = item.mission_id ? `[${item.mission_id}] ` : '';
+  return `${tag}${what} — ${t(CANDIDATE_STATUS_KEYS[item.status], { id: item.candidate_id }, locale)}`;
 }
 
 /** One plain-language account for the human who asked "what were you doing?". */
@@ -384,6 +473,12 @@ export function renderOperatorExplanationText(
     lines.push(t('cli:explain_session_title', undefined, locale));
     for (const item of account.session_acceptance)
       lines.push(`  - ${hhmm(item.ts)} ${sessionAcceptanceLine(item, locale)}`);
+  }
+
+  if (account.acceptance_candidates.length > 0) {
+    lines.push(t('cli:explain_candidates_title', undefined, locale));
+    for (const item of account.acceptance_candidates)
+      lines.push(`  - ${hhmm(item.ts)} ${candidateLine(item, locale)}`);
   }
 
   for (const m of account.missions) {

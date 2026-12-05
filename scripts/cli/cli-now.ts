@@ -8,7 +8,8 @@
  *
  * Read-only projection over existing stores (onboarding identity, charter
  * registry and ledger, operations halt, active missions, and — for the work
- * lane — the bound tenant and the audit chain since the lane window started).
+ * lane — the bound tenant and the audit chain since the lane window started;
+ * the acceptance candidate captured from this host session's prompts).
  * It changes nothing and grants nothing.
  */
 import * as path from 'node:path';
@@ -22,19 +23,23 @@ import {
   listActiveCharters,
   loadCharterUsage,
 } from '@agent/core/governance/accountability-charter-registry';
-import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
+import { listMissionsInSearchDirs, loadState } from '@agent/core/mission/mission-state';
+import type { AcceptanceCandidate } from '@agent/core/governance/acceptance-candidate-store';
 import { listApprovalRequests } from '@agent/core/governance/approval-store-reader';
 import { readPendingProposalForAcceptance } from '@agent/core/governance/charter-proposal';
 import {
   buildOperatorNow,
+  deriveVerdictState,
   renderOperatorNowText,
   summarizeApprovalDelegationDemand,
   type OperatorNowMissionSource,
   type OperatorNowSnapshot,
   type OperatorNowSources,
 } from '@agent/core/governance/operator-now';
+import { hostSessionFromEnv } from '@agent/core/governance/approval-host-prompt';
+import { readPendingAcceptanceCandidates } from '@agent/core/governance/acceptance-candidate-store';
 import { ScriptExitError } from '../lib/harness.js';
-import { readWorkLaneFacts } from '../lib/work-lane-facts.js';
+import { readSessionAcceptanceCondition, readWorkLaneFacts } from '../lib/work-lane-facts.js';
 
 export const NOW_USAGE = `Usage: pnpm kyberion now [--json] [--locale <ja|en>]
 
@@ -68,6 +73,20 @@ function latestVerdict(
   return last ? { verdict: last.verdict, source: last.source, at: last.at } : null;
 }
 
+/** Delivered, checked by the requester, and no verdict yet (`awaiting` or `silent`). */
+function awaitsVerdict(state: NonNullable<ReturnType<typeof loadState>>, now: Date): boolean {
+  const verdict = deriveVerdictState(
+    {
+      verdict: latestVerdict(state.acceptance_verdicts),
+      status: state.status,
+      verification_method: state.outcome_contract?.verification_method,
+      last_event_at: state.history?.[state.history.length - 1]?.ts,
+    },
+    now
+  );
+  return verdict === 'awaiting' || verdict === 'silent';
+}
+
 /** Reads every source; a store that cannot be read contributes nothing. */
 export function readOperatorNowSources(now: Date = new Date()): OperatorNowSources {
   return withExecutionContext('mission_controller', () => {
@@ -84,9 +103,16 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     })();
     const missions: OperatorNowMissionSource[] = [];
     try {
-      for (const { missionId } of listActiveMissions()) {
-        const state = loadState(missionId);
-        if (!state) continue;
+      // Work in progress, plus delivered work still waiting for the requester's
+      // verdict (D3): without it `ask_verdict` could never be offered.
+      for (const { missionId } of listMissionsInSearchDirs()) {
+        let state: ReturnType<typeof loadState>;
+        try {
+          state = loadState(missionId);
+        } catch {
+          continue;
+        }
+        if (!state || !(state.status === 'active' || awaitsVerdict(state, now))) continue;
         missions.push({
           mission_id: missionId,
           requested_result: state.outcome_contract?.requested_result,
@@ -131,8 +157,21 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     } catch {
       demand = [];
     }
+    let candidates: AcceptanceCandidate[] = [];
+    let sessionCondition = false;
+    try {
+      // Candidates captured from this host session's prompts that still wait.
+      const hostSession = hostSessionFromEnv(process.env);
+      candidates = readPendingAcceptanceCandidates(hostSession, now);
+      sessionCondition =
+        candidates.length > 0 && readSessionAcceptanceCondition(hostSession, now) !== null;
+    } catch {
+      candidates = [];
+    }
     return {
       now,
+      acceptance_candidates: candidates,
+      session_condition_recorded: sessionCondition,
       lane_facts: readWorkLaneFacts(now),
       pending_charter_proposal: pending,
       refused_charter_proposal: refused,

@@ -11990,6 +11990,81 @@
         "ja": "このセッションの受け入れ条件に判定がまだない（依頼者に確認して kyberion done で記録）",
         "qps-ploc": "⟦Ŧħïş şėşşïőñ'ş ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ħȧş ñő ṽėřḓïƈŧ ẏėŧ — ȧşķ ŧħė řėɋůėşŧėř, ŧħėñ ķẏƀėřïőñ ḓőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
       },
+      "now_next_confirm_candidate_condition": {
+        "en": "Ask the person once: record \"{text}\" as the acceptance condition{target}? Yes → pnpm kyberion goal --confirm-candidate {id} --decided-by user:<member-id> (or relayed); no → pnpm kyberion goal --reject-candidate {id}",
+        "ja": "本人に一度だけ確認する: 完了条件を『{text}』として記録しますか？{target} はい → pnpm kyberion goal --confirm-candidate {id} --decided-by user:<member-id>（または relayed）、いいえ → pnpm kyberion goal --reject-candidate {id}",
+        "qps-ploc": "⟦Ȧşķ ŧħė ṗėřşőñ őñƈė: řėƈőřḓ \"{text}\" ȧş ŧħė ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ{target}? Ẏėş → ṗñṗɱ ķẏƀėřïőñ ɠőȧŀ --ƈőñƒïřɱ-ƈȧñḓïḓȧŧė {id} --ḓėƈïḓėḓ-ƀẏ ůşėř:<ɱėɱƀėř-ïḓ> (őř řėŀȧẏėḓ); ñő → ṗñṗɱ ķẏƀėřïőñ ɠőȧŀ --řėĵėƈŧ-ƈȧñḓïḓȧŧė {id} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱ⟧"
+      },
+      "now_next_confirm_candidate_withheld": {
+        "en": "Ask the person once to restate the acceptance condition they just gave{target} (its text was not kept: the work is not public). Yes → pnpm kyberion goal \"<their words>\" --confirm-candidate {id} --decided-by user:<member-id> (or relayed); no → pnpm kyberion goal --reject-candidate {id}",
+        "ja": "本人に一度だけ、いま伝えてくれた完了条件をもう一度言ってもらう{target}（公開ではない作業なので本文は記録していません）。はい → pnpm kyberion goal \"<本人の言葉>\" --confirm-candidate {id} --decided-by user:<member-id>（または relayed）、いいえ → pnpm kyberion goal --reject-candidate {id}",
+        "qps-ploc": "⟦Ȧşķ ŧħė ṗėřşőñ őñƈė ŧő řėşŧȧŧė ŧħė ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ŧħėẏ ĵůşŧ ɠȧṽė{target} (ïŧş ŧėẋŧ ẇȧş ñőŧ ķėṗŧ: ŧħė ẇőřķ ïş ñőŧ ṗůƀŀïƈ). Ẏėş → ṗñṗɱ ķẏƀėřïőñ ɠőȧŀ \"<ŧħėïř ẇőřḓş>\" --ƈőñƒïřɱ-ƈȧñḓïḓȧŧė {id} --ḓėƈïḓėḓ-ƀẏ ůşėř:<ɱėɱƀėř-ïḓ> (őř řėŀȧẏėḓ); ñő → ṗñṗɱ ķẏƀėřïőñ ɠőȧŀ --řėĵėƈŧ-ƈȧñḓïḓȧŧė {id} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ⟧"
+      },
+      "now_next_confirm_candidate_verdict": {
+        "en": "Ask the person once: record the verdict \"{verdict}\"{target}? Yes → pnpm kyberion done --confirm-candidate {id} --decided-by user:<member-id> (or relayed); no → pnpm kyberion done --reject-candidate {id}",
+        "ja": "本人に一度だけ確認する: 判定を『{verdict}』として記録しますか？{target} はい → pnpm kyberion done --confirm-candidate {id} --decided-by user:<member-id>（または relayed）、いいえ → pnpm kyberion done --reject-candidate {id}",
+        "qps-ploc": "⟦Ȧşķ ŧħė ṗėřşőñ őñƈė: řėƈőřḓ ŧħė ṽėřḓïƈŧ \"{verdict}\"{target}? Ẏėş → ṗñṗɱ ķẏƀėřïőñ ḓőñė --ƈőñƒïřɱ-ƈȧñḓïḓȧŧė {id} --ḓėƈïḓėḓ-ƀẏ ůşėř:<ɱėɱƀėř-ïḓ> (őř řėŀȧẏėḓ); ñő → ṗñṗɱ ķẏƀėřïőñ ḓőñė --řėĵėƈŧ-ƈȧñḓïḓȧŧė {id} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_candidate_target_mission": {
+        "en": " (for {mission})",
+        "ja": "（{mission}）",
+        "qps-ploc": "⟦ (ƒőř {mission}) ŀőřėɱ⟧"
+      },
+      "now_candidate_target_session": {
+        "en": " (this session, no mission)",
+        "ja": "（このセッション・ミッションなし）",
+        "qps-ploc": "⟦ (ŧħïş şėşşïőñ, ñő ɱïşşïőñ) ŀőřėɱ ïṗ⟧"
+      },
+      "candidate_rejected": {
+        "en": "Dismissed candidate {id}; nothing was recorded.",
+        "ja": "候補 {id} を取り下げました。何も記録していません。",
+        "qps-ploc": "⟦Ḓïşɱïşşėḓ ƈȧñḓïḓȧŧė {id}; ñőŧħïñɠ ẇȧş řėƈőřḓėḓ. ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "explain_candidates_title": {
+        "en": "Heard in prompts, not confirmed (records nothing):",
+        "ja": "プロンプトから拾った候補（未確認・記録ではありません）:",
+        "qps-ploc": "⟦Ħėȧřḓ ïñ ṗřőɱṗŧş, ñőŧ ƈőñƒïřɱėḓ (řėƈőřḓş ñőŧħïñɠ): ŀőřėɱ ïṗşůɱ ḓőŀőř⟧"
+      },
+      "explain_candidate_condition": {
+        "en": "Acceptance condition \"{condition}\"",
+        "ja": "完了条件『{condition}』",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ \"{condition}\" ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "explain_candidate_condition_withheld": {
+        "en": "An acceptance condition (text not kept: the work is not public)",
+        "ja": "完了条件（公開ではない作業のため本文は記録していません）",
+        "qps-ploc": "⟦Ȧñ ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ (ŧėẋŧ ñőŧ ķėṗŧ: ŧħė ẇőřķ ïş ñőŧ ṗůƀŀïƈ) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
+      },
+      "explain_candidate_verdict": {
+        "en": "Verdict \"{verdict}\"",
+        "ja": "判定『{verdict}』",
+        "qps-ploc": "⟦Ṽėřḓïƈŧ \"{verdict}\" ŀőřėɱ ⟧"
+      },
+      "explain_candidate_status_pending": {
+        "en": "waiting for the person to confirm ({id})",
+        "ja": "本人の確認待ち（{id}）",
+        "qps-ploc": "⟦ẇȧïŧïñɠ ƒőř ŧħė ṗėřşőñ ŧő ƈőñƒïřɱ ({id}) ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "explain_candidate_status_rejected": {
+        "en": "dismissed ({id})",
+        "ja": "取り下げ（{id}）",
+        "qps-ploc": "⟦ḓïşɱïşşėḓ ({id}) ŀőřėɱ⟧"
+      },
+      "explain_candidate_status_expired": {
+        "en": "expired unconfirmed — not accepted ({id})",
+        "ja": "確認されないまま期限切れ・受け入れではありません（{id}）",
+        "qps-ploc": "⟦ėẋṗïřėḓ ůñƈőñƒïřɱėḓ — ñőŧ ȧƈƈėṗŧėḓ ({id}) ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "explain_candidate_status_superseded": {
+        "en": "replaced by a newer candidate ({id})",
+        "ja": "新しい候補に置き換え（{id}）",
+        "qps-ploc": "⟦řėṗŀȧƈėḓ ƀẏ ȧ ñėẇėř ƈȧñḓïḓȧŧė ({id}) ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "explain_remaining_candidate": {
+        "en": "A condition or verdict heard in a prompt waits for confirmation — ask the person (kyberion now shows the question for {id})",
+        "ja": "プロンプトから拾った完了条件または判定が確認待ち（本人に確認する。質問は kyberion now に表示: {id}）",
+        "qps-ploc": "⟦Ȧ ƈőñḓïŧïőñ őř ṽėřḓïƈŧ ħėȧřḓ ïñ ȧ ṗřőɱṗŧ ẇȧïŧş ƒőř ƈőñƒïřɱȧŧïőñ — ȧşķ ŧħė ṗėřşőñ (ķẏƀėřïőñ ñőẇ şħőẇş ŧħė ɋůėşŧïőñ ƒőř {id}) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓï⟧"
+      },
       "explain_remaining_no_rationale": {
         "en": "No decision rationale was recorded — record them with kyberion why",
         "ja": "判断の理由が記録されていない（kyberion why で残す）",
@@ -40581,6 +40656,16 @@
         "ja": "Kyberion の{kind}を、あなた自身の判断として記録します。\nミッション: {mission}\n内容: {content}\nゴール: {summary}\nメモ: {note}\n判断した人: {decided_by}\n表示内容のダイジェスト: {digest}\n「許可」を押すと、あなたの判断として記録します(Concierge へのサインインと同じ強さ)。拒否すれば何も記録しません。",
         "en": "You are recording a Kyberion {kind} as your own.\nMission: {mission}\nContent: {content}\nGoal: {summary}\nNote: {note}\nDecided by: {decided_by}\nPresented digest: {digest}\nAllow records this as your own decision (same strength as signing in to Concierge); Deny records nothing.",
         "qps-ploc": "⟦Ẏőů ȧřė řėƈőřḓïñɠ ȧ Ķẏƀėřïőñ {kind} ȧş ẏőůř őẇñ.\nⱮïşşïőñ: {mission}\nƇőñŧėñŧ: {content}\nƓőȧŀ: {summary}\nÑőŧė: {note}\nḒėƈïḓėḓ ƀẏ: {decided_by}\nṖřėşėñŧėḓ ḓïɠėşŧ: {digest}\nȦŀŀőẇ řėƈőřḓş ŧħïş ȧş ẏőůř őẇñ ḓėƈïşïőñ (şȧɱė şŧřėñɠŧħ ȧş şïɠñïñɠ ïñ ŧő Ƈőñƈïėřɠė); Ḓėñẏ řėƈőřḓş ñőŧħïñɠ. ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïş⟧"
+      },
+      "acceptance_host_prompt_restated": {
+        "en": "{content} (restated by the agent; the original was not kept)",
+        "ja": "{content}（agent が言い直したもの。元の発言は記録していません）",
+        "qps-ploc": "⟦{content} (řėşŧȧŧėḓ ƀẏ ŧħė ȧɠėñŧ; ŧħė őřïɠïñȧŀ ẇȧş ñőŧ ķėṗŧ) ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "acceptance_host_prompt_reject_content": {
+        "en": "Dismiss the captured candidate \"{content}\"; this records nothing",
+        "ja": "拾った候補『{content}』を取り下げます（何も記録しません）",
+        "qps-ploc": "⟦Ḓïşɱïşş ŧħė ƈȧṗŧůřėḓ ƈȧñḓïḓȧŧė \"{content}\"; ŧħïş řėƈőřḓş ñőŧħïñɠ ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ⟧"
       },
       "acceptance_host_prompt_title": {
         "ja": "Kyberion の{kind}: {content}",

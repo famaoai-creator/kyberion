@@ -1,7 +1,7 @@
 {
   "version": 1,
   "packages": {
-    "libs/core": 1988,
+    "libs/core": 1989,
     "libs/kernel": 4,
     "libs/shared-interaction": 11,
     "libs/shared-media": 83,

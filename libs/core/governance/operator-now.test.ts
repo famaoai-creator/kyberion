@@ -327,6 +327,264 @@ describe('work lane', () => {
   });
 });
 
+describe('captured acceptance candidate (conversational capture, D3)', () => {
+  const narrow = charter({
+    envelope: {
+      money: { currency: 'JPY', per_action: 0, per_day: 0, per_month: 0 },
+      data_tier: { read: ['public'], write: ['public'] },
+      external_effects: { payment: 'forbid' },
+      irreversible: 'named_actions_only',
+    },
+  });
+  const usage = { spent_today: 0, spent_this_month: 0, tripwires_hit: [] };
+  const lightFacts = (missions: Array<{ mission_id: string; tier: string }> = []) => ({
+    operations_halted: false,
+    tenant_selected: false,
+    active_missions: missions,
+    person_charters: [{ charter: narrow, tripwires_hit: [] }],
+    escalations: [],
+  });
+  const candidate = (
+    overrides: Partial<NonNullable<OperatorNowSources['acceptance_candidate']>> = {}
+  ): NonNullable<OperatorNowSources['acceptance_candidate']> => ({
+    id: 'AUD-C1',
+    captured_at: '2026-12-02T04:55:00.000Z',
+    expires_at: '2026-12-02T05:25:00.000Z',
+    kind: 'condition',
+    text: 'CSV opens in Excel',
+    verdict: null,
+    text_withheld: false,
+    host_session: 'S1',
+    host: 'claude',
+    target: { scope: 'mission', mission_id: 'MSN-A' },
+    status: 'pending',
+    ...overrides,
+  });
+
+  it('asks the one confirmation question instead of the generic one for the same mission', () => {
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: lightFacts([{ mission_id: 'MSN-A', tier: 'public' }]),
+        missions: [
+          { mission_id: 'MSN-A', success_criteria: [] },
+          { mission_id: 'MSN-B', success_criteria: [] },
+        ],
+        acceptance_candidates: [candidate()],
+      })
+    );
+    expect(snapshot.next).toEqual([
+      {
+        kind: 'confirm_acceptance_candidate',
+        candidate_id: 'AUD-C1',
+        candidate_kind: 'condition',
+        text: 'CSV opens in Excel',
+        verdict: null,
+        mission_id: 'MSN-A',
+      },
+      { kind: 'ask_acceptance_condition', mission_id: 'MSN-B' },
+    ]);
+    const en = renderOperatorNowText(snapshot, { locale: 'en' });
+    expect(en).toContain('record "CSV opens in Excel" as the acceptance condition (for MSN-A)?');
+    expect(en).toContain('pnpm kyberion goal --confirm-candidate AUD-C1');
+    expect(en).toContain('pnpm kyberion goal --reject-candidate AUD-C1');
+    expect(renderOperatorNowText(snapshot, { locale: 'ja' })).toContain(
+      '完了条件を『CSV opens in Excel』として記録しますか？'
+    );
+  });
+
+  it('withholds proceed in the light lane while a session candidate is pending', () => {
+    const verdict = candidate({
+      kind: 'verdict',
+      text: null,
+      verdict: 'ok',
+      target: { scope: 'session' },
+    });
+    const snapshot = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: lightFacts(),
+        acceptance_candidates: [verdict],
+        session_condition_recorded: true,
+      })
+    );
+    expect(snapshot.lane).toBe('light');
+    expect(snapshot.next).toEqual([
+      {
+        kind: 'confirm_acceptance_candidate',
+        candidate_id: 'AUD-C1',
+        candidate_kind: 'verdict',
+        text: null,
+        verdict: 'ok',
+        mission_id: null,
+      },
+    ]);
+    for (const locale of ['en', 'ja'] as const)
+      expect(renderOperatorNowText(snapshot, { locale })).not.toMatch(/cli:now_/u);
+    expect(renderOperatorNowText(snapshot, { locale: 'en' })).toContain(
+      'record the verdict "accepted" (this session, no mission)?'
+    );
+  });
+
+  it('asks the person to restate a withheld condition, and ignores a non-pending candidate', () => {
+    const withheld = buildOperatorNow(
+      sources({
+        missions: [{ mission_id: 'MSN-A', success_criteria: [] }],
+        acceptance_candidates: [candidate({ text: null, text_withheld: true })],
+      })
+    );
+    expect(renderOperatorNowText(withheld, { locale: 'en' })).toContain(
+      'pnpm kyberion goal "<their words>" --confirm-candidate AUD-C1'
+    );
+    const expired = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: lightFacts(),
+        acceptance_candidates: [candidate({ status: 'expired' })],
+      })
+    );
+    expect(expired.next).toEqual([{ kind: 'proceed' }]);
+  });
+
+  it('does not offer a candidate the CLI could not confirm, nor hold back proceed for it', () => {
+    const light = { charters: [{ charter: narrow, usage }], lane_facts: lightFacts() };
+    const sessionVerdict = candidate({
+      kind: 'verdict',
+      text: null,
+      verdict: 'ok',
+      target: { scope: 'session' },
+    });
+    // A session verdict with no session condition.
+    expect(
+      buildOperatorNow(sources({ ...light, acceptance_candidates: [sessionVerdict] })).next
+    ).toEqual([{ kind: 'proceed' }]);
+    // A session candidate while a mission is active: the generic question stays.
+    const withMission = buildOperatorNow(
+      sources({
+        charters: [{ charter: narrow, usage }],
+        lane_facts: lightFacts([{ mission_id: 'MSN-A', tier: 'public' }]),
+        missions: [{ mission_id: 'MSN-A', success_criteria: [] }],
+        acceptance_candidates: [candidate({ target: { scope: 'session' } })],
+      })
+    );
+    expect(withMission.next).toEqual([{ kind: 'ask_acceptance_condition', mission_id: 'MSN-A' }]);
+    // A session candidate outside the light lane.
+    expect(
+      buildOperatorNow(
+        sources({ acceptance_candidates: [candidate({ target: { scope: 'session' } })] })
+      ).next
+    ).toEqual([{ kind: 'propose_charter' }]);
+    // A mission verdict on a mission without a condition in the requester's words.
+    const noCondition = buildOperatorNow(
+      sources({
+        ...light,
+        missions: [{ mission_id: 'MSN-A', success_criteria: [] }],
+        acceptance_candidates: [candidate({ kind: 'verdict', text: null, verdict: 'ok' })],
+      })
+    );
+    expect(noCondition.next).toEqual([{ kind: 'ask_acceptance_condition', mission_id: 'MSN-A' }]);
+    // A condition that differs from the mission's agreed one, or a mission not in progress.
+    const agreed = buildOperatorNow(
+      sources({
+        ...light,
+        missions: [
+          {
+            mission_id: 'MSN-A',
+            success_criteria: ['Something agreed'],
+            verification_method: 'human_acceptance',
+          },
+        ],
+        acceptance_candidates: [candidate()],
+      })
+    );
+    expect(agreed.next.map((n) => n.kind)).not.toContain('confirm_acceptance_candidate');
+    expect(
+      buildOperatorNow(sources({ ...light, acceptance_candidates: [candidate()] })).next
+    ).toEqual([{ kind: 'proceed' }]);
+  });
+});
+
+describe('captured candidates: delivered work and the newest confirmable one (F1/F3/F5)', () => {
+  const base = {
+    id: 'AUD-V',
+    captured_at: '2026-12-02T04:55:00.000Z',
+    expires_at: '2026-12-02T05:25:00.000Z',
+    kind: 'verdict' as const,
+    text: null,
+    verdict: 'ok' as const,
+    text_withheld: false,
+    host_session: 'S1',
+    host: 'claude',
+    target: { scope: 'mission' as const, mission_id: 'MSN-D' },
+    status: 'pending' as const,
+  };
+  const delivered = {
+    mission_id: 'MSN-D',
+    success_criteria: ['CSV opens in Excel'],
+    verification_method: 'human_acceptance',
+    status: 'validating',
+    verdict: null,
+    last_event_at: '2026-12-02T04:00:00.000Z',
+  };
+
+  it('offers a verdict candidate on a delivered mission waiting for a verdict, instead of ask_verdict', () => {
+    const snapshot = buildOperatorNow(
+      sources({ missions: [delivered], acceptance_candidates: [base] })
+    );
+    expect(snapshot.next.filter((n) => n.kind !== 'propose_charter')).toEqual([
+      {
+        kind: 'confirm_acceptance_candidate',
+        candidate_id: 'AUD-V',
+        candidate_kind: 'verdict',
+        text: null,
+        verdict: 'ok',
+        mission_id: 'MSN-D',
+      },
+    ]);
+    // Without the candidate the generic verdict question is asked.
+    expect(buildOperatorNow(sources({ missions: [delivered] })).next).toContainEqual({
+      kind: 'ask_verdict',
+      mission_id: 'MSN-D',
+    });
+  });
+
+  it('does not offer a verdict on a mission that is not waiting for one, nor a condition on delivered work', () => {
+    const accepted = {
+      ...delivered,
+      verdict: { verdict: 'accepted', source: 'human' as const, at: 'x' },
+    };
+    expect(
+      buildOperatorNow(sources({ missions: [accepted], acceptance_candidates: [base] })).next.map(
+        (n) => n.kind
+      )
+    ).not.toContain('confirm_acceptance_candidate');
+    const condition = { ...base, kind: 'condition' as const, verdict: null, text: 'x' };
+    expect(
+      buildOperatorNow(
+        sources({ missions: [delivered], acceptance_candidates: [condition] })
+      ).next.map((n) => n.kind)
+    ).not.toContain('confirm_acceptance_candidate');
+  });
+
+  it('asks the newest confirmable candidate, skipping a newer unconfirmable one', () => {
+    const older = { ...base, id: 'AUD-OLD', captured_at: '2026-12-02T04:50:00.000Z' };
+    const newer = {
+      ...base,
+      id: 'AUD-NEW',
+      kind: 'condition' as const,
+      verdict: null,
+      text: 't',
+      target: { scope: 'session' as const },
+    };
+    const snapshot = buildOperatorNow(
+      sources({ missions: [delivered], acceptance_candidates: [older, newer] })
+    );
+    expect(snapshot.next).toContainEqual(
+      expect.objectContaining({ kind: 'confirm_acceptance_candidate', candidate_id: 'AUD-OLD' })
+    );
+  });
+});
+
 describe('deriveVerdictState (D3: silence is not acceptance)', () => {
   const base = { verification_method: 'human_acceptance', status: 'completed' };
   it('reports the latest recorded verdict as is', () => {

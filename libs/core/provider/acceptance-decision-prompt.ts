@@ -22,6 +22,8 @@ import { t } from '../localization/t.js';
 import type { SupportedLocale } from '../localization/locale.js';
 import type { VocabularyKey } from '../knowledge/vocabulary-keys.generated.js';
 import { approvalCardComment, type ApprovalHostPrompt } from './approval-decision-prompt.js';
+import { findAcceptanceCandidate } from '../governance/acceptance-candidate-store.js';
+import type { AcceptanceCandidate } from '../governance/acceptance-candidate.js';
 
 const CLI_ENTRY_WORD = /^kyberion(?:_cli_entry)?(?:\.(?:ts|js|mjs|cjs))?$/u;
 const COMMANDS = new Set<AcceptanceCommand>(['done', 'goal']);
@@ -35,7 +37,9 @@ export function acceptanceStatementInCommand(command: string): AcceptanceStateme
       const sub = words[i + 1] as AcceptanceCommand;
       if (!CLI_ENTRY_WORD.test(entry) || !COMMANDS.has(sub)) continue;
       const statement = acceptanceStatementFromArgv(sub, words.slice(i + 2));
-      if ('--decided-by' in statement.values) return statement;
+      // `--decided-by relayed` names no human, so there is nothing to confirm.
+      const decidedBy = statement.values['--decided-by'];
+      if (decidedBy !== undefined && decidedBy !== 'relayed') return statement;
     }
   }
   return null;
@@ -53,19 +57,56 @@ const VERDICT_LABEL_KEYS: Record<string, VocabularyKey> = {
   rejected: 'cli:verdict_rejected',
 };
 
+/**
+ * `--confirm-candidate <id>` / `--reject-candidate <id>` carry their words in
+ * the captured candidate, so the card shows the candidate's condition or
+ * verdict. Null when there is none (the CLI then refuses anyway).
+ */
+function namedCandidate(statement: AcceptanceStatement): AcceptanceCandidate | null {
+  const id = statement.values['--confirm-candidate'] ?? statement.values['--reject-candidate'];
+  if (!id) return null;
+  try {
+    return findAcceptanceCandidate(id);
+  } catch {
+    return null;
+  }
+}
+
 function cardParams(
   statement: AcceptanceStatement,
   ticket: AcceptanceHostPromptTicket | undefined,
-  locale: SupportedLocale
+  locale: SupportedLocale,
+  candidate: AcceptanceCandidate | null = null
 ) {
-  const word = statement.positional[0] ?? '';
+  const word = statement.positional[0] ?? candidate?.verdict ?? '';
   const verdict = ACCEPTANCE_VERDICT_WORDS[word as keyof typeof ACCEPTANCE_VERDICT_WORDS];
-  const content =
+  const stated =
     statement.command === 'done'
       ? verdict
         ? t(VERDICT_LABEL_KEYS[verdict]!, undefined, locale)
         : word || '-'
-      : statement.positional.join(' ');
+      : candidate?.text_withheld && statement.positional.length > 0
+        ? t(
+            'decision:acceptance_host_prompt_restated',
+            { content: statement.positional.join(' ') },
+            locale
+          )
+        : statement.positional.join(' ') || candidate?.text || '';
+  // Dismissing records nothing: the card says so instead of reading as a record.
+  const content =
+    '--reject-candidate' in statement.values
+      ? t(
+          'decision:acceptance_host_prompt_reject_content',
+          {
+            content:
+              stated ||
+              (candidate?.text_withheld
+                ? t('cli:explain_candidate_condition_withheld', undefined, locale)
+                : '-'),
+          },
+          locale
+        )
+      : stated;
   return {
     kind: t(
       `decision:acceptance_host_prompt_kind_${statement.command}` as VocabularyKey,
@@ -74,6 +115,7 @@ function cardParams(
     ),
     mission:
       oneLine(statement.values['--mission'], 80) ||
+      (candidate?.target.scope === 'mission' ? candidate.target.mission_id : '') ||
       t('decision:acceptance_host_prompt_only_active', undefined, locale),
     content: oneLine(content, 400) || '-',
     summary: oneLine(statement.values['--summary'], 400) || '-',
@@ -99,12 +141,25 @@ export function prepareAcceptanceHostPrompt(
   } catch {
     // Without a ticket the CLI refuses to name a human; the dialog still shows.
   }
-  const ja = t('decision:acceptance_host_prompt', cardParams(statement, ticket, 'ja'), 'ja');
-  const en = t('decision:acceptance_host_prompt', cardParams(statement, ticket, 'en'), 'en');
+  const candidate = namedCandidate(statement);
+  const ja = t(
+    'decision:acceptance_host_prompt',
+    cardParams(statement, ticket, 'ja', candidate),
+    'ja'
+  );
+  const en = t(
+    'decision:acceptance_host_prompt',
+    cardParams(statement, ticket, 'en', candidate),
+    'en'
+  );
   return {
     reason: [ja, en].join('\n\n'),
     title: oneLine(
-      t('decision:acceptance_host_prompt_title', cardParams(statement, ticket, 'ja'), 'ja'),
+      t(
+        'decision:acceptance_host_prompt_title',
+        cardParams(statement, ticket, 'ja', candidate),
+        'ja'
+      ),
       120
     ),
     comment: approvalCardComment(ja),

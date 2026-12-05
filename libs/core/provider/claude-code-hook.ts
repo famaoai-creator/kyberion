@@ -41,6 +41,7 @@ import {
   recordSessionPromptForNudge,
   recordSessionToolEventForNudge,
 } from './session-length-nudge.js';
+import { captureAcceptanceCandidate } from './acceptance-candidate-capture.js';
 
 /**
  * Claude Code hook bridge (Direction A: Claude Code as front-end → Kyberion).
@@ -502,6 +503,30 @@ function recordSessionSignal(
   }
 }
 
+/**
+ * Keep an acceptance condition or verdict stated in the prompt as an
+ * unconfirmed candidate (acceptance-candidate-capture.ts). Never throws and
+ * never stores the prompt itself.
+ */
+function captureUserPromptAcceptanceCandidate(input: Record<string, unknown>): string | null {
+  try {
+    const hostName = resolveHookHostProvider();
+    const rawSession = typeof input.session_id === 'string' ? input.session_id : '';
+    return captureAcceptanceCandidate(
+      {
+        prompt: input.prompt,
+        // Same host-session key as the permission-dialog tickets (PreToolUse).
+        hostSession: hostName === 'devin' ? devinHostSession(rawSession) : rawSession,
+        host: hostName,
+        agentId: hookHostAgentId(),
+      },
+      { metadata: withSessionHookStamp('UserPromptSubmit', input.session_id, {}) }
+    );
+  } catch {
+    return null; // best-effort; never fail the prompt
+  }
+}
+
 export function buildUserPromptSubmitContext(input: Record<string, unknown> = {}): string {
   const prompt = normalizePrompt(input.prompt);
   const summary = prompt ? truncate(prompt, 180) : 'No prompt text was provided.';
@@ -523,6 +548,7 @@ export function buildUserPromptSubmitContext(input: Record<string, unknown> = {}
       only_new: true,
     })
   );
+  const candidateId = captureUserPromptAcceptanceCandidate(input);
 
   return [
     'Kyberion captured the user prompt for coordination.',
@@ -531,6 +557,12 @@ export function buildUserPromptSubmitContext(input: Record<string, unknown> = {}
       ? ['Next-step hints:', ...hints.map((hint) => `- ${hint}`)]
       : ['Next-step hints: keep the work inside the shared coordination brief.']),
     'If this becomes scoped work, start a Kyberion mission; if it is closing work, run /ky-review.',
+    ...(candidateId
+      ? [
+          `The prompt may state an acceptance condition or verdict; it is kept as unconfirmed candidate ${candidateId} and records nothing yet. ` +
+            'Run `pnpm kyberion now` and ask the person its one confirmation question before treating it as agreed.',
+        ]
+      : []),
     ...(handoffBlock ? ['', handoffBlock] : []),
   ].join('\n');
 }

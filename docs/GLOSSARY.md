@@ -327,6 +327,10 @@ What a piece of information is — an invoice, meeting minutes, customer persona
 
 The intended result of work, expressed as a requested result and success criteria. `outcome-catalog.json` names reusable output patterns; `OutcomeContract` specializes a pattern for a request. An output kind such as `pptx` is not the success criterion. At least one criterion is stated in the requester's own words and verified with the `human_acceptance` method ([harness accountability kernel](../knowledge/product/architecture/decisions/2026-12-02-harness-accountability-kernel.md)).
 
+### Acceptance candidate
+
+A condition or verdict that the prompt hook noticed in the person's own prompt ("done when …", "LGTM", "やり直して") and kept, unconfirmed, in the audit chain (`acceptance_candidate`; `libs/core/governance/acceptance-candidate.ts`). It is not a record and grants or decides nothing. `kyberion now` asks the person once to confirm it, and only `kyberion goal|done --confirm-candidate <id>` turns it into the [Outcome](#outcome) criterion or the verdict on the [Result](#result). An unconfirmed candidate expires; silence is never acceptance. Only the candidate's words are kept, and none when the work is not public. A verdict is captured only when the work is waiting for one and no other candidate waits for confirmation.
+
 ### Artifact
 
 The concrete output of work. It can be a file, structured object or external reference. Its role can be primary output, specification or evidence: a screenshot is an Artifact and may support an Evidence claim. Having an artifact reference alone proves neither verification nor delivery.

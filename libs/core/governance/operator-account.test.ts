@@ -264,3 +264,101 @@ describe('session-scoped acceptance in the account (light lane, no mission)', ()
     expect(account.session_acceptance).toEqual([]);
   });
 });
+
+describe('acceptance candidates in the account (captured, not confirmed)', () => {
+  const captured = (id: string, ts: string, meta: Record<string, unknown> = {}) =>
+    entry({
+      id,
+      timestamp: ts,
+      action: 'acceptance_candidate',
+      operation: 'goal',
+      metadata: {
+        candidate_kind: 'condition',
+        text: 'CSV opens in Excel',
+        host_session: 'S1',
+        host: 'claude',
+        target_scope: 'session',
+        expires_at: new Date(Date.parse(ts) + 30 * 60_000).toISOString(),
+        ...meta,
+      },
+    });
+  const resolved = (id: string, ts: string, resolution: string) =>
+    entry({
+      id: `R-${id}`,
+      timestamp: ts,
+      action: 'acceptance_candidate_resolved',
+      operation: 'goal',
+      metadata: { candidate_id: id, resolution },
+    });
+
+  it('lists unconfirmed candidates apart from records, and leaves confirmed ones to their record', () => {
+    const account = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      missions: [],
+      entries: [
+        captured('AUD-1', '2026-12-02T08:00:00.000Z'),
+        captured('AUD-2', '2026-12-02T09:00:00.000Z', {
+          candidate_kind: 'verdict',
+          text: undefined,
+          verdict: 'ok',
+        }),
+        resolved('AUD-2', '2026-12-02T09:01:00.000Z', 'confirmed'),
+        captured('AUD-3', '2026-12-02T11:50:00.000Z', {
+          host_session: 'S2',
+          text: undefined,
+          text_withheld: true,
+          target_scope: 'mission',
+          mission_id: 'MSN-C',
+        }),
+      ],
+    });
+    expect(account.session_acceptance).toEqual([]);
+    expect(
+      account.acceptance_candidates.map((c) => [c.candidate_id, c.status, c.text, c.mission_id])
+    ).toEqual([
+      ['AUD-1', 'expired', 'CSV opens in Excel', null],
+      ['AUD-3', 'pending', null, 'MSN-C'],
+    ]);
+    expect(account.remaining).toContainEqual({
+      kind: 'candidate_unconfirmed',
+      candidate_id: 'AUD-3',
+    });
+    const en = renderOperatorExplanationText(account, { locale: 'en' });
+    expect(en).toContain('Heard in prompts, not confirmed (records nothing):');
+    // A verdict never supersedes a condition: AUD-1 simply expired.
+    expect(en).toContain(
+      'Acceptance condition "CSV opens in Excel" — expired unconfirmed — not accepted (AUD-1)'
+    );
+    expect(en).toContain('[MSN-C] An acceptance condition (text not kept');
+    for (const locale of ['en', 'ja'] as const)
+      expect(renderOperatorExplanationText(account, { locale })).not.toMatch(/cli:/u);
+  });
+
+  it("shows only this host session's candidates, and only the mission's in a one-mission account", () => {
+    const entries = [
+      captured('AUD-1', '2026-12-02T11:50:00.000Z'),
+      captured('AUD-2', '2026-12-02T11:51:00.000Z', {
+        host_session: 'S2',
+        target_scope: 'mission',
+        mission_id: 'MSN-A',
+      }),
+    ];
+    const mine = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      missions: [],
+      entries,
+      host_session: 'S1',
+    });
+    expect(mine.acceptance_candidates.map((c) => c.candidate_id)).toEqual(['AUD-1']);
+    const oneMission = buildOperatorExplanation({
+      since: SINCE,
+      until: UNTIL,
+      missions: [mission()],
+      entries,
+      mission_id: 'MSN-A',
+    });
+    expect(oneMission.acceptance_candidates.map((c) => c.candidate_id)).toEqual(['AUD-2']);
+  });
+});
