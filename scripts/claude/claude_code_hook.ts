@@ -11,6 +11,7 @@
  *   node dist/scripts/claude/claude_code_hook.js PreToolUse     < event.json
  *   node dist/scripts/claude/claude_code_hook.js PreToolUseShellDeny < event.json
  *   node dist/scripts/claude/claude_code_hook.js PostToolUse    < event.json
+ *   node dist/scripts/claude/claude_code_hook.js PostToolUseRead < event.json
  *   node dist/scripts/claude/claude_code_hook.js Stop           < event.json
  *   node dist/scripts/claude/claude_code_hook.js SessionEnd     < event.json
  *
@@ -86,6 +87,29 @@ async function promptMemoryRecall(
   }
 }
 
+/**
+ * Read-hook body (`PostToolUseRead`): marks a lesson recall delivered to this
+ * session as opened (host-session-lessons.ts). provider_hook_entry.mjs calls
+ * it only for Markdown under `knowledge/`; everything else returned before
+ * dist/ was loaded. Never throws and writes nothing to stdout.
+ */
+export async function recordClaudeKnowledgeRead(payload: Record<string, unknown>): Promise<void> {
+  try {
+    const input = isRecord(payload.tool_input) ? payload.tool_input : {};
+    const filePath = typeof input.file_path === 'string' ? input.file_path : '';
+    if (!filePath) return;
+    const { recordHostSessionOpened } = await import('@agent/core/knowledge/host-session-lessons');
+    recordHostSessionOpened({
+      host: resolveHookHostProvider(),
+      hostSession: payload.session_id,
+      filePaths: [filePath],
+      cwd: payload.cwd,
+    });
+  } catch {
+    // `opened` is a count, never a gate.
+  }
+}
+
 async function main(args: string[] = currentProcessArgv()): Promise<void> {
   // The prompt-time recall budget counts from here, after this module's static
   // imports; the recall module's own (lazy) load counts against it.
@@ -153,6 +177,10 @@ async function main(args: string[] = currentProcessArgv()): Promise<void> {
       } catch {
         // audit is best-effort; never block the session
       }
+      return;
+    }
+    case 'PostToolUseRead': {
+      await recordClaudeKnowledgeRead(payload);
       return;
     }
     case 'Stop': {

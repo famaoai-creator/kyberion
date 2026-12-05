@@ -2,7 +2,7 @@
 title: Harness accountability kernel — charter, explained result, human acceptance
 tags: [architecture, decision, harness, autonomy, accountability, charter, result, outcome]
 concepts: [accountability-charter, result, outcome]
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # Harness accountability kernel
@@ -40,6 +40,8 @@ In the light lane, accumulation triggers alone do not promote work to a mission 
 The acceptance verdict is one of `accepted`, `accepted_with_edits`, `reworked`, `rejected` or `silent`. `silent` is recorded when the window elapses without a verdict and is never counted as acceptance.
 
 **Conversational capture.** When the person states a condition ("テストが通ったら完了", "done when …") or a verdict ("LGTM", "やり直して") in an ordinary prompt, the prompt hook keeps it as an unconfirmed _candidate_ in the audit chain (`acceptance_candidate`). Detection is deterministic and conservative: it uses literal phrase lists from `acceptance-candidate-policy.json` and makes no model call. Questions, quotes, code and long prompts never match, and a verdict matches only a short prompt that is a phrase clearly judging delivered work. A verdict is captured only when its target is waiting for one (the one delivered mission checked by `human_acceptance` with no verdict yet, else a session condition with no verdict) and no other candidate for that target waits for confirmation, so the person's "OK" to the confirmation question never becomes a verdict. A newer candidate replaces only an older one of the same kind. Provenance is best-effort: only rows under a session-hook agent id count. The hook stores only the candidate's words, capped, and no words when the work is not public. A candidate records, grants and decides nothing. `kyberion now` asks one confirmation question. Only `goal|done --confirm-candidate <id>` makes the candidate official, through the existing writers and with the same `--decided-by` authority (host dialog for a named human, or an explicit `relayed`). Each candidate is used once, and `--reject-candidate` dismisses it. A candidate left unconfirmed expires after 30 minutes. `explain` lists it as captured, not confirmed — silence still is not acceptance.
+
+**Lessons confirmed with the verdict.** `done … --lessons-used <n>[,<n>…]|none` also records which past lessons prompt-time recall showed the session helped (corporate-memory-loop §7.9). The authority is the verdict's: the host dialog shows one extra line built from the lessons' titles, the ticket's digest covers the flag, and the ticket also stores the digest of the exact lesson set the card showed. The CLI records lessons only against that digest; a card that showed another set, or none, makes it refuse the whole command and leave the ticket unclaimed. Allow confirms the verdict and the lessons together. Deny or silence records nothing. `--decided-by relayed` with `--lessons-used` is refused, because a lesson counts as used only when a person says so. An agent's own report stays in the separate worker-report channel. Residual risk: outside an agent session the CLI cannot see a dialog, so `--decided-by` there rests on the agent detection (`detectCliAgentPrincipal`); `--lessons-used` additionally needs an interactive terminal (stdin a TTY), but a plain verdict does not, and a process that hides its agent markers and fakes a TTY is not stopped — it stays visible in the audit chain.
 
 ## D4 — Person-scope charters are in scope
 

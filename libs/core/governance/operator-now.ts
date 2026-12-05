@@ -154,6 +154,11 @@ export interface OperatorNowSources {
   acceptance_candidates?: AcceptanceCandidate[];
   /** This host session has a session-scoped acceptance condition (light lane, no mission). */
   session_condition_recorded?: boolean;
+  /**
+   * Past lessons prompt-time recall showed this host session that a person has
+   * not resolved yet (host-session-lessons.ts `pendingLessonsHint`; read-only).
+   */
+  session_lessons_shown?: number;
 }
 
 /** What `--confirm-candidate` checks on a mission (shared with the CLI). */
@@ -278,6 +283,11 @@ export interface OperatorNowSnapshot {
   /** Why the lane is `full`; empty in the light lane. */
   lane_reasons: WorkLaneReason[];
   next: OperatorNowNextAction[];
+  /**
+   * Lessons shown in this session while a verdict is pending: the person can
+   * confirm which helped together with the verdict (`done --lessons-used`).
+   */
+  lessons_hint?: { count: number };
 }
 
 function charterView(source: OperatorNowCharterSource): OperatorNowCharterView {
@@ -429,6 +439,16 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
       n.kind === 'confirm_acceptance_candidate'
   );
   if (next.length === 0 || (lane.lane === 'light' && !asksHuman)) next.push({ kind: 'proceed' });
+  // A verdict is pending: asked for a mission, captured as a candidate, or a
+  // light-lane session condition waits for one.
+  const verdictPending =
+    next.some(
+      (n) =>
+        n.kind === 'ask_verdict' ||
+        (n.kind === 'confirm_acceptance_candidate' && n.candidate_kind === 'verdict')
+    ) ||
+    (lane.lane === 'light' && work.length === 0 && sources.session_condition_recorded === true);
+  const lessonsShown = sources.session_lessons_shown ?? 0;
 
   return {
     generated_at: sources.now.toISOString(),
@@ -441,6 +461,7 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
     lane: lane.lane,
     lane_reasons: lane.reasons,
     next,
+    ...(verdictPending && lessonsShown > 0 ? { lessons_hint: { count: lessonsShown } } : {}),
   };
 }
 
@@ -652,5 +673,7 @@ export function renderOperatorNowText(
 
   lines.push(t('cli:now_next_title', undefined, locale));
   for (const action of snapshot.next) lines.push(`  - ${nextLine(action, locale)}`);
+  if (snapshot.lessons_hint)
+    lines.push(t('cli:now_lessons_hint', { count: String(snapshot.lessons_hint.count) }, locale));
   return lines.join('\n');
 }

@@ -57,6 +57,7 @@ import {
   recallForHostPrompt,
   resolveHostSessionRecallBinding,
   summarizeHostSessionRecall,
+  writeHostSessionLedger,
   type HostSessionLedger,
   type HostSessionRecallHost,
 } from './host-session-recall.js';
@@ -451,6 +452,30 @@ describe('tenant lane of host-session recall', () => {
     // The pin carries counts only — never the tenant.
     expect(JSON.stringify(pin)).not.toContain(TENANT_A);
     expect(pin?.carried?.items).toBe(first.injected);
+  });
+
+  it('4a. a pin refresh that started before a lane drop never writes the tenant lane back', async () => {
+    const first = await recall('t4a');
+    expect(first.lane).toBe('tenant');
+    vi.mocked(findRelevantPromotedKnowledge).mockImplementationOnce(async (input) => {
+      // While this tenant-lane prompt ranks, another prompt drops the session
+      // to the public lane and carries more counts than this one has.
+      const pin = ledgerAt('t4a', { tier: 'public' })!;
+      writeHostSessionLedger(
+        { ...pin, lane: 'public', carried: { items: 9, last_ordinal: 2 } },
+        { tier: 'public' }
+      );
+      const actual = await vi.importActual<typeof import('./promoted-knowledge-retrieval.js')>(
+        './promoted-knowledge-retrieval.js'
+      );
+      return actual.findRelevantPromotedKnowledge(input);
+    });
+    await recall('t4a', `${PROMPT} rotation witness`);
+    const pin = ledgerAt('t4a', { tier: 'public' });
+    expect(pin?.lane).toBe('public');
+    // Field by field, the larger count wins.
+    expect(pin?.carried?.items).toBe(9);
+    expect(pin?.carried?.last_ordinal).toBeGreaterThanOrEqual(first.injected);
   });
 
   it('4b. an unbound session stays public when a binding appears later', async () => {

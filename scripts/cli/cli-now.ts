@@ -9,8 +9,10 @@
  * Read-only projection over existing stores (onboarding identity, charter
  * registry and ledger, operations halt, active missions, and — for the work
  * lane — the bound tenant and the audit chain since the lane window started;
- * the acceptance candidate captured from this host session's prompts).
- * It changes nothing and grants nothing.
+ * the acceptance candidate captured from this host session's prompts; the
+ * past lessons recall showed this host session). It grants nothing and
+ * changes nothing; the lessons hint shows whenever a verdict is pending and
+ * the session's lessons are unresolved.
  */
 import * as path from 'node:path';
 import { withExecutionContext } from '@agent/core/authority';
@@ -38,6 +40,7 @@ import {
 } from '@agent/core/governance/operator-now';
 import { hostSessionFromEnv } from '@agent/core/governance/approval-host-prompt';
 import { readPendingAcceptanceCandidates } from '@agent/core/governance/acceptance-candidate-store';
+import { pendingLessonsHint } from '@agent/core/knowledge/host-session-lessons';
 import { ScriptExitError } from '../lib/harness.js';
 import { readSessionAcceptanceCondition, readWorkLaneFacts } from '../lib/work-lane-facts.js';
 
@@ -159,12 +162,15 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     }
     let candidates: AcceptanceCandidate[] = [];
     let sessionCondition = false;
+    // Past lessons shown in this host session and not yet resolved by a person.
+    const lessons = pendingLessonsHint(process.env)?.count ?? 0;
     try {
       // Candidates captured from this host session's prompts that still wait.
       const hostSession = hostSessionFromEnv(process.env);
       candidates = readPendingAcceptanceCandidates(hostSession, now);
       sessionCondition =
-        candidates.length > 0 && readSessionAcceptanceCondition(hostSession, now) !== null;
+        (candidates.length > 0 || lessons > 0) &&
+        readSessionAcceptanceCondition(hostSession, now) !== null;
     } catch {
       candidates = [];
     }
@@ -172,6 +178,7 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
       now,
       acceptance_candidates: candidates,
       session_condition_recorded: sessionCondition,
+      ...(lessons > 0 ? { session_lessons_shown: lessons } : {}),
       lane_facts: readWorkLaneFacts(now),
       pending_charter_proposal: pending,
       refused_charter_proposal: refused,
@@ -188,7 +195,10 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
 export async function runNowCommand(
   argv: string[],
   print: (text: string) => void,
-  deps: { locale?: SupportedLocale; readSources?: () => OperatorNowSources } = {}
+  deps: {
+    locale?: SupportedLocale;
+    readSources?: () => OperatorNowSources;
+  } = {}
 ): Promise<OperatorNowSnapshot | undefined> {
   const args = parseNowArgs(argv);
   if (args.help) {

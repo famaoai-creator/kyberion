@@ -7,7 +7,9 @@ import {
   loadExecutionFeedbackStore,
 } from './execution-feedback.js';
 import { executionFeedbackScopeRoot } from './execution-feedback-candidates.js';
-import { loadKnowledgeUsageAggregate } from './knowledge-feedback-loop.js';
+import { loadKnowledgeUsageAggregate, recordKnowledgeDelivery } from './knowledge-feedback-loop.js';
+import { knowledgeAttributionScopeKey } from './knowledge-delivery-snapshot.js';
+import { writeHostSessionLedger } from './host-session-recall.js';
 import {
   captureSessionCorrection,
   citePromotedKnowledgeForSession,
@@ -136,6 +138,97 @@ describe('memory-loop-session (CLI/MCP session facade)', () => {
         used_count: 1,
       }),
     ]);
+  });
+
+  it('keeps cite proposal-only for lessons recalled into a direct host session', () => {
+    const other = 'knowledge/product/evolution/patterns/generated/mem-CLI-RECALLED.md';
+    recordKnowledgeDelivery({
+      missionId: 'session:claude-S1',
+      taskId: 'claude-S1',
+      recipientKind: 'host_session',
+      refs: [{ path: PROMOTED_REL, title: 'Session Loop Closure Checklist' }],
+    });
+    recordKnowledgeDelivery({
+      missionId: 'session:claude-S1',
+      taskId: 'claude-S1',
+      recipientKind: 'cli_session',
+      refs: [{ path: other, title: 'CLI recalled' }],
+    });
+    const cite = citePromotedKnowledgeForSession({
+      sessionId: 'claude-S1',
+      used: [PROMOTED_REL, other],
+      resultId: 'cite-host-1',
+    });
+    expect(cite.proposal_only_paths).toEqual([PROMOTED_REL]);
+    expect(cite.next).toMatch(/kyberion done .*--lessons-used/u);
+    expect(cite.used_paths).toEqual([other]);
+    const usage = (documentPath: string) =>
+      loadKnowledgeUsageAggregate().find((entry) => entry.document_path === documentPath);
+    expect(usage(PROMOTED_REL)?.used_count).toBe(0);
+    expect(usage(other)?.used_count).toBe(1);
+
+    const only = citePromotedKnowledgeForSession({ sessionId: 'claude-S1', used: [PROMOTED_REL] });
+    expect(only).toMatchObject({ usage_updated: false, proposal_only_paths: [PROMOTED_REL] });
+    expect(usage(PROMOTED_REL)?.used_count).toBe(0);
+  });
+
+  it('finds host-session lessons through the session ledger whatever scope cite resolved', () => {
+    const at = new Date().toISOString();
+    writeHostSessionLedger(
+      {
+        version: 1,
+        session_key: 'claude-S2',
+        host: 'claude',
+        scope_key: knowledgeAttributionScopeKey({ tier: 'public' }),
+        lane: 'public',
+        created_at: at,
+        updated_at: at,
+        items: [
+          {
+            ordinal: 1,
+            path: PROMOTED_REL,
+            title: 'Session Loop Closure Checklist',
+            delivery_id: 'd1',
+            snapshot_sha: '',
+            delivered_at: at,
+          },
+        ],
+        prompts: [],
+      },
+      { tier: 'public' }
+    );
+    const cite = citePromotedKnowledgeForSession({ sessionId: 'claude-S2', used: [PROMOTED_REL] });
+    expect(cite).toMatchObject({ usage_updated: false, proposal_only_paths: [PROMOTED_REL] });
+  });
+
+  it("points a Codex session's lessons at the person's own terminal", () => {
+    const at = new Date().toISOString();
+    writeHostSessionLedger(
+      {
+        version: 1,
+        session_key: 'codex-T1',
+        host: 'codex',
+        scope_key: knowledgeAttributionScopeKey({ tier: 'public' }),
+        lane: 'public',
+        created_at: at,
+        updated_at: at,
+        items: [
+          {
+            ordinal: 1,
+            path: PROMOTED_REL,
+            title: 'Session Loop Closure Checklist',
+            delivery_id: 'd1',
+            snapshot_sha: '',
+            delivered_at: at,
+          },
+        ],
+        prompts: [],
+      },
+      { tier: 'public' }
+    );
+    const cite = citePromotedKnowledgeForSession({ sessionId: 'codex-T1', used: [PROMOTED_REL] });
+    expect(cite).toMatchObject({ usage_updated: false, proposal_only_paths: [PROMOTED_REL] });
+    expect(cite.next).toContain('KYBERION_HOST_SESSION=codex:T1 pnpm kyberion done');
   });
 
   it('requires scope, blocks secrets, and persists clean scoped corrections', () => {

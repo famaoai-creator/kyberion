@@ -619,12 +619,19 @@ describe('computeCurationReport — promoted memory (advisory prefixes and reach
       now: NOW,
       summarizeDirectSessions: (from) => {
         since = from;
-        return { delivered: 4, prompts_considered: 9, prompts_injected: 3, p95_ms: 310 };
+        return {
+          delivered: 4,
+          opened: 2,
+          confirmed_used: 1,
+          prompts_considered: 9,
+          prompts_injected: 3,
+          p95_ms: 310,
+        };
       },
     });
     expect(since?.toISOString()).toBe(report.memory_loop?.window_start);
     expect(renderCurationReportMarkdown(report)).toContain(
-      'memory_loop_channel: direct sessions: delivered 4 (prompts considered 9, injected 3, p95 310 ms)'
+      'memory_loop_channel: direct sessions: delivered 4 → opened 2 → confirmed used 1 (prompts considered 9, injected 3, p95 310 ms); worker reports: used 0'
     );
     const failed = await computeCurationReport({
       now: NOW,

@@ -387,7 +387,10 @@ export function knowledgeSessionLedgerDir(scope?: MemoryScopeEnvelope): string {
   });
 }
 
-function scopedFeedbackPath(kind: 'human' | 'gaps' | 'usage', scope?: MemoryScopeEnvelope): string {
+function scopedFeedbackPath(
+  kind: 'human' | 'gaps' | 'usage' | 'opened',
+  scope?: MemoryScopeEnvelope
+): string {
   const feedbackDir = getRegisteredEnvText('KYBERION_KNOWLEDGE_FEEDBACK_DIR')?.trim();
   const base = safeRuntimeOverride(feedbackDir, pathResolver.shared('runtime/feedback-loop'));
   const scopedDirectory = scopedRuntimePath(base, scope);
@@ -584,9 +587,7 @@ function saveUsageAggregate(
  */
 function bumpUsageAggregate(
   documentPath: string,
-  delta: Partial<
-    Pick<KnowledgeUsageAggregateEntry, 'delivered_count' | 'used_count' | 'not_used_count'>
-  >,
+  delta: UsageDelta,
   at: string,
   scope?: MemoryScopeEnvelope
 ): void {
@@ -633,12 +634,22 @@ function applyBoundedUsageDelta(
   return false;
 }
 
+/**
+ * Counter deltas. Every counter here is paired with the event writer that
+ * justifies it: delivered ← `recordKnowledgeDelivery`, used / not_used ←
+ * the usage receipts, opened ← `recordKnowledgeOpened`.
+ */
+type UsageDelta = Partial<
+  Pick<
+    KnowledgeUsageAggregateEntry,
+    'delivered_count' | 'used_count' | 'not_used_count' | 'opened_count'
+  >
+>;
+
 function applyUsageDelta(
   entries: KnowledgeUsageAggregateEntry[],
   documentPath: string,
-  delta: Partial<
-    Pick<KnowledgeUsageAggregateEntry, 'delivered_count' | 'used_count' | 'not_used_count'>
-  >,
+  delta: UsageDelta,
   at: string,
   scope?: MemoryScopeEnvelope
 ): KnowledgeUsageAggregateEntry {
@@ -665,6 +676,14 @@ function applyUsageDelta(
       ...(delta.used_count && (!current.last_used_at || at > current.last_used_at)
         ? { last_used_at: at }
         : {}),
+      ...(delta.opened_count
+        ? {
+            opened_count: (current.opened_count ?? 0) + delta.opened_count,
+            ...(!current.last_opened_at || at > current.last_opened_at
+              ? { last_opened_at: at }
+              : {}),
+          }
+        : {}),
     };
   } else {
     entries.push({
@@ -677,6 +696,7 @@ function applyUsageDelta(
       last_seen: at,
       ...(delta.delivered_count ? { last_delivered_at: at } : {}),
       ...(delta.used_count ? { last_used_at: at } : {}),
+      ...(delta.opened_count ? { opened_count: delta.opened_count, last_opened_at: at } : {}),
     });
   }
   return entries[index < 0 ? entries.length - 1 : index]!;
@@ -807,6 +827,75 @@ export function recordKnowledgeDelivery(input: {
   return { deliveryRecordPath: filePath, refs, derivedUpdated };
 }
 
+/** One `knowledge-opened.jsonl` row: a delivered record was opened by its recipient. */
+export interface KnowledgeOpenedRecord {
+  mission_id: string;
+  task_id: string;
+  recipient_kind: string;
+  document_path: string;
+  snapshot_sha?: string;
+  delivery_id?: string;
+  opened_at: string;
+  scope_context: MemoryScopeEnvelope;
+}
+
+/**
+ * Record that the recipient of a delivery opened (read) one delivered record:
+ * a scoped `knowledge-opened.jsonl` row and, paired with it under the
+ * aggregate lock, `opened_count` / `last_opened_at`. Opening is not using: no
+ * used counter moves. Once per recipient, task, record and version: the row
+ * is the key — counter first, row second, so an existing row was counted and
+ * a retry after a failure before the row counts once (`already_recorded`
+ * otherwise). Throws on failure; callers on a hook path swallow it.
+ */
+export function recordKnowledgeOpened(input: {
+  missionId: string;
+  taskId: string;
+  recipientKind: string;
+  documentPath: string;
+  snapshotSha?: string;
+  deliveryId?: string;
+  scope: MemoryScopeEnvelope;
+  at?: string;
+  /** Longest wait for the aggregate lock (hook callers keep it short). */
+  lockTimeoutMs?: number;
+}): { openedRecordPath: string; at: string; status: 'recorded' | 'already_recorded' } {
+  const at = input.at ?? nowIso();
+  const target = scopedFeedbackPath('opened', input.scope);
+  return withUsageAggregateLock(
+    input.scope,
+    () => {
+      safeMkdir(path.dirname(target), { recursive: true });
+      ensureRegularFeedbackFile(target);
+      for (const prior of streamJsonLines<KnowledgeOpenedRecord>(target, { onMalformed: 'skip' }))
+        if (
+          prior?.mission_id === input.missionId &&
+          prior.task_id === input.taskId &&
+          prior.recipient_kind === input.recipientKind &&
+          prior.document_path === input.documentPath &&
+          (prior.snapshot_sha ?? '') === (input.snapshotSha ?? '')
+        )
+          return { openedRecordPath: target, at: prior.opened_at, status: 'already_recorded' };
+      const row: KnowledgeOpenedRecord = {
+        mission_id: input.missionId,
+        task_id: input.taskId,
+        recipient_kind: input.recipientKind,
+        document_path: input.documentPath,
+        ...(input.snapshotSha ? { snapshot_sha: input.snapshotSha } : {}),
+        ...(input.deliveryId ? { delivery_id: input.deliveryId } : {}),
+        opened_at: at,
+        scope_context: { ...input.scope },
+      };
+      const entries = loadKnowledgeUsageAggregateAtPath(usageAggregatePath(input.scope));
+      if (applyBoundedUsageDelta(entries, input.documentPath, { opened_count: 1 }, at, input.scope))
+        saveUsageAggregate(entries, input.scope);
+      appendJsonLine(target, row);
+      return { openedRecordPath: target, at, status: 'recorded' };
+    },
+    input.lockTimeoutMs
+  );
+}
+
 /** Resolve only receipts persisted for this exact dispatch scope and task. */
 function deliveredRefsForFeedback(input: {
   missionId: string;
@@ -814,6 +903,8 @@ function deliveredRefsForFeedback(input: {
   scope?: MemoryScopeEnvelope;
   deliveredRefs?: DeliveredKnowledgeRef[];
   recipientKind?: string;
+  /** Receipts of these recipient kinds are skipped (they are confirmed elsewhere). */
+  excludeRecipientKinds?: readonly string[];
 }): DeliveredKnowledgeRef[] {
   const dir = deliveryLogDir(input.scope);
   if (!safeExistsSync(dir)) return [];
@@ -828,6 +919,8 @@ function deliveredRefsForFeedback(input: {
         record.mission_id !== input.missionId ||
         record.task_id !== input.taskId ||
         (input.recipientKind && record.recipient_kind !== input.recipientKind) ||
+        (record.recipient_kind !== undefined &&
+          input.excludeRecipientKinds?.includes(record.recipient_kind)) ||
         knowledgeAttributionScopeKey(record.scope_context) !==
           knowledgeAttributionScopeKey(input.scope)
       )
@@ -851,6 +944,20 @@ function deliveredRefsForFeedback(input: {
     }
   }
   return refs;
+}
+
+/**
+ * Read-only: the refs delivered to `missionId` / `taskId` under exactly this
+ * scope (and recipient kind, when given). Callers check a writer's
+ * preconditions with it before they spend a one-time confirmation.
+ */
+export function findDeliveredKnowledgeRefs(input: {
+  missionId: string;
+  taskId?: string;
+  scope?: MemoryScopeEnvelope;
+  recipientKind?: string;
+}): DeliveredKnowledgeRef[] {
+  return deliveredRefsForFeedback(input);
 }
 
 /**
@@ -882,6 +989,11 @@ function recordKnowledgeUsageFeedbackUnlocked(input: {
   deliveredRefs?: DeliveredKnowledgeRef[];
   resultId?: string;
   outcome?: 'worker_report_complete' | 'incomplete';
+  /**
+   * Deliveries of these recipient kinds are not this report's to settle:
+   * `host_session` lessons are confirmed by a person inside `kyberion done`.
+   */
+  excludeRecipientKinds?: readonly string[];
 }): {
   usageUpdated: boolean;
   promotionCandidateIds: string[];
@@ -1035,6 +1147,23 @@ export interface ExplicitKnowledgeUseResult {
   status:
     'recorded' | 'already_recorded' | 'not_delivered' | 'version_required' | 'retryable_error';
   versions?: string[];
+  /**
+   * `true` on `recorded` / `already_recorded` when the receipt carries a
+   * person's confirmation (`confirmed_by`) — exactly when
+   * `confirmed_used_count` counts it; absent otherwise.
+   */
+  confirmed?: true;
+}
+
+/**
+ * The person who confirmed a use or non-use (never an agent's self-report):
+ * `host_permission_prompt` — they tapped Allow in the host's own dialog for
+ * this exact statement; `terminal` — they ran the command themselves, outside
+ * an agent session.
+ */
+export interface KnowledgeUseConfirmation {
+  member_id: string;
+  method: 'host_permission_prompt' | 'terminal';
 }
 
 interface ExplicitUseReceipt {
@@ -1046,6 +1175,7 @@ interface ExplicitUseReceipt {
   scope_context: MemoryScopeEnvelope;
   delivery?: { recipientKind: string; taskId?: string };
   used: DeliveredKnowledgeRef[];
+  confirmed_by?: KnowledgeUseConfirmation;
 }
 
 interface UsageProjectionEvent {
@@ -1061,6 +1191,8 @@ export function recordExplicitKnowledgeUse(input: {
   scope: MemoryScopeEnvelope;
   delivery: { recipientKind: string; taskId?: string };
   references: string[];
+  /** Set when a person confirmed the use; also counted in `confirmed_used_count`. */
+  confirmedBy?: KnowledgeUseConfirmation;
 }): ExplicitKnowledgeUseResult[] {
   const references = [...new Set(input.references)];
   try {
@@ -1181,13 +1313,17 @@ export function recordExplicitKnowledgeUse(input: {
             return { reference, status: 'already_recorded' };
           }
           const receiptId = useReceiptId(documentPath, ref);
-          if (pending.has(receiptId)) return { reference, status: 'recorded' };
+          const prior = receipts.get(receiptId);
+          // The receipt's own confirmation decides, never the caller's: an
+          // earlier unconfirmed receipt stays unconfirmed.
+          const confirmed = prior ? !!prior.confirmed_by : !!input.confirmedBy;
+          const mark = confirmed ? ({ confirmed: true } as const) : {};
+          if (pending.has(receiptId)) return { reference, status: 'recorded', ...mark };
           const projected = projectedByPath.get(documentPath) ?? 0;
           let projection = projectionByReceipt.get(receiptId);
           if (projection && projection.count <= projected) {
-            return { reference, status: 'already_recorded' };
+            return { reference, status: 'already_recorded', ...mark };
           }
-          const prior = receipts.get(receiptId);
           const recordedAt = prior?.recorded_at ?? nowIso();
           if (!prior) {
             safeMkdir(path.dirname(log), { recursive: true });
@@ -1202,6 +1338,7 @@ export function recordExplicitKnowledgeUse(input: {
                 evidence: 'explicit_use',
                 delivery: input.delivery,
                 used: [ref],
+                ...(input.confirmedBy ? { confirmed_by: { ...input.confirmedBy } } : {}),
               },
               { leadingNewline: true }
             );
@@ -1219,7 +1356,7 @@ export function recordExplicitKnowledgeUse(input: {
           const index = entries.findIndex((entry) => entry.document_path === documentPath);
           const previous = entries[index];
           const applied = previous?.explicit_used_count ?? 0;
-          if (projection.count <= applied) return { reference, status: 'recorded' };
+          if (projection.count <= applied) return { reference, status: 'recorded', ...mark };
           const entry = applyUsageDelta(
             entries,
             documentPath,
@@ -1228,6 +1365,9 @@ export function recordExplicitKnowledgeUse(input: {
             input.scope
           );
           entry.explicit_used_count = projection.count;
+          if (confirmed)
+            entry.confirmed_used_count =
+              (entry.confirmed_used_count ?? 0) + projection.count - applied;
           entry.occurrences += projection.count - applied - 1;
           if (!withinUsageAggregateCap(entries, input.scope)) {
             if (previous) entries[index] = previous;
@@ -1235,7 +1375,7 @@ export function recordExplicitKnowledgeUse(input: {
             return { reference, status: 'retryable_error' };
           }
           pending.add(receiptId);
-          return { reference, status: 'recorded' };
+          return { reference, status: 'recorded', ...mark };
         }
       );
       if (pending.size) {
@@ -1255,6 +1395,95 @@ export function recordExplicitKnowledgeUse(input: {
   } catch (error) {
     logger.warn(
       `[KP-05] explicit use could not be projected — ${String(error)} | next: check feedback storage and retry`
+    );
+    return references.map((reference) => ({ reference, status: 'retryable_error' }));
+  }
+}
+
+/**
+ * A person's confirmation that delivered records were not used: one scoped
+ * `explicit_not_used` receipt per record and version, idempotent, and
+ * `not_used_count` under the same aggregate lock. Records not delivered to
+ * this recipient under this scope are refused (`not_delivered`).
+ *
+ * Counter first, receipt second, and a retry is keyed on the receipt: when
+ * the counter cannot be saved nothing is written and every reference is
+ * retryable; a receipt that exists was counted.
+ */
+export function recordExplicitKnowledgeNotUsed(input: {
+  missionId: string;
+  reportTaskId: string;
+  scope: MemoryScopeEnvelope;
+  delivery: { recipientKind: string; taskId?: string };
+  /** `path@sha256` of each delivered version. */
+  references: string[];
+  confirmedBy: KnowledgeUseConfirmation;
+}): ExplicitKnowledgeUseResult[] {
+  const references = [...new Set(input.references)];
+  try {
+    return withUsageAggregateLock(input.scope, () => {
+      const delivered = deliveredRefsForFeedback({
+        missionId: input.missionId,
+        scope: input.scope,
+        ...input.delivery,
+      });
+      const scopeKey = knowledgeAttributionScopeKey(input.scope);
+      const log = scopedFeedbackPath('usage', input.scope);
+      ensureRegularFeedbackFile(log);
+      const seen = new Set<string>();
+      for (const row of streamJsonLines<{ receipt_id?: string; evidence?: string }>(log, {
+        onMalformed: 'skip',
+      }))
+        if (row?.evidence === 'explicit_not_used' && row.receipt_id) seen.add(row.receipt_id);
+      const entries = loadKnowledgeUsageAggregateAtPath(usageAggregatePath(input.scope));
+      const rows: Record<string, unknown>[] = [];
+      const now = nowIso();
+      const results = references.map((reference): ExplicitKnowledgeUseResult => {
+        const at = reference.lastIndexOf('@');
+        const documentPath = at > 0 ? reference.slice(0, at) : reference;
+        const version = at > 0 ? reference.slice(at + 1) : undefined;
+        const ref = delivered.find(
+          (candidate) =>
+            candidate.path === documentPath &&
+            (version === undefined || candidate.snapshot?.sha256 === version)
+        );
+        if (!ref) return { reference, status: 'not_delivered' };
+        const receiptId = knowledgeTextSha256(
+          JSON.stringify([
+            'explicit_not_used',
+            scopeKey,
+            input.missionId,
+            input.reportTaskId,
+            documentPath,
+            ref.snapshot?.sha256,
+          ])
+        );
+        if (seen.has(receiptId)) return { reference, status: 'already_recorded', confirmed: true };
+        if (!applyBoundedUsageDelta(entries, documentPath, { not_used_count: 1 }, now, input.scope))
+          return { reference, status: 'retryable_error' };
+        rows.push({
+          receipt_id: receiptId,
+          recorded_at: now,
+          mission_id: input.missionId,
+          reported_task_id: input.reportTaskId,
+          scope_context: input.scope,
+          evidence: 'explicit_not_used',
+          delivery: input.delivery,
+          not_used: [ref],
+          confirmed_by: { ...input.confirmedBy },
+        });
+        seen.add(receiptId);
+        return { reference, status: 'recorded', confirmed: true };
+      });
+      if (rows.length === 0) return results;
+      saveUsageAggregate(entries, input.scope);
+      safeMkdir(path.dirname(log), { recursive: true });
+      for (const row of rows) appendJsonLine(log, row, { leadingNewline: true });
+      return results;
+    });
+  } catch (error) {
+    logger.warn(
+      `[KP-05] confirmed non-use not recorded — ${String(error)} | next: check feedback storage and retry`
     );
     return references.map((reference) => ({ reference, status: 'retryable_error' }));
   }

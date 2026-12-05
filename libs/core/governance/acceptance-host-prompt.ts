@@ -10,6 +10,11 @@
  * Allow. The CLI then names the human only against a fresh, unused ticket for
  * the same statement and host session, and marks the ticket used.
  *
+ * `done … --lessons-used` also binds what the card said about past lessons:
+ * the ticket records whether the card showed a lesson set and that set's
+ * digest (host-session-lessons.ts `lessonsSetDigest`), and the CLI records
+ * lessons only when its own plan has the same digest.
+ *
  * Trust: the same posture as approval-host-prompt.ts. The hook, the audit
  * chain and the mission state sit in the agent's container, so a deliberate
  * bypass stays possible but visible in the audit chain and the transcript.
@@ -71,6 +76,17 @@ export interface AcceptanceHostPromptTicket {
   host: string;
   askedAt: string;
   expiresAt: string;
+  /**
+   * Set when the statement carries `--lessons-used`: whether the card showed
+   * a lesson set, and that set's digest (null when it did not).
+   */
+  lessons?: AcceptanceHostPromptLessons;
+}
+
+/** What the card showed about `--lessons-used`. */
+export interface AcceptanceHostPromptLessons {
+  shown: boolean;
+  digest: string | null;
 }
 
 /** The hook records the dialog it is about to show. */
@@ -78,6 +94,8 @@ export function recordAcceptanceHostPrompt(params: {
   statement: AcceptanceStatement;
   hostSession: string;
   host: string;
+  /** Required in practice when the statement carries `--lessons-used`. */
+  lessons?: AcceptanceHostPromptLessons;
   now?: Date;
 }): AcceptanceHostPromptTicket {
   const now = params.now ?? new Date();
@@ -96,6 +114,9 @@ export function recordAcceptanceHostPrompt(params: {
       hostSession: params.hostSession,
       host: params.host,
       expiresAt,
+      ...(params.lessons
+        ? { lessonsShown: params.lessons.shown, lessonsDigest: params.lessons.digest }
+        : {}),
     },
   });
   return {
@@ -105,6 +126,7 @@ export function recordAcceptanceHostPrompt(params: {
     host: params.host,
     askedAt: entry.timestamp,
     expiresAt,
+    ...(params.lessons ? { lessons: { ...params.lessons } } : {}),
   };
 }
 
@@ -126,6 +148,14 @@ function ticketOf(entry: AuditEntry): AcceptanceHostPromptTicket | null {
     host: m.host,
     askedAt: entry.timestamp,
     expiresAt: m.expiresAt,
+    ...(typeof m.lessonsShown === 'boolean'
+      ? {
+          lessons: {
+            shown: m.lessonsShown,
+            digest: typeof m.lessonsDigest === 'string' ? m.lessonsDigest : null,
+          },
+        }
+      : {}),
   };
 }
 

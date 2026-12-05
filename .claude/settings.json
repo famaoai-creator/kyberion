@@ -71,6 +71,16 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/provider_hook_entry.mjs\" claude PostToolUse"
           }
         ]
+      },
+      {
+        "matcher": "^(Read)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/provider_hook_entry.mjs\" claude PostToolUseRead",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [

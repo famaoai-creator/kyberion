@@ -60,6 +60,16 @@
             "command": "node \"$CLAUDE_PLUGIN_ROOT/../../scripts/provider_hook_entry.mjs\" claude PostToolUse"
           }
         ]
+      },
+      {
+        "matcher": "^(Read)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PLUGIN_ROOT/../../scripts/provider_hook_entry.mjs\" claude PostToolUseRead",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [

@@ -736,3 +736,244 @@ describe('--confirm-candidate / --reject-candidate (conversational capture)', ()
     expect(resolveCandidate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('done --lessons-used (MSN-MEMORY-REACH B2)', () => {
+  const agentEnv = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'S1' } as NodeJS.ProcessEnv;
+  const argv = ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', '1,3'];
+  const recorded = async () => ({
+    verdict: 'accepted',
+    at: 'x',
+    recorded_by: 'agent',
+    source: 'human',
+  });
+  const plan = {
+    spec: { kind: 'ordinals', ordinals: [1, 3] },
+    items: [],
+    digest: 'lessons-digest-1',
+  } as never;
+  const shownTicket = () =>
+    ({ auditId: 'audit-1', lessons: { shown: true, digest: 'lessons-digest-1' } }) as never;
+  const outcome = { recorded: 2, status: 'used' as const, failed: [], unconfirmed: [] };
+
+  it('is refused for a relayed verdict or none named: lessons need a person', async () => {
+    for (const decided of [['--decided-by', 'relayed'], []]) {
+      const record = vi.fn(recorded);
+      const planLessons = vi.fn(() => plan);
+      await expect(
+        runDoneCommand(['ok', '--mission', 'MSN-A', ...decided, '--lessons-used', '1'], () => {}, {
+          env: agentEnv,
+          record: record as never,
+          planLessons,
+        })
+      ).rejects.toThrow(/LESSONS_USED_REFUSED.*needs the person/su);
+      expect(planLessons).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    }
+  });
+
+  it('checks the lessons before the dialog ticket is spent, and records nothing when refused', async () => {
+    const { LessonsRefusedError } = await import('@agent/core/knowledge/host-session-lessons');
+    const markUsed = vi.fn();
+    const applyLessons = vi.fn();
+    const record = vi.fn(recorded);
+    await expect(
+      runDoneCommand(argv, () => {}, {
+        env: agentEnv,
+        record: record as never,
+        findHostPrompt: shownTicket,
+        markUsed,
+        planLessons: () => {
+          throw new LessonsRefusedError(
+            'unknown_ordinal',
+            'lesson 3 was not shown in this session'
+          );
+        },
+        applyLessons: applyLessons as never,
+      })
+    ).rejects.toThrow(/LESSONS_USED_REFUSED.*lesson 3 was not shown.*nothing was recorded/su);
+    expect(markUsed).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+    expect(applyLessons).not.toHaveBeenCalled();
+  });
+
+  it('records nothing when the person denied or ignored the dialog (no ticket)', async () => {
+    const applyLessons = vi.fn();
+    await expect(
+      runDoneCommand(argv, () => {}, {
+        env: agentEnv,
+        record: vi.fn(recorded) as never,
+        findHostPrompt: () => null,
+        planLessons: () => plan,
+        applyLessons: applyLessons as never,
+      })
+    ).rejects.toThrow(/APPROVAL_HUMAN_PROOF_REQUIRED/u);
+    expect(applyLessons).not.toHaveBeenCalled();
+  });
+
+  it('confirms the lessons with the verdict through the host dialog ticket', async () => {
+    const applyLessons = vi.fn(() => outcome);
+    const planLessons = vi.fn(() => plan);
+    const out: string[] = [];
+    await runDoneCommand(argv, (text) => out.push(text), {
+      locale: 'en',
+      env: agentEnv,
+      record: vi.fn(recorded) as never,
+      findHostPrompt: shownTicket,
+      markUsed: vi.fn(),
+      planLessons,
+      applyLessons: applyLessons as never,
+    });
+    expect(planLessons).toHaveBeenCalledWith({ host: 'claude', sessionKey: 'claude-S1' }, '1,3');
+    expect(applyLessons).toHaveBeenCalledWith(plan, {
+      member_id: 'user:owner',
+      method: 'host_permission_prompt',
+    });
+    expect(out[0]).toContain('Confirmed by the person: 2 past lesson(s) helped.');
+  });
+
+  it("holds in the person's own terminal (method terminal), outside an agent session", async () => {
+    const applyLessons = vi.fn(() => ({
+      recorded: 4,
+      status: 'not_used' as const,
+      failed: [],
+      unconfirmed: [],
+    }));
+    const findHostPrompt = vi.fn();
+    const out: string[] = [];
+    await runDoneCommand(
+      ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', 'none'],
+      (text) => out.push(text),
+      {
+        locale: 'en',
+        env: { KYBERION_HOST_SESSION: 'S1' } as NodeJS.ProcessEnv,
+        record: vi.fn(recorded) as never,
+        findHostPrompt: findHostPrompt as never,
+        stdinIsTTY: () => true,
+        planLessons: () => plan,
+        applyLessons: applyLessons as never,
+      }
+    );
+    expect(findHostPrompt).not.toHaveBeenCalled();
+    expect(applyLessons).toHaveBeenCalledWith(plan, {
+      member_id: 'user:owner',
+      method: 'terminal',
+    });
+    expect(out[0]).toContain('none of the 4 past lessons shown helped');
+  });
+
+  it('leaves the ticket unclaimed and records nothing when the card showed another set or none', async () => {
+    for (const lessons of [
+      { shown: true, digest: 'another-set' },
+      { shown: false, digest: null },
+      undefined,
+    ]) {
+      const markUsed = vi.fn();
+      const record = vi.fn(recorded);
+      const applyLessons = vi.fn();
+      await expect(
+        runDoneCommand(argv, () => {}, {
+          env: agentEnv,
+          record: record as never,
+          findHostPrompt: () => ({ auditId: 'audit-1', ...(lessons ? { lessons } : {}) }) as never,
+          markUsed,
+          planLessons: () => plan,
+          applyLessons: applyLessons as never,
+        })
+      ).rejects.toThrow(/LESSONS_USED_REFUSED.*did not show this exact set/su);
+      expect(markUsed).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+      expect(applyLessons).not.toHaveBeenCalled();
+    }
+  });
+
+  it("needs an interactive terminal outside an agent session (the person's own typing)", async () => {
+    const planLessons = vi.fn(() => plan);
+    const record = vi.fn(recorded);
+    await expect(
+      runDoneCommand(
+        ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', '1'],
+        () => {},
+        {
+          env: { KYBERION_HOST_SESSION: 'S1' } as NodeJS.ProcessEnv,
+          stdinIsTTY: () => false,
+          record: record as never,
+          planLessons,
+        }
+      )
+    ).rejects.toThrow(/LESSONS_USED_REFUSED.*not a TTY/su);
+    expect(planLessons).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('is refused with redo and no: a rework or a rejection confirms no lesson', async () => {
+    for (const word of ['redo', 'no']) {
+      const record = vi.fn(recorded);
+      const planLessons = vi.fn(() => plan);
+      await expect(
+        runDoneCommand(
+          [word, '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', '1'],
+          () => {},
+          { env: agentEnv, record: record as never, findHostPrompt: shownTicket, planLessons }
+        )
+      ).rejects.toThrow(/LESSONS_USED_REFUSED.*goes with ok or tweak/su);
+      expect(planLessons).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    }
+  });
+
+  it('names a Codex session only from the person terminal, and says how', async () => {
+    const planLessons = vi.fn(() => plan);
+    const terminal = { KYBERION_HOST_SESSION: 'codex:thread-1' } as NodeJS.ProcessEnv;
+    await runDoneCommand(
+      ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', '1'],
+      () => {},
+      {
+        env: terminal,
+        stdinIsTTY: () => true,
+        record: vi.fn(recorded) as never,
+        planLessons,
+        applyLessons: vi.fn(() => outcome) as never,
+      }
+    );
+    expect(planLessons).toHaveBeenCalledWith({ host: 'codex', sessionKey: 'codex-thread-1' }, '1');
+    // Inside an agent session an explicit codex:<id> names nothing: the refusal says how.
+    const { planHostSessionLessons } = await import('@agent/core/knowledge/host-session-lessons');
+    await expect(
+      runDoneCommand(
+        ['ok', '--mission', 'MSN-A', '--decided-by', 'user:owner', '--lessons-used', '1'],
+        () => {},
+        {
+          env: { CLAUDECODE: '1', KYBERION_HOST_SESSION: 'codex:thread-1' } as NodeJS.ProcessEnv,
+          record: vi.fn(recorded) as never,
+          planLessons: planHostSessionLessons,
+        }
+      )
+    ).rejects.toThrow(/KYBERION_HOST_SESSION=codex:<session id>/u);
+  });
+
+  it('says when lessons stay unconfirmed because an agent reported them earlier', async () => {
+    const out: string[] = [];
+    await runDoneCommand(argv, (text) => out.push(text), {
+      locale: 'en',
+      env: agentEnv,
+      record: vi.fn(recorded) as never,
+      findHostPrompt: shownTicket,
+      markUsed: vi.fn(),
+      planLessons: () => plan,
+      applyLessons: vi.fn(() => ({ ...outcome, recorded: 1, unconfirmed: ['k@1'] })) as never,
+    });
+    expect(out[0]).toContain('Confirmed by the person: 1 past lesson(s) helped.');
+    expect(out[0]).toContain(
+      "1 lesson(s) had already been reported as used without a person's confirmation"
+    );
+  });
+
+  it('is refused on goal and with --reject-candidate', async () => {
+    await expect(
+      runGoalCommand(['x', '--lessons-used', '1'], () => {}, { activeMissions: () => ['MSN-A'] })
+    ).rejects.toThrow(/belongs to `kyberion done`/u);
+    await expect(
+      runDoneCommand(['--reject-candidate', 'c1', '--lessons-used', '1'], () => {}, {})
+    ).rejects.toThrow(/goes with a verdict/u);
+  });
+});

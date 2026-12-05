@@ -57,7 +57,7 @@ Every Claude `PreToolUse` event goes through `scripts/provider_hook_entry.mjs`, 
 | `git stash` / `git stash -u` / `push` / `pop` / `apply` / `list` / `show` | save → rebuild clean → pop; `drop` and `clear` stay denied                     |
 | `git switch <branch>`, `git switch -c <new> [<start>]`, `git checkout -b` | branch moves only; bare `git checkout <x>` stays denied (it can restore paths) |
 
-Any shell metacharacter (`;`, `&&`, `||`, `|`, `` ` ``, `$(`, `>`, `<`, quotes, newlines) disqualifies a command, so the allowlist cannot be chained into anything else. An allowlisted command or file edit gets **no** decision from the hook — the normal permission flow still applies. Codex is unaffected: its fallback never denies shell commands.
+Any shell metacharacter (`;`, `&&`, `||`, `|`, `` ` ``, `$(`, `>`, `<`, quotes, newlines) disqualifies a command, so the allowlist cannot be chained into anything else. An allowlisted command or file edit gets **no** decision from the hook — the normal permission flow still applies. Codex is unaffected: its fallback never denies shell commands. The Read hook (`PostToolUseRead`, memory `opened`) never decides anything either: it returns before loading `dist/` unless the read file is Markdown under `knowledge/`, and with `dist/` missing it records nothing and prints nothing.
 
 Recovery sequence from inside the agent, as separate Bash calls: `pnpm install --prefer-offline`, then `pnpm build` (or `bash .claude/hooks/session-start.sh` in a cloud session). The deny reason names these commands.
 
