@@ -39,6 +39,8 @@ import { isValidTenantSlug } from './entity-scope.js';
 import {
   PARTITIONED_RUNTIME_LEDGER_ROOTS,
   PARTITIONED_RUNTIME_STATE_ROOTS,
+  STORAGE_FLOOR_ROOTS,
+  classifyStorageFloorPath,
   partitionedRuntimeStateKnowledgePath,
   protectedRuntimeStatePrefixes,
   partitionedRuntimeStateTierInPath,
@@ -147,9 +149,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * A missing policy preserves role-less bootstrap access outside protected durable state.
- * A policy that exists but cannot be parsed must NOT silently disable tier
- * isolation — protected tiers fail closed until the file is repaired.
+ * A missing policy preserves only writes in unpartitioned scratch for bootstrap
+ * diagnostics. A policy that exists but cannot be parsed must NOT
+ * silently disable tier isolation — every mutating write fails closed until
+ * the file is repaired.
  */
 function loadPolicy(): PolicyLoad {
   if (!rawExistsSync(POLICY_PATH)) {
@@ -245,6 +248,35 @@ const CORRUPT_POLICY_DENIAL = {
   allowed: false as const,
   reason:
     '[POLICY_VIOLATION] security-policy.json exists but cannot be parsed. Access to personal/confidential tiers fails closed until the policy file is repaired.',
+};
+
+/**
+ * The only write surface available while the policy is absent during bootstrap
+ * or repair. Scratch is enough for diagnostics; cache is deliberately excluded
+ * because cached artifacts can influence later execution.
+ */
+const MISSING_POLICY_BOOTSTRAP_WRITE_ROOTS = [STORAGE_FLOOR_ROOTS.scratch] as const;
+
+function missingPolicyBootstrapWriteAllowed(relativePath: string): boolean {
+  if (!MISSING_POLICY_BOOTSTRAP_WRITE_ROOTS.some((root) => pathStartsWith(relativePath, root))) {
+    return false;
+  }
+  // Only legacy/unpartitioned scratch is a bootstrap surface. Tier-partitioned
+  // scratch can carry tenant data, and system/public partitions are operational
+  // state rather than throwaway repair diagnostics.
+  return classifyStorageFloorPath(relativePath)?.partition.kind === 'legacy';
+}
+
+const MISSING_POLICY_WRITE_DENIAL = {
+  allowed: false as const,
+  reason:
+    '[POLICY_VIOLATION] security-policy.json is missing. Writes outside unpartitioned active/shared/tmp scratch fail closed until the policy file is restored.',
+};
+
+const CORRUPT_POLICY_WRITE_DENIAL = {
+  allowed: false as const,
+  reason:
+    '[POLICY_VIOLATION] security-policy.json exists but cannot be parsed. All writes fail closed until the policy file is repaired.',
 };
 
 /**
@@ -1165,10 +1197,13 @@ function writePermissionDecision(
 
   const loaded = decided.getPolicy();
   if (loaded.status === 'missing') {
-    return isProtectedTierPath(relativePath) ? MISSING_PROTECTED_POLICY_DENIAL : { allowed: true };
+    if (isProtectedTierPath(relativePath)) return MISSING_PROTECTED_POLICY_DENIAL;
+    return missingPolicyBootstrapWriteAllowed(relativePath)
+      ? { allowed: true }
+      : MISSING_POLICY_WRITE_DENIAL;
   }
   if (loaded.status === 'corrupt') {
-    return isProtectedTierPath(relativePath) ? CORRUPT_POLICY_DENIAL : { allowed: true };
+    return CORRUPT_POLICY_WRITE_DENIAL;
   }
   const policy = loaded.policy;
   if (!runtimeStatePolicyDeclarationValid(policy, relativePath)) {

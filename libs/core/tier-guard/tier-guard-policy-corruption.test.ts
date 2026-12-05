@@ -4,7 +4,8 @@ import * as path from 'node:path';
 // IP-08 Task 2 finding (c): a corrupt security-policy.json used to fall
 // through to `{ allowed: true }`, silently disabling tier isolation. These
 // tests pin the repaired semantics: protected tiers fail closed when policy
-// is missing or corrupt, while the rest of the workspace stays usable.
+// is missing or corrupt; a missing policy keeps only unpartitioned scratch
+// writable for bootstrap diagnostics, while a corrupt policy closes every write.
 
 const state = {
   policyExists: true,
@@ -146,9 +147,17 @@ describe('tier-guard policy corruption fail-closed (IP-08)', () => {
     expect(result.reason).toContain('cannot be parsed');
   });
 
-  it('keeps non-protected paths writable so a corrupt policy does not brick the workspace', () => {
-    const result = validateWritePermission(path.join(ROOT, 'active/shared/tmp/scratch.txt'));
-    expect(result.allowed).toBe(true);
+  it.each([
+    'active/shared/tmp/scratch.txt',
+    'active/shared/cache/cache.bin',
+    'knowledge/public/note.md',
+    'active/shared/runtime/heartbeats/dot.json',
+  ])('fails closed for every mutating write while policy is corrupt: %s', (relativePath) => {
+    for (const operation of ['write', 'append', 'mkdir'] as const) {
+      const result = validateWritePermission(path.join(ROOT, relativePath), operation);
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('cannot be parsed');
+    }
   });
 
   it.each([
@@ -174,14 +183,31 @@ describe('tier-guard policy corruption fail-closed (IP-08)', () => {
     }
   });
 
-  it('keeps scratch and public reads available for bootstrap without policy', () => {
+  it('keeps scratch writes and public reads available for bootstrap without policy', () => {
     state.policyExists = false;
-    expect(validateWritePermission(path.join(ROOT, 'active/shared/tmp/scratch.txt')).allowed).toBe(
-      true
-    );
+    for (const operation of ['write', 'append', 'mkdir'] as const) {
+      expect(
+        validateWritePermission(path.join(ROOT, 'active/shared/tmp/scratch.txt'), operation).allowed
+      ).toBe(true);
+    }
     expect(validateReadPermission(path.join(ROOT, 'knowledge/public/README.md')).allowed).toBe(
       true
     );
+  });
+
+  it.each([
+    'active/shared/cache/cache.bin',
+    'active/shared/tmp/system/bootstrap.json',
+    'active/shared/tmp/public/shared/bootstrap.json',
+    'knowledge/public/note.md',
+    'active/shared/runtime/heartbeats/dot.json',
+  ])('fails closed outside bootstrap scratch when policy is missing: %s', (relativePath) => {
+    state.policyExists = false;
+    for (const operation of ['write', 'append', 'mkdir'] as const) {
+      const result = validateWritePermission(path.join(ROOT, relativePath), operation);
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('security-policy.json is missing');
+    }
   });
 
   it('fails closed when the policy contains a dangerous JSON key', () => {
