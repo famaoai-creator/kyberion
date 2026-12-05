@@ -2020,6 +2020,10 @@
       "types": "./dist/governance/operator-account.d.ts",
       "default": "./dist/governance/operator-account.js"
     },
+    "./governance/acceptance-candidate-store": {
+      "types": "./dist/governance/acceptance-candidate-store.d.ts",
+      "default": "./dist/governance/acceptance-candidate-store.js"
+    },
     "./governance/operator-now": {
       "types": "./dist/governance/operator-now.d.ts",
       "default": "./dist/governance/operator-now.js"

@@ -51,6 +51,12 @@ vi.mock('./acceptance-decision-prompt.js', async (importOriginal) => {
     }),
   };
 });
+// Conversational acceptance capture is covered in acceptance-candidate-capture.test.ts;
+// here only the hook wiring (host session, best-effort, context line) is checked.
+const captureSpy = vi.fn((..._args: unknown[]): string | null => null);
+vi.mock('./acceptance-candidate-capture.js', () => ({
+  captureAcceptanceCandidate: (...args: unknown[]) => captureSpy(...args),
+}));
 vi.mock('../shell/shell-command-policy.js', () => ({
   evaluateShellCommandPolicy: (command: string) =>
     command.startsWith('pdftotext')
@@ -414,6 +420,39 @@ describe('claude-code-hook — UserPromptSubmit and Stop', () => {
     expect(ctx).toContain('Prompt summary');
     expect(ctx).toContain('presentation preference profile');
     expect(ctx).toContain('mission');
+  });
+
+  it('keeps a stated condition or verdict as an unconfirmed candidate and says so', () => {
+    captureSpy.mockClear();
+    captureSpy.mockReturnValueOnce('AUD-CAND-1');
+    const ctx = buildUserPromptSubmitContext({ prompt: 'OK', session_id: 'sess-9', cwd: '/repo' });
+    expect(captureSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: 'OK', hostSession: 'sess-9', host: 'claude' }),
+      expect.anything()
+    );
+    expect(ctx).toContain('unconfirmed candidate AUD-CAND-1');
+    expect(ctx).toContain('pnpm kyberion now');
+  });
+
+  it('uses the Devin host-session key, and says nothing when no candidate was kept', () => {
+    process.env.DEVIN_PROJECT_DIR = '/repo';
+    captureSpy.mockClear();
+    const ctx = buildUserPromptSubmitContext({ prompt: 'OK', session_id: 'd1', cwd: '/repo' });
+    delete process.env.DEVIN_PROJECT_DIR;
+    expect(captureSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ hostSession: 'devin:d1', host: 'devin' }),
+      expect.anything()
+    );
+    expect(ctx).not.toContain('unconfirmed candidate');
+  });
+
+  it('never fails the prompt when capture throws', () => {
+    captureSpy.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    expect(() =>
+      buildUserPromptSubmitContext({ prompt: 'OK', session_id: 'sess-9', cwd: '/repo' })
+    ).not.toThrow();
   });
 
   it('records stop events without instructions that resume the turn', () => {

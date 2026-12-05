@@ -19,11 +19,18 @@
  * `kyberion now` (work-lane.ts) records the condition / verdict for the
  * session — to the audit chain, with no mission id. In the full lane the
  * command still refuses and says how to start a mission.
+ *
+ * `--confirm-candidate <id>` makes official a condition or verdict the prompt
+ * hook captured from the person's own prompt (acceptance-candidate.ts): the
+ * words come from the candidate, the authority is the same as above (a host
+ * permission dialog for `--decided-by user:<id>`, or an explicit
+ * `--decided-by relayed`), and the candidate is used once.
+ * `--reject-candidate <id>` dismisses it; nothing is recorded.
  */
 import { withExecutionContext } from '@agent/core/authority';
 import type { SupportedLocale } from '@agent/core/locale';
 import { t, type VocabularyKey } from '@agent/core/t';
-import { listActiveMissions } from '@agent/core/mission/mission-state';
+import { listActiveMissions, loadState } from '@agent/core/mission/mission-state';
 import { detectCliAgentPrincipal } from '@agent/core/governance/cli-operator-principal';
 import {
   hostSessionFromEnv,
@@ -43,10 +50,20 @@ import {
   type AcceptanceVerdict,
 } from '@agent/core/mission/mission-acceptance';
 import type { WorkLaneEvaluation } from '@agent/core/governance/work-lane';
+import {
+  candidateMissionRefusal,
+  deriveVerdictState,
+  type CandidateMissionFacts,
+} from '@agent/core/governance/operator-now';
 import { readSessionAcceptanceCondition, readWorkLane } from '../lib/work-lane-facts.js';
 import type { HumanDecidedBy } from '@agent/core/mission/mission-types';
 import { resolveDecidedByFromArgv } from '../lib/decided-by-args.js';
 import { ScriptExitError } from '../lib/harness.js';
+import {
+  findAcceptanceCandidate,
+  resolveAcceptanceCandidate,
+  type AcceptanceCandidate,
+} from '@agent/core/governance/acceptance-candidate-store';
 
 export const GOAL_USAGE = `Usage: pnpm kyberion goal "<condition>" [--mission <ID>] [--decided-by user:<member-id>] [--actor <id>] [--json]
 
@@ -55,8 +72,11 @@ the mission's acceptance criterion, checked by the requester (human_acceptance).
 An agreed condition is never replaced here; use \`pnpm mission scope-approve\`.
   --summary     Also record the mission's goal, when it has none yet (first record, no approval)
   --mission     Mission (default: the only active mission; with none, this session in the light lane)
-  --decided-by  The human who stated the condition (user:<member-id>)
-  --actor       Who typed it (default: agent)`;
+  --decided-by  The human who stated the condition (user:<member-id>), or "relayed"
+  --actor       Who typed it (default: agent)
+  --confirm-candidate <id>  Record the condition captured from the person's prompt
+                (\`pnpm kyberion now\` asks for it); needs --decided-by user:<id> or relayed
+  --reject-candidate <id>   Dismiss that captured condition; nothing is recorded`;
 
 export const DONE_USAGE = `Usage: pnpm kyberion done ok|tweak|redo|no [--mission <ID>] [--note "<text>"] [--decided-by user:<member-id>] [--actor <id>] [--json]
 
@@ -65,7 +85,10 @@ Record the requester's verdict on what was delivered:
   redo   sent back for rework      no     rejected
 Silence is never acceptance: no verdict stays "no verdict", then "silent".
 With no active mission, the light lane (see \`pnpm kyberion now\`) records it for this session.
-  --decided-by  The human who gave the verdict; without it the verdict is "relayed"`;
+  --decided-by  The human who gave the verdict; without it (or with "relayed") the verdict is "relayed"
+  --confirm-candidate <id>  Record the verdict captured from the person's prompt
+                (\`pnpm kyberion now\` asks for it); needs --decided-by user:<id> or relayed
+  --reject-candidate <id>   Dismiss that captured verdict; nothing is recorded`;
 
 const VERDICTS: Record<string, AcceptanceVerdict> = ACCEPTANCE_VERDICT_WORDS;
 
@@ -84,7 +107,12 @@ const VALUE_FLAGS = new Set([
   '--decided-by',
   '--decided-by-name',
   '--decided-by-role',
+  '--confirm-candidate',
+  '--reject-candidate',
 ]);
+
+/** `--decided-by relayed`: explicitly no human named (an agent reporting what it heard). */
+const RELAYED = 'relayed';
 
 interface ParsedArgs {
   positional: string[];
@@ -92,10 +120,18 @@ interface ParsedArgs {
   json: boolean;
   help: boolean;
   decidedBy?: HumanDecidedBy;
+  /** `--decided-by relayed` was given. */
+  relayed: boolean;
 }
 
 function parseArgs(argv: string[], usage: string): ParsedArgs {
-  const parsed: ParsedArgs = { positional: [], values: new Map(), json: false, help: false };
+  const parsed: ParsedArgs = {
+    positional: [],
+    values: new Map(),
+    json: false,
+    help: false,
+    relayed: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const value = argv[i];
     if (value === undefined || value === '--verbose') continue;
@@ -111,8 +147,9 @@ function parseArgs(argv: string[], usage: string): ParsedArgs {
       throw new ScriptExitError(1, `Unknown option: ${value}\n\n${usage}`);
     } else parsed.positional.push(value);
   }
+  parsed.relayed = parsed.values.get('--decided-by') === RELAYED;
   try {
-    parsed.decidedBy = resolveDecidedByFromArgv(argv);
+    if (!parsed.relayed) parsed.decidedBy = resolveDecidedByFromArgv(argv);
   } catch (error) {
     throw new ScriptExitError(1, error instanceof Error ? error.message : String(error));
   }
@@ -204,6 +241,227 @@ function claimHostPrompt(
   );
 }
 
+interface CandidateDeps {
+  findCandidate?: (id: string) => AcceptanceCandidate | null;
+  resolveCandidate?: typeof resolveAcceptanceCandidate;
+  /** What `candidateMissionRefusal` checks on a mission, read before a candidate is used up. */
+  missionFacts?: (missionId: string) => CandidateMissionFacts | null;
+}
+
+function readMissionAcceptanceFacts(missionId: string): CandidateMissionFacts | null {
+  const state = withExecutionContext('mission_controller', () => loadState(missionId));
+  if (!state) return null;
+  const latest = state.acceptance_verdicts?.[state.acceptance_verdicts.length - 1];
+  return {
+    status: state.status,
+    human_acceptance: state.outcome_contract?.verification_method === 'human_acceptance',
+    agreed_condition: state.intent?.success_condition?.replace(/\s+/gu, ' ').trim() || null,
+    verdict: deriveVerdictState(
+      {
+        verdict: latest ?? null,
+        status: state.status,
+        verification_method: state.outcome_contract?.verification_method,
+        last_event_at: state.history?.[state.history.length - 1]?.ts,
+      },
+      new Date()
+    ),
+  };
+}
+
+const MISSION_REFUSALS: Record<
+  NonNullable<ReturnType<typeof candidateMissionRefusal>>,
+  (missionId: string, facts: CandidateMissionFacts | null) => string
+> = {
+  mission_not_found: () => 'the mission was not found',
+  not_in_progress: (_id, facts) =>
+    `the mission is ${facts?.status ?? 'not in progress'}, so its acceptance condition is no longer set here`,
+  agreed_condition_differs: (id, facts) =>
+    `it already has an agreed acceptance condition ("${facts?.agreed_condition ?? ''}") | next: \`pnpm mission scope-approve ${id} --success-condition "<new>" --request-approval\``,
+  no_condition: (id) =>
+    `it has no acceptance condition in the requester's words | next: \`pnpm kyberion goal "<condition>" --mission ${id}\``,
+  not_awaiting_verdict: (_id, facts) =>
+    `it is not waiting for a verdict (status ${facts?.status ?? 'unknown'}, verdict ${facts?.verdict ?? 'none'})`,
+};
+
+/**
+ * The same rule `kyberion now` uses to offer a candidate
+ * (`candidateMissionRefusal`), checked before the candidate is marked
+ * confirmed so a refused record does not use it up.
+ */
+function assertMissionAccepts(
+  missionId: string,
+  candidate: AcceptanceCandidate,
+  condition: string | null,
+  deps: CandidateDeps
+): void {
+  let facts: CandidateMissionFacts | null;
+  try {
+    facts = (deps.missionFacts ?? readMissionAcceptanceFacts)(missionId);
+  } catch (error) {
+    fail(error);
+  }
+  const refusal = candidateMissionRefusal(candidate.kind, condition, facts);
+  if (refusal)
+    throw new ScriptExitError(
+      1,
+      `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} cannot be recorded on ${missionId}: ${MISSION_REFUSALS[refusal](missionId, facts)} — the candidate is kept`
+    );
+}
+
+const CANDIDATE_STATUS_REFUSALS: Record<string, string> = {
+  confirmed: 'was already confirmed — a candidate is used once',
+  rejected: 'was dismissed',
+  expired: 'expired unconfirmed — silence is not acceptance; ask the person again',
+  superseded: 'was replaced by a newer candidate from the same session — see `pnpm kyberion now`',
+};
+
+/**
+ * The captured candidate `--confirm-candidate` / `--reject-candidate` names,
+ * checked: it exists, is of the command's kind and, inside an agent session,
+ * was captured in this host session. Confirmation also needs it pending.
+ */
+function loadCandidate(
+  command: AcceptanceCommand,
+  id: string,
+  purpose: 'confirm' | 'reject',
+  deps: CandidateDeps & HostProofDeps
+): AcceptanceCandidate {
+  const kind = command === 'goal' ? 'condition' : 'verdict';
+  let candidate: AcceptanceCandidate | null;
+  try {
+    candidate = (deps.findCandidate ?? findAcceptanceCandidate)(id);
+  } catch (error) {
+    fail(error);
+  }
+  const refuse = (why: string): never => {
+    throw new ScriptExitError(
+      1,
+      `[ACCEPTANCE_CANDIDATE] Candidate ${id} ${why} | next: \`pnpm kyberion now\` shows the candidate waiting for confirmation, ` +
+        `or record the person's words directly with \`pnpm kyberion ${command}\``
+    );
+  };
+  if (!candidate) return refuse('was not found among the candidates of the last 24 hours');
+  if (candidate.kind !== kind)
+    return refuse(
+      `is a ${candidate.kind}, not a ${kind} — use \`pnpm kyberion ${kind === 'condition' ? 'done' : 'goal'} --${purpose}-candidate ${id}\``
+    );
+  const env = deps.env ?? process.env;
+  if (detectCliAgentPrincipal(env) && candidate.host_session !== hostSessionFromEnv(env))
+    return refuse('was captured in another host session');
+  if (purpose === 'confirm' && candidate.status !== 'pending')
+    return refuse(CANDIDATE_STATUS_REFUSALS[candidate.status] ?? candidate.status);
+  if (purpose === 'reject' && (candidate.status === 'confirmed' || candidate.status === 'rejected'))
+    return refuse(CANDIDATE_STATUS_REFUSALS[candidate.status]!);
+  return candidate;
+}
+
+/** Confirmation is an explicit act: it names the human or says `relayed`. */
+function assertConfirmAuthority(command: AcceptanceCommand, args: ParsedArgs, id: string): void {
+  if (args.decidedBy || args.relayed) return;
+  throw new ScriptExitError(
+    1,
+    `[ACCEPTANCE_CANDIDATE] --confirm-candidate needs --decided-by — confirming is the person's act, never a default ` +
+      `| next: \`pnpm kyberion ${command} --confirm-candidate ${id} --decided-by user:<member-id>\` (the host asks the person in its permission dialog), ` +
+      `or \`--decided-by relayed\` when you only report what they said`
+  );
+}
+
+/**
+ * The mission a confirmed candidate goes to: its own target. A session
+ * candidate stays a session record (light lane), and `--mission` cannot move it.
+ */
+function candidateMission(
+  candidate: AcceptanceCandidate,
+  explicit: string | undefined
+): string | undefined {
+  const own = candidate.target.scope === 'mission' ? candidate.target.mission_id : undefined;
+  if (explicit && explicit.toUpperCase() !== own)
+    throw new ScriptExitError(
+      1,
+      `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} was captured for ${own ?? 'this session'}, not ${explicit.toUpperCase()} — drop --mission, or record it there with \`pnpm kyberion goal|done\``
+    );
+  return own;
+}
+
+function assertSessionCandidateStaysInSession(
+  candidate: AcceptanceCandidate,
+  target: AcceptanceTarget
+): void {
+  if (candidate.target.scope === 'session' && target.missionId !== null)
+    throw new ScriptExitError(
+      1,
+      `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} was captured for this session (no mission), but ${target.missionId} is active now | next: record the person's words on the mission with \`pnpm kyberion goal|done --mission ${target.missionId}\``
+    );
+}
+
+function rejectCandidate(
+  command: AcceptanceCommand,
+  id: string,
+  argv: string[],
+  args: ParsedArgs,
+  print: (text: string) => void,
+  deps: CandidateDeps & HostProofDeps & { locale?: SupportedLocale }
+) {
+  const candidate = loadCandidate(command, id, 'reject', deps);
+  // Naming the person who dismissed it needs the same proof as confirming;
+  // without --decided-by user:<id> the dismissal is recorded as relayed.
+  claimHostPrompt(
+    command,
+    argv,
+    args,
+    candidate.target.scope === 'mission' ? candidate.target.mission_id : null,
+    deps
+  );
+  try {
+    (deps.resolveCandidate ?? resolveAcceptanceCandidate)(candidate, {
+      resolution: 'rejected',
+      actor: args.values.get('--actor') ?? 'agent',
+      ...(args.decidedBy ? { decidedBy: args.decidedBy.id } : {}),
+    });
+  } catch (error) {
+    fail(error);
+  }
+  const result = { candidate_id: candidate.id, resolution: 'rejected' as const };
+  print(
+    args.json
+      ? JSON.stringify(result, null, 2)
+      : t('cli:candidate_rejected', { id: candidate.id }, deps.locale ?? 'en')
+  );
+  return result;
+}
+
+function candidateFlags(args: ParsedArgs, usage: string) {
+  const confirm = args.values.get('--confirm-candidate');
+  const reject = args.values.get('--reject-candidate');
+  if (confirm && reject)
+    throw new ScriptExitError(
+      1,
+      `Use --confirm-candidate or --reject-candidate, not both.\n\n${usage}`
+    );
+  return { confirm, reject };
+}
+
+/**
+ * Mark the candidate confirmed before the record is written — like the host
+ * dialog ticket, it is used once even if the record then fails.
+ */
+function confirmCandidate(
+  candidate: AcceptanceCandidate | null,
+  args: ParsedArgs,
+  deps: CandidateDeps
+): void {
+  if (!candidate) return;
+  try {
+    (deps.resolveCandidate ?? resolveAcceptanceCandidate)(candidate, {
+      resolution: 'confirmed',
+      actor: args.values.get('--actor') ?? 'agent',
+      ...(args.decidedBy ? { decidedBy: args.decidedBy.id } : {}),
+    });
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export async function runGoalCommand(
   argv: string[],
   print: (text: string) => void,
@@ -214,16 +472,46 @@ export async function runGoalCommand(
     recordGoal?: typeof recordMissionGoalBaseline;
     recordSession?: typeof recordSessionAcceptanceCondition;
     lane?: () => WorkLaneEvaluation;
-  } & HostProofDeps = {}
+  } & HostProofDeps &
+    CandidateDeps = {}
 ) {
   const args = parseArgs(argv, GOAL_USAGE);
   if (args.help) {
     print(GOAL_USAGE);
     return undefined;
   }
-  if (args.positional.length === 0) throw new ScriptExitError(1, GOAL_USAGE);
-  const target = resolveTarget(args.values.get('--mission'), deps.activeMissions, deps.lane);
+  const flags = candidateFlags(args, GOAL_USAGE);
+  if (flags.reject) return rejectCandidate('goal', flags.reject, argv, args, print, deps);
+  let candidate: AcceptanceCandidate | null = null;
+  let condition = args.positional.join(' ');
+  let explicitMission = args.values.get('--mission');
+  if (flags.confirm) {
+    candidate = loadCandidate('goal', flags.confirm, 'confirm', deps);
+    assertConfirmAuthority('goal', args, candidate.id);
+    if (candidate.text) {
+      // The person's captured words are the condition; the agent cannot reword them.
+      if (condition && condition.replace(/\s+/gu, ' ').trim() !== candidate.text)
+        throw new ScriptExitError(
+          1,
+          `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} holds the person's words ("${candidate.text}") — drop the text, or record different words with \`pnpm kyberion goal "<condition>"\` after asking them`
+        );
+      condition = candidate.text;
+    } else if (!condition) {
+      // Text withheld (non-public work): the person's words are given again here.
+      throw new ScriptExitError(
+        1,
+        `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} kept no text (the work is not public) — pass the condition in the person's words: \`pnpm kyberion goal "<condition>" --confirm-candidate ${candidate.id} --decided-by …\``
+      );
+    }
+    explicitMission = candidateMission(candidate, explicitMission);
+  }
+  if (!condition) throw new ScriptExitError(1, GOAL_USAGE);
+  const target = resolveTarget(explicitMission, deps.activeMissions, deps.lane);
+  if (candidate) assertSessionCandidateStaysInSession(candidate, target);
+  if (candidate && target.missionId !== null)
+    assertMissionAccepts(target.missionId, candidate, condition, deps);
   claimHostPrompt('goal', argv, args, target.missionId, deps);
+  confirmCandidate(candidate, args, deps);
   const summary = args.values.get('--summary');
   const hostSession = hostSessionFromEnv(deps.env ?? process.env);
   if (target.missionId === null) {
@@ -232,7 +520,7 @@ export async function runGoalCommand(
     try {
       session = withExecutionContext('mission_controller', () =>
         (deps.recordSession ?? recordSessionAcceptanceCondition)({
-          condition: args.positional.join(' '),
+          condition,
           recordedBy: args.values.get('--actor') ?? 'agent',
           lane,
           ...(hostSession ? { hostSession } : {}),
@@ -275,7 +563,7 @@ export async function runGoalCommand(
   const result = await withExecutionContext('mission_controller', () =>
     record({
       missionId,
-      condition: args.positional.join(' '),
+      condition,
       recordedBy: args.values.get('--actor') ?? 'agent',
       ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}),
     })
@@ -305,23 +593,44 @@ export async function runDoneCommand(
     recordSession?: typeof recordSessionAcceptanceVerdict;
     lane?: () => WorkLaneEvaluation;
     sessionCondition?: (hostSession: string) => { at: string; condition: string } | null;
-  } & HostProofDeps = {}
+  } & HostProofDeps &
+    CandidateDeps = {}
 ) {
   const args = parseArgs(argv, DONE_USAGE);
   if (args.help) {
     print(DONE_USAGE);
     return undefined;
   }
-  const word = args.positional[0];
+  const flags = candidateFlags(args, DONE_USAGE);
+  if (flags.reject) return rejectCandidate('done', flags.reject, argv, args, print, deps);
+  let candidate: AcceptanceCandidate | null = null;
+  let word = args.positional[0];
+  let explicitMission = args.values.get('--mission');
+  if (flags.confirm) {
+    candidate = loadCandidate('done', flags.confirm, 'confirm', deps);
+    assertConfirmAuthority('done', args, candidate.id);
+    if (word && word !== candidate.verdict)
+      throw new ScriptExitError(
+        1,
+        `[ACCEPTANCE_CANDIDATE] Candidate ${candidate.id} holds the verdict "${candidate.verdict}", not "${word}" — drop the word, or record the person's verdict directly after asking them`
+      );
+    word = candidate.verdict ?? undefined;
+    explicitMission = candidateMission(candidate, explicitMission);
+  }
   const verdict = word ? VERDICTS[word] : undefined;
   if (!verdict || args.positional.length > 1) throw new ScriptExitError(1, DONE_USAGE);
-  const target = resolveTarget(args.values.get('--mission'), deps.activeMissions, deps.lane);
+  const target = resolveTarget(explicitMission, deps.activeMissions, deps.lane);
+  if (candidate) assertSessionCandidateStaysInSession(candidate, target);
+  if (candidate && target.missionId !== null)
+    assertMissionAccepts(target.missionId, candidate, null, deps);
   claimHostPrompt('done', argv, args, target.missionId, deps);
   const note = args.values.get('--note');
   if (target.missionId === null) {
     const lane = target.lane ?? { lane: 'full' as const, reasons: [] };
     const hostSession = hostSessionFromEnv(deps.env ?? process.env);
     const sessionCondition = (deps.sessionCondition ?? readSessionAcceptanceCondition)(hostSession);
+    // A session verdict needs a condition; check before the candidate is used up.
+    if (candidate && sessionCondition) confirmCandidate(candidate, args, deps);
     let session: ReturnType<typeof recordSessionAcceptanceVerdict>;
     try {
       session = withExecutionContext('mission_controller', () =>
@@ -354,6 +663,7 @@ export async function runDoneCommand(
     return session;
   }
   const missionId = target.missionId;
+  confirmCandidate(candidate, args, deps);
   const record = deps.record ?? recordMissionAcceptanceVerdict;
   const result = await withExecutionContext('mission_controller', () =>
     record({

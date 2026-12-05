@@ -49,6 +49,8 @@ export const SESSION_HOOK_AUDIT_ACTION = {
   tool: 'claude_code_tool',
   userPrompt: 'claude_code_user_prompt',
   stop: 'claude_code_stop',
+  /** An acceptance condition/verdict noticed in the prompt (acceptance-candidate.ts). */
+  acceptanceCandidate: 'acceptance_candidate',
 } as const;
 
 /** Each audit action with the one hook event that records it. */
@@ -56,6 +58,7 @@ export const SESSION_HOOK_AUDIT_ACTIONS: Readonly<Record<string, SessionHookEven
   [SESSION_HOOK_AUDIT_ACTION.tool]: 'PostToolUse',
   [SESSION_HOOK_AUDIT_ACTION.userPrompt]: 'UserPromptSubmit',
   [SESSION_HOOK_AUDIT_ACTION.stop]: 'Stop',
+  [SESSION_HOOK_AUDIT_ACTION.acceptanceCandidate]: 'UserPromptSubmit',
 };
 
 /** The metrics component (and `agent`) the Stop hook's `recordCliUsage` records under. */

@@ -1,0 +1,159 @@
+{
+  "$schema": "../schemas/acceptance-candidate-policy.schema.json",
+  "version": "1.1.0",
+  "max_condition_prompt_chars": 400,
+  "max_verdict_prompt_chars": 40,
+  "max_candidate_text_chars": 200,
+  "candidate_ttl_minutes": 30,
+  "condition_rules": [
+    {
+      "lang": "ja",
+      "ends_with": "たら完了"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "ば完了"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "たらok"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "ばok"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "たらオッケー"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "たらゴール"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "たら合格"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "ば合格"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "を完了条件にする"
+    },
+    {
+      "lang": "ja",
+      "ends_with": "を完了条件とする"
+    },
+    {
+      "lang": "ja",
+      "starts_with": "完了条件は"
+    },
+    {
+      "lang": "ja",
+      "starts_with": "完了条件:"
+    },
+    {
+      "lang": "ja",
+      "starts_with": "受け入れ条件は"
+    },
+    {
+      "lang": "ja",
+      "starts_with": "受け入れ条件:"
+    },
+    {
+      "lang": "en",
+      "starts_with": "done when "
+    },
+    {
+      "lang": "en",
+      "starts_with": "it's done when "
+    },
+    {
+      "lang": "en",
+      "starts_with": "it is done when "
+    },
+    {
+      "lang": "en",
+      "starts_with": "we're done when "
+    },
+    {
+      "lang": "en",
+      "starts_with": "finished when "
+    },
+    {
+      "lang": "en",
+      "starts_with": "done means "
+    },
+    {
+      "lang": "en",
+      "starts_with": "acceptance condition: "
+    },
+    {
+      "lang": "en",
+      "starts_with": "acceptance criteria: "
+    }
+  ],
+  "sentence_trailing_fillers": [
+    "でお願いします",
+    "でお願い",
+    "としてください",
+    "にしてください",
+    "にしましょう",
+    "にしよう",
+    "とします",
+    "です",
+    "だね",
+    "だよ",
+    "だ",
+    "で",
+    "ね",
+    "よ",
+    "!"
+  ],
+  "question_endings": ["か", "かな", "かね", "でしょうか", "ですか"],
+  "verdict_phrases": {
+    "ok": [
+      "lgtm",
+      "looks good to me",
+      "looks good ship it",
+      "ship it",
+      "approved",
+      "accepted as is",
+      "完成でok",
+      "これで完了",
+      "これで完了です",
+      "これでok",
+      "それでok",
+      "完璧",
+      "受け入れます",
+      "承認します"
+    ],
+    "tweak": [
+      "ok with tweaks",
+      "ok with edits",
+      "ok after my edits",
+      "good with small fixes",
+      "手直ししてok",
+      "直してok",
+      "微修正でok",
+      "修正したのでok",
+      "ほぼok"
+    ],
+    "redo": [
+      "redo",
+      "redo it",
+      "redo this",
+      "start over",
+      "do it over",
+      "やり直し",
+      "やり直して",
+      "やりなおして",
+      "作り直して",
+      "作り直し"
+    ],
+    "no": ["rejected", "not acceptable", "却下", "不合格", "ボツ", "これは受け入れられない"]
+  },
+  "verdict_fillers": ["please", "お願いします", "です", "でーす", "ね", "よ"]
+}

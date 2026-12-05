@@ -186,6 +186,7 @@ export function readExplainSources(target: ExplainTarget): ExplainSources {
         .loadAll()
         .filter((entry) => !entry.tenantSlug)
         .map((entry) => ({
+          id: entry.id,
           timestamp: entry.timestamp,
           agentId: entry.agentId,
           action: entry.action,

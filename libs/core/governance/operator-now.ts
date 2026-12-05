@@ -14,6 +14,10 @@ import {
 } from './work-lane.js';
 import type { CharterScope } from '../foundation/charter-scope.js';
 import type {
+  AcceptanceCandidate,
+  AcceptanceCandidateVerdictWord,
+} from './acceptance-candidate.js';
+import type {
   Charter,
   CharterUsage,
   ExternalEffectClass,
@@ -58,6 +62,21 @@ export type OperatorNowNextAction =
       requests: number;
       /** Existing command that drafts the delegation; the human still signs. */
       command: string;
+    }
+  /**
+   * The person's prompt stated a condition or verdict (conversational capture,
+   * acceptance-candidate.ts): ask them once to confirm it. A candidate records
+   * nothing until `goal|done --confirm-candidate <id>`.
+   */
+  | {
+      kind: 'confirm_acceptance_candidate';
+      candidate_id: string;
+      candidate_kind: 'condition' | 'verdict';
+      /** The condition text; null for a verdict or when withheld (non-public target). */
+      text: string | null;
+      verdict: AcceptanceCandidateVerdictWord | null;
+      /** Null for a session-scoped candidate (light lane, no mission). */
+      mission_id: string | null;
     }
   | { kind: 'ask_acceptance_condition'; mission_id: string }
   | { kind: 'ask_verdict'; mission_id: string }
@@ -131,6 +150,84 @@ export interface OperatorNowSources {
   profile_dir?: string;
   /** Facts for the work lane; absent or null means the lane is `full`. */
   lane_facts?: WorkLaneFacts | null;
+  /** Pending acceptance candidates of this host session (oldest first); the newest confirmable one is asked. */
+  acceptance_candidates?: AcceptanceCandidate[];
+  /** This host session has a session-scoped acceptance condition (light lane, no mission). */
+  session_condition_recorded?: boolean;
+}
+
+/** What `--confirm-candidate` checks on a mission (shared with the CLI). */
+export interface CandidateMissionFacts {
+  status: string | null;
+  human_acceptance: boolean;
+  /** The agreed condition in the requester's words, if any. */
+  agreed_condition: string | null;
+  verdict: OperatorVerdictState;
+}
+
+/**
+ * Whether a candidate can be confirmed on its mission: a condition while the
+ * mission is in progress (`active`) and has no different agreed condition; a
+ * verdict while the mission, checked by `human_acceptance`, waits for one
+ * (delivered, `awaiting` or `silent`). `now` and `goal|done --confirm-candidate`
+ * both apply it.
+ */
+export function candidateMissionRefusal(
+  kind: 'condition' | 'verdict',
+  text: string | null,
+  mission: CandidateMissionFacts | null
+):
+  | 'mission_not_found'
+  | 'not_in_progress'
+  | 'agreed_condition_differs'
+  | 'no_condition'
+  | 'not_awaiting_verdict'
+  | null {
+  if (!mission) return 'mission_not_found';
+  if (kind === 'condition') {
+    if (mission.status !== null && mission.status !== 'active') return 'not_in_progress';
+    return mission.agreed_condition && text && mission.agreed_condition !== text
+      ? 'agreed_condition_differs'
+      : null;
+  }
+  if (!mission.human_acceptance) return 'no_condition';
+  return mission.verdict === 'awaiting' || mission.verdict === 'silent'
+    ? null
+    : 'not_awaiting_verdict';
+}
+
+/**
+ * Whether `goal|done --confirm-candidate` could record this candidate now; an
+ * unconfirmable candidate is not offered and does not hold back `proceed`.
+ * A mission candidate follows `candidateMissionRefusal`; a session candidate
+ * needs no active mission and the light lane (a verdict also needs a session
+ * condition).
+ */
+function candidateConfirmable(
+  candidate: AcceptanceCandidate,
+  sources: OperatorNowSources,
+  work: readonly OperatorNowWorkView[],
+  lane: WorkLane
+): boolean {
+  if (candidate.status !== 'pending') return false;
+  const target = candidate.target;
+  if (target.scope === 'mission') {
+    const source = sources.missions.find((m) => m.mission_id === target.mission_id);
+    const item = work.find((w) => w.mission_id === target.mission_id);
+    const facts: CandidateMissionFacts | null =
+      source && item
+        ? {
+            status: source.status ?? null,
+            human_acceptance: item.human_acceptance,
+            agreed_condition: item.human_acceptance ? (item.acceptance[0] ?? null) : null,
+            verdict: item.verdict,
+          }
+        : null;
+    return candidateMissionRefusal(candidate.kind, candidate.text, facts) === null;
+  }
+  const missionActive = sources.missions.some((m) => !m.status || m.status === 'active');
+  if (missionActive || lane !== 'light') return false;
+  return candidate.kind === 'verdict' ? sources.session_condition_recorded === true : true;
 }
 
 export interface OperatorNowCharterView {
@@ -297,17 +394,39 @@ export function buildOperatorNow(sources: OperatorNowSources): OperatorNowSnapsh
       });
     }
   }
+  // A captured candidate is the one question to ask: it replaces the generic
+  // acceptance/verdict question for the same target.
+  const lane = evaluateWorkLane(sources.lane_facts);
+  // The newest candidate the person can actually confirm; others are not asked.
+  const candidate =
+    [...(sources.acceptance_candidates ?? [])]
+      .reverse()
+      .find((c) => candidateConfirmable(c, sources, work, lane.lane)) ?? null;
+  const candidateMission =
+    candidate && candidate.target.scope === 'mission' ? candidate.target.mission_id : null;
+  if (candidate)
+    next.push({
+      kind: 'confirm_acceptance_candidate',
+      candidate_id: candidate.id,
+      candidate_kind: candidate.kind,
+      text: candidate.text,
+      verdict: candidate.verdict,
+      mission_id: candidateMission,
+    });
   for (const item of work) {
+    if (item.mission_id === candidateMission) continue;
     if (!item.human_acceptance)
       next.push({ kind: 'ask_acceptance_condition', mission_id: item.mission_id });
     else if (item.verdict === 'awaiting' || item.verdict === 'silent')
       next.push({ kind: 'ask_verdict', mission_id: item.mission_id });
   }
-  const lane = evaluateWorkLane(sources.lane_facts);
   // Light lane: proceed without a mission, unless the human still has to be
-  // asked for an acceptance condition or a verdict first.
+  // asked for an acceptance condition, a verdict or a candidate's confirmation.
   const asksHuman = next.some(
-    (n) => n.kind === 'ask_acceptance_condition' || n.kind === 'ask_verdict'
+    (n) =>
+      n.kind === 'ask_acceptance_condition' ||
+      n.kind === 'ask_verdict' ||
+      n.kind === 'confirm_acceptance_candidate'
   );
   if (next.length === 0 || (lane.lane === 'light' && !asksHuman)) next.push({ kind: 'proceed' });
 
@@ -361,6 +480,33 @@ function modeLine(snapshot: OperatorNowSnapshot, locale: SupportedLocale): strin
   }
 }
 
+const CANDIDATE_VERDICT_KEYS = {
+  ok: 'cli:verdict_accepted',
+  tweak: 'cli:verdict_accepted_with_edits',
+  redo: 'cli:verdict_reworked',
+  no: 'cli:verdict_rejected',
+} as const;
+
+/** The one confirmation question for a captured candidate, with both answers as commands. */
+function confirmCandidateLine(
+  action: Extract<OperatorNowNextAction, { kind: 'confirm_acceptance_candidate' }>,
+  locale: SupportedLocale
+): string {
+  const target = action.mission_id
+    ? t('cli:now_candidate_target_mission', { mission: action.mission_id }, locale)
+    : t('cli:now_candidate_target_session', undefined, locale);
+  const params = { id: action.candidate_id, target };
+  if (action.candidate_kind === 'verdict' && action.verdict)
+    return t(
+      'cli:now_next_confirm_candidate_verdict',
+      { ...params, verdict: t(CANDIDATE_VERDICT_KEYS[action.verdict], undefined, locale) },
+      locale
+    );
+  return action.text
+    ? t('cli:now_next_confirm_candidate_condition', { ...params, text: action.text }, locale)
+    : t('cli:now_next_confirm_candidate_withheld', params, locale);
+}
+
 function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): string {
   switch (action.kind) {
     case 'clear_halt':
@@ -402,6 +548,8 @@ function nextLine(action: OperatorNowNextAction, locale: SupportedLocale): strin
         },
         locale
       );
+    case 'confirm_acceptance_candidate':
+      return confirmCandidateLine(action, locale);
     case 'ask_acceptance_condition':
       return t('cli:now_next_ask_acceptance', { mission: action.mission_id }, locale);
     case 'ask_verdict':

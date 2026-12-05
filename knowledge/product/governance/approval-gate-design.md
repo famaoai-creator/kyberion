@@ -1,7 +1,7 @@
 ---
 title: 'Approval Gate Design: Store First, Surface as Renderer'
 tags: [governance, approval, mission, gate, human-in-the-loop]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # Approval Gate Design
@@ -208,6 +208,10 @@ human_only の依頼は `accountability.min_assurance`（A0〜A3）を持ち、�
     `[APPROVAL_HUMAN_PROOF_REQUIRED]` で拒否する（伝え聞いた判定として残すなら `--decided-by` を外す）。
     agent のセッション外（人の端末）では従来どおり。Cursor のフックは承認コマンドだけを matcher で受けるので、
     Cursor のセッションでは `--decided-by` は拒否される。
+    会話から拾った候補（`acceptance_candidate`、`libs/core/governance/acceptance-candidate.ts`）を
+    `--confirm-candidate <id>` で確定するときも同じ規則で、カードには候補の条件・判定を出す。
+    `--decided-by relayed` は人を名指さないのでダイアログを出さない。確定は既定動作にならない
+    （`--decided-by user:<id>` か `relayed` の明示が要る）。
   - この identity を使う依頼の作成元: `pnpm onboarding llm attest … --request-approval`（provider
     attestation）、`pnpm kyberion project-trust request`、`pnpm kyberion hooks trust`（external hooks）、
     `kyberion secret introduce`、mission の `scope-approve --request-approval` と `reconcile-work`、
