@@ -61,7 +61,8 @@ vi.mock('../provider/provider-permission-profiles.js', async (importOriginal) =>
 
 // KP-02: mocked so the delegation-context tests below are deterministic and
 // do not depend on the real knowledge/product/evolution corpus contents.
-vi.mock('../knowledge/promoted-knowledge-retrieval.js', () => ({
+vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../knowledge/promoted-knowledge-retrieval.js')>()),
   findRelevantPromotedKnowledge: vi.fn(async () => []),
 }));
 

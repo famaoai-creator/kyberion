@@ -23,6 +23,14 @@ export interface KnowledgeUsageAggregateEntry {
   last_used_at?: string;
   /** Portion of used_count projected from explicit usage receipts. */
   explicit_used_count?: number;
+  /**
+   * How often a delivered document was actually opened (read) by a worker.
+   * Slot only: no producer records it yet — a later memory-reach change fills
+   * it; memory-loop health reports `opened` from it.
+   */
+  opened_count?: number;
+  /** When a worker last opened the document. */
+  last_opened_at?: string;
 }
 
 const KNOWLEDGE_USAGE_AGGREGATE_SCHEMA_PATH = pathResolver.knowledge(

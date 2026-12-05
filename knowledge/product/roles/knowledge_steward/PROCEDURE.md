@@ -3,7 +3,7 @@ title: 'Role Procedure: Infinite Librarian'
 tags: [role, knowledge-steward, governance, distillation, taxonomy]
 importance: 8
 author: Ecosystem Architect
-last_updated: 2026-10-07
+last_updated: 2026-12-05
 kind: role
 scope: global
 authority: advisory
@@ -50,6 +50,7 @@ You are the keeper of wisdom, ensuring that information is categorized, discover
 - **What to review**:
   - **Low-yield hints**: documents delivered `low_yield_delivery_threshold` times or more (KP-05 usage aggregate) with zero recorded uses. Candidates for retirement or rewrite — check whether the content is actually irrelevant or whether workers simply aren't reporting `knowledge_feedback` yet.
   - **Freshness SLO breaches**: documents whose frontmatter `last_updated` is older than the re-verify deadline for their `kind`, per `knowledge/product/governance/knowledge-curation-slo.json` (defaults: governance 90d / playbook 60d / knowledge_hint 30d; other kinds fall back to `default_freshness_days`). Re-verify the content and bump `last_updated`, or flag for supersession. An age-based `stale` breach is skipped when the document's current text worked in a run inside the same window (see E); the report counts these as `stale_suppressed_by_verified_runs`. `review_by` deadlines and missing `last_updated` are never skipped.
+  - **Promoted memory (advisory)**: findings under `knowledge/product/evolution/` (taxonomy `curation_findings: advisory`) are counted in “Promoted Memory Freshness (advisory)” and never listed as breaches. The `memory_loop` header line reads `promoted → reachable → retrieved → opened → used`; `memory_loop_reach` gives reachable/tagged/titled counts for the product/public lane. A low `reachable` or tag coverage is a backfill signal, not a demotion signal ([corporate-memory-loop §7.9](../../architecture/corporate-memory-loop.md#79-measure-reach-not-just-storage)).
 - **Approval boundary (KM-03 guardrail)**: `curation_report` only proposes candidates — it never deletes, archives, or demotes anything. If you agree a document should be retired, process it by hand through the existing supersede/archive machinery (`promoted-memory.ts`'s `supersedes`/`superseded_by` backlink, or archive it under `knowledge/product/hints/archive/` for promoted hints). Promotion and demotion both require steward approval; neither happens automatically.
 - **Tuning the thresholds**: edit `knowledge/product/governance/knowledge-curation-slo.json` (validated against `knowledge/product/schemas/knowledge-curation-slo.schema.json`) — never hardcode a new deadline in code.
 

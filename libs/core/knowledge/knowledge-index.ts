@@ -127,6 +127,13 @@ export interface KnowledgeQueryOptions {
    * the historical result shape untouched.
    */
   includeScores?: boolean;
+  /**
+   * One memory-eligibility resolver reused across many `queryKnowledge` calls
+   * against an unchanged corpus (batch measurement), so provenance state and
+   * file hashes are read once instead of once per query. Omitted = a fresh
+   * resolver per query, as before.
+   */
+  eligibilityResolver?: ReturnType<typeof createMemoryEligibilityResolver>;
 }
 
 const logger = createLogger('knowledge-index');
@@ -1467,7 +1474,7 @@ export function queryKnowledge(
 ): KnowledgeHint[] {
   const maxResults = options.maxResults ?? 5;
   const queryWords = knowledgeQueryWords(topic);
-  const resolve = createMemoryEligibilityResolver();
+  const resolve = options.eligibilityResolver ?? createMemoryEligibilityResolver();
 
   if (queryWords.length === 0) return [];
 

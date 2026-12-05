@@ -380,7 +380,7 @@ describe('writeCurationReport / generateKnowledgeCurationReport', () => {
     expect(written).toContain('Freshness SLO Breaches');
     // D8 loop health is a visible header line of the weekly report.
     expect(written).toMatch(
-      /^memory_loop: promoted \d+ → retrieved \d+ → used \d+ \(last 28 days\)$/m
+      /^memory_loop: promoted \d+ → reachable n\/a → retrieved \d+ → opened \d+ → used \d+ \(last 28 days\)$/m
     );
     expect(written).toContain('knowledge/product/foo.md');
     expect(written.toLowerCase()).toContain('candidates only');
@@ -475,6 +475,142 @@ describe('pipelines/knowledge-curation-weekly.json', () => {
     expect(adf.schedule?.timezone).toBe('Asia/Tokyo');
     expect(adf.schedule?.enabled).toBe(true);
     expect(adf.steps.some((step) => step.op === 'wisdom:curation_report')).toBe(true);
+    // The weekly run is the one caller that measures promoted-memory reach.
+    const curationStep = raw.steps.find(
+      (step: { op?: string }) => step.op === 'wisdom:curation_report'
+    );
+    expect(curationStep.params.options.measure_memory_reach).toBe(true);
+  });
+});
+
+describe('computeCurationReport — promoted memory (advisory prefixes and reach)', () => {
+  const taxonomyOverride = `${suiteRoot}/knowledge-taxonomy.json`;
+  let originalTaxonomy: string | undefined;
+
+  beforeEach(() => {
+    originalTaxonomy = process.env.KYBERION_CURATION_TAXONOMY_PATH;
+  });
+  afterEach(() => {
+    if (originalTaxonomy === undefined) delete process.env.KYBERION_CURATION_TAXONOMY_PATH;
+    else process.env.KYBERION_CURATION_TAXONOMY_PATH = originalTaxonomy;
+  });
+
+  function writeTaxonomyWithAdvisoryPrefix(): void {
+    const canonical = JSON.parse(
+      safeReadFile(pathResolver.knowledge('product/governance/knowledge-taxonomy.json'), {
+        encoding: 'utf8',
+      }) as string
+    );
+    const corpusPrefix = `${path
+      .relative(pathResolver.rootDir(), pathResolver.rootResolve(scanRootOverride))
+      .replace(/\\/g, '/')}/`;
+    const taxonomy = {
+      ...canonical,
+      directory_defaults: [
+        {
+          path_prefix: `${corpusPrefix}evolution/`,
+          kind: 'reference',
+          authority: 'advisory',
+          scope: 'repository',
+          curation_findings: 'advisory',
+        },
+      ],
+    };
+    const filePath = pathResolver.rootResolve(taxonomyOverride);
+    safeMkdir(path.dirname(filePath), { recursive: true });
+    safeWriteFile(filePath, JSON.stringify(taxonomy, null, 2));
+    process.env.KYBERION_CURATION_TAXONOMY_PATH = taxonomyOverride;
+  }
+
+  it('the canonical taxonomy scans knowledge/product/evolution/ with advisory findings', () => {
+    const taxonomy = JSON.parse(
+      safeReadFile(pathResolver.knowledge('product/governance/knowledge-taxonomy.json'), {
+        encoding: 'utf8',
+      }) as string
+    ) as { directory_defaults: Array<Record<string, string>> };
+    const evolution = taxonomy.directory_defaults.find(
+      (entry) => entry.path_prefix === 'knowledge/product/evolution/'
+    );
+    expect(evolution).toMatchObject({ kind: 'reference', curation_findings: 'advisory' });
+  });
+
+  it('counts advisory-prefix findings without listing them as breaches', async () => {
+    writeTaxonomyWithAdvisoryPrefix();
+    // Promoted record shape: own kind, no last_updated.
+    writeCorpusDoc(
+      'evolution/wisdom/generated/mem-A.md',
+      ['---', 'kind: knowledge_hint', '---', '', '# Lesson A'].join('\n')
+    );
+    // Old directory-default document (kind from the taxonomy prefix).
+    writeCorpusDoc(
+      'evolution/distill_old.md',
+      ['---', 'last_updated: 2025-01-01', '---', '', '# Old'].join('\n')
+    );
+    writeCorpusDoc(
+      'evolution/patterns/generated/mem-fresh.md',
+      ['---', 'kind: pattern', 'last_updated: 2026-07-20', '---'].join('\n')
+    );
+    writeCorpusDoc(
+      'stale.md',
+      ['---', 'kind: governance', 'last_updated: 2026-01-01', '---'].join('\n')
+    );
+
+    const report = await computeCurationReport({ now: NOW });
+
+    expect(report.freshness_breaches.map((breach) => breach.document_path)).toEqual([
+      expect.stringMatching(/corpus\/stale\.md$/),
+    ]);
+    expect(report.advisory_freshness).toMatchObject({
+      scanned_document_count: 3,
+      missing_last_updated: 1,
+      stale: 1,
+      review_due: 0,
+    });
+    expect(report.summary.freshness_breach_count).toBe(1);
+    expect(report.summary.advisory_freshness_count).toBe(2);
+    const markdown = renderCurationReportMarkdown(report);
+    expect(markdown).toContain('## Promoted Memory Freshness (advisory)');
+    expect(markdown).toContain('missing_last_updated: 1');
+    expect(markdown).not.toContain('mem-A.md');
+  });
+
+  it('measures reach only when asked and renders counts only', async () => {
+    let calls = 0;
+    const measureReach = async () => {
+      calls += 1;
+      return { measured: 5, reachable: 4, tagged: 2, titled: 1 };
+    };
+
+    const unmeasured = await computeCurationReport({ now: NOW, measureReach });
+    expect(calls).toBe(0);
+    expect(unmeasured.memory_loop?.reach).toBeUndefined();
+
+    const report = await computeCurationReport({
+      now: NOW,
+      measureMemoryReach: true,
+      measureReach,
+    });
+    expect(calls).toBe(1);
+    expect(report.memory_loop?.reach).toMatchObject({ measured: 5, reachable: 4, tagged: 2 });
+    const markdown = renderCurationReportMarkdown(report);
+    expect(markdown).toMatch(
+      /^memory_loop: promoted \d+ → reachable 4 → retrieved \d+ → opened \d+ → used \d+ \(last 28 days\)$/m
+    );
+    expect(markdown).toContain(
+      'memory_loop_reach: reachable 4/5, tagged 2/5, titled 1/5 (product/public promoted lane)'
+    );
+  });
+
+  it('keeps the report when reach measurement fails (fail-open)', async () => {
+    const report = await computeCurationReport({
+      now: NOW,
+      measureMemoryReach: true,
+      measureReach: async () => {
+        throw new Error('index unavailable');
+      },
+    });
+    expect(report.memory_loop?.reach).toBeUndefined();
+    expect(renderCurationReportMarkdown(report)).toContain('reachable n/a');
   });
 });
 

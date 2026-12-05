@@ -1221,13 +1221,23 @@ const WISDOM_OP_HANDLERS: Record<string, WisdomOpHandler> = {
     return { handled: true, ctx: assign(result) };
   },
 
-  curation_report: async ({ assign }) => {
+  curation_report: async ({ resolved, assign }) => {
     // KP-06: effectiveness-driven curation + freshness SLO reporting.
     // Deterministic, no reasoning backend — computes from the KP-05
     // delivery/usage aggregate + corpus frontmatter and overwrites
     // CURATION_REPORT.md. Candidates only (KM-03 guardrail): no file is
-    // deleted, archived, or demoted here.
-    const { report, reportPath } = await generateKnowledgeCurationReport();
+    // deleted, archived, or demoted here. `options.measure_memory_reach`
+    // (set by the weekly pipeline) adds the promoted-memory reach count,
+    // which ranks every promoted record and is therefore opt-in.
+    const options = resolved('options');
+    const rawMeasureReach =
+      options && typeof options === 'object'
+        ? (options as Record<string, unknown>).measure_memory_reach
+        : undefined;
+    const { report, reportPath } = await generateKnowledgeCurationReport({
+      measureMemoryReach:
+        rawMeasureReach === true || String(rawMeasureReach).toLowerCase() === 'true',
+    });
     // Procedure success checks ride the same weekly run but land in a
     // personal-tier report, never in the public CURATION_REPORT.md. Fail
     // open: a broken procedure catalog must not cost the curation report.

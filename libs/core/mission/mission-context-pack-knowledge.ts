@@ -4,6 +4,7 @@ import { resolveScopedLearningRetrieval } from '../knowledge/scoped-learning-ret
 import { compileScopedContextPack } from '../governance/context-security-scope.js';
 import {
   findRelevantPromotedKnowledge,
+  PROMOTED_KNOWLEDGE_MIN_SCORE,
   type PromotedKnowledgeEntry,
 } from '../knowledge/promoted-knowledge-retrieval.js';
 import {
@@ -567,7 +568,7 @@ export async function loadKnowledgeHintsIfPossible(
   const relevant = await findRelevantPromotedKnowledge({
     topic,
     limit: searchLimit,
-    minScore: 0.08,
+    minScore: PROMOTED_KNOWLEDGE_MIN_SCORE,
     scope: retrievalScope ?? {
       tier: consumerScope.tier,
       mission_id: input.missionState.mission_id,

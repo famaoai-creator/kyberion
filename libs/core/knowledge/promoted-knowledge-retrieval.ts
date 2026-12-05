@@ -28,9 +28,12 @@ import type { ScopeContext } from '../scope-context.js';
 import {
   KnowledgeHintIndex,
   buildScopedIndex,
+  knowledgeQueryWords,
   queryKnowledge,
   type KnowledgeHint,
+  type KnowledgeQueryOptions,
 } from './knowledge-index.js';
+import { createMemoryEligibilityResolver } from './memory-provenance.js';
 import { memoryScopeAllowsRead, type MemoryScopeEnvelope } from './memory-scope.js';
 import { readTextFile } from '../foundation/text.js';
 
@@ -91,30 +94,120 @@ export interface FindRelevantPromotedKnowledgeInput {
 }
 
 const EXCERPT_MAX_CHARS = 400;
+/**
+ * Lowest lexical score a promoted record may have and still be delivered into
+ * a mission context pack — the value `loadKnowledgeHintsIfPossible`
+ * (mission-context-pack-knowledge.ts) passes — so "reachable" in the reach
+ * measurement means "would clear the delivery threshold".
+ */
+export const PROMOTED_KNOWLEDGE_MIN_SCORE = 0.08;
 const logger = createLogger('promoted-knowledge-retrieval');
 
-/** A record replaced (`superseded_by`) or withdrawn (`validity`) is not delivered. */
-function isRetiredRecord(knowledgeBase: string, documentPath: string): boolean {
+interface PromotedRecordFrontmatter {
+  retired: boolean;
+  titled: boolean;
+}
+
+/**
+ * Frontmatter facts of a promoted record. A record replaced (`superseded_by`)
+ * or withdrawn (`validity`) is retired and not delivered; an unreadable record
+ * counts as retired (fail-closed for delivery).
+ */
+function readPromotedRecordFrontmatter(
+  knowledgeBase: string,
+  documentPath: string
+): PromotedRecordFrontmatter {
   try {
     const text = readTextFile(path.join(knowledgeBase, documentPath.slice('knowledge/'.length)));
     const end = text.startsWith('---\n') ? text.indexOf('\n---', 4) : -1;
-    if (end < 0) return false;
+    if (end < 0) return { retired: false, titled: false };
     const field = (key: string) =>
       text
         .slice(4, end)
         .match(new RegExp(`^${key}:[ \\t]*(.*)$`, 'm'))?.[1]
         ?.trim()
         .replace(/^['"]|['"]$/g, '') ?? '';
-    return Boolean(field('superseded_by')) || ['revoked', 'corrected'].includes(field('validity'));
+    return {
+      retired:
+        Boolean(field('superseded_by')) || ['revoked', 'corrected'].includes(field('validity')),
+      titled: Boolean(field('title')),
+    };
   } catch {
-    return true;
+    return { retired: true, titled: false };
   }
+}
+
+function isRetiredRecord(knowledgeBase: string, documentPath: string): boolean {
+  return readPromotedRecordFrontmatter(knowledgeBase, documentPath).retired;
 }
 
 function repoRelative(source: string): string | null {
   const canonical = path.posix.normalize(source.replace(/\\/g, '/').split('#chunk', 1)[0]);
   if (!canonical || canonical.startsWith('..') || path.posix.isAbsolute(canonical)) return null;
   return `knowledge/${canonical}`;
+}
+
+function knowledgeBaseFor(rootDir: string | undefined): string {
+  return rootDir ? path.join(rootDir, 'knowledge') : pathResolver.knowledge();
+}
+
+/** The knowledge index narrowed to promoted records (positive product/public roots). */
+async function buildPromotedKnowledgeIndex(knowledgeBase: string): Promise<KnowledgeHintIndex> {
+  // Positive roots: product/evolution and public/common only.
+  const scanned = await buildScopedIndex(
+    { tiers: ['product', 'public'], domains: ['evolution', 'common'] },
+    knowledgeBase,
+    { hydrateEmbeddings: false }
+  );
+  const promoted = scanned.hints.filter((hint: KnowledgeHint) => {
+    const documentPath = repoRelative(hint.parentSource || hint.source);
+    return Boolean(documentPath && isPromotedKnowledgePath(documentPath));
+  });
+  return new KnowledgeHintIndex(promoted, scanned.scope);
+}
+
+/**
+ * Ranks promoted records for `topic` exactly as delivery does: lexical
+ * `queryKnowledge`, reader-scope admission, min score, retired records dropped,
+ * then score desc / path asc.
+ */
+function rankPromotedKnowledge(
+  index: KnowledgeHintIndex,
+  knowledgeBase: string,
+  topic: string,
+  options: {
+    reader: ScopeContext;
+    scope?: ScopeContext;
+    minScore?: number;
+    isRetired?: (documentPath: string) => boolean;
+    eligibilityResolver?: KnowledgeQueryOptions['eligibilityResolver'];
+  }
+): PromotedKnowledgeEntry[] {
+  const retired = options.isRetired ?? ((doc: string) => isRetiredRecord(knowledgeBase, doc));
+  const ranked = queryKnowledge(index, topic, {
+    maxResults: index.hints.length,
+    includeScores: true,
+    ...(options.scope ? { scopeContext: options.scope } : {}),
+    ...(options.eligibilityResolver ? { eligibilityResolver: options.eligibilityResolver } : {}),
+  });
+  const out: PromotedKnowledgeEntry[] = [];
+  for (const hint of ranked) {
+    const documentPath = repoRelative(hint.source);
+    if (!documentPath || !isPromotedKnowledgePath(documentPath)) continue;
+    if (!memoryScopeAllowsRead(promotedRecordSourceScope(documentPath), options.reader)) continue;
+    const score = typeof hint.score === 'number' ? hint.score : 0;
+    if (score < (options.minScore ?? Number.MIN_VALUE)) continue;
+    if (retired(documentPath)) continue;
+    out.push({
+      path: documentPath,
+      title: hint.topic,
+      excerpt: hint.hint.trim().replace(/\s+/g, ' ').slice(0, EXCERPT_MAX_CHARS) || hint.topic,
+      tags: hint.tags ?? [],
+      ...(hint.source_sha256 ? { source_sha256: hint.source_sha256 } : {}),
+      score,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /**
@@ -128,45 +221,13 @@ export async function findRelevantPromotedKnowledge(
   if (!limit || !input.topic.trim()) return [];
   const reader: ScopeContext = input.scope ?? { tier: 'public' };
   try {
-    const knowledgeBase = input.rootDir
-      ? path.join(input.rootDir, 'knowledge')
-      : pathResolver.knowledge();
-    // Positive roots: product/evolution and public/common only.
-    const scanned = await buildScopedIndex(
-      { tiers: ['product', 'public'], domains: ['evolution', 'common'] },
-      knowledgeBase,
-      { hydrateEmbeddings: false }
-    );
-    const promoted = scanned.hints.filter((hint: KnowledgeHint) => {
-      const documentPath = repoRelative(hint.parentSource || hint.source);
-      return Boolean(documentPath && isPromotedKnowledgePath(documentPath));
-    });
-    const index = new KnowledgeHintIndex(promoted, scanned.scope);
-    const ranked = queryKnowledge(index, input.topic, {
-      maxResults: promoted.length,
-      includeScores: true,
-      ...(input.scope ? { scopeContext: input.scope } : {}),
-    });
-    const out: PromotedKnowledgeEntry[] = [];
-    for (const hint of ranked) {
-      const documentPath = repoRelative(hint.source);
-      if (!documentPath || !isPromotedKnowledgePath(documentPath)) continue;
-      if (!memoryScopeAllowsRead(promotedRecordSourceScope(documentPath), reader)) continue;
-      const score = typeof hint.score === 'number' ? hint.score : 0;
-      if (score < (input.minScore ?? Number.MIN_VALUE)) continue;
-      if (isRetiredRecord(knowledgeBase, documentPath)) continue;
-      out.push({
-        path: documentPath,
-        title: hint.topic,
-        excerpt: hint.hint.trim().replace(/\s+/g, ' ').slice(0, EXCERPT_MAX_CHARS) || hint.topic,
-        tags: hint.tags ?? [],
-        ...(hint.source_sha256 ? { source_sha256: hint.source_sha256 } : {}),
-        score,
-      });
-    }
-    return out
-      .sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-      .slice(0, limit);
+    const knowledgeBase = knowledgeBaseFor(input.rootDir);
+    const index = await buildPromotedKnowledgeIndex(knowledgeBase);
+    return rankPromotedKnowledge(index, knowledgeBase, input.topic, {
+      reader,
+      ...(input.scope ? { scope: input.scope } : {}),
+      ...(input.minScore !== undefined ? { minScore: input.minScore } : {}),
+    }).slice(0, limit);
   } catch (error) {
     logger.warn(
       `[memory-loop] promoted knowledge retrieval skipped — ${
@@ -174,6 +235,131 @@ export async function findRelevantPromotedKnowledge(
       } | next: inspect knowledge/product/evolution and the knowledge index | evidence: topic=${input.topic.slice(0, 80)}`
     );
     return [];
+  }
+}
+
+type EligibilityResolver = ReturnType<typeof createMemoryEligibilityResolver>;
+
+/** Eligibility per document, cached for a batch over an unchanged corpus and one reader. */
+function memoizedEligibilityResolver(): EligibilityResolver {
+  const resolve = createMemoryEligibilityResolver();
+  const cache = new Map<string, ReturnType<EligibilityResolver>>();
+  return (input) => {
+    const key = JSON.stringify([
+      input.documentPath,
+      input.sha256,
+      input.scope,
+      input.consumerScope,
+    ]);
+    let result = cache.get(key);
+    if (!result) {
+      result = resolve(input);
+      cache.set(key, result);
+    }
+    return result;
+  };
+}
+
+/** Query words of a record's own cue used to probe reachability. */
+export const PROMOTED_REACH_PROBE_WORDS = 3;
+/** A probe must rank the record within this many promoted results (the largest pack budget). */
+export const PROMOTED_REACH_PROBE_LIMIT = 5;
+
+/**
+ * Counts-only reach of the product/public promoted lane. Safe for public
+ * surfaces: no record path, title or tenant appears here.
+ */
+export interface PromotedKnowledgeReach {
+  /** Live (non-retired) promoted records probed. */
+  measured: number;
+  /** Title-cue reachability: records a probe from their own title cue delivers (rank and score). */
+  reachable: number;
+  /** Records whose frontmatter carries at least one tag. */
+  tagged: number;
+  /** Records whose frontmatter carries a `title`. */
+  titled: number;
+}
+
+export interface MeasurePromotedKnowledgeReachInput {
+  /** Test seam: repo root containing a fixture `knowledge/`. */
+  rootDir?: string;
+  probeWords?: number;
+  limit?: number;
+  minScore?: number;
+}
+
+/** The record's own cue: the first query words of its indexed title. */
+export function promotedReachProbe(title: string, words = PROMOTED_REACH_PROBE_WORDS): string {
+  return knowledgeQueryWords(title).slice(0, Math.max(1, words)).join(' ');
+}
+
+/**
+ * Title-cue reachability of promoted memory: for every live product/public
+ * promoted record, a probe built from its own title cue is ranked through the
+ * same index and ranking delivery uses (public reader). The record is
+ * reachable when it is among the first `limit` results at or above the
+ * delivery min score. This is a floor, not a findability measure: the probe
+ * reuses words from the record's own title, so it cannot show the effect of
+ * tags or how task-shaped queries (mission topics) rank the record.
+ * Fail-open: an unreadable corpus yields `undefined`.
+ */
+export async function measurePromotedKnowledgeReach(
+  input: MeasurePromotedKnowledgeReachInput = {}
+): Promise<PromotedKnowledgeReach | undefined> {
+  const limit = Math.max(1, Math.floor(input.limit ?? PROMOTED_REACH_PROBE_LIMIT));
+  const minScore = input.minScore ?? PROMOTED_KNOWLEDGE_MIN_SCORE;
+  const reader: ScopeContext = { tier: 'public' };
+  try {
+    const knowledgeBase = knowledgeBaseFor(input.rootDir);
+    const index = await buildPromotedKnowledgeIndex(knowledgeBase);
+    const frontmatter = new Map<string, PromotedRecordFrontmatter>();
+    const facts = (documentPath: string) => {
+      let cached = frontmatter.get(documentPath);
+      if (!cached) {
+        cached = readPromotedRecordFrontmatter(knowledgeBase, documentPath);
+        frontmatter.set(documentPath, cached);
+      }
+      return cached;
+    };
+    const documents = index.hints
+      .filter((hint) => !hint.parentSource)
+      .map((hint) => ({ hint, documentPath: repoRelative(hint.source) }))
+      .filter(
+        (entry): entry is { hint: KnowledgeHint; documentPath: string } =>
+          Boolean(entry.documentPath) &&
+          memoryScopeAllowsRead(promotedRecordSourceScope(entry.documentPath!), reader) &&
+          !facts(entry.documentPath!).retired
+      )
+      .sort((a, b) =>
+        a.documentPath < b.documentPath ? -1 : a.documentPath > b.documentPath ? 1 : 0
+      );
+    // One index pass and one memoized eligibility resolver serve every probe:
+    // each document's eligibility is resolved once, not once per probe, so
+    // the run stays linear in records (plus the lexical scan per probe).
+    const eligibilityResolver = memoizedEligibilityResolver();
+    const reach: PromotedKnowledgeReach = { measured: 0, reachable: 0, tagged: 0, titled: 0 };
+    for (const { hint, documentPath } of documents) {
+      reach.measured += 1;
+      if ((hint.tags ?? []).length > 0) reach.tagged += 1;
+      if (facts(documentPath).titled) reach.titled += 1;
+      const probe = promotedReachProbe(hint.topic, input.probeWords);
+      if (!probe) continue;
+      const delivered = rankPromotedKnowledge(index, knowledgeBase, probe, {
+        reader,
+        minScore,
+        isRetired: (doc) => facts(doc).retired,
+        eligibilityResolver,
+      }).slice(0, limit);
+      if (delivered.some((entry) => entry.path === documentPath)) reach.reachable += 1;
+    }
+    return reach;
+  } catch (error) {
+    logger.warn(
+      `[memory-loop] promoted knowledge reach not measured — ${
+        error instanceof Error ? error.message : String(error)
+      } | next: inspect knowledge/product/evolution and the knowledge index | evidence: measurePromotedKnowledgeReach`
+    );
+    return undefined;
   }
 }
 

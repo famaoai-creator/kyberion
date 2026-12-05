@@ -7,6 +7,7 @@ import {
   computeMemoryLoopHealth,
   formatMemoryLoopHealthDetail,
   formatMemoryLoopHealthLine,
+  formatMemoryLoopReachLine,
 } from './memory-loop-health.js';
 
 const ROOT = pathResolver.sharedTmp(`memory-loop-health-${process.pid}`);
@@ -70,12 +71,50 @@ describe('memory loop health', () => {
     });
     expect(health.warning).toBeUndefined();
     expect(health.usage_warning).toBeUndefined();
+    expect(health.reach).toBeUndefined();
     expect(formatMemoryLoopHealthLine(health)).toBe(
-      'memory_loop: promoted 2 → retrieved 1 → used 1 (last 28 days)'
+      'memory_loop: promoted 2 → reachable n/a → retrieved 1 → opened 0 → used 1 (last 28 days)'
     );
     expect(formatMemoryLoopHealthDetail(health)).toBe(
-      'memory_loop: promoted 2 → retrieved 1 → used 1 (last 28 days) [closed; retrieval=50%, utilization=100%]'
+      'memory_loop: promoted 2 → reachable n/a → retrieved 1 → opened 0 → used 1 (last 28 days) [closed; retrieval=50%, utilization=100%]'
     );
+    expect(formatMemoryLoopReachLine(health)).toBeUndefined();
+  });
+
+  it('reports measured reach and the opened slot as counts only', () => {
+    const health = computeMemoryLoopHealth({
+      now: NOW,
+      rootDir: ROOT,
+      reach: { measured: 4, reachable: 3, tagged: 1, titled: 2 },
+      loadAggregate: () => [
+        entry(PRODUCT, {
+          delivered_count: 1,
+          last_delivered_at: '2026-11-09T00:00:00.000Z',
+          opened_count: 2,
+          last_opened_at: '2026-11-09T00:00:00.000Z',
+        }),
+        // Opened long ago: outside the window.
+        entry(PRODUCT_B, { opened_count: 1, last_opened_at: '2026-01-01T00:00:00.000Z' }),
+      ],
+    });
+    expect(health.opened).toBe(1);
+    expect(health.reach).toEqual({
+      measured: 4,
+      reachable: 3,
+      tagged: 1,
+      titled: 2,
+      reach_rate: 0.75,
+      tag_coverage: 0.25,
+      title_coverage: 0.5,
+    });
+    expect(formatMemoryLoopHealthLine(health)).toBe(
+      'memory_loop: promoted 2 → reachable 3 → retrieved 1 → opened 1 → used 0 (last 28 days)'
+    );
+    expect(formatMemoryLoopReachLine(health)).toBe(
+      'memory_loop_reach: reachable 3/4, tagged 1/4, titled 2/4 (product/public promoted lane)'
+    );
+    // Public surface: counts only, never a record path.
+    expect(JSON.stringify(health)).not.toContain('knowledge/');
   });
 
   it('warns (without failing) when promoted records never reach a context pack', () => {
@@ -83,6 +122,7 @@ describe('memory loop health', () => {
     expect(health).toMatchObject({
       promoted: 2,
       retrieved: 0,
+      opened: 0,
       used: 0,
       loop_status: 'delivery_open',
       retrieval_rate: 0,

@@ -95,6 +95,13 @@
       "kind": "incident",
       "authority": "reference",
       "scope": "repository"
+    },
+    {
+      "path_prefix": "knowledge/product/evolution/",
+      "kind": "reference",
+      "authority": "reference",
+      "scope": "repository",
+      "curation_findings": "advisory"
     }
   ],
   "overlay_precedence": ["global", "repository", "mission", "environment"],

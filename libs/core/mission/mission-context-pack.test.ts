@@ -35,7 +35,8 @@ import {
   saveOrganizationPurpose,
 } from '../organization/organization-operating-model.js';
 
-vi.mock('../knowledge/promoted-knowledge-retrieval.js', () => ({
+vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../knowledge/promoted-knowledge-retrieval.js')>()),
   findRelevantPromotedKnowledge: vi.fn(async () => []),
 }));
 

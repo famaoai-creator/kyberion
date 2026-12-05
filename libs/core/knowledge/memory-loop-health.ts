@@ -1,14 +1,26 @@
 /**
  * Memory loop health (D8 / MEMORY_LOOP_CLOSURE M1).
  *
- * promoted → retrieved → used, over a time window:
+ * promoted → reachable → retrieved → opened → used, over a time window:
  *   - promoted: promoted records on disk (`isPromotedKnowledgePath`) for the
  *     product/public lanes plus each listed tenant's evolution lane;
+ *   - reachable: title-cue reachability — product/public promoted records a
+ *     probe built from their own title cue would deliver
+ *     (`measurePromotedKnowledgeReach`). It is a floor, not findability: it
+ *     cannot show the effect of tags or how task-shaped queries rank a record.
+ *     Measured only when the caller passes `reach` (the weekly curation
+ *     report does; cheap callers leave it unmeasured);
  *   - retrieved: distinct promoted records delivered — included in a context
  *     pack (`recordKnowledgeDelivery` → usage aggregate `last_delivered_at`)
  *     — within the window;
+ *   - opened: distinct promoted records a worker opened (usage aggregate
+ *     `opened_count` / `last_opened_at`) within the window. The slot is wired
+ *     but no producer records it yet, so it reads 0 until one lands;
  *   - used: distinct promoted records a worker reported as used
  *     (`recordKnowledgeUsageFeedback` → `last_used_at`) within the window.
+ *
+ * Counts only: no record path, title or tenant appears in the result, so it
+ * is safe for public surfaces.
  *
  * Reads the KP-05 usage aggregates only (read-only, deterministic). Warnings
  * — advisory, never a gate — are attached when records exist but none reach
@@ -19,7 +31,10 @@ import * as pathResolver from '../path-resolver.js';
 import { safeExistsSync, safeReaddir } from '../secure-io.js';
 import { loadKnowledgeUsageAggregate } from './knowledge-feedback-loop.js';
 import type { KnowledgeUsageAggregateEntry } from './knowledge-usage-aggregate.js';
-import { isPromotedKnowledgePath } from './promoted-knowledge-retrieval.js';
+import {
+  isPromotedKnowledgePath,
+  type PromotedKnowledgeReach,
+} from './promoted-knowledge-retrieval.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const KINDS = ['wisdom', 'operations', 'patterns', 'templates'] as const;
@@ -27,11 +42,25 @@ export const MEMORY_LOOP_DEFAULT_WINDOW_DAYS = 28;
 
 export type MemoryLoopStatus = 'idle' | 'delivery_open' | 'usage_open' | 'closed';
 
+/** Reach of the product/public promoted lane (counts and rates only). */
+export interface MemoryLoopReach extends PromotedKnowledgeReach {
+  /** reachable / measured. */
+  reach_rate: number;
+  /** tagged / measured. */
+  tag_coverage: number;
+  /** titled / measured. */
+  title_coverage: number;
+}
+
 export interface MemoryLoopHealth {
   window_days: number;
   window_start: string;
   promoted: number;
+  /** Present only when reach was measured (see `ComputeMemoryLoopHealthOptions.reach`). */
+  reach?: MemoryLoopReach;
   retrieved: number;
+  /** Opened promoted records in the window; 0 until an `opened_count` producer exists. */
+  opened: number;
   used: number;
   loop_status: MemoryLoopStatus;
   retrieval_rate: number;
@@ -51,6 +80,8 @@ export interface ComputeMemoryLoopHealthOptions {
   rootDir?: string;
   /** Test seam: aggregate loader (defaults to the KP-05 loader). */
   loadAggregate?: (tenantSlug?: string) => KnowledgeUsageAggregateEntry[];
+  /** Pre-measured reach (`measurePromotedKnowledgeReach`); omitted = unmeasured. */
+  reach?: PromotedKnowledgeReach;
 }
 
 function countMarkdown(knowledgeBase: string, relativeDir: string): number {
@@ -99,6 +130,18 @@ function deriveLoopStatus(
   return 'closed';
 }
 
+function toMemoryLoopReach(reach: PromotedKnowledgeReach): MemoryLoopReach {
+  return {
+    measured: reach.measured,
+    reachable: reach.reachable,
+    tagged: reach.tagged,
+    titled: reach.titled,
+    reach_rate: roundRate(reach.reachable, reach.measured),
+    tag_coverage: roundRate(reach.tagged, reach.measured),
+    title_coverage: roundRate(reach.titled, reach.measured),
+  };
+}
+
 export function computeMemoryLoopHealth(
   options: ComputeMemoryLoopHealthOptions = {}
 ): MemoryLoopHealth {
@@ -117,6 +160,7 @@ export function computeMemoryLoopHealth(
       ));
 
   const retrieved = new Set<string>();
+  const opened = new Set<string>();
   const used = new Set<string>();
   for (const tenant of [undefined, ...tenants]) {
     let entries: KnowledgeUsageAggregateEntry[];
@@ -132,6 +176,8 @@ export function computeMemoryLoopHealth(
         entry.last_delivered_at ?? (entry.delivered_count > 0 ? entry.last_seen : undefined);
       const usedAt = entry.last_used_at ?? (entry.used_count > 0 ? entry.last_seen : undefined);
       if (entry.delivered_count > 0 && withinWindow(deliveredAt, startMs)) retrieved.add(key);
+      if ((entry.opened_count ?? 0) > 0 && withinWindow(entry.last_opened_at, startMs))
+        opened.add(key);
       if (entry.used_count > 0 && withinWindow(usedAt, startMs)) used.add(key);
     }
   }
@@ -144,7 +190,9 @@ export function computeMemoryLoopHealth(
     window_days: windowDays,
     window_start: new Date(startMs).toISOString(),
     promoted,
+    ...(options.reach ? { reach: toMemoryLoopReach(options.reach) } : {}),
     retrieved: retrievedCount,
+    opened: opened.size,
     used: usedCount,
     loop_status: loopStatus,
     retrieval_rate: roundRate(retrievedCount, promoted),
@@ -164,9 +212,20 @@ export function computeMemoryLoopHealth(
   return health;
 }
 
-/** One report line: `promoted N → retrieved N → used N (window Dd)`. */
+/**
+ * One report line: `promoted N → reachable N → retrieved N → opened N → used N (window Dd)`.
+ * `reachable n/a` when reach was not measured.
+ */
 export function formatMemoryLoopHealthLine(health: MemoryLoopHealth): string {
-  return `memory_loop: promoted ${health.promoted} → retrieved ${health.retrieved} → used ${health.used} (last ${health.window_days} days)`;
+  const reachable = health.reach ? String(health.reach.reachable) : 'n/a';
+  return `memory_loop: promoted ${health.promoted} → reachable ${reachable} → retrieved ${health.retrieved} → opened ${health.opened ?? 0} → used ${health.used} (last ${health.window_days} days)`;
+}
+
+/** Reach detail line (counts only): `reachable R/M, tagged T/M, titled N/M`. */
+export function formatMemoryLoopReachLine(health: MemoryLoopHealth): string | undefined {
+  const reach = health.reach;
+  if (!reach) return undefined;
+  return `memory_loop_reach: reachable ${reach.reachable}/${reach.measured}, tagged ${reach.tagged}/${reach.measured}, titled ${reach.titled}/${reach.measured} (product/public promoted lane)`;
 }
 
 /** Detailed multi-part summary including status and retrieval/utilization rates. */

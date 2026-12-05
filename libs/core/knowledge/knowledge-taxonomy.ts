@@ -18,6 +18,12 @@ export interface KnowledgeTaxonomyDirectoryDefault {
   kind: string;
   authority: string;
   scope: string;
+  /**
+   * How the curation report treats freshness findings under this prefix:
+   * `breach` (default) lists them as SLO breaches; `advisory` reports counts
+   * only, outside the breach table and archive advisories.
+   */
+  curation_findings?: 'breach' | 'advisory';
 }
 
 export interface KnowledgeTaxonomy {

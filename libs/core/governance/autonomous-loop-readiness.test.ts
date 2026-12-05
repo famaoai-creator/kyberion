@@ -22,6 +22,7 @@ function closedMemoryLoop(): MemoryLoopHealth {
     window_start: '2026-11-18T10:00:00.000Z',
     promoted: 2,
     retrieved: 2,
+    opened: 0,
     used: 1,
     loop_status: 'closed',
     retrieval_rate: 1,
