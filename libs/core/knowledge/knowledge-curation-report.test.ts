@@ -612,6 +612,28 @@ describe('computeCurationReport — promoted memory (advisory prefixes and reach
     expect(report.memory_loop?.reach).toBeUndefined();
     expect(renderCurationReportMarkdown(report)).toContain('reachable n/a');
   });
+
+  it('adds the direct-session channel line over the memory-loop window', async () => {
+    let since: Date | undefined;
+    const report = await computeCurationReport({
+      now: NOW,
+      summarizeDirectSessions: (from) => {
+        since = from;
+        return { delivered: 4, prompts_considered: 9, prompts_injected: 3, p95_ms: 310 };
+      },
+    });
+    expect(since?.toISOString()).toBe(report.memory_loop?.window_start);
+    expect(renderCurationReportMarkdown(report)).toContain(
+      'memory_loop_channel: direct sessions: delivered 4 (prompts considered 9, injected 3, p95 310 ms)'
+    );
+    const failed = await computeCurationReport({
+      now: NOW,
+      summarizeDirectSessions: () => {
+        throw new Error('ledger unreadable');
+      },
+    });
+    expect(renderCurationReportMarkdown(failed)).not.toContain('memory_loop_channel');
+  });
 });
 
 describe('knowledge-curation-slo.json config file', () => {

@@ -29,8 +29,10 @@ import {
   evaluatePreToolUseShellDeny,
   recordCliUsage,
   recordPostToolUse,
+  resolveHookHostProvider,
   summarizeTranscriptUsage,
 } from '@agent/core/provider/claude-code-hook';
+import type { HostSessionRecallAuditSummary } from '@agent/core/knowledge/host-session-recall';
 import { safeExistsSync, safeLstat } from '@agent/core/secure-io';
 import { isRecord, readTextFile } from '@agent/core/foundation/text';
 import { parseSafeJsonInput } from '@agent/core/foundation/safe-json';
@@ -60,7 +62,34 @@ export function readClaudeCodeHookTranscript(filePath: string): string {
   return readTextFile(filePath);
 }
 
+/**
+ * Prompt-time memory recall (host-session-recall.ts): fail-open and
+ * deadline-bound, so the governance context is written whatever happens here.
+ * Loaded only for prompts, so the tool-use events never pay for its modules.
+ */
+async function promptMemoryRecall(
+  payload: Record<string, unknown>,
+  startedAt: number
+): Promise<{ text: string | null; summary: HostSessionRecallAuditSummary } | null> {
+  try {
+    const { hostSessionRecallAuditSummary, recallForHostPrompt } =
+      await import('@agent/core/knowledge/host-session-recall');
+    const recall = await recallForHostPrompt({
+      host: resolveHookHostProvider(),
+      hostSession: payload.session_id,
+      prompt: payload.prompt,
+      startedAt,
+    });
+    return { text: recall.text, summary: hostSessionRecallAuditSummary(recall) };
+  } catch {
+    return null;
+  }
+}
+
 async function main(args: string[] = currentProcessArgv()): Promise<void> {
+  // The prompt-time recall budget counts from here, after this module's static
+  // imports; the recall module's own (lazy) load counts against it.
+  const startedAt = Date.now();
   const event = args[2] ?? '';
   const raw = await readStdin();
   const payload = parseHookPayload(raw);
@@ -78,11 +107,16 @@ async function main(args: string[] = currentProcessArgv()): Promise<void> {
       return;
     }
     case 'UserPromptSubmit': {
+      const recall = await promptMemoryRecall(payload, startedAt);
+      const context = buildUserPromptSubmitContext(
+        payload,
+        recall ? { memoryRecall: recall.summary } : {}
+      );
       process.stdout.write(
         JSON.stringify({
           hookSpecificOutput: {
             hookEventName: 'UserPromptSubmit',
-            additionalContext: buildUserPromptSubmitContext(payload),
+            additionalContext: recall?.text ? `${context}\n\n${recall.text}` : context,
           },
         })
       );

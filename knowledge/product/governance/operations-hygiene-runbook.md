@@ -784,6 +784,14 @@ Baseline-check and mission start grew slow enough that CI `golden` / `registrati
 - **Durability**: `safeWriteFile` fsyncs the file and its directory by default. Pass `{ durable: false }` only for re-derivable, best-effort data such as counters and metrics (`writer-lease-metrics.json`); state, leases, journals and receipts stay durable. The write stays atomic either way.
 - Regression gates: `libs/core/pipeline/cron-utils.catchup.test.ts` (one formatter per timezone), `libs/core/tier-guard/tier-guard-policy-corruption.test.ts` (no mixed policy versions, corrupt policy fails closed), `libs/core/provider/provider-capability-registry.test.ts` (concurrent probes match sync verdicts; failed probe not retried), `scripts/check/check_stale_dist.test.ts` (same-size edit with restored mtime is re-hashed), `libs/core/secure-io/secure-io.test.ts` (non-durable write skips fsync and stays atomic). Measure with `node --cpu-prof` before and after; never raise a gate timeout to absorb the cost.
 
+### Prompt hooks: bounded latency, fail-open
+
+A UserPromptSubmit hook runs before every prompt the person sends, so its latency is the person's wait and its failure must never be theirs.
+
+- **Rule**: work a prompt hook adds beyond the governance text has a budget counted from the hook's `main()` entry (after node start and the static module load), checked between phases, and an outer host timeout. Load the extra work's modules lazily inside the prompt branch, so other events never pay for them; start an uninterruptible step only when enough budget remains; give every lock wait the remaining budget, never a default. The governance text is written whatever the extra work does: run it in its own failure domain. Past the budget it returns nothing and records nothing; any error returns nothing. It never blocks, retries or asks.
+- **Procedure**: prompt-time memory recall (`libs/core/knowledge/host-session-recall.ts`) is the reference. Its budget is `host_session_recall.deadline_ms` (800 ms) in `knowledge-feedback-policy.json`, checked before the index build (which starts only with half the budget left), after ranking and before the receipt write; the usage-aggregate lock gets the remaining budget as its timeout. Measure the whole hook process, not the function: 20 runs of `node scripts/provider_hook_entry.mjs claude UserPromptSubmit` with a realistic payload and `KYBERION_KNOWLEDGE_DELIVERY_DIR` / `KYBERION_KNOWLEDGE_USAGE_PATH` / `KYBERION_KNOWLEDGE_FEEDBACK_DIR` under `active/shared/tmp/` (2026-12-05: p95 655 ms on, 332 ms off). The `UserPromptSubmit` registrations in `.claude/settings.json` and `plugins/kyberion-claude-code/hooks/hooks.json` carry `"timeout": 5` (seconds) as the outer bound. Per-prompt counts and elapsed time go to the prompt's audit row (`memory_recall`), never the prompt text. `KYBERION_MEMORY_RECALL=off` (or `0`, `false`, `no`) turns it off for one process. Raise the budget only with a measurement, never to absorb a regression.
+- **Gate**: `libs/core/knowledge/host-session-recall.test.ts` (deadline before and after ranking: no text, no receipt, no ledger; under half the budget the index build never starts; the aggregate lock timeout is the remaining budget; retrieval error yields no text), `scripts/claude/claude_code_hook.recall.test.ts` (recall throws: the governance context is still written) and `scripts/codex/codex_cli_hook.test.ts` (no session id, nothing happens; recall and co-session output survive each other's failure).
+
 ## §3 Daemons and child processes
 
 **Daemon contract.** This applies to every long-running loop: scheduler, supervisor,
@@ -1291,6 +1299,8 @@ the catalog`, 2026-10). Every `createSeam({ catalog: coreSeamCatalog })` declare
    - tier-guard denial rows from a PreToolUse evaluation (`agentId: tier-guard`);
    - hook rows without a session id;
    - co-session presence, events, leases and receipts;
+   - prompt-time memory recall receipts (a `host_session` row in the knowledge delivery log, the
+     usage aggregate rewrite and the session ledger under `feedback-loop/session-ledger/`);
    - regions above 8 MiB;
    - files replaced during the run (inode changed).
 

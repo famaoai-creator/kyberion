@@ -26,13 +26,13 @@ import {
 import { assertMemoryScope, type MemoryScopeEnvelope } from './memory-scope.js';
 import {
   findRelevantPromotedKnowledge,
+  PROMOTED_KNOWLEDGE_MIN_SCORE,
   type PromotedKnowledgeEntry,
 } from './promoted-knowledge-retrieval.js';
 
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const DEFAULT_RECALL_LIMIT = 5;
 const MAX_RECALL_LIMIT = 10;
-const DEFAULT_RECALL_MIN_SCORE = 0.05;
 
 export function assertValidMemoryLoopSessionId(sessionId: string): string {
   const normalized = String(sessionId ?? '').trim();
@@ -98,7 +98,7 @@ export async function recallPromotedKnowledgeForSession(
   const minScore =
     typeof input.minScore === 'number' && Number.isFinite(input.minScore)
       ? input.minScore
-      : DEFAULT_RECALL_MIN_SCORE;
+      : PROMOTED_KNOWLEDGE_MIN_SCORE;
 
   const findKnowledge = input.findKnowledge ?? findRelevantPromotedKnowledge;
   const recordDelivery = input.recordDelivery ?? recordKnowledgeDelivery;

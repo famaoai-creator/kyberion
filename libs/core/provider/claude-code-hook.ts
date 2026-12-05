@@ -42,6 +42,7 @@ import {
   recordSessionToolEventForNudge,
 } from './session-length-nudge.js';
 import { captureAcceptanceCandidate } from './acceptance-candidate-capture.js';
+import type { HostSessionRecallAuditSummary } from '../knowledge/host-session-recall.js';
 
 /**
  * Claude Code hook bridge (Direction A: Claude Code as front-end → Kyberion).
@@ -527,7 +528,19 @@ function captureUserPromptAcceptanceCandidate(input: Record<string, unknown>): s
   }
 }
 
-export function buildUserPromptSubmitContext(input: Record<string, unknown> = {}): string {
+export interface UserPromptSubmitContextOptions {
+  /**
+   * Counts of the prompt-time memory recall the hook adapter ran before this
+   * builder (host-session-recall.ts). Recorded in the prompt's audit row; the
+   * recall text itself is appended by the adapter.
+   */
+  memoryRecall?: HostSessionRecallAuditSummary;
+}
+
+export function buildUserPromptSubmitContext(
+  input: Record<string, unknown> = {},
+  options: UserPromptSubmitContextOptions = {}
+): string {
   const prompt = normalizePrompt(input.prompt);
   const summary = prompt ? truncate(prompt, 180) : 'No prompt text was provided.';
   const intentHints = prompt ? classifyPromptIntent(prompt) : [];
@@ -539,6 +552,7 @@ export function buildUserPromptSubmitContext(input: Record<string, unknown> = {}
     prompt_summary: summary,
     hints: intentHints,
     ...(lengthHint ? { session_length_nudge: true } : {}),
+    ...(options.memoryRecall ? { memory_recall: { ...options.memoryRecall } } : {}),
   });
 
   const handoffBlock = formatPendingHandoffs(
