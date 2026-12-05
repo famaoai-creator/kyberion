@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pathResolver } from '@agent/core/path-resolver';
 import { safeReadFile } from '@agent/core/secure-io';
 import {
+  applyDialoguePatches,
   buildAnswer,
   buildAnswers,
   commentRequired,
@@ -389,29 +390,33 @@ describe('vocabulary coverage', () => {
 
   function usedKeys(): Set<string> {
     const main = read('presence/displays/customer-room/src/app/main.ts');
+    const converse = read('presence/displays/customer-room/src/app/converse-view.ts');
     const model = read('presence/displays/customer-room/src/app/model.ts');
+    const uiSource = `${main}\n${converse}`;
     const keys = new Set<string>();
-    for (const match of main.matchAll(/(?<![\w.])t\(/gu)) {
+    for (const match of uiSource.matchAll(/(?<![\w.])t\(/gu)) {
       let depth = 1;
       let end = (match.index ?? 0) + match[0].length;
-      while (depth > 0 && end < main.length) {
-        if (main[end] === '(') depth += 1;
-        if (main[end] === ')') depth -= 1;
+      while (depth > 0 && end < uiSource.length) {
+        if (uiSource[end] === '(') depth += 1;
+        if (uiSource[end] === ')') depth -= 1;
         end += 1;
       }
-      const args = main.slice((match.index ?? 0) + match[0].length, end - 1);
+      const args = uiSource.slice((match.index ?? 0) + match[0].length, end - 1);
       // Literals compared with === / !== are conditions, not keys.
       for (const lit of args.matchAll(/(?<!===\s)(?<!!==\s)'([a-z][a-z0-9_]*)'/gu)) {
         keys.add(lit[1]);
       }
     }
-    for (const lit of main.matchAll(/'((?:state|impact)_[a-z_]+)'/gu)) keys.add(lit[1]);
+    for (const lit of uiSource.matchAll(/'((?:state|impact|avatar_status)_[a-z_]+)'/gu)) {
+      keys.add(lit[1]);
+    }
     for (const lit of model.matchAll(
       /'(source_[a-z_]+|role_[a-z_]+|comment_missing|reject_reason_missing)'/gu
     ))
       keys.add(lit[1]);
-    for (const lit of main.matchAll(
-      /'(current_line[a-z_]*|review_lead_[a-z]+|receipt_[a-z]+|reload|retry_action)'/gu
+    for (const lit of uiSource.matchAll(
+      /'(current_line[a-z_]*|review_lead_[a-z]+|receipt_[a-z]+|reload|retry_action|avatar_[a-z_]+|mode_(?:avatar|form))'/gu
     )) {
       keys.add(lit[1]);
     }
@@ -430,5 +435,45 @@ describe('vocabulary coverage', () => {
     const keys = usedKeys();
     const unused = Object.keys(domain).filter((key) => !keys.has(key));
     expect(unused).toEqual([]);
+  });
+});
+
+describe('applyDialoguePatches (HR-05)', () => {
+  it('applies hearing, choice, approval, and ranking patches and ignores unknown entries', () => {
+    const entries: ViewEntry[] = [
+      entry({ entry_id: 'goal', kind: 'hearing', options: [] }),
+      entry({ entry_id: 'auth', kind: 'choice' }),
+      entry({
+        entry_id: 'signoff',
+        kind: 'approval',
+        options: [],
+        current: { status: 'provisional', layer: 'ours', value: { approved: true } },
+      }),
+      entry({
+        entry_id: 'rank',
+        kind: 'ranking',
+        options: [
+          { label: 'Speed', value: 'speed' },
+          { label: 'Cost', value: 'cost' },
+        ],
+      }),
+    ];
+    const drafts = new Map<string, Draft>();
+    const updated = applyDialoguePatches(entries, drafts, [
+      { entry_id: 'goal', choice: 'free_text', text: '  Launch faster  ' },
+      { entry_id: 'auth', choice: 'option', value: 'password' },
+      { entry_id: 'signoff', choice: 'request_changes', comment: 'Clarify SLA' },
+      { entry_id: 'rank', choice: 'option', value: ['cost', 'speed'] },
+      { entry_id: 'unknown', choice: 'free_text', text: 'ignored' },
+      { entry_id: 'auth', choice: 'option', value: 'invalid_option' },
+    ]);
+    expect(updated).toEqual(['goal', 'auth', 'signoff', 'rank']);
+    expect(drafts.get('goal')?.text).toBe('Launch faster');
+    expect(drafts.get('auth')).toMatchObject({ choice: 'option', optionIndex: 0 });
+    expect(drafts.get('signoff')).toMatchObject({
+      choice: 'request_changes',
+      comment: 'Clarify SLA',
+    });
+    expect(drafts.get('rank')?.ranking).toEqual([1, 0]);
   });
 });

@@ -2,7 +2,7 @@
 title: 'ヒアリングを 1 つの概念にまとめる計画 (HR-01〜05)'
 kind: plan
 status: active
-last_updated: 2026-11-13
+last_updated: 2026-12-03
 tags: [plan, hearing, customer, decision, tenant, template, analytics]
 ---
 
@@ -40,13 +40,13 @@ PR #1469 は、これらとつながらない 5 つ目の形（`hearing-agenda.s
 
 ## 項目
 
-| ID    | 内容                                                                                                                                                                                                                                                                                                                                                                             | 状況 |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| HR-01 | **テナントのテンプレートと目的、概念の登録**。テナントのテンプレートを `knowledge/confidential/<tenant>/decisions/_templates/` に置き、同じ id の製品テンプレートより優先する。文面は ja / en を直接書ける。テンプレートと調整セットに `objective`（目的と完了の目安）を足し、顧客の画面の冒頭に出し、内容ハッシュに入れる。`hearing` を concept-registry・GLOSSARY に登録する。 | 完了 |
-| HR-02 | **回答 → 次の作業の型付きの対応**。テンプレートの項目ごとに `on_answer`（回答の条件と行き先）を持たせる。行き先は既存の governed な先（バックログの WorkItem、担当者への引き継ぎ）に限る。今の種類ごとに決まった振り分け（`bolt-review.ts`・`operator-handoff.ts`）を一般化する。まだ誰も読んでいない brief 入力（`readBriefInput`）もつなぐ。                                   | 予定 |
-| HR-03 | **答える人の体験**（customer-room）。途中保存と再開、「わからない / 後で」の明示的な回答、項目ごとの必須、所要時間の目安、条件付きの項目。                                                                                                                                                                                                                                       | 予定 |
-| HR-04 | **集計**。学習レポートに、項目ごとの回答の分布、完了率、回答までの時間、どの項目で止まったかを足す。今と同じく件数だけで、顧客の文面は出さない。                                                                                                                                                                                                                                 | 予定 |
-| HR-05 | **対話・アバターの見せ方と、ほかの入口の合流**。項目ごとの任意のヒント（画面のスポットライト、表情、候補の返答）を同じ定義に足す。Front Desk のシナリオカタログと `meeting:hearing_session` を同じ定義に寄せる。                                                                                                                                                                 | 予定 |
+| ID    | 内容                                                                                                                                                                                                                                                                                                                                                                             | 状況                                                 |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| HR-01 | **テナントのテンプレートと目的、概念の登録**。テナントのテンプレートを `knowledge/confidential/<tenant>/decisions/_templates/` に置き、同じ id の製品テンプレートより優先する。文面は ja / en を直接書ける。テンプレートと調整セットに `objective`（目的と完了の目安）を足し、顧客の画面の冒頭に出し、内容ハッシュに入れる。`hearing` を concept-registry・GLOSSARY に登録する。 | 完了                                                 |
+| HR-02 | **回答 → 次の作業の型付きの対応**。テンプレートの項目ごとに `on_answer`（回答の条件と行き先）を持たせる。行き先は既存の governed な先（バックログの WorkItem、担当者への引き継ぎ）に限る。今の種類ごとに決まった振り分け（`bolt-review.ts`・`operator-handoff.ts`）を一般化する。まだ誰も読んでいない brief 入力（`readBriefInput`）もつなぐ。                                   | 予定                                                 |
+| HR-03 | **答える人の体験**（customer-room）。途中保存と再開、「わからない / 後で」の明示的な回答、項目ごとの必須、所要時間の目安、条件付きの項目。                                                                                                                                                                                                                                       | 予定                                                 |
+| HR-04 | **集計**。学習レポートに、項目ごとの回答の分布、完了率、回答までの時間、どの項目で止まったかを足す。今と同じく件数だけで、顧客の文面は出さない。                                                                                                                                                                                                                                 | 予定                                                 |
+| HR-05 | **対話・アバターの見せ方と、ほかの入口の合流**。項目ごとの任意のヒント（画面のスポットライト、表情、候補の返答）を同じ定義に足す。Front Desk のシナリオカタログと `meeting:hearing_session` を同じ定義に寄せる。                                                                                                                                                                 | 一部完了（customer-room 対話・音声アバター先行実装） |
 
 ## HR-01 の実装（2026-11-13）
 
@@ -58,3 +58,15 @@ PR #1469 は、これらとつながらない 5 つ目の形（`hearing-agenda.s
 - 目的: テンプレートの `objective`、または `draft --objective <text>`（`none` で消す、`--file` でも渡せる）。設定したときだけ内容ハッシュに入るので、目的のない既存の調整セットのハッシュは変わらない。運用者向けの一覧と案件の詳細には目的の文面を出さない（今までどおり id と件数だけ）。
 - 主なコード: `libs/core/customer-decision/{template,store,model,hash}.ts`、`scripts/customer-decision/templates.ts`、`presence/displays/customer-room/src/app/main.ts`、`customer-decision-{template,agenda}.schema.json`。
 - テスト: `libs/core/customer-decision/template-tenant.test.ts`（解決の順、テナント間の分離、`bolt-review`、文面の形、言語の欠け、ハッシュ）、`scripts/customer/customer_decision.templates.boundary.test.ts`（実パスでの put / list / show / draft、束縛されたテナント）、`scripts/customer/customer_decision.test.ts`（`--objective` と顧客の `view`）。
+
+## HR-05 の実装状況（2026-12-03、customer-room 先行分）
+
+- **定義とハッシュ（互換維持）**: `customer-decision-{template,agenda}.schema.json`、`libs/core/customer-decision/{model,template,hash}.ts` に任意の `presentation`（調整セット単位の `default_mode` / `opening_greeting` / `delegation_boundary`、項目単位の `expression` / `spotlight` / `suggested_replies` / `follow_up_hints`）を追加。未設定の既存調整セットの `content_hash` は変化しない。
+- **新規案件ヒアリング標準テンプレート**: `knowledge/product/orchestration/customer-decision-templates/new-project-hearing.json`（6 項目、`default_mode: "avatar"`）を追加。既存の `aidlc-inception` / `bolt-review` / テナントテンプレートでも同じ対話エンジンで動作する。
+- **対話エンジンとファサード動詞**: `libs/core/customer-decision/converse.ts`（ツール無し・承認済みアジェンダ限定スコープ、厳格なパッチ検証、`stub`/egress 拒否時の決定論的フォールバック、Live 用システム指示 `buildLiveHearingSystemInstruction`）と `store.ts` (`readTenantAvatarAsset`: `decisions/_avatar/`) を実装し、`customer_decision` ファサードに `converse` / `avatar` 動詞を追加（`personal/` 層には一切触れない）。
+- **customer-room の 1a + 2a + 2b 実装**:
+  - **1a (`ui:talking-avatar`)**: 既定の製品 SVG（`/assets/avatars/*`）＋任意のテナント公開フレーム（`POST /api/avatar`）で表情・口パクを表示。
+  - **2a（ターン制ハイブリッド音声/テキスト）**: `POST /api/converse` と `POST /api/speak`（loopback `node:http` 経由の `voice-hub` TTS、`501` 時はブラウザ `speechSynthesis`＋合成口パクへフォールバック）、マイク音声入力（`voice-controller.js`）。
+  - **2b（低遅延ネイティブ音声）**: `POST /api/live/session`（Bearer 検証＋60 秒使い捨てチケット）＋同一オリジン `WS /api/live`（`live-relay.ts` → `GeminiMultimodalLiveClient`、未設定時は `501 live_unavailable`）。
+  - 最終確定はすべて既存の `POST /api/respond`（`content_hash` 照合・SSOD 決定台帳・レシート）を通す。権限外（金額・納期確約・契約条件）の質問は `escalation_note` → `general_question` に記録する。
+- **残課題（HR-05 後続）**: Front Desk のシナリオカタログと `meeting:hearing_session` の同じ定義への合流。

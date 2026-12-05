@@ -1,0 +1,146 @@
+{
+  "$schema": "../../schemas/customer-decision-template.schema.json",
+  "version": "1.0.0",
+  "template_id": "new-project-hearing",
+  "phase": "discovery_hearing",
+  "title_key": "customer_decision:template_new_project_hearing_title",
+  "objective": {
+    "statement_key": "customer_decision:new_project_objective_statement",
+    "success_criteria": [
+      "customer_decision:new_project_objective_criterion_1",
+      "customer_decision:new_project_objective_criterion_2",
+      "customer_decision:new_project_objective_criterion_3"
+    ]
+  },
+  "presentation": {
+    "default_mode": "avatar",
+    "opening_greeting_key": "customer_decision:new_project_opening_greeting",
+    "delegation_boundary_key": "customer_decision:new_project_delegation_boundary"
+  },
+  "entries": [
+    {
+      "entry_id": "problem_goal",
+      "item": "discovery.problem_goal",
+      "key": "discovery.problem_goal",
+      "kind": "hearing",
+      "question_key": "customer_decision:new_project_problem_goal_question",
+      "background_key": "customer_decision:new_project_problem_goal_background",
+      "requires_customer": true,
+      "presentation": {
+        "expression": "listening",
+        "spotlight": "question",
+        "follow_up_hints": [
+          "customer_decision:new_project_problem_goal_followup_1",
+          "customer_decision:new_project_problem_goal_followup_2"
+        ]
+      }
+    },
+    {
+      "entry_id": "target_users",
+      "item": "discovery.target_users",
+      "key": "discovery.target_users",
+      "kind": "hearing",
+      "question_key": "customer_decision:new_project_target_users_question",
+      "background_key": "customer_decision:new_project_target_users_background",
+      "requires_customer": false,
+      "presentation": {
+        "expression": "neutral",
+        "spotlight": "question",
+        "follow_up_hints": ["customer_decision:new_project_target_users_followup_1"]
+      }
+    },
+    {
+      "entry_id": "expected_deliverables",
+      "item": "discovery.expected_deliverables",
+      "key": "discovery.expected_deliverables",
+      "kind": "hearing",
+      "question_key": "customer_decision:new_project_expected_deliverables_question",
+      "background_key": "customer_decision:new_project_expected_deliverables_background",
+      "requires_customer": true,
+      "presentation": {
+        "expression": "thinking",
+        "spotlight": "question",
+        "follow_up_hints": ["customer_decision:new_project_expected_deliverables_followup_1"]
+      }
+    },
+    {
+      "entry_id": "delivery_priority",
+      "item": "discovery.delivery_priority",
+      "key": "discovery.delivery_priority",
+      "kind": "choice",
+      "question_key": "customer_decision:new_project_delivery_priority_question",
+      "background_key": "customer_decision:new_project_delivery_priority_background",
+      "options": [
+        {
+          "value": "speed_first",
+          "label_key": "customer_decision:new_project_delivery_priority_opt_speed_label",
+          "impact_keys": {
+            "cost": "customer_decision:new_project_delivery_priority_opt_speed_impact_cost",
+            "schedule": "customer_decision:new_project_delivery_priority_opt_speed_impact_schedule",
+            "scope": "customer_decision:new_project_delivery_priority_opt_speed_impact_scope"
+          }
+        },
+        {
+          "value": "balanced",
+          "label_key": "customer_decision:new_project_delivery_priority_opt_balanced_label",
+          "impact_keys": {
+            "cost": "customer_decision:new_project_delivery_priority_opt_balanced_impact_cost",
+            "schedule": "customer_decision:new_project_delivery_priority_opt_balanced_impact_schedule",
+            "scope": "customer_decision:new_project_delivery_priority_opt_balanced_impact_scope"
+          }
+        },
+        {
+          "value": "quality_first",
+          "label_key": "customer_decision:new_project_delivery_priority_opt_quality_label",
+          "impact_keys": {
+            "cost": "customer_decision:new_project_delivery_priority_opt_quality_impact_cost",
+            "schedule": "customer_decision:new_project_delivery_priority_opt_quality_impact_schedule",
+            "scope": "customer_decision:new_project_delivery_priority_opt_quality_impact_scope"
+          }
+        }
+      ],
+      "org_default": {
+        "value": "balanced",
+        "source": "template:new-project-hearing"
+      },
+      "requires_customer": false,
+      "presentation": {
+        "expression": "thinking",
+        "spotlight": "options",
+        "suggested_replies": [
+          "customer_decision:new_project_delivery_priority_opt_speed_label",
+          "customer_decision:new_project_delivery_priority_opt_balanced_label",
+          "customer_decision:new_project_delivery_priority_opt_quality_label"
+        ]
+      }
+    },
+    {
+      "entry_id": "constraints_timeline_budget",
+      "item": "discovery.constraints_timeline_budget",
+      "key": "discovery.constraints_timeline_budget",
+      "kind": "hearing",
+      "question_key": "customer_decision:new_project_constraints_question",
+      "background_key": "customer_decision:new_project_constraints_background",
+      "requires_customer": true,
+      "presentation": {
+        "expression": "thinking",
+        "spotlight": "question",
+        "follow_up_hints": ["customer_decision:new_project_constraints_followup_1"]
+      }
+    },
+    {
+      "entry_id": "stakeholders_approval",
+      "item": "discovery.stakeholders_approval",
+      "key": "discovery.stakeholders_approval",
+      "kind": "hearing",
+      "question_key": "customer_decision:new_project_stakeholders_question",
+      "background_key": "customer_decision:new_project_stakeholders_background",
+      "requires_customer": false,
+      "presentation": {
+        "expression": "joy",
+        "spotlight": "question",
+        "follow_up_hints": ["customer_decision:new_project_stakeholders_followup_1"]
+      }
+    }
+  ]
+}

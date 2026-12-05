@@ -6,6 +6,11 @@
  */
 import { fetchAttachment, respond, viewAgenda, type ApiResult, type FetchFn } from './api.js';
 import {
+  mountConverseView,
+  type ConversationTurnItem,
+  type ConverseViewHandle,
+} from './converse-view.js';
+import {
   buildAnswers,
   commentRequired,
   describeDraft,
@@ -90,7 +95,16 @@ if (window.location.hash) {
 
 const fetchFn: FetchFn = (input, init) => fetch(input, init);
 
+let converseHandle: ConverseViewHandle | null = null;
+
+function disposeConverse(): void {
+  if (!converseHandle) return;
+  converseHandle.dispose();
+  converseHandle = null;
+}
+
 function clear(): void {
+  disposeConverse();
   root.replaceChildren();
 }
 
@@ -297,7 +311,11 @@ function showLoading(): void {
 
 interface Session {
   view: ViewOpen;
+  mode: 'avatar' | 'form';
   drafts: Map<string, Draft>;
+  converseHistory: ConversationTurnItem[];
+  converseFocusEntryId: string | null;
+  converseSuggestedReplies: string[];
   /** Inline problems found when the person tried to review. */
   issues: Map<string, DraftIssue>;
   /** Set on submit: some answer needs our team's confirmation. */
@@ -662,10 +680,8 @@ function generalQuestionBlock(): HTMLElement {
   return card;
 }
 
-function showForm(): void {
-  if (!session) return;
-  const { view } = session;
-  clear();
+function renderHeaderAndIntro(view: ViewOpen, activeMode: 'avatar' | 'form'): void {
+  root.classList.toggle('cr-root--wide', activeMode === 'avatar');
   const header = el('header', 'kb-page-header cr-header');
   const titles = el('div', 'kb-page-header__titles');
   titles.append(el('h1', 'kb-page-header__title', view.agenda.title));
@@ -687,8 +703,38 @@ function showForm(): void {
       )
     );
   }
-  header.append(titles);
+  const modeBar = el('div', 'cr-mode-switch');
+  const avatarBtn = el(
+    'button',
+    `kb-btn ${activeMode === 'avatar' ? 'kb-btn--primary' : 'kb-btn--secondary'} cr-btn-compact`,
+    t('mode_avatar')
+  );
+  avatarBtn.type = 'button';
+  avatarBtn.disabled = activeMode === 'avatar';
+  avatarBtn.addEventListener('click', showAvatarMode);
+  const formBtn = el(
+    'button',
+    `kb-btn ${activeMode === 'form' ? 'kb-btn--primary' : 'kb-btn--secondary'} cr-btn-compact`,
+    t('mode_form')
+  );
+  formBtn.type = 'button';
+  formBtn.disabled = activeMode === 'form';
+  formBtn.addEventListener('click', showForm);
+  modeBar.append(avatarBtn, formBtn);
+
+  header.append(titles, modeBar);
   root.append(header);
+
+  const introHost: HTMLElement = activeMode === 'avatar' ? el('details', 'cr-intro-details') : root;
+  if (activeMode === 'avatar') {
+    const summary = el(
+      'summary',
+      'kb-btn kb-btn--secondary cr-btn-compact cr-intro-details__summary',
+      t('avatar_intro_toggle')
+    );
+    introHost.append(summary);
+    root.append(introHost);
+  }
 
   const objective = view.agenda.objective;
   if (objective) {
@@ -704,12 +750,12 @@ function showForm(): void {
         list.append(el('li', 'kb-list__item', criterion));
       section.append(list);
     }
-    root.append(section);
+    introHost.append(section);
   }
 
   const { box: role, content: roleContent } = createCallout(document, 'div', '', 'info');
   roleContent.append(el('p', 'kb-text', t(roleBannerKey(view.participant.role, view.entries))));
-  root.append(role);
+  introHost.append(role);
 
   const last = latestReceipt(view.receipts);
   if (last) {
@@ -723,13 +769,61 @@ function showForm(): void {
         { date: formatDate(last.submitted_at) }
       )
     );
-    root.append(note);
+    introHost.append(note);
     if (last.general_question) {
-      root.append(
+      introHost.append(
         el('p', 'kb-text kb-text--muted', t('previous_question', { text: last.general_question }))
       );
     }
   }
+}
+
+function showAvatarMode(): void {
+  if (!session || !heldToken) return;
+  const currentSession = session;
+  currentSession.mode = 'avatar';
+  clear();
+  renderHeaderAndIntro(currentSession.view, 'avatar');
+  const mountTarget = el('div', 'cr-converse-host');
+  root.append(mountTarget);
+  converseHandle = mountConverseView({
+    container: mountTarget,
+    view: currentSession.view,
+    locale,
+    token: heldToken,
+    fetchFn,
+    drafts: currentSession.drafts,
+    history: currentSession.converseHistory,
+    initialFocusEntryId: currentSession.converseFocusEntryId,
+    initialSuggestedReplies: currentSession.converseSuggestedReplies,
+    onFocusChange: (next) => {
+      currentSession.converseFocusEntryId = next;
+    },
+    onSuggestedRepliesChange: (next) => {
+      currentSession.converseSuggestedReplies = next;
+    },
+    getGeneralQuestion: () => currentSession.generalQuestion,
+    setGeneralQuestion: (next) => {
+      currentSession.generalQuestion = next;
+    },
+    t,
+    uiMessages: vocabulary[locale],
+    resolveAttachmentUrl: imageUrl,
+    attachmentsBlock,
+    linksBlock,
+    onProceedReview: showReview,
+    onProgressChange: () => {},
+    onFatalState: showState,
+  });
+  focusHeading();
+}
+
+function showForm(): void {
+  if (!session) return;
+  const { view } = session;
+  session.mode = 'form';
+  clear();
+  renderHeaderAndIntro(view, 'form');
 
   progressNode = el('p', 'kb-status-pill cr-progress');
   progressNode.setAttribute('role', 'status');
@@ -801,6 +895,7 @@ function showReview(): void {
   const general = normalizeGeneralQuestion(session.generalQuestion);
   if ('issue' in general) {
     session.generalIssue = general.issue;
+    if (session.mode !== 'form') showForm();
     const card = root.querySelector('.cr-general');
     card?.replaceWith(generalQuestionBlock());
     const area = root.querySelector<HTMLElement>('#general-question');
@@ -812,6 +907,7 @@ function showReview(): void {
   if (built.issues.length > 0) {
     // Cards re-render in place; their images come from the cache.
     session.issues = new Map(built.issues.map((item) => [item.entry_id, item.issue]));
+    if (session.mode !== 'form') showForm();
     for (const item of built.issues) {
       const card = root.querySelector(`[data-entry="${item.entry_id}"]`);
       const entry = view.entries.find((candidate) => candidate.entry_id === item.entry_id);
@@ -892,7 +988,13 @@ function showReview(): void {
   const bar = el('div', 'cr-actions');
   const back = el('button', 'kb-btn kb-btn--secondary', t('back'));
   back.type = 'button';
-  back.addEventListener('click', showForm);
+  back.addEventListener('click', () => {
+    if (session?.mode === 'avatar') {
+      showAvatarMode();
+    } else {
+      showForm();
+    }
+  });
   const submit = el('button', 'kb-btn kb-btn--primary', t('submit'));
   submit.type = 'button';
   submit.disabled = built.answers.length === 0 && !general.question;
@@ -1001,8 +1103,23 @@ async function load(): Promise<void> {
   if (state === 'open') {
     const view = body as unknown as ViewOpen;
     setLocale(pickLocale(view.agenda.locale, navigator.languages ?? [navigator.language]));
-    session = { view, drafts: new Map(), issues: new Map(), generalQuestion: '' };
-    showForm();
+    const defaultMode: 'avatar' | 'form' =
+      view.agenda.presentation?.default_mode === 'avatar' ? 'avatar' : 'form';
+    session = {
+      view,
+      mode: defaultMode,
+      drafts: new Map(),
+      converseHistory: [],
+      converseFocusEntryId: view.entries[0]?.entry_id ?? null,
+      converseSuggestedReplies: [],
+      issues: new Map(),
+      generalQuestion: '',
+    };
+    if (defaultMode === 'avatar') {
+      showAvatarMode();
+    } else {
+      showForm();
+    }
     return;
   }
   showState(screenForReason(state));
@@ -1017,8 +1134,11 @@ async function start(): Promise<void> {
   await load();
 }
 
-// Leaving the page (or the back/forward cache) releases every image URL.
-window.addEventListener('pagehide', releaseImages);
+// Leaving the page (or the back/forward cache) releases every image URL and audio stream.
+window.addEventListener('pagehide', () => {
+  disposeConverse();
+  releaseImages();
+});
 
 setLocale(locale);
 void start();

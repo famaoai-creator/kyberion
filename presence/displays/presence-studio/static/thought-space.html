@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja" data-density="comfortable">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title id="ts-page-title">Kyberion</title>
+    <script src="/front-desk-prefs.js"></script>
+    <link rel="stylesheet" href="/design-tokens.css" />
+    <link rel="stylesheet" href="/kyberion-ui.css" />
+    <link rel="stylesheet" href="/thought-space.css" />
+  </head>
+  <body>
+    <main class="ps-thought-space-shell">
+      <header class="ps-ts-header">
+        <div class="ps-ts-header__text">
+          <h1 id="ts-title" class="ps-ts-header__title">Shared Thought Space</h1>
+          <p id="ts-subtitle" class="ps-ts-header__subtitle"></p>
+        </div>
+        <div class="ps-ts-header__actions">
+          <a id="ts-back-home" class="ps-ts-link" href="/">Home</a>
+          <span id="ts-voice-status" class="ps-ts-pill" data-tone="idle"></span>
+          <button id="ts-readout-btn" type="button" class="ps-ts-btn" aria-pressed="true"></button>
+          <label class="ps-ts-control">
+            <span id="ts-transport-label"></span>
+            <select id="ts-transport-select" class="ps-ts-select">
+              <option value="kyberion_native" id="ts-opt-native"></option>
+              <option value="gemini_live" id="ts-opt-gemini"></option>
+            </select>
+          </label>
+          <label class="ps-ts-toggle">
+            <input id="ts-local-only" type="checkbox" />
+            <span id="ts-local-only-label"></span>
+          </label>
+        </div>
+      </header>
+
+      <section class="ps-ts-grid">
+        <aside class="ps-ts-dialogue">
+          <div class="ps-ts-dialogue__head">
+            <h2 id="ts-transcript-heading" class="ps-ts-dialogue__title"></h2>
+            <div class="ps-ts-dialogue__tools">
+              <button id="ts-table-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-flow-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-chart-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-sequence-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-sketch-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-image-btn" type="button" class="ps-ts-btn"></button>
+              <input id="ts-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden />
+            </div>
+          </div>
+          <div id="ts-transcript" class="ps-ts-transcript" role="log" aria-live="polite"></div>
+          <div id="ts-focus-bar" class="ps-ts-focus-bar" hidden></div>
+          <div id="ts-action-status" class="ps-ts-action-status" role="status" aria-live="polite" hidden></div>
+          <form id="ts-form" class="ps-ts-composer">
+            <textarea id="ts-input" class="ps-ts-input" rows="2"></textarea>
+            <div class="ps-ts-composer__buttons">
+              <button id="ts-voice-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-interrupt-btn" type="button" class="ps-ts-btn"></button>
+              <button id="ts-send-btn" type="submit" class="ps-ts-btn ps-ts-btn--primary"></button>
+            </div>
+          </form>
+          <div class="ps-ts-promote">
+            <span id="ts-promote-heading" class="ps-ts-promote__label"></span>
+            <div class="ps-ts-promote__buttons">
+              <button id="ts-promote-decision" type="button" class="ps-ts-btn"></button>
+              <button id="ts-promote-mission" type="button" class="ps-ts-btn"></button>
+              <button id="ts-promote-agenda" type="button" class="ps-ts-btn"></button>
+            </div>
+          </div>
+        </aside>
+
+        <section id="thought-space-canvas" class="ps-ts-canvas-host"></section>
+      </section>
+    </main>
+    <script type="module" src="/thought-space.js"></script>
+  </body>
+</html>

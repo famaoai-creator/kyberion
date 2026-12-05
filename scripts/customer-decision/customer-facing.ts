@@ -21,13 +21,19 @@ import {
   planCustomerResponse,
   readAgenda,
   readAgendaAttachment,
+  readTenantAvatarAsset,
   resolveAgendaEffective,
+  runCustomerHearingTurn,
+  isTenantAvatarExpression,
   verifyInviteToken,
   writeRespondJournal,
   type CustomerDecisionInvite,
   type DecisionAgenda,
+  type HearingConversationTurn,
+  type HearingDraftSnapshot,
   isApprovalAgendaEntry,
 } from '@agent/core/customer-decision';
+import { installReasoningBackendsForService } from '@agent/core/reasoning/reasoning-bootstrap';
 import { isActiveCustomerTenant } from '@agent/core/customer-channel-binding';
 import { sweepDecisionConsumers } from '@agent/core/mission/mission-decision-lock';
 import { ScriptExitError } from '../lib/harness.js';
@@ -62,6 +68,7 @@ export type CustomerFacingFailure =
   | 'stale_version'
   | 'invalid_answers'
   | 'not_entitled'
+  | 'not_found'
   | 'unavailable';
 
 class CustomerFacingError extends Error {
@@ -179,6 +186,8 @@ function runView(
         ...(agenda.respond_by ? { respond_by: agenda.respond_by } : {}),
         // HR-01: the hearing goal (approved with the content hash).
         ...(agenda.objective ? { objective: agenda.objective } : {}),
+        // HR-05: conversational / avatar presentation hints (approved with the content hash).
+        ...(agenda.presentation ? { presentation: agenda.presentation } : {}),
         locale: agenda.locale,
         revision: agenda.revision,
       },
@@ -214,6 +223,7 @@ function runView(
           ...(entry.links?.length
             ? { links: entry.links.map((link) => ({ label: link.label, url: link.url })) }
             : {}),
+          ...(entry.presentation ? { presentation: entry.presentation } : {}),
           requires_customer: entry.requires_customer,
           current: {
             status: current?.status ?? 'undecided',
@@ -377,8 +387,115 @@ function runAttachment(
   return { ok: true, media_type: attachment.media_type, bytes_base64: bytes.toString('base64') };
 }
 
+/**
+ * `converse` (HR-05): run one toolless, agenda-scoped conversational turn for
+ * the customer room's avatar hearing. Does not record an invite view use.
+ */
+async function runConverse(
+  opts: Record<string, string>,
+  input: Record<string, unknown>,
+  now: string
+): Promise<unknown> {
+  if (typeof input.content_hash !== 'string' || typeof input.utterance !== 'string') {
+    throw new CustomerFacingError('invalid_request');
+  }
+  const utterance = input.utterance.slice(0, 4000);
+  const { tenant, invite, agenda } = openInvite(opts, input.token, 'view', now, false);
+  const state = agendaAnswerState(agenda);
+  if (state.ok === false) {
+    throw new CustomerFacingError(state.reason);
+  }
+  if (state.content_hash !== input.content_hash) {
+    throw new CustomerFacingError('stale_version');
+  }
+  const history: HearingConversationTurn[] = Array.isArray(input.history)
+    ? input.history
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+        )
+        .filter(
+          (item) =>
+            (item.role === 'assistant' || item.role === 'user') && typeof item.text === 'string'
+        )
+        .slice(-16)
+        .map((item) => ({ role: item.role as 'assistant' | 'user', text: String(item.text) }))
+    : [];
+  const drafts: HearingDraftSnapshot[] = Array.isArray(input.drafts)
+    ? input.drafts
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+        )
+        .filter((item) => typeof item.entry_id === 'string')
+        .slice(0, 100)
+        .map((item) => ({
+          entry_id: String(item.entry_id),
+          ...(typeof item.choice === 'string' ? { choice: item.choice } : {}),
+          ...('value' in item ? { value: item.value } : {}),
+          ...(typeof item.text === 'string' ? { text: item.text } : {}),
+          ...(typeof item.comment === 'string' ? { comment: item.comment } : {}),
+        }))
+    : [];
+  const focusEntryId = typeof input.focus_entry_id === 'string' ? input.focus_entry_id : undefined;
+
+  installReasoningBackendsForService(AUDIT_AGENT);
+  const reply = await runCustomerHearingTurn({
+    agenda,
+    participant: { name: invite.participant.name, role: invite.participant.role },
+    utterance,
+    focus_entry_id: focusEntryId,
+    history,
+    drafts,
+    now,
+  });
+  auditChain.record({
+    agentId: AUDIT_AGENT,
+    action: 'customer_decision',
+    operation: 'converse',
+    result: 'allowed',
+    tenantSlug: tenant,
+    metadata: {
+      agenda_id: agenda.agenda_id,
+      invite_id: invite.invite_id,
+      mode: reply.mode,
+      patches_count: reply.draft_patches.length,
+      has_escalation: Boolean(reply.escalation_note),
+    },
+  });
+  return { ok: true, ...reply };
+}
+
+/**
+ * `avatar` (HR-05): optional tenant-published avatar frame under
+ * `decisions/_avatar/<expression>.{png,jpg,jpeg,webp}`. Never touches `personal/`.
+ */
+function runAvatar(
+  opts: Record<string, string>,
+  input: Record<string, unknown>,
+  now: string
+): unknown {
+  const expression = typeof input.expression === 'string' ? input.expression : '';
+  if (!isTenantAvatarExpression(expression)) {
+    throw new CustomerFacingError('not_found');
+  }
+  const { tenant, agenda } = openInvite(opts, input.token, 'view', now, false);
+  if (agendaAnswerState(agenda).ok === false) {
+    throw new CustomerFacingError('not_found');
+  }
+  const asset = asLedgerWriter(tenant, () => readTenantAvatarAsset(tenant, expression));
+  if (!asset) {
+    throw new CustomerFacingError('not_found');
+  }
+  return {
+    ok: true,
+    media_type: asset.media_type,
+    bytes_base64: asset.bytes.toString('base64'),
+  };
+}
+
 export async function runCustomerFacing(
-  verb: 'view' | 'respond' | 'attachment',
+  verb: 'view' | 'respond' | 'attachment' | 'converse' | 'avatar',
   opts: Record<string, string>,
   io: CustomerDecisionIo,
   now: string
@@ -391,6 +508,8 @@ export async function runCustomerFacing(
     const raw = io.stdin ?? (await readProcessStdin());
     const input = parseStdinObject(raw);
     if (verb === 'attachment') return runAttachment(opts, input, now);
+    if (verb === 'converse') return await runConverse(opts, input, now);
+    if (verb === 'avatar') return runAvatar(opts, input, now);
     return verb === 'view' ? runView(opts, input, now) : runRespond(opts, input, now);
   } catch (error) {
     if (error instanceof CustomerFacingError) {

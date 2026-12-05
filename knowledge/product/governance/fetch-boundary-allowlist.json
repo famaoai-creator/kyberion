@@ -554,6 +554,11 @@
       "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
     },
     {
+      "file": "presence/displays/presence-studio/static/thought-space.js",
+      "reason": "client-surface",
+      "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"
+    },
+    {
       "file": "presence/displays/presence-studio/static/ui-gallery.js",
       "reason": "client-surface",
       "note": "Browser static asset served by the presence-studio surface — fetches target the surface's own API origin"

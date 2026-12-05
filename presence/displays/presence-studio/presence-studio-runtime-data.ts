@@ -87,6 +87,7 @@ import { resolveEmailTriagePath } from '@agent/core/integrations/email-workflow'
 import { collectDoctorReport } from '../../../scripts/run_doctor.js';
 import { computeApprovalPresentedDigest } from '@agent/core/governance/approval-store';
 import { registerFrontDeskAuxPages, registerFrontDeskHomeWorkPages } from './front-desk-pages.js';
+import { registerThoughtSpaceModuleRoutes } from './thought-space-routes.js';
 import { registerUiGalleryRoutes } from './ui-gallery-routes.js';
 
 // IP-08 Task 6: record unhandled rejections/exceptions in this long-lived process.
@@ -235,12 +236,14 @@ export function buildApprovalInboxItem(record: ApprovalRequestRecord) {
   const projectId = inferProjectIdForApprovalRecord(record);
   const learned = projectId
     ? listDistillCandidateRecords()
-        .filter((candidate) =>
-          candidate.project_id === projectId && candidate.promoted_ref &&
-          candidate.scope?.project_id === projectId &&
-          candidate.scope?.tier === record.scope?.tier &&
-          candidate.scope?.tenant_slug === record.scope?.tenant_slug &&
-          candidate.scope?.organization_id === record.scope?.organization_id
+        .filter(
+          (candidate) =>
+            candidate.project_id === projectId &&
+            candidate.promoted_ref &&
+            candidate.scope?.project_id === projectId &&
+            candidate.scope?.tier === record.scope?.tier &&
+            candidate.scope?.tenant_slug === record.scope?.tenant_slug &&
+            candidate.scope?.organization_id === record.scope?.organization_id
         )
         .slice(0, 2)
         .map((candidate) => candidate.title)
@@ -1289,7 +1292,8 @@ app.get('/api/headless/a2ui/overview', (req, res) => {
 // split out to keep this file under the `max-file-lines` gate.)
 registerFrontDeskAuxPages(app, staticDir);
 
-// UI-04: `/ui-gallery` + the shared vanilla renderer (`ui-gallery-routes.ts`).
+// UI-04 / Thought Space: serve `/shared-ui/thought-space*.js` before `/shared-ui/:file`.
+registerThoughtSpaceModuleRoutes(app);
 registerUiGalleryRoutes(app, staticDir);
 
 // Browsers always probe /favicon.ico — return 204 to silence noisy console 404.

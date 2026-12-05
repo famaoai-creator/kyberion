@@ -23,6 +23,11 @@ import { installProcessGuards } from '@agent/core/process-guards';
 import { parseTrustedProxies, type TrustedProxies } from '@agent/core/foundation/rate-limit';
 import { safeReadFile } from '@agent/core/secure-io';
 import { createFacadeSpawner } from './src/server/facade.js';
+import {
+  attachCustomerRoomLiveWs,
+  createLiveSessionManager,
+  type LiveSessionManager,
+} from './src/server/live-relay.js';
 import { buildBundles, renderCustomerRoomPage } from './src/server/page.js';
 import { registerCustomerRoomRoutes } from './src/server/routes.js';
 import { isValidTenantSlug, TENANT_SLUG_PATTERN } from '@agent/core/foundation/scope';
@@ -37,7 +42,8 @@ export function resolveRoomTenant(raw: string | undefined): string | null {
 
 export function createCustomerRoomApp(
   tenant: string,
-  trustedProxies?: TrustedProxies
+  trustedProxies?: TrustedProxies,
+  liveManager?: LiveSessionManager
 ): express.Express {
   const app = express();
   const staticDir = pathResolver.rootResolve('presence/displays/customer-room/static');
@@ -49,6 +55,7 @@ export function createCustomerRoomApp(
     spawner: createFacadeSpawner({ tenant }),
     staticDir,
     jsDir: pathResolver.rootResolve('dist/presence/displays/customer-room/src/app'),
+    liveManager,
     renderPage: (acceptLanguage) => renderCustomerRoomPage(template, bundles, acceptLanguage),
     trustedProxies,
     // A facade failure carries a diagnostic code: a warning, so it survives the default level.
@@ -79,7 +86,11 @@ function main(): void {
     return;
   }
   const port = Number(getRegisteredEnvText('KYBERION_CUSTOMER_ROOM_PORT') || 3046);
-  const server = createServer(createCustomerRoomApp(tenant, proxies.proxies));
+  const liveManager = createLiveSessionManager({
+    log: (message) => logger.info(message),
+  });
+  const server = createServer(createCustomerRoomApp(tenant, proxies.proxies, liveManager));
+  attachCustomerRoomLiveWs(server, liveManager);
   server.listen(port, '127.0.0.1', () => {
     logger.info(
       `[customer-room] listening on http://127.0.0.1:${port} (tenant: ${tenant}, trusted proxies: ${proxies.proxies.size})`

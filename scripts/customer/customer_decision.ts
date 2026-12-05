@@ -175,6 +175,8 @@ export async function runCustomerDecision(
     view: () => runCustomerFacing('view', opts, io, now),
     respond: () => runCustomerFacing('respond', opts, io, now),
     attachment: () => runCustomerFacing('attachment', opts, io, now),
+    converse: () => runCustomerFacing('converse', opts, io, now),
+    avatar: () => runCustomerFacing('avatar', opts, io, now),
   };
   const runner = runners[verb];
   if (!runner) throw usageError(`unknown verb '${verb}'`);

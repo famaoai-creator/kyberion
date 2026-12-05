@@ -21,6 +21,14 @@ export function buildBundles(catalog: VocabularyDomainSource | null): CustomerRo
       if (typeof text === 'string') bundles[locale][key] = text;
     }
   }
+  const uiDomain = catalog?.domains?.ui ?? {};
+  for (const [key, entry] of Object.entries(uiDomain)) {
+    if (!key.startsWith('thought_space_') || !entry) continue;
+    for (const locale of ['en', 'ja'] as const) {
+      const text = entry[locale] ?? entry.en;
+      if (typeof text === 'string') bundles[locale][`ui:${key}`] = text;
+    }
+  }
   return bundles;
 }
 
