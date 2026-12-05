@@ -48,7 +48,10 @@ vi.mock('../workforce/artifact-store.js', async (original) => ({
   ...(await original<typeof import('../workforce/artifact-store.js')>()),
   writeScopedArtifact: (input: unknown) => writeScopedArtifact(input as { name: string }),
 }));
-vi.mock('../vcs/publication-host.js', () => ({ runVcsMutationWithApproval: vi.fn() }));
+vi.mock('../vcs/publication-host.js', async (original) => ({
+  ...(await original<typeof import('../vcs/publication-host.js')>()),
+  runVcsMutationWithApproval: vi.fn(),
+}));
 import {
   publicationBodySourceTier,
   runVcsMutationWithWorktreeGovernance,

@@ -18,6 +18,7 @@ import {
   withExplicitExternalApprovalRequest,
 } from '../governance/external-operation.js';
 import { withInstalledOnboardingAuthority } from '../organization/onboarding-authority-runtime.js';
+import { withRuntimeExternalOperationAuthority } from '../governance/external-operation-runtime.js';
 import { currentScopeEnvelope } from '../scope-envelope.js';
 import { resolveScopeContext } from '../scope-context.js';
 import { writeScopedArtifact } from '../workforce/artifact-store.js';
@@ -52,6 +53,39 @@ export function vcsHostOperationId(
  */
 export const VCS_HOST_APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Runtime authority a CLI step asks the host to install around the mutation
+ * (step identity + bounded approval lifetime; the run id is the invocation
+ * key). It is installed by whichever process runs the mutation — the
+ * governance-root host for a linked worktree — so the installed onboarding
+ * identity and charter are read from the same installation root. Trusted CLI
+ * provenance only; never populate from an action parameter.
+ */
+export interface VcsHostRuntimeAuthority {
+  stepId: string;
+  approvalTtlMs?: number;
+}
+
+/**
+ * Approval lifetime a CLI step may ask for: (0, VCS_HOST_APPROVAL_TTL_MS].
+ * Anything else (absent, non-integer, zero, negative, longer) resolves to the
+ * default day, so a malformed value can never yield an unbounded or longer-lived
+ * human decision. The governance-root child applies the same rule.
+ */
+export function boundedVcsHostApprovalTtlMs(value: unknown): number {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= VCS_HOST_APPROVAL_TTL_MS
+    ? value
+    : VCS_HOST_APPROVAL_TTL_MS;
+}
+
+export interface VcsHostApprovalOptions {
+  authority?: 'standalone' | 'existing_only';
+  runtimeAuthority?: VcsHostRuntimeAuthority;
+}
+
 /** Host intent key. The resolved typed effect is additionally bound at admission. */
 export function vcsHostInvocationId(mutation: VcsHostMutation): string {
   const { cwd: _cwd, ...params } = mutation.params;
@@ -68,7 +102,7 @@ export async function runVcsMutationWithApproval(
   invocationId: string,
   print: (value: unknown) => void,
   runner?: VcsCommandRunner,
-  options: { authority?: 'standalone' | 'existing_only' } = {}
+  options: VcsHostApprovalOptions = {}
 ): Promise<VcsCommandResult> {
   const operationId = vcsHostOperationId(mutation.operation);
   const label = mutation.operation === 'pr_create' ? '[pr:publish]' : `[vcs:${mutation.operation}]`;
@@ -126,42 +160,56 @@ export async function runVcsMutationWithApproval(
       { bindEffectIdentity: true }
     );
   };
-  try {
-    return await withPrPublicationRuntime(
-      standingScope,
-      invocationId,
-      () =>
-        withExplicitExternalApprovalRequest(
+  const runtime = options.runtimeAuthority;
+  const withStepAuthority = <T>(dispatch: () => T): T =>
+    runtime
+      ? withRuntimeExternalOperationAuthority(
           {
-            operationId,
-            requestScope: scope,
-            reviewArtifacts: (effect) => {
-              const floor = scope.tenant_slug
-                ? `confidential/${scope.tenant_slug}`
-                : 'personal/shared';
-              const family =
-                mutation.operation === 'pr_create' ? 'pr-publication' : 'vcs-publication';
-              const name = `${family}/${invocationId}/${computeApprovalPayloadHash(effect)}.json`;
-              const root = `active/shared/artifacts/${floor}`;
-              const paths = [`${root}/evidence/${name}`, `${root}/artifacts-index.jsonl`];
-              review = writeScopedArtifact(
-                {
-                  scope: { tenant: scope.tenant_slug ?? 'shared' },
-                  tier: scope.tenant_slug ? 'confidential' : 'personal',
-                  artifact_class: 'evidence',
-                  create_only: true,
-                  reuse_identical: true,
-                  name,
-                  content: effect,
-                },
-                (write) => withPrPublicationStoreAccess('review-write', paths, paths, write)
-              );
-              return [review.repo_relative_path];
-            },
+            stepId: runtime.stepId,
+            runId: invocationId,
+            approvalTtlMs: boundedVcsHostApprovalTtlMs(runtime.approvalTtlMs),
           },
-          withHostAuthority
-        ),
-      operationId
+          dispatch
+        )
+      : dispatch();
+  try {
+    return await withStepAuthority(() =>
+      withPrPublicationRuntime(
+        standingScope,
+        invocationId,
+        () =>
+          withExplicitExternalApprovalRequest(
+            {
+              operationId,
+              requestScope: scope,
+              reviewArtifacts: (effect) => {
+                const floor = scope.tenant_slug
+                  ? `confidential/${scope.tenant_slug}`
+                  : 'personal/shared';
+                const family =
+                  mutation.operation === 'pr_create' ? 'pr-publication' : 'vcs-publication';
+                const name = `${family}/${invocationId}/${computeApprovalPayloadHash(effect)}.json`;
+                const root = `active/shared/artifacts/${floor}`;
+                const paths = [`${root}/evidence/${name}`, `${root}/artifacts-index.jsonl`];
+                review = writeScopedArtifact(
+                  {
+                    scope: { tenant: scope.tenant_slug ?? 'shared' },
+                    tier: scope.tenant_slug ? 'confidential' : 'personal',
+                    artifact_class: 'evidence',
+                    create_only: true,
+                    reuse_identical: true,
+                    name,
+                    content: effect,
+                  },
+                  (write) => withPrPublicationStoreAccess('review-write', paths, paths, write)
+                );
+                return [review.repo_relative_path];
+              },
+            },
+            withHostAuthority
+          ),
+        operationId
+      )
     );
   } catch (error) {
     if (error instanceof ExternalOperationApprovalRequired && error.approval.requestId) {

@@ -2,7 +2,7 @@
 title: 'Operations Hygiene Runbook: keeping fixed operational gaps fixed'
 tags:
   [governance, operations, ci, retention, daemons, tests, recurrence-prevention, secure-io, symlink]
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 ---
 
 # Operations Hygiene Runbook
@@ -584,6 +584,20 @@ uses the primary checkout's current approval store, installed identity, charters
 and consumption ledger only after checking Git common-directory equality. Keep
 these stores authoritative: copying trust records duplicates budgets and loses
 revocations; sharing all runtime directories loses worktree isolation.
+
+The host that runs the mutation installs the step authority. Pass it to
+`runVcsMutationWithWorktreeGovernance` as `runtimeAuthority` (step id and approval
+lifetime, bounded to one day — any other value resolves to one day), and do not
+wrap the call in `withRuntimeExternalOperationAuthority`. An
+authority installed in the worktree process makes the host keep the mutation local.
+The worktree's gitignored personal tier holds no installed identity, so a matching
+charter never applied and every `pr merge` / `pr create` waited for a human. The
+enforcing integration is `scripts/pr/pr-merge-worktree-charter.integration.test.ts`.
+Known limitation: a pipeline-driven `vcs:*` step (vcs-actuator under the pipeline's
+runtime authority, `libs/actuators/vcs-actuator/src/vcs-helpers.ts`) already holds
+an authority, so in a linked worktree it still stays local and asks for a human even
+when a charter matches. Run such pipelines from the primary checkout until the
+pipeline path forwards too.
 
 The trusted publication child receives frozen PR text on stdin and preserves its
 original information tier. It resolves only the source process scope; an absent

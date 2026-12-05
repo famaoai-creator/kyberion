@@ -11,7 +11,6 @@
  * operator's charter delegates `vcs:pr_merge` for the base branch.
  */
 import { pathResolver } from '@agent/core/path-resolver';
-import { withRuntimeExternalOperationAuthority } from '@agent/core/governance/external-operation-runtime';
 import {
   VCS_HOST_APPROVAL_TTL_MS,
   vcsHostInvocationId,
@@ -20,7 +19,10 @@ import {
 import { vcsHostPrMergeWhenGreen, type VcsHostPrMergeParams } from '@agent/core/vcs/vcs-host-verbs';
 import { defineScript, isDirectScript, ScriptExitError } from '../lib/harness.js';
 import { cliPositionals, guardCliArgsNormalized, type CliGuardSpec } from '../lib/cli/cli-guard.js';
-import { runVcsMutationWithWorktreeGovernance } from '../lib/pr/pr-worktree-governance.js';
+import {
+  runVcsMutationWithWorktreeGovernance,
+  type VcsGovernanceHostOptions,
+} from '../lib/pr/pr-worktree-governance.js';
 
 type Print = (value: unknown) => void;
 
@@ -28,9 +30,13 @@ type Print = (value: unknown) => void;
  * The merge step `pr create` uses for its publication: the VCS approval host
  * inside the installed runtime authority, so a charter grant for the base
  * branch delegates the merge and anything else opens a human decision (with
- * its review artifact) instead of failing headless.
+ * its review artifact) instead of failing headless. The authority is installed
+ * by the host that runs the merge — never around the worktree-governance call —
+ * so a linked worktree forwards to its installation root, where the onboarding
+ * identity and charter live. `hostOptions` is a test seam only (governance
+ * root, Git runner and transport fakes); the CLI never passes it.
  */
-export function governedMergeStep(print: Print) {
+export function governedMergeStep(print: Print, hostOptions: VcsGovernanceHostOptions = {}) {
   return async (params: VcsHostPrMergeParams): Promise<void> => {
     const {
       provider: _provider,
@@ -47,10 +53,10 @@ export function governedMergeStep(print: Print) {
       params: { ...rest, cwd: rest.cwd ?? pathResolver.rootDir() },
     };
     const invocationId = vcsHostInvocationId(mutation);
-    const result = await withRuntimeExternalOperationAuthority(
-      { stepId: 'pr:merge', runId: invocationId, approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS },
-      () => runVcsMutationWithWorktreeGovernance(mutation, invocationId, print)
-    );
+    const result = await runVcsMutationWithWorktreeGovernance(mutation, invocationId, print, {
+      ...hostOptions,
+      runtimeAuthority: { stepId: 'pr:merge', approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS },
+    });
     if (result.error || result.status !== 0)
       throw new Error(result.stderr?.trim() || result.error?.message || 'pr merge failed');
   };

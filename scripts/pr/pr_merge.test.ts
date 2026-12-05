@@ -4,7 +4,10 @@ const runtime = vi.hoisted(() => ({
   withAuthority: vi.fn((_options: unknown, dispatch: () => unknown) => dispatch()),
   governed: vi.fn(async () => ({ status: 0 })),
 }));
-vi.mock('@agent/core/governance/external-operation-runtime', () => ({
+vi.mock('@agent/core/governance/external-operation-runtime', async () => ({
+  ...(await vi.importActual<typeof import('@agent/core/governance/external-operation-runtime')>(
+    '@agent/core/governance/external-operation-runtime'
+  )),
   withRuntimeExternalOperationAuthority: runtime.withAuthority,
 }));
 vi.mock('../lib/pr/pr-worktree-governance.js', () => ({
@@ -108,14 +111,16 @@ describe('pr merge', () => {
       deleteBranch: true,
     } as never);
     expect(VCS_HOST_APPROVAL_TTL_MS).toBe(24 * 60 * 60 * 1000);
-    expect(runtime.withAuthority).toHaveBeenCalledWith(
-      {
-        stepId: 'pr:merge',
-        runId: expect.stringMatching(/\S/),
-        approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS,
-      },
-      expect.any(Function)
-    );
+    // The host that runs the merge installs the step authority (the
+    // installation root for a linked worktree); wrapping the forwarding call
+    // here would pin the merge to the worktree, which holds no identity.
+    expect(runtime.withAuthority).not.toHaveBeenCalled();
     expect(runtime.governed).toHaveBeenCalledTimes(1);
+    expect(runtime.governed).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'pr_merge' }),
+      expect.stringMatching(/\S/),
+      expect.any(Function),
+      { runtimeAuthority: { stepId: 'pr:merge', approvalTtlMs: VCS_HOST_APPROVAL_TTL_MS } }
+    );
   });
 });
