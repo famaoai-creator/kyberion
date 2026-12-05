@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "ceremony-cost-policy.schema.json",
+  "title": "Ceremony cost policy",
+  "description": "Which agent shell commands are governance ceremony or verification, so a mission retrospective can report how much of the session went to them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "purpose", "idle_cap_ms", "categories"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "string", "minLength": 1 },
+    "purpose": { "type": "string", "minLength": 1 },
+    "idle_cap_ms": {
+      "type": "integer",
+      "minimum": 1000,
+      "description": "Longest gap between two tool calls attributed to the later call; longer gaps are idle time (a person away, a long wait) and count only up to this cap."
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "command_regex", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+          "kind": {
+            "enum": ["ceremony", "verification"],
+            "description": "ceremony: governance bookkeeping that produces no deliverable. verification: checks that can prove the deliverable wrong."
+          },
+          "command_regex": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Matched against each simple command of a shell line (executable basename + args)."
+          },
+          "description": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

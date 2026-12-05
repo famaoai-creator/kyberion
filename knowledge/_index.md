@@ -264,6 +264,7 @@
 - [Browser onboarding runbook (Concierge web flow)](./product/governance/browser-onboarding-runbook.md) (public | Unknown)
 - [Build-Generation Receipt v1 — 設計レビュー (R12)](./product/governance/build-generation-receipt-review.ja.md) (public | Unknown)
 - [CLI 信頼性ゲート — CI レーンマップ](./product/governance/cli-reliability-gates.ja.md) (public | Unknown)
+- [Ceremony Cost: how much of an agent session goes to governance](./product/governance/ceremony-cost.md) (public | Unknown)
 - [Claude に聞く効率チェック質問リスト](./product/governance/agent-efficiency-questions.md) (public | Unknown)
 - [Concept Registry Workflow: one definition per term, retire instead of accumulate](./product/governance/concept-registry-workflow.md) (public | Unknown)
 - [Config Protocol: The Sovereign Rule of System State](./product/governance/config-protocol.md) (public | Ecosystem Architect)
