@@ -1,4 +1,5 @@
 import type { Charter } from './accountability-charter.js';
+import { KNOWLEDGE_TIERS, type KnowledgeTier } from '../foundation/knowledge-tier.js';
 import { isAgentRelayedCharter } from './relayed-charter-evidence.js';
 
 /**
@@ -197,6 +198,13 @@ export interface WorkLaneMissionDirectories {
   archive?: string;
 }
 
+/** `value` without trailing `/`, in linear time (no backtracking regex on caller paths). */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 /**
  * The tier of the configured mission root a repo-relative mission path lives
  * under, `archive` for the archive root, or `unknown` for any other path
@@ -205,15 +213,15 @@ export interface WorkLaneMissionDirectories {
 export function missionDirectoryTier(
   relativePath: string,
   directories: WorkLaneMissionDirectories
-): 'personal' | 'confidential' | 'public' | 'archive' | 'unknown' {
-  const rel = relativePath.replace(/\\/gu, '/').replace(/\/+$/u, '');
+): KnowledgeTier | 'archive' | 'unknown' {
+  const rel = trimTrailingSlashes(relativePath.replace(/\\/gu, '/'));
   const under = (root: string | undefined) => {
-    const r = root?.replace(/\/+$/u, '');
+    const r = root === undefined ? undefined : trimTrailingSlashes(root);
     return Boolean(r) && (rel === r || rel.startsWith(`${r}/`));
   };
   if (under(directories.archive)) return 'archive';
-  for (const tier of ['personal', 'confidential', 'public'] as const)
-    if (under(directories[tier])) return tier;
+  // Configured roots are disjoint, so the tier order does not matter.
+  for (const tier of KNOWLEDGE_TIERS) if (under(directories[tier])) return tier;
   return 'unknown';
 }
 
