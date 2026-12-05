@@ -1,6 +1,6 @@
 ---
 title: 'Kyberion Development Practices — Hard-Won Rules for Changing This Repo'
-last_updated: 2026-11-19
+last_updated: 2026-12-05
 ---
 
 # Kyberion Development Practices — Hard-Won Rules for Changing This Repo
@@ -358,7 +358,12 @@ fails if it runs meanwhile), and `libs/core/knowledge/memory-promotion-workflow.
 can append a `MEM-…` note (evidence `MSN-TEST-AUTOPROMOTE`) to the real
 `knowledge/product/governance/HINTS.md`. Rerun a failing file
 in isolation before trusting it, and check `git status` after every full run —
-never commit that residue.
+never commit that residue. `scripts/approvals_cli_identity.test.ts` fails
+inside a Claude Code session because it inherits the session markers
+(`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_ENTRYPOINT`) as the
+requester identity. Run it with those variables unset (`env -u CLAUDECODE -u
+CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_ENTRYPOINT …`) until the test clears
+them itself.
 
 **The tier guard is not a fixture either.** Tests that point `rootDir`
 under `active/shared/tmp/` are default-allowed, so code that reads or writes
