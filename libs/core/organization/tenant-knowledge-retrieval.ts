@@ -48,6 +48,7 @@ import { resolveTenant, type TenantRegistryPathOptions } from './tenant-registry
 import { logger } from '../core.js';
 import type { ScopeContext } from '../scope-context.js';
 import { recordKnowledgeGap } from '../knowledge/knowledge-feedback-loop.js';
+import { isPromotedKnowledgePath } from '../knowledge/promoted-knowledge-retrieval.js';
 
 const TENANT_CONFIDENTIAL_PREFIX = 'knowledge/confidential/';
 const EXCERPT_MAX_CHARS = 400;
@@ -90,6 +91,25 @@ export interface QueryTenantKnowledgeInput {
   rootDir?: string;
   /** Test seam: env for tenant profile directory resolution. Defaults to process.env. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Narrowing only: scan just the tenant's own promoted lanes
+   * (`<tenant root>/evolution/`), never `confidential/common`, and return only
+   * promoted records. It can never add a root the default scan lacks.
+   */
+  promotedOnly?: boolean;
+  /**
+   * Receives the document-level records the scan admitted (same path checks
+   * as the hits), before ranking. An observer: it cannot change the scan.
+   */
+  onCorpus?: (documents: readonly TenantKnowledgeCorpusDocument[]) => void;
+}
+
+/** One scanned tenant record as the index holds it (for term statistics). */
+export interface TenantKnowledgeCorpusDocument {
+  path: string;
+  title: string;
+  tags: string[];
+  excerpt: string;
 }
 
 const warnedTenants = new Set<string>();
@@ -120,7 +140,7 @@ function trimTrailingSlashes(value: string): string {
  */
 export function buildTenantKnowledgeScopeSet(
   tenantSlug: string,
-  options: TenantRegistryPathOptions & { scope?: ScopeContext } = {}
+  options: TenantRegistryPathOptions & { scope?: ScopeContext; promotedOnly?: boolean } = {}
 ): TenantKnowledgeScopeSet | null {
   let resolved;
   try {
@@ -159,9 +179,11 @@ export function buildTenantKnowledgeScopeSet(
   const ownScope: KnowledgeScope = {
     tiers: ['confidential'],
     customerId: tenantSubdir,
+    // Promoted records live under `<tenant root>/evolution/` (promoted-memory.ts).
+    ...(options.promotedOnly ? { domains: ['evolution'] } : {}),
     ...(options.scope ? { scopeContext: scopedTenantContext } : {}),
   };
-  if (strictIsolation) {
+  if (strictIsolation || options.promotedOnly) {
     // Keep the public shape of the legacy scope descriptor stable while the
     // index receives an explicit, non-widening common-prefix decision.
     Object.defineProperty(ownScope, 'includeCommon', {
@@ -175,7 +197,7 @@ export function buildTenantKnowledgeScopeSet(
     // confidential scanner to exactly this subdirectory.
     ownScope,
   ];
-  if (!strictIsolation) {
+  if (!strictIsolation && !options.promotedOnly) {
     scopes.push({ tiers: ['confidential'], customerId: 'common' });
   }
 
@@ -293,6 +315,7 @@ export async function queryTenantKnowledgeOutcome(
       ...(input.rootDir ? { rootDir: input.rootDir } : {}),
       ...(input.env ? { env: input.env } : {}),
       ...(input.scope ? { scope: input.scope } : {}),
+      ...(input.promotedOnly ? { promotedOnly: true } : {}),
     });
     if (!scopeSet)
       return { status: 'rejected', reason: 'scope_unavailable', hits: [], partial: false };
@@ -321,6 +344,26 @@ export async function queryTenantKnowledgeOutcome(
         else logger.debug(message);
         continue;
       }
+      if (input.onCorpus) {
+        const documents: TenantKnowledgeCorpusDocument[] = [];
+        for (const hint of index.hints) {
+          if (hint.parentSource) continue;
+          const documentPath = normalizeTenantKnowledgeSourcePath(hint.source);
+          if (
+            !documentPath ||
+            !isTenantKnowledgeHitPathAllowed(hint, documentPath, scopeSet.tenantSlug) ||
+            (input.promotedOnly && !isPromotedKnowledgePath(documentPath))
+          )
+            continue;
+          documents.push({
+            path: documentPath,
+            title: hint.topic,
+            tags: hint.tags ?? [],
+            excerpt: hint.hint.trim().replace(/\s+/g, ' ').slice(0, EXCERPT_MAX_CHARS),
+          });
+        }
+        input.onCorpus(documents);
+      }
       const results = queryKnowledge(index, input.topic, {
         maxResults: limit,
         includeScores: true,
@@ -332,7 +375,7 @@ export async function queryTenantKnowledgeOutcome(
           scopeSet.tenantSlug,
           input.scope || { tier: 'confidential', tenant_slug: input.tenantSlug }
         );
-        if (!hit) continue;
+        if (!hit || (input.promotedOnly && !isPromotedKnowledgePath(hit.path))) continue;
         const existing = byPath.get(hit.path);
         if (!existing || hit.score > existing.score) byPath.set(hit.path, hit);
       }

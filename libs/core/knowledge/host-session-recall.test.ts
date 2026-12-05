@@ -59,6 +59,9 @@ const ENV_KEYS = [
   'KYBERION_KNOWLEDGE_DELIVERY_DIR',
   'KYBERION_KNOWLEDGE_USAGE_PATH',
   'KYBERION_KNOWLEDGE_FEEDBACK_DIR',
+  'KYBERION_TENANT',
+  'KYBERION_SCOPE_ENV_PATH',
+  'MISSION_ID',
 ] as const;
 
 function write(relPath: string, lines: string[]): void {
@@ -149,6 +152,10 @@ beforeEach(() => {
   process.env.KYBERION_KNOWLEDGE_DELIVERY_DIR = DELIVERY_DIR;
   process.env.KYBERION_KNOWLEDGE_USAGE_PATH = USAGE_FILE;
   process.env.KYBERION_KNOWLEDGE_FEEDBACK_DIR = FEEDBACK_DIR;
+  // An unbound session: the public lane only (the tenant lane has its own suite).
+  delete process.env.KYBERION_TENANT;
+  delete process.env.KYBERION_SCOPE_ENV_PATH;
+  delete process.env.MISSION_ID;
 });
 afterEach(() => {
   for (const key of ENV_KEYS) {
@@ -384,6 +391,7 @@ describe('recallForHostPrompt', () => {
     expect(hostSessionRecallAuditSummary(result)).toEqual({
       considered: result.considered,
       injected: 3,
+      lane: 'public',
       elapsed_ms: result.elapsedMs,
     });
   });
@@ -453,7 +461,8 @@ describe('recallForHostPrompt', () => {
     expect(after).toMatchObject({ text: null, injected: 0, skipped: 'deadline' });
     expect(after.considered).toBeGreaterThan(0);
     expect(deliveryFiles()).toEqual([]);
-    expect(io.safeExistsSync(knowledgeSessionLedgerDir({ tier: 'public' }))).toBe(false);
+    // Only the session's lane pin (written when the binding resolved): no item, no prompt.
+    expect(ledgerFor('sess-d')).toMatchObject({ lane: 'public', items: [], prompts: [] });
   });
 
   it('honours the opt-out env and the policy switch', async () => {

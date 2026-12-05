@@ -2601,7 +2601,7 @@
       "category": "runtime",
       "type": "string",
       "required": false,
-      "description": "Prompt-time recall of promoted product/public memory into direct host sessions (Claude Code, Devin, Codex UserPromptSubmit hooks). off, 0, false or no disables it for the hook process; any other value or unset leaves it on. The policy switch is knowledge-feedback-policy.json host_session_recall.enabled.",
+      "description": "Prompt-time recall of promoted memory into direct host sessions (Claude Code, Devin, Codex UserPromptSubmit hooks): product/public records, plus the bound tenant's own promoted records only when the provider egress gate admits the host's provider. off, 0, false or no disables it for the hook process; any other value or unset leaves it on. The policy switch is knowledge-feedback-policy.json host_session_recall.enabled.",
       "documented": true
     },
     {

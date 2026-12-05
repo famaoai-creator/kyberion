@@ -14,7 +14,7 @@
       "additionalProperties": { "$ref": "#/$defs/caps" }
     },
     "host_session_recall": {
-      "description": "Prompt-time recall of promoted product/public memory into direct host sessions (libs/core/knowledge/host-session-recall.ts). KYBERION_MEMORY_RECALL=off disables it per process.",
+      "description": "Prompt-time recall of promoted memory into direct host sessions (libs/core/knowledge/host-session-recall.ts): product/public records, plus the bound tenant's own promoted records when provider egress admits the host. KYBERION_MEMORY_RECALL=off disables it per process.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },

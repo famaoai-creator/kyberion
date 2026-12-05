@@ -474,6 +474,7 @@
     "generate_provider_hook_configs",
     "generate_subagent_definitions",
     "generation_scheduler",
+    "host_session_recall_reader",
     "implementer",
     "incident_commander",
     "infrastructure_sentinel",

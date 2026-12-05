@@ -285,6 +285,53 @@ export async function findRelevantPromotedKnowledge(
   }
 }
 
+/**
+ * Retirement and date of one promoted record, read from its frontmatter. A
+ * replaced (`superseded_by`) or withdrawn (`validity`) record is retired; an
+ * unreadable one counts as retired (fail-closed for delivery). For lanes
+ * that rank outside this module (tenant retrieval); read under the reader's
+ * own authority.
+ */
+export function promotedRecordFacts(
+  documentPath: string,
+  rootDir?: string
+): { retired: boolean; dated: string } {
+  const facts = readPromotedRecordFrontmatter(knowledgeBaseFor(rootDir), documentPath);
+  return { retired: facts.retired, dated: facts.dated };
+}
+
+/**
+ * Merges the promoted lane with the tenant lane by score (tenant first on a
+ * tie), skipping paths already delivered, up to `cap`. One rule for the
+ * mission context pack and prompt-time recall into direct host sessions.
+ */
+export function mergeTenantKnowledgeHints<T extends { path: string; score?: number }>(input: {
+  promoted: readonly T[];
+  tenant: readonly T[];
+  cap: number;
+  deliveredPaths: ReadonlySet<string>;
+}): T[] {
+  const out: T[] = [];
+  const seen = new Set(input.deliveredPaths);
+  let d = 0;
+  let t = 0;
+  while (out.length < input.cap && (d < input.promoted.length || t < input.tenant.length)) {
+    const promotedHead = input.promoted[d];
+    const tenantHead = input.tenant[t];
+    let takeTenant: boolean;
+    if (!promotedHead) takeTenant = true;
+    else if (!tenantHead) takeTenant = false;
+    else takeTenant = (tenantHead.score ?? 0) >= (promotedHead.score ?? 0);
+    const next = takeTenant ? tenantHead! : promotedHead!;
+    if (takeTenant) t += 1;
+    else d += 1;
+    if (seen.has(next.path)) continue;
+    seen.add(next.path);
+    out.push(next);
+  }
+  return out;
+}
+
 type EligibilityResolver = ReturnType<typeof createMemoryEligibilityResolver>;
 
 /** Eligibility per document, cached for a batch over an unchanged corpus and one reader. */

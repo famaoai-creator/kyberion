@@ -3,7 +3,7 @@ title: Multi-Tenant Operations
 category: Architecture
 tags: [multi-tenant, isolation, tier, governance, audit, operations]
 importance: 8
-last_updated: 2026-11-12
+last_updated: 2026-12-05
 concepts: [tenant, tier]
 ---
 
@@ -371,7 +371,24 @@ Whose statement applies is decided by the material's **custody owner**
   delegation (`provider-egress-gate.ts` `checkProviderEgress`) — decide with
   the same evaluator (`evaluateProviderEgress`) and the same custody owner, so
   identical inputs give identical answers
-  (`libs/core/provider/custody-egress-face-agreement.test.ts`). Tenantless
+  (`libs/core/provider/custody-egress-face-agreement.test.ts`). A third face
+  — prompt-time memory recall into a direct host session
+  (`libs/core/knowledge/host-session-recall.ts`) — is a governed egress too:
+  tenant memory enters the host's provider transcript only after
+  `evaluateProviderEgress` allows confidential material of the bound tenant
+  for that host's provider (`claude`, `devin`, `codex`) and the tenant's
+  organization charter, if one is in force, admits the provider
+  (`evaluateCharterProcessorScope`, shared with the reasoning send) and reads
+  `confidential:<tenant>`. The tenant comes only from the server-side binding
+  (execution scope, `KYBERION_TENANT`, the operator's scope.env), is frozen
+  per session, and the reads run in the tenant-bound
+  `host_session_recall_reader` store grant (the tenant's profile,
+  `evolution/` and `charters/` only). The lane also needs a positively
+  identified host whose model endpoint is verifiable and not redirected
+  (environment and project Claude settings `env`; Codex, whose provider
+  comes from configuration the hook cannot see, stays closed as
+  `endpoint_unverifiable`), and it does not open on an `approved_providers`
+  exception; a denial keeps the public lane only. See [corporate-memory-loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage). Tenantless
   denials name `pnpm onboarding llm attest --custody system|person
 --request-approval` as the next step. The endpoint-domain layer
   (`egress-policy.json` `tenant_allowed_domains['*']`) still applies to

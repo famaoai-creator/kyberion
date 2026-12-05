@@ -1232,6 +1232,15 @@
       "deny_read": ["knowledge/confidential/${KYBERION_TENANT}/connections/"],
       "allow_write": []
     },
+    "host_session_recall_reader": {
+      "description": "Least-privilege reader for prompt-time recall of promoted memory into a direct host session (Claude Code, Devin, Codex). libs/core/knowledge/host-session-recall.ts opens it, bound to the session's server-side tenant binding (execution scope, KYBERION_TENANT or the operator's scope.env; never cwd, git or prompt text), only after the provider egress gate and the tenant's organization charter admit the host provider for confidential material, to check that charter and retrieve the tenant's own promoted lanes (queryTenantKnowledgeOutcome with promotedOnly: <tenant root>/evolution/ only, never confidential/common). It reads only what that code path reads: the tenant's profile, knowledge/confidential/<tenant>/evolution/ (the promoted lanes, their record facts and the scoped publications of governed SOPs) and knowledge/confidential/<tenant>/charters/ (the charter in force) — never the rest of the tenant root (connections/, organizations/, projects/, ingested sources) — and writes nothing (no base role: the grant decides on its own rules only, not a worker bundle): delivery receipts and the session ledger are written afterwards under the caller's own authority into the feedback-loop tenant partition. Tenant-bound (the bound tenant must be explicit and equal the caller's active tenant) and an audited disclosure (store_grant.disclosure before it opens). Not an authority role: withExecutionContext refuses the name and a process running as it gets no I/O.",
+      "allow_read": [
+        "knowledge/personal/tenants/${KYBERION_TENANT}.json",
+        "knowledge/confidential/${KYBERION_TENANT}/evolution/",
+        "knowledge/confidential/${KYBERION_TENANT}/charters/"
+      ],
+      "allow_write": []
+    },
     "notification_preferences_reader": {
       "description": "S4 (ADR concept-model-v2 D6): read-only grant of the single knowledge/personal/notification-preferences.json routing file, issued by libs/core/surface/operator-notifications.ts loadNotificationPreferences for shared operator delivery callers (persona worker; no tenant). Reads validated notification preferences only; no other personal files, writes, or decision authority. Formerly the notification_preferences_reader Authority Role (same allow_read / allow_write).",
       "allow_read": ["knowledge/personal/notification-preferences.json"],

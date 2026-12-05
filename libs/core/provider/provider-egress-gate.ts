@@ -254,6 +254,20 @@ function deny(reason: string): ProviderEgressCheckResult {
   return { allowed: false, reason };
 }
 
+/**
+ * The log line and deduplicated ops alert of a denial `checkProviderEgress`
+ * raises, with the caller's own `reason`. For a caller that evaluated the
+ * gate already and must keep the gate's reason (which can name the tenant)
+ * out of its process output — prompt-time recall into a host session, whose
+ * hook stderr the host may show. The alert itself never carries the tenant.
+ */
+export function alertProviderEgressDenial(
+  input: ProviderEgressCheckInput,
+  reason: string
+): { allowed: false; reason: string } {
+  return denyAndAlert(input, reason);
+}
+
 function denyAndAlert(
   input: ProviderEgressCheckInput,
   reason: string

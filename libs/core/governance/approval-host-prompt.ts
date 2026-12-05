@@ -164,6 +164,19 @@ export function devinHostSession(sessionId: unknown): string {
 }
 
 /**
+ * Adapter fact: the process runs under the Devin CLI. Devin loads
+ * `.claude/settings.json` hooks for compatibility, so the Claude hook
+ * entrypoint tells the hosts apart by the env Devin injects into hook
+ * processes (`DEVIN_PROJECT_DIR`, and the `AI_AGENT` / `CHISEL_SESSION_DB`
+ * markers of its process environment).
+ */
+export function isDevinHostEnv(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(
+    env.DEVIN_PROJECT_DIR || env.CHISEL_SESSION_DB || /^devin/i.test(env.AI_AGENT ?? '')
+  );
+}
+
+/**
  * Injected by the host hook into the rewritten tool input's environment when
  * the host does not export its own session id to commands (Devin). The value
  * is the namespaced session key the ticket was recorded with. Forging it does

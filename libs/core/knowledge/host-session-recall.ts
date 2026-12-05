@@ -1,6 +1,6 @@
 /**
  * Prompt-time recall of promoted memory into direct host sessions
- * (MSN-MEMORY-REACH B1a).
+ * (MSN-MEMORY-REACH B1a public lane, B1b tenant lane).
  *
  * Missions receive promoted records through their context packs; a person
  * working directly in a host CLI (Claude Code, Devin, Codex) never did. This
@@ -21,13 +21,29 @@
  *    static modules load (this module is imported inside the prompt branch,
  *    so its own load counts against the budget). The uninterruptible index
  *    build starts only while half the budget remains; past `deadlineAt`
- *    nothing is injected and nothing is recorded; the aggregate lock waits at
- *    most the remaining budget. The host timeout (5 s) is the outer bound;
+ *    nothing is injected and nothing is recorded (the session's lane pin is
+ *    written before any budget check, when the binding is resolved); the
+ *    aggregate lock waits at most the remaining budget. The host timeout
+ *    (5 s) is the outer bound;
  *  - receipts: the delivery row decides — no row, nothing injected; a row
  *    whose derived usage counters failed is still injected and ledgered;
- *  - disclosure: the reader is always {@link HOST_SESSION_RECALL_SCOPE} and
- *    only product/public promoted records are eligible, whatever the session;
- *  - privacy: no receipt, ledger or audit summary holds the prompt or query.
+ *  - disclosure: product/public promoted records are always eligible. A
+ *    tenant's own promoted records are added only when the session is bound
+ *    to that tenant server-side ({@link resolveHostSessionRecallBinding}:
+ *    execution scope, `KYBERION_TENANT` or the operator's scope.env — never
+ *    cwd, git, flags or prompt text), the binding is frozen per session by
+ *    its first non-trivial prompt (a later change drops the session to the
+ *    public lane, never to another tenant), the host is positively identified
+ *    and its model endpoint not redirected, and the provider egress gate plus
+ *    the tenant's organization charter admit the host's provider for
+ *    confidential material. Every uncertain fact fails closed: an invalid
+ *    binding recalls nothing (and freezes the session public), a closed
+ *    tenant lane keeps the public lane only. Personal memory is never recalled;
+ *  - partitioning: a tenant-bound session's receipts and ledger live in that
+ *    tenant's feedback-loop partition; the public partition keeps only a
+ *    slug-free pin of the session's lane;
+ *  - privacy: no receipt, ledger or audit summary holds the prompt or query,
+ *    and audit summaries and the health line carry counts and lane class only.
  */
 import * as path from 'node:path';
 import { createLogger } from '../logger.js';
@@ -41,7 +57,11 @@ import {
   safeReaddir,
   safeUnlinkSync,
 } from '../secure-io.js';
-import { devinHostSession } from '../governance/approval-host-prompt.js';
+import { devinHostSession, isDevinHostEnv } from '../governance/approval-host-prompt.js';
+import { resolveIdentityContext, withStoreGrantAsync } from '../authority.js';
+import { currentExecutionScope } from '../foundation/execution-scope.js';
+import { isBoundTenantInvalid, resolveProjectScope } from '../foundation/project-scope-env.js';
+import { isValidTenantSlug } from '../foundation/scope.js';
 import { ACCEPTANCE_VERDICT_WORDS } from '../governance/acceptance-host-prompt.js';
 import { detectAcceptanceCandidate } from '../governance/acceptance-candidate.js';
 import { loadAcceptanceCandidatePolicy } from '../governance/acceptance-candidate-store.js';
@@ -61,7 +81,10 @@ import { memoryScopeAllowsRead, type MemoryScopeEnvelope } from './memory-scope.
 import { SALIENT_STOPWORDS } from './promoted-memory-builder.js';
 import {
   findRelevantPromotedKnowledge,
+  isPromotedKnowledgePath,
+  mergeTenantKnowledgeHints,
   PROMOTED_KNOWLEDGE_MIN_SCORE,
+  promotedRecordFacts,
   promotedRecordSourceScope,
   type PromotedCorpusDocument,
   type PromotedKnowledgeEntry,
@@ -72,16 +95,73 @@ const logger = createLogger('host-session-recall');
 export type HostSessionRecallHost = 'claude' | 'devin' | 'codex';
 
 export type HostSessionRecallSkip =
-  'opt_out' | 'no_session' | 'trivial_prompt' | 'no_match' | 'session_cap' | 'deadline' | 'error';
+  | 'opt_out'
+  | 'no_session'
+  | 'trivial_prompt'
+  | 'scope_invalid'
+  | 'no_match'
+  | 'session_cap'
+  | 'deadline'
+  | 'error';
 
 /**
- * The reader scope of host-session recall, used for the query, the receipt
- * and the ledger. B1a recalls only the product/public lane; B1b replaces this
- * single seam with a scope frozen per session.
+ * Which lanes a prompt drew from: `public` (product/public records only — an
+ * unbound session, or one frozen to the public lane), `tenant` (also the bound
+ * tenant's promoted records), `tenant_denied` (bound, but a fact in
+ * {@link HostSessionRecallTenantClosure} kept the tenant lane closed) or
+ * `tenant_skipped` (bound, but too little of the budget remained to scan it).
+ */
+export type HostSessionRecallLane = 'public' | 'tenant' | 'tenant_denied' | 'tenant_skipped';
+
+/**
+ * Why a bound session's tenant lane stayed closed (slug-free, audited):
+ *  - `host_ambiguous`: both Claude Code's and Devin's markers are present (one
+ *    CLI nested inside the other), so which provider receives the transcript
+ *    is unknown;
+ *  - `host_unidentified`: the host is not positively identified by its own
+ *    environment, so the transcript's processor is unknown;
+ *  - `endpoint_override`: the host's model endpoint is redirected (a base URL
+ *    outside the provider's declared endpoint domains, or a cloud-platform
+ *    route — in the hook environment or the project's Claude settings `env`),
+ *    so the provider attestation does not describe where it goes;
+ *  - `endpoint_unverifiable`: where the host sends the transcript cannot be
+ *    established from what recall can see (Codex: `model_provider` in its
+ *    config, a profile or `-c`; an unreadable project Claude settings file);
+ *  - `egress_denied`: the provider egress gate denies confidential material;
+ *  - `egress_exception`: the gate allows it only through the
+ *    `approved_providers` operator exception, which is no evidence that the
+ *    provider does not train (the reasoning gate's rule);
+ *  - `charter_denied`: the tenant's organization charter does not admit the
+ *    provider or does not read `confidential:<tenant>`;
+ *  - `lane_error`: anything else failed (fail closed).
+ */
+export type HostSessionRecallTenantClosure =
+  | 'host_unidentified'
+  | 'host_ambiguous'
+  | 'endpoint_override'
+  | 'endpoint_unverifiable'
+  | 'egress_denied'
+  | 'egress_exception'
+  | 'charter_denied'
+  | 'lane_error';
+
+/**
+ * The public reader scope: the query scope of the product/public lane, and the
+ * receipt and ledger scope of a session that is not tenant-bound.
  */
 export const HOST_SESSION_RECALL_SCOPE: Readonly<MemoryScopeEnvelope> = Object.freeze({
   tier: 'public',
 });
+
+/** Declared store grant the tenant lane reads under (security-policy.json `store_grants`). */
+export const HOST_SESSION_RECALL_READER = 'host_session_recall_reader';
+
+/** Charter information-flow purpose of recalling tenant memory into a host session. */
+export const HOST_SESSION_RECALL_PURPOSE = 'memory:host-session-recall';
+
+/** Provider-egress id of each host (provider-egress-policy.json `providers`). */
+export const HOST_SESSION_RECALL_PROVIDER: Readonly<Record<HostSessionRecallHost, string>> =
+  Object.freeze({ claude: 'claude', devin: 'devin', codex: 'codex' });
 
 /** Receipt `recipient_kind` of prompt-time recall into a direct host session. */
 export const HOST_SESSION_RECIPIENT_KIND = 'host_session';
@@ -164,14 +244,23 @@ export interface HostSessionRecallResult {
   /** Records ranked for this prompt before the gate (0 when skipped before ranking). */
   considered: number;
   skipped?: HostSessionRecallSkip;
+  /** Lane class, once the session's binding is known. */
+  lane?: HostSessionRecallLane;
+  /** Of `injected`, the records from the tenant lane. */
+  tenantInjected?: number;
+  /** Set with lane `tenant_denied`: why the tenant lane stayed closed. */
+  tenantClosure?: HostSessionRecallTenantClosure;
   elapsedMs: number;
 }
 
-/** Counts-only audit metadata for one prompt: no query, titles or paths. */
+/** Counts-only audit metadata for one prompt: no query, titles, paths or tenant. */
 export interface HostSessionRecallAuditSummary {
   considered: number;
   injected: number;
   skipped?: HostSessionRecallSkip;
+  lane?: HostSessionRecallLane;
+  tenant_injected?: number;
+  tenant_closure?: HostSessionRecallTenantClosure;
   elapsed_ms: number;
 }
 
@@ -182,6 +271,9 @@ export function hostSessionRecallAuditSummary(
     considered: result.considered,
     injected: result.injected,
     ...(result.skipped ? { skipped: result.skipped } : {}),
+    ...(result.lane ? { lane: result.lane } : {}),
+    ...(result.tenantInjected ? { tenant_injected: result.tenantInjected } : {}),
+    ...(result.tenantClosure ? { tenant_closure: result.tenantClosure } : {}),
     elapsed_ms: result.elapsedMs,
   };
 }
@@ -379,7 +471,14 @@ export function buildRecallTermRarity(
   return { documents: documents.length, df };
 }
 
-/** Per-process rarity cache by knowledge root: a hook process ranks once. */
+/** Term statistics of two disjoint corpora read as one (the reader sees both). */
+export function mergeRecallTermRarity(a: RecallTermRarity, b: RecallTermRarity): RecallTermRarity {
+  const df = new Map(a.df);
+  for (const [word, count] of b.df) df.set(word, (df.get(word) ?? 0) + count);
+  return { documents: a.documents + b.documents, df };
+}
+
+/** Per-process rarity cache of the public lane by knowledge root: a hook process ranks once. */
 const rarityCache = new Map<string, RecallTermRarity>();
 
 /**
@@ -598,12 +697,26 @@ function recordMonth(entry: PromotedKnowledgeEntry): string {
   return /^\d{4}-\d{2}/.test(dated) ? dated.slice(0, 7) : 'undated';
 }
 
-/** The exact injected lines of one item (also the receipt snapshot text). */
-export function renderRecallItem(ordinal: number, entry: PromotedKnowledgeEntry): string {
+/** Third line of a tenant-lane item: the material's tier and handling rule. */
+export function tenantRecallLabel(tenantSlug: string): string {
+  return `confidential (${tenantSlug}) — do not copy into public files, commits or PRs`;
+}
+
+/**
+ * The exact injected lines of one item (also the receipt snapshot text). A
+ * tenant-lane item carries its {@link tenantRecallLabel} as a third line.
+ */
+export function renderRecallItem(
+  ordinal: number,
+  entry: PromotedKnowledgeEntry,
+  label?: string
+): string {
   const title = capText(sanitizeRecallText(entry.title), TITLE_MAX_CHARS) || entry.path;
   const gist = recallItemGist(entry);
   return (
-    `${ordinal}. ${title} (${recordMonth(entry)})${gist ? ` — ${gist}` : ''}\n` + `   ${entry.path}`
+    `${ordinal}. ${title} (${recordMonth(entry)})${gist ? ` — ${gist}` : ''}\n` +
+    `   ${entry.path}` +
+    (label ? `\n   ${label}` : '')
   );
 }
 
@@ -630,6 +743,20 @@ export interface HostSessionLedger {
   host: HostSessionRecallHost;
   /** Attribution key of the scope every item was delivered under (frozen per session). */
   scope_key: string;
+  /**
+   * The session's lane, frozen by its first prompt (absent: `public`). In the
+   * public partition a `tenant` ledger is only a pin — no items, no tenant
+   * name — and the session's items live in the tenant partition's ledger.
+   */
+  lane?: 'public' | 'tenant';
+  /**
+   * Items and highest ordinal the session received before it dropped from
+   * the tenant lane to the public one, so the session cap and the ordinals
+   * continue. Counts only.
+   */
+  carried?: { items: number; last_ordinal: number };
+  /** The once-per-session egress denial alert was raised (tenant ledgers). */
+  egress_alerted?: boolean;
   created_at: string;
   updated_at: string;
   items: HostSessionLedgerItem[];
@@ -637,11 +764,12 @@ export interface HostSessionLedger {
   prompts: Array<{ at: string; injected: number; elapsed_ms: number }>;
 }
 
-function ledgerPath(sessionKey: string): string {
-  return path.join(
-    knowledgeSessionLedgerDir({ ...HOST_SESSION_RECALL_SCOPE }),
-    `${sessionKey}.json`
-  );
+function ledgerDir(scope: MemoryScopeEnvelope): string {
+  return knowledgeSessionLedgerDir({ ...scope });
+}
+
+function ledgerPath(sessionKey: string, scope: MemoryScopeEnvelope): string {
+  return path.join(ledgerDir(scope), `${sessionKey}.json`);
 }
 
 function isLedger(value: unknown): value is HostSessionLedger {
@@ -651,37 +779,50 @@ function isLedger(value: unknown): value is HostSessionLedger {
     ledger.version === 1 &&
     Array.isArray(ledger.items) &&
     Array.isArray(ledger.prompts) &&
-    typeof ledger.scope_key === 'string'
+    typeof ledger.scope_key === 'string' &&
+    (ledger.lane === undefined || ledger.lane === 'public' || ledger.lane === 'tenant')
   );
+}
+
+function newLedger(
+  sessionKey: string,
+  host: HostSessionRecallHost,
+  scope: MemoryScopeEnvelope,
+  lane: 'public' | 'tenant',
+  at: string
+): HostSessionLedger {
+  return {
+    version: 1,
+    session_key: sessionKey,
+    host,
+    scope_key: knowledgeAttributionScopeKey(scope),
+    lane,
+    created_at: at,
+    updated_at: at,
+    items: [],
+    prompts: [],
+  };
 }
 
 function loadLedger(
   sessionKey: string,
   host: HostSessionRecallHost,
-  at: string
-): { ledger: HostSessionLedger; fresh: boolean } {
-  const scopeKey = knowledgeAttributionScopeKey(HOST_SESSION_RECALL_SCOPE);
-  const file = ledgerPath(sessionKey);
+  at: string,
+  scope: MemoryScopeEnvelope,
+  lane: 'public' | 'tenant'
+): { ledger: HostSessionLedger; fresh: boolean; setAside: boolean } {
+  const scopeKey = knowledgeAttributionScopeKey(scope);
+  const file = ledgerPath(sessionKey, scope);
   // `readJsonIfPresent` yields null for unparseable JSON.
   const stored = readJsonIfPresent<unknown>(file);
-  if (isLedger(stored) && stored.scope_key === scopeKey) return { ledger: stored, fresh: false };
+  if (isLedger(stored) && stored.scope_key === scopeKey && stored.session_key === sessionKey)
+    return { ledger: stored, fresh: false, setAside: false };
   // An existing file that is not a usable ledger (corrupt, other shape, or
   // frozen under another scope) is set aside — kept for inspection, pruned
   // with the rest after 14 days — and the session starts a new ledger.
-  if (safeExistsSync(file)) quarantineLedger(file);
-  return {
-    ledger: {
-      version: 1,
-      session_key: sessionKey,
-      host,
-      scope_key: scopeKey,
-      created_at: at,
-      updated_at: at,
-      items: [],
-      prompts: [],
-    },
-    fresh: true,
-  };
+  const setAside = safeExistsSync(file);
+  if (setAside) quarantineLedger(file);
+  return { ledger: newLedger(sessionKey, host, scope, lane, at), fresh: true, setAside };
 }
 
 function quarantineLedger(file: string): void {
@@ -696,17 +837,17 @@ function quarantineLedger(file: string): void {
   }
 }
 
-function saveLedger(ledger: HostSessionLedger): void {
-  const file = ledgerPath(ledger.session_key);
+function saveLedger(ledger: HostSessionLedger, scope: MemoryScopeEnvelope): void {
+  const file = ledgerPath(ledger.session_key, scope);
   const dir = path.dirname(file);
   if (!safeExistsSync(dir)) safeMkdir(dir, { recursive: true });
   writeJson(file, ledger);
 }
 
 /** Lazy retention: ledgers untouched for 14 days are removed when a new session starts one. */
-function pruneStaleLedgers(keep: string): void {
+function pruneStaleLedgers(keep: string, scope: MemoryScopeEnvelope): void {
   try {
-    const dir = knowledgeSessionLedgerDir({ ...HOST_SESSION_RECALL_SCOPE });
+    const dir = ledgerDir(scope);
     if (!safeExistsSync(dir)) return;
     for (const name of safeReaddir(dir)) {
       if (!name.endsWith('.json') || name === `${keep}.json`) continue;
@@ -726,6 +867,176 @@ function recordPrompt(ledger: HostSessionLedger, at: string, injected: number, e
   ledger.updated_at = at;
 }
 
+/** Items the session has received, including those carried over from a dropped lane. */
+function sessionItemCount(ledger: HostSessionLedger): number {
+  return ledger.items.length + (ledger.carried?.items ?? 0);
+}
+
+function lastOrdinal(ledger: HostSessionLedger): number {
+  return ledger.items.reduce(
+    (max, item) => Math.max(max, item.ordinal),
+    ledger.carried?.last_ordinal ?? 0
+  );
+}
+
+// ─── Binding and session lane ────────────────────────────────────────────────
+
+/**
+ * The tenant a host session is bound to, resolved server-side only:
+ * `resolveIdentityContext().tenantSlug` (the tenant-bound execution scope,
+ * else `KYBERION_TENANT`, else the operator's scope.env, else mission state).
+ * Never `currentScope()`, which infers a tenant from cwd or git, and nothing a
+ * person types (flags, prompt text). `invalid` — recall nothing — when the
+ * bound slug is set but malformed, the execution scope and the env name
+ * different tenants, or the identity cannot be resolved.
+ */
+export type HostSessionRecallBinding =
+  { kind: 'unbound' } | { kind: 'bound'; tenantSlug: string } | { kind: 'invalid' };
+
+export function resolveHostSessionRecallBinding(): HostSessionRecallBinding {
+  try {
+    if (isBoundTenantInvalid()) return { kind: 'invalid' };
+    const execution = currentExecutionScope();
+    const scoped = execution?.tenantBound ? execution.tenantSlug?.trim() : undefined;
+    const configured = resolveProjectScope().tenantSlug;
+    if (scoped && configured && scoped !== configured) return { kind: 'invalid' };
+    const tenant = resolveIdentityContext().tenantSlug?.trim();
+    if (!tenant) return { kind: 'unbound' };
+    if (!isValidTenantSlug(tenant)) return { kind: 'invalid' };
+    return { kind: 'bound', tenantSlug: tenant };
+  } catch (error) {
+    logger.debug(`[host-session-recall] binding unresolved, recall skipped — ${String(error)}`);
+    return { kind: 'invalid' };
+  }
+}
+
+/** The session's frozen lane, the ledger its items go to, and the scope they are recorded under. */
+interface HostSessionLane {
+  scope: MemoryScopeEnvelope;
+  /** Set for a tenant-bound session. */
+  tenantSlug?: string;
+  ledger: HostSessionLedger;
+  fresh: boolean;
+  /** Public-partition pin of a tenant-bound session (kept fresh while it lives). */
+  pin?: HostSessionLedger;
+}
+
+/**
+ * Opens the session's ledgers. The first non-trivial prompt freezes the lane
+ * in the public partition (`lane`, no tenant name) before anything is ranked
+ * or any budget check can return, so every later prompt finds the pin. A
+ * session pinned to the public lane stays there; a session pinned to the
+ * tenant lane continues only while its binding names the tenant whose
+ * partition holds its ledger — otherwise it drops to the public lane for the
+ * rest of its life, never to another tenant. An invalid binding on the first
+ * prompt pins the public lane too (see {@link pinPublicLaneIfFresh}).
+ */
+function openSessionLane(
+  sessionKey: string,
+  host: HostSessionRecallHost,
+  at: string,
+  binding: Exclude<HostSessionRecallBinding, { kind: 'invalid' }>
+): HostSessionLane {
+  const publicScope: MemoryScopeEnvelope = { ...HOST_SESSION_RECALL_SCOPE };
+  const pinned = loadLedger(sessionKey, host, at, publicScope, 'public');
+  const publicLane = (): HostSessionLane => ({
+    scope: publicScope,
+    ledger: pinned.ledger,
+    fresh: pinned.fresh,
+  });
+  if (pinned.fresh) {
+    // An unreadable pin may have frozen a tenant lane: never widen from it,
+    // and persist the public pin now, so the next prompt cannot widen either.
+    if (binding.kind === 'unbound' || pinned.setAside) {
+      pinned.ledger.lane = 'public';
+      saveLedger(pinned.ledger, publicScope);
+      pruneStaleLedgers(sessionKey, publicScope);
+      return { scope: publicScope, ledger: pinned.ledger, fresh: false };
+    }
+    const tenantScope: MemoryScopeEnvelope = {
+      tier: 'confidential',
+      tenant_slug: binding.tenantSlug,
+    };
+    const tenant = loadLedger(sessionKey, host, at, tenantScope, 'tenant');
+    pinned.ledger.lane = 'tenant';
+    // Freeze before anything is ranked: a later binding is compared to this
+    // pin and to the tenant ledger, so both exist from the first prompt on.
+    saveLedger(tenant.ledger, tenantScope);
+    saveLedger(pinned.ledger, publicScope);
+    pruneStaleLedgers(sessionKey, publicScope);
+    return {
+      scope: tenantScope,
+      tenantSlug: binding.tenantSlug,
+      ledger: tenant.ledger,
+      fresh: tenant.fresh,
+      pin: pinned.ledger,
+    };
+  }
+  if ((pinned.ledger.lane ?? 'public') === 'public') return publicLane();
+  if (binding.kind === 'bound') {
+    const tenantScope: MemoryScopeEnvelope = {
+      tier: 'confidential',
+      tenant_slug: binding.tenantSlug,
+    };
+    const stored = readJsonIfPresent<unknown>(ledgerPath(sessionKey, tenantScope));
+    if (
+      isLedger(stored) &&
+      stored.session_key === sessionKey &&
+      stored.scope_key === knowledgeAttributionScopeKey(tenantScope)
+    )
+      return {
+        scope: tenantScope,
+        tenantSlug: binding.tenantSlug,
+        ledger: stored,
+        fresh: false,
+        pin: pinned.ledger,
+      };
+  }
+  // The binding changed (or the tenant ledger is gone): public for good. The
+  // pin carries the session's counts, so the cap and the ordinals continue.
+  pinned.ledger.lane = 'public';
+  pinned.ledger.carried = {
+    items: pinned.ledger.carried?.items ?? 0,
+    last_ordinal: pinned.ledger.carried?.last_ordinal ?? 0,
+  };
+  pinned.ledger.updated_at = at;
+  saveLedger(pinned.ledger, publicScope);
+  return publicLane();
+}
+
+/**
+ * A first prompt whose binding is invalid freezes the session to the public
+ * lane: a session that started under an uncertain binding never opens a
+ * tenant lane later. An existing pin is left as it is.
+ */
+function pinPublicLaneIfFresh(sessionKey: string, host: HostSessionRecallHost, at: string): void {
+  const publicScope: MemoryScopeEnvelope = { ...HOST_SESSION_RECALL_SCOPE };
+  const pinned = loadLedger(sessionKey, host, at, publicScope, 'public');
+  if (!pinned.fresh) return;
+  pinned.ledger.lane = 'public';
+  saveLedger(pinned.ledger, publicScope);
+  pruneStaleLedgers(sessionKey, publicScope);
+}
+
+/**
+ * Keeps a tenant session's pin alive and its carried counts current (counts
+ * only). The pin already exists (written when the lane froze), so a failed
+ * refresh only costs freshness.
+ */
+function refreshPin(lane: HostSessionLane, at: string): void {
+  if (!lane.pin) return;
+  lane.pin.carried = {
+    items: sessionItemCount(lane.ledger),
+    last_ordinal: lastOrdinal(lane.ledger),
+  };
+  lane.pin.updated_at = at;
+  try {
+    saveLedger(lane.pin, { ...HOST_SESSION_RECALL_SCOPE });
+  } catch (error) {
+    logger.debug(`[host-session-recall] session pin not refreshed — ${String(error)}`);
+  }
+}
+
 // ─── Recall ──────────────────────────────────────────────────────────────────
 
 const OPT_OUT_VALUES: ReadonlySet<string> = new Set(['off', '0', 'false', 'no']);
@@ -737,6 +1048,16 @@ function recallDisabled(env: Record<string, string | undefined>): boolean {
 
 /** A path an agent may be shown: product/public Markdown, plain characters, no `..`. */
 const RECALL_PATH = /^knowledge\/(product|public)\/[A-Za-z0-9._/-]+\.md$/;
+/** The part of a tenant-lane path after `knowledge/confidential/<tenant>/`. */
+const TENANT_RECALL_REST = /^[A-Za-z0-9._/-]+\.md$/;
+/** Entity branches below a tenant root; the session scope carries none of their ids. */
+const ENTITY_BRANCHES: ReadonlySet<string> = new Set([
+  'organizations',
+  'projects',
+  'missions',
+  'tasks',
+  'sessions',
+]);
 
 /**
  * Product/public promoted records only, whatever the index or reader would
@@ -749,6 +1070,352 @@ export function inRecallLane(entry: Pick<PromotedKnowledgeEntry, 'path'>): boole
 }
 
 /**
+ * The bound tenant's own tenant-level promoted records only: under
+ * `knowledge/confidential/<tenant>/` (never `common`, another tenant or an
+ * organization/project subtree the session scope does not name), a promoted
+ * record path, plain characters, no `..`, and readable by the tenant scope.
+ */
+export function inTenantRecallLane(
+  entry: Pick<PromotedKnowledgeEntry, 'path'>,
+  tenantSlug: string
+): boolean {
+  if (!isValidTenantSlug(tenantSlug)) return false;
+  const prefix = `knowledge/confidential/${tenantSlug}/`;
+  if (!entry.path.startsWith(prefix)) return false;
+  const rest = entry.path.slice(prefix.length);
+  const segments = rest.split('/');
+  if (!TENANT_RECALL_REST.test(rest) || segments.includes('..') || segments.includes('.'))
+    return false;
+  if (segments.some((segment) => ENTITY_BRANCHES.has(segment))) return false;
+  if (!isPromotedKnowledgePath(entry.path)) return false;
+  const source = promotedRecordSourceScope(entry.path);
+  return (
+    source.tier === 'confidential' &&
+    source.tenant_slug === tenantSlug &&
+    memoryScopeAllowsRead(source, { tier: 'confidential', tenant_slug: tenantSlug })
+  );
+}
+
+// ─── Host transport ──────────────────────────────────────────────────────────
+
+/** `AI_AGENT` value Claude Code exports to its child processes (`claude-code_<version>_…`). */
+const CLAUDE_AGENT_MARKER = /^claude-code/i;
+
+function hasClaudeHostMarker(env: Record<string, string | undefined>): boolean {
+  return (
+    env.CLAUDECODE?.trim() === '1' ||
+    Boolean(env.CLAUDE_CODE_ENTRYPOINT?.trim()) ||
+    CLAUDE_AGENT_MARKER.test(env.AI_AGENT?.trim() ?? '')
+  );
+}
+
+/**
+ * Why the host the adapter named is not positively identified by the
+ * environment the host itself exports to its hook processes, if it is not.
+ * The provider the transcript goes to is decided from this, so a guess (an
+ * unknown host defaulting to `claude`) never opens a tenant lane:
+ *  - `claude`: `CLAUDECODE=1`, `CLAUDE_CODE_ENTRYPOINT` or an `AI_AGENT` of
+ *    `claude-code…`;
+ *  - `devin`: Devin's own markers ({@link isDevinHostEnv}) — Devin runs the
+ *    same hook entrypoint through its `.claude/settings.json` compatibility;
+ *  - `codex`: the Codex hook adapter, which only Codex's own hook
+ *    configuration runs, names it.
+ * Markers are inherited environment: when Claude Code's and Devin's are both
+ * present, one CLI runs inside the other and neither may be assumed, so
+ * `claude` and `devin` are `host_ambiguous` (no marker wins).
+ */
+export function hostSessionRecallHostClosure(
+  host: HostSessionRecallHost,
+  env: Record<string, string | undefined>
+): 'host_unidentified' | 'host_ambiguous' | undefined {
+  if (host === 'codex') return undefined;
+  const devin = isDevinHostEnv(env);
+  const claude = hasClaudeHostMarker(env);
+  if (host !== 'claude' && host !== 'devin') return 'host_unidentified';
+  if (devin && claude) return 'host_ambiguous';
+  return (host === 'devin' ? devin : claude) ? undefined : 'host_unidentified';
+}
+
+/** Whether the host is positively and unambiguously identified ({@link hostSessionRecallHostClosure}). */
+export function hostSessionRecallHostIdentified(
+  host: HostSessionRecallHost,
+  env: Record<string, string | undefined>
+): boolean {
+  return hostSessionRecallHostClosure(host, env) === undefined;
+}
+
+/**
+ * Host environment that redirects the host's model traffic. A base URL is
+ * bound when it is https on one of the provider's declared
+ * `endpoint_domains` (provider-egress-policy.json); a cloud-platform route
+ * (Bedrock, Vertex, Foundry) is another processor and is never bound.
+ */
+const HOST_ENDPOINT_ENV: Readonly<
+  Record<HostSessionRecallHost, { baseUrl: readonly string[]; rerouted: readonly string[] }>
+> = Object.freeze({
+  claude: {
+    baseUrl: ['ANTHROPIC_BASE_URL'],
+    rerouted: [
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+      'CLAUDE_CODE_USE_FOUNDRY',
+      'ANTHROPIC_BEDROCK_BASE_URL',
+      'ANTHROPIC_VERTEX_BASE_URL',
+      'ANTHROPIC_FOUNDRY_BASE_URL',
+    ],
+  },
+  // No endpoint override of the Devin CLI is known; see corporate-memory-loop §7.9.
+  devin: { baseUrl: [], rerouted: [] },
+  codex: { baseUrl: ['OPENAI_BASE_URL'], rerouted: ['CODEX_OSS_BASE_URL', 'CODEX_OSS_PORT'] },
+});
+
+/**
+ * How each host's model endpoint is established before tenant material may
+ * reach its transcript: `environment` — from the hook environment (and, for
+ * Claude Code, the project settings `env`), see
+ * {@link hostSessionRecallEndpointOverridden}; `unverifiable` — the host can
+ * route elsewhere through configuration recall cannot see, so its tenant lane
+ * stays closed (`endpoint_unverifiable`). Codex selects its provider with
+ * `model_provider` in `~/.codex/config.toml`, a profile or `-c`, none of which
+ * reaches the hook environment. Seam: a verified endpoint source (a governed
+ * reader of the host's configuration, or an approval-bound endpoint
+ * declaration) moves a host from `unverifiable` to a checked mode here.
+ */
+export const HOST_ENDPOINT_VERIFICATION: Readonly<
+  Record<HostSessionRecallHost, 'environment' | 'unverifiable'>
+> = Object.freeze({ claude: 'environment', devin: 'environment', codex: 'unverifiable' });
+
+/**
+ * The `env` blocks of this checkout's Claude Code project settings
+ * (`.claude/settings.json`, `.claude/settings.local.json`), found the way
+ * external-hook discovery finds them (regular files below the root, no
+ * symlinks). `null` when a file exists but its `env` cannot be read as an
+ * object of values — the caller cannot tell where the host sends, so it fails
+ * closed. Claude Code applies these to its own process; the user-level
+ * `~/.claude/settings.json` is not read (a documented residual gap).
+ */
+async function claudeProjectSettingsEnv(
+  rootDir: string | undefined
+): Promise<Array<Record<string, string | undefined>> | null> {
+  const { discoverExternalHookConfigs } = await import('../harnessing/external-hook-discovery.js');
+  const blocks: Array<Record<string, string | undefined>> = [];
+  for (const candidate of discoverExternalHookConfigs({
+    sources: ['claude-code'],
+    ...(rootDir ? { rootDir } : {}),
+  })) {
+    const settings = readJsonIfPresent<unknown>(candidate.path);
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
+    const env = (settings as { env?: unknown }).env;
+    if (env === undefined) continue;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return null;
+    const block: Record<string, string | undefined> = {};
+    for (const [name, value] of Object.entries(env)) {
+      if (value === undefined || value === null) continue;
+      // A non-scalar value is not a setting recall can judge: fail closed.
+      if (typeof value === 'object') return null;
+      block[name] = String(value);
+    }
+    blocks.push(block);
+  }
+  return blocks;
+}
+
+/**
+ * Why the host's model endpoint keeps the tenant lane closed, if it does:
+ * `endpoint_unverifiable` for a host whose endpoint recall cannot see (or an
+ * unreadable project Claude settings file), `endpoint_override` for a
+ * redirect in the hook environment or the project settings `env`.
+ */
+async function hostEndpointClosure(
+  host: HostSessionRecallHost,
+  env: Record<string, string | undefined>,
+  endpointDomains: readonly string[],
+  rootDir: string | undefined
+): Promise<HostSessionRecallTenantClosure | undefined> {
+  if (HOST_ENDPOINT_VERIFICATION[host] !== 'environment') return 'endpoint_unverifiable';
+  if (hostSessionRecallEndpointOverridden(host, env, endpointDomains)) return 'endpoint_override';
+  if (host !== 'claude') return undefined;
+  const settings = await claudeProjectSettingsEnv(rootDir);
+  if (settings === null) return 'endpoint_unverifiable';
+  return settings.some((block) => hostSessionRecallEndpointOverridden(host, block, endpointDomains))
+    ? 'endpoint_override'
+    : undefined;
+}
+
+function endpointBound(value: string, domains: readonly string[]): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      domains.includes(url.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the host's model endpoint is redirected away from what the
+ * provider egress declaration (and so the tenant's attestation) describes.
+ * `endpointDomains` is the provider's declared `endpoint_domains`; none
+ * declared binds no base URL.
+ */
+export function hostSessionRecallEndpointOverridden(
+  host: HostSessionRecallHost,
+  env: Record<string, string | undefined>,
+  endpointDomains: readonly string[]
+): boolean {
+  const declared = HOST_ENDPOINT_ENV[host];
+  if (!declared) return true;
+  if (declared.rerouted.some((name) => Boolean(env[name]?.trim()))) return true;
+  const domains = endpointDomains.map((domain) => domain.toLowerCase());
+  return declared.baseUrl.some((name) => {
+    const value = env[name]?.trim();
+    return Boolean(value) && !endpointBound(value!, domains);
+  });
+}
+
+/** Single shape on purpose: the repo tsconfig runs without strictNullChecks (no union narrowing). */
+interface TenantLaneOutcome {
+  open: boolean;
+  /** Why the lane stayed closed (unset when open). */
+  closure?: HostSessionRecallTenantClosure;
+  entries: PromotedKnowledgeEntry[];
+  documents: PromotedCorpusDocument[];
+}
+
+const closedLane = (closure: HostSessionRecallTenantClosure): TenantLaneOutcome => ({
+  open: false,
+  closure,
+  entries: [],
+  documents: [],
+});
+
+/**
+ * The bound tenant's promoted records relevant to the topic, or closed. Open
+ * only when the host is positively identified, its model endpoint is not
+ * redirected, the provider egress gate allows confidential material of this
+ * tenant to the host's provider on a basis other than the operator
+ * exception, and the tenant's organization charter in force (if any) admits
+ * that provider and reads `confidential:<tenant>`. Retrieval goes through the
+ * tenant choke point narrowed to promoted lanes, inside the tenant-bound
+ * reader grant — opened at most once per prompt, and only after every check
+ * that needs no tenant read has passed. Throws are the caller's to fail closed.
+ */
+async function recallTenantLane(input: {
+  host: HostSessionRecallHost;
+  tenantSlug: string;
+  topic: string;
+  env: Record<string, string | undefined>;
+  rootDir?: string;
+}): Promise<TenantLaneOutcome> {
+  const hostClosure = hostSessionRecallHostClosure(input.host, input.env);
+  if (hostClosure) return closedLane(hostClosure);
+  const [
+    { evaluateProviderEgress, loadProviderEgressPolicy },
+    { evaluateCharterProcessorScope },
+    retrieval,
+  ] = await Promise.all([
+    import('../provider/provider-egress-gate.js'),
+    import('../governance/charter-processor-scope.js'),
+    import('../organization/tenant-knowledge-retrieval.js'),
+  ]);
+  const provider = HOST_SESSION_RECALL_PROVIDER[input.host];
+  const loaded = loadProviderEgressPolicy();
+  const endpointDomains =
+    loaded.status === 'ok' ? (loaded.policy.providers[provider]?.endpoint_domains ?? []) : [];
+  const endpoint = await hostEndpointClosure(input.host, input.env, endpointDomains, input.rootDir);
+  if (endpoint) return closedLane(endpoint);
+  const egress = evaluateProviderEgress({
+    provider,
+    dataTier: 'confidential',
+    tenant_slug: input.tenantSlug,
+    ...(input.rootDir ? { tenant_registry_root_dir: input.rootDir } : {}),
+  });
+  if (!egress.allowed) return closedLane('egress_denied');
+  // An operator exception is no evidence that the provider does not train.
+  if (egress.basis === 'approved-providers-exception') return closedLane('egress_exception');
+  // Every tenant read below runs inside the tenant-bound reader grant.
+  return withStoreGrantAsync(
+    HOST_SESSION_RECALL_READER,
+    async (): Promise<TenantLaneOutcome> => {
+      const { charter, denial } = evaluateCharterProcessorScope({
+        tenant_slug: input.tenantSlug,
+        processor_id: provider,
+        purpose: HOST_SESSION_RECALL_PURPOSE,
+        categories: ['unknown'],
+        attachment_count: 0,
+        ...(input.rootDir ? { rootDir: input.rootDir } : {}),
+      });
+      if (denial) return closedLane('charter_denied');
+      if (charter) {
+        const read = charter.envelope.data_tier?.read;
+        if (!Array.isArray(read) || !read.includes(`confidential:${input.tenantSlug}`))
+          return closedLane('charter_denied');
+      }
+      const documents: PromotedCorpusDocument[] = [];
+      const outcome = await retrieval.queryTenantKnowledgeOutcome({
+        tenantSlug: input.tenantSlug,
+        scope: { tier: 'confidential', tenant_slug: input.tenantSlug },
+        topic: input.topic,
+        limit: HOST_SESSION_RECALL_CANDIDATES,
+        promotedOnly: true,
+        ...(input.rootDir ? { rootDir: input.rootDir } : {}),
+        onCorpus: (scanned) => {
+          for (const document of scanned)
+            if (inTenantRecallLane(document, input.tenantSlug)) documents.push(document);
+        },
+      });
+      const entries: PromotedKnowledgeEntry[] = [];
+      for (const hit of outcome.hits) {
+        if (hit.score < PROMOTED_KNOWLEDGE_MIN_SCORE || hit.tenant_slug !== input.tenantSlug)
+          continue;
+        if (!inTenantRecallLane(hit, input.tenantSlug)) continue;
+        const facts = promotedRecordFacts(hit.path, input.rootDir);
+        if (facts.retired) continue;
+        entries.push({
+          path: hit.path,
+          title: hit.title,
+          excerpt: hit.excerpt,
+          tags: hit.tags,
+          ...(hit.source_sha256 ? { source_sha256: hit.source_sha256 } : {}),
+          score: hit.score,
+          ...(facts.dated ? { last_updated: facts.dated } : {}),
+        });
+      }
+      return { open: true, entries, documents };
+    },
+    { tenantSlug: input.tenantSlug }
+  );
+}
+
+/**
+ * Once per session, the deduplicated ops alert of a denied egress. The
+ * gate's own reason can name the tenant and the hook's stderr may reach the
+ * host's transcript, so the log line carries a slug-free reason; the alert
+ * never carries the tenant. The agent's text never mentions it either.
+ */
+async function alertEgressDenialOnce(
+  lane: HostSessionLane,
+  host: HostSessionRecallHost
+): Promise<void> {
+  if (lane.ledger.egress_alerted || !lane.tenantSlug) return;
+  lane.ledger.egress_alerted = true;
+  try {
+    const { alertProviderEgressDenial } = await import('../provider/provider-egress-gate.js');
+    alertProviderEgressDenial(
+      { provider: HOST_SESSION_RECALL_PROVIDER[host], dataTier: 'confidential' },
+      "the bound tenant's memory was kept out of a host-session transcript (prompt-time recall); the tenant lane stays closed until the provider is attested for the tenant"
+    );
+  } catch (error) {
+    logger.debug(`[host-session-recall] egress alert skipped — ${String(error)}`);
+  }
+}
+
+/**
  * Promoted records relevant to one host prompt, as an agent-facing reference
  * block. Never throws; see the module doc for the contract.
  */
@@ -757,13 +1424,18 @@ export async function recallForHostPrompt(
 ): Promise<HostSessionRecallResult> {
   const now = input.now ?? Date.now;
   const startedAt = input.startedAt ?? now();
+  let laneClass: HostSessionRecallLane | undefined;
+  let tenantClosure: HostSessionRecallTenantClosure | undefined;
   const done = (
-    fields: Omit<HostSessionRecallResult, 'elapsedMs' | 'text'> & { text?: string | null }
+    fields: Omit<HostSessionRecallResult, 'elapsedMs' | 'text' | 'lane'> & { text?: string | null }
   ): HostSessionRecallResult => ({
     text: fields.text ?? null,
     injected: fields.injected,
     considered: fields.considered,
     ...(fields.skipped ? { skipped: fields.skipped } : {}),
+    ...(laneClass ? { lane: laneClass } : {}),
+    ...(fields.tenantInjected ? { tenantInjected: fields.tenantInjected } : {}),
+    ...(tenantClosure ? { tenantClosure } : {}),
     elapsedMs: Math.max(0, Math.round(now() - startedAt)),
   });
   try {
@@ -777,14 +1449,26 @@ export async function recallForHostPrompt(
     if (!('terms' in query)) return done({ injected: 0, considered: 0, skipped: query.skip });
     const deadlineAt = input.deadlineAt ?? startedAt + policy.deadline_ms;
 
+    const binding = resolveHostSessionRecallBinding();
     const at = new Date(now()).toISOString();
-    const { ledger, fresh } = loadLedger(sessionKey, input.host, at);
-    if (ledger.items.length >= policy.max_per_session)
+    if (binding.kind === 'invalid') {
+      pinPublicLaneIfFresh(sessionKey, input.host, at);
+      return done({ injected: 0, considered: 0, skipped: 'scope_invalid' });
+    }
+    // Freezes the lane before any budget check can return.
+    const lane = openSessionLane(sessionKey, input.host, at, binding);
+    const { ledger, fresh, scope } = lane;
+    laneClass = lane.tenantSlug ? 'tenant' : 'public';
+    if (sessionItemCount(ledger) >= policy.max_per_session) {
+      refreshPin(lane, at);
       return done({ injected: 0, considered: 0, skipped: 'session_cap' });
+    }
     // The index build is synchronous I/O and cannot be interrupted, so it
     // starts only while at least half the budget remains.
-    if (deadlineAt - now() < policy.deadline_ms * RANK_BUDGET_SHARE)
+    if (deadlineAt - now() < policy.deadline_ms * RANK_BUDGET_SHARE) {
+      refreshPin(lane, at);
       return done({ injected: 0, considered: 0, skipped: 'deadline' });
+    }
 
     const rarityKey = input.rootDir ?? '';
     let rarity = rarityCache.get(rarityKey);
@@ -804,39 +1488,96 @@ export async function recallForHostPrompt(
             },
           }),
     });
-    const considered = ranked.length;
+    let considered = ranked.length;
     if (now() >= deadlineAt) return done({ injected: 0, considered, skipped: 'deadline' });
 
+    // The tenant lane: also an uninterruptible scan, so it starts only while
+    // the same share of the budget remains. Any failure keeps it closed.
+    let tenantRanked: PromotedKnowledgeEntry[] = [];
+    let tenantRarity: RecallTermRarity | undefined;
+    if (lane.tenantSlug && deadlineAt - now() < policy.deadline_ms * RANK_BUDGET_SHARE)
+      laneClass = 'tenant_skipped';
+    else if (lane.tenantSlug) {
+      let outcome: TenantLaneOutcome;
+      try {
+        outcome = await recallTenantLane({
+          host: input.host,
+          tenantSlug: lane.tenantSlug,
+          topic: query.topic,
+          env,
+          ...(input.rootDir ? { rootDir: input.rootDir } : {}),
+        });
+      } catch (error) {
+        logger.debug(`[host-session-recall] tenant lane closed — ${String(error)}`);
+        outcome = closedLane('lane_error');
+      }
+      if (outcome.open) {
+        tenantRanked = outcome.entries;
+        considered += tenantRanked.length;
+        if (rarity)
+          tenantRarity = mergeRecallTermRarity(rarity, buildRecallTermRarity(outcome.documents));
+      } else {
+        laneClass = 'tenant_denied';
+        tenantClosure = outcome.closure ?? 'lane_error';
+        if (tenantClosure === 'egress_denied') await alertEgressDenialOnce(lane, input.host);
+      }
+      if (now() >= deadlineAt) return done({ injected: 0, considered, skipped: 'deadline' });
+    }
+
     const delivered = new Set(ledger.items.map((item) => item.path));
-    const room = Math.min(policy.max_items, policy.max_per_session - ledger.items.length);
-    const picked = ranked
-      .filter((entry) => inRecallLane(entry) && !delivered.has(entry.path))
+    const room = Math.min(policy.max_items, policy.max_per_session - sessionItemCount(ledger));
+    const gated = (
+      entries: readonly PromotedKnowledgeEntry[],
+      terms: RecallTermRarity | undefined
+    ) =>
       // Without the corpus there is no rarity: fail closed, inject nothing.
-      .filter(
+      entries.filter(
         (entry) =>
-          rarity !== undefined &&
-          passesRecallGate(
-            query.terms,
-            entry,
-            rarity ? { rarity, maxDfRatio: policy.rare_term_max_df_ratio } : undefined
+          terms !== undefined &&
+          passesRecallGate(query.terms, entry, {
+            rarity: terms,
+            maxDfRatio: policy.rare_term_max_df_ratio,
+          })
+      );
+    const tenantSlug = lane.tenantSlug;
+    const picked = mergeTenantKnowledgeHints({
+      promoted: gated(
+        ranked.filter((entry) => inRecallLane(entry)),
+        rarity
+      ),
+      tenant: tenantSlug
+        ? gated(
+            tenantRanked.filter((entry) => inTenantRecallLane(entry, tenantSlug)),
+            tenantRarity
           )
-      )
-      .slice(0, room);
+        : [],
+      cap: room,
+      deliveredPaths: delivered,
+    });
     if (picked.length === 0) {
       recordPrompt(ledger, at, 0, Math.round(now() - startedAt));
-      saveLedger(ledger);
-      if (fresh) pruneStaleLedgers(sessionKey);
+      saveLedger(ledger, scope);
+      if (fresh) pruneStaleLedgers(sessionKey, scope);
+      refreshPin(lane, at);
       return done({ injected: 0, considered, skipped: 'no_match' });
     }
 
-    const nextOrdinal = ledger.items.reduce((max, item) => Math.max(max, item.ordinal), 0) + 1;
-    const lines = picked.map((entry, index) => renderRecallItem(nextOrdinal + index, entry));
+    const nextOrdinal = lastOrdinal(ledger) + 1;
+    const label = (entry: PromotedKnowledgeEntry) =>
+      tenantSlug && inTenantRecallLane(entry, tenantSlug)
+        ? tenantRecallLabel(tenantSlug)
+        : undefined;
+    const lines = picked.map((entry, index) =>
+      renderRecallItem(nextOrdinal + index, entry, label(entry))
+    );
+    const tenantInjected = picked.filter((entry) => label(entry) !== undefined).length;
     if (now() >= deadlineAt) return done({ injected: 0, considered, skipped: 'deadline' });
     const receipt = recordKnowledgeDelivery({
       missionId: `session:${sessionKey}`,
       taskId: sessionKey,
       recipientKind: HOST_SESSION_RECIPIENT_KIND,
-      scope: { ...HOST_SESSION_RECALL_SCOPE },
+      // The session's frozen scope: a bound session's public and tenant refs share it.
+      scope: { ...scope },
       // Never wait on the aggregate lock past the budget.
       aggregateLockTimeoutMs: Math.max(0, deadlineAt - now()),
       refs: picked.map((entry, index) => ({
@@ -869,8 +1610,9 @@ export async function recallForHostPrompt(
     });
     recordPrompt(ledger, at, picked.length, Math.round(now() - startedAt));
     try {
-      saveLedger(ledger);
-      if (fresh) pruneStaleLedgers(sessionKey);
+      saveLedger(ledger, scope);
+      if (fresh) pruneStaleLedgers(sessionKey, scope);
+      refreshPin(lane, at);
     } catch (error) {
       // The receipt is the durable record; a lost ledger line only costs dedupe.
       logger.debug(`[host-session-recall] ledger not saved — ${String(error)}`);
@@ -879,6 +1621,7 @@ export async function recallForHostPrompt(
       text: [HOST_SESSION_RECALL_HEADER, ...lines].join('\n'),
       injected: picked.length,
       considered,
+      tenantInjected,
     });
   } catch (error) {
     logger.debug(
@@ -903,13 +1646,34 @@ export interface HostSessionRecallChannel {
 }
 
 /**
- * Sums the session ledgers of the public lane over a window. Prompts skipped
- * before ranking (trivial, opted out, past the deadline) are not in ledgers;
- * the per-prompt audit summary carries those.
+ * The session-ledger directories to sum: the public partition and every
+ * tenant partition, read as directories — no tenant name leaves here.
+ */
+function sessionLedgerDirs(): string[] {
+  const publicDir = ledgerDir({ ...HOST_SESSION_RECALL_SCOPE });
+  const dirs = [publicDir];
+  const tenantsRoot = path.join(path.dirname(publicDir), 'tenants');
+  if (!safeExistsSync(tenantsRoot)) return dirs;
+  for (const slug of safeReaddir(tenantsRoot)) {
+    if (!isValidTenantSlug(slug)) continue;
+    try {
+      dirs.push(ledgerDir({ tier: 'confidential', tenant_slug: slug }));
+    } catch (error) {
+      logger.debug(`[host-session-recall] tenant ledger partition skipped — ${String(error)}`);
+    }
+  }
+  return dirs;
+}
+
+/**
+ * Sums the session ledgers over a window, across the public partition and
+ * every tenant partition, as counts only. Prompts skipped before ranking
+ * (trivial, opted out, past the deadline) are not in ledgers; the per-prompt
+ * audit summary carries those.
  */
 export function summarizeHostSessionRecall(input: {
   since: Date;
-  /** Test seam: ledger directory. */
+  /** Test seam: one ledger directory instead of every partition. */
   ledgerDir?: string;
 }): HostSessionRecallChannel {
   const channel: HostSessionRecallChannel = {
@@ -924,24 +1688,32 @@ export function summarizeHostSessionRecall(input: {
     return Number.isFinite(parsed) && parsed >= sinceMs;
   };
   const latencies: number[] = [];
+  let dirs: string[] = [];
   try {
-    const dir = input.ledgerDir ?? knowledgeSessionLedgerDir({ ...HOST_SESSION_RECALL_SCOPE });
-    if (!safeExistsSync(dir)) return channel;
-    for (const name of safeReaddir(dir)) {
-      if (!name.endsWith('.json')) continue;
-      // Unparseable files read as null and are skipped, never hiding the rest.
-      const ledger = readJsonIfPresent<unknown>(path.join(dir, name));
-      if (!isLedger(ledger)) continue;
-      channel.delivered += ledger.items.filter((item) => inWindow(item.delivered_at)).length;
-      for (const prompt of ledger.prompts) {
-        if (!inWindow(prompt.at)) continue;
-        channel.prompts_considered += 1;
-        if (prompt.injected > 0) channel.prompts_injected += 1;
-        latencies.push(prompt.elapsed_ms);
-      }
-    }
+    dirs = input.ledgerDir ? [input.ledgerDir] : sessionLedgerDirs();
   } catch (error) {
-    logger.debug(`[host-session-recall] channel summary partial — ${String(error)}`);
+    logger.debug(`[host-session-recall] channel partitions unlisted — ${String(error)}`);
+  }
+  // One partition that cannot be read never hides the others.
+  for (const dir of dirs) {
+    try {
+      if (!safeExistsSync(dir)) continue;
+      for (const name of safeReaddir(dir)) {
+        if (!name.endsWith('.json')) continue;
+        // Unparseable files read as null and are skipped, never hiding the rest.
+        const ledger = readJsonIfPresent<unknown>(path.join(dir, name));
+        if (!isLedger(ledger)) continue;
+        channel.delivered += ledger.items.filter((item) => inWindow(item.delivered_at)).length;
+        for (const prompt of ledger.prompts) {
+          if (!inWindow(prompt.at)) continue;
+          channel.prompts_considered += 1;
+          if (prompt.injected > 0) channel.prompts_injected += 1;
+          latencies.push(prompt.elapsed_ms);
+        }
+      }
+    } catch (error) {
+      logger.debug(`[host-session-recall] channel partition skipped — ${String(error)}`);
+    }
   }
   if (latencies.length > 0) {
     latencies.sort((a, b) => a - b);

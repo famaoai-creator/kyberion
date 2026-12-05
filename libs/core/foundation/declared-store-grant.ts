@@ -153,6 +153,8 @@ export const DECLARED_STORE_GRANTS: Readonly<Record<string, DeclaredStoreGrantDe
       tenantBound: true,
       disclosure: true,
     }),
+    // knowledge/host-session-recall.ts: a tenant's promoted lanes recalled into a direct host session.
+    host_session_recall_reader: Object.freeze({ tenantBound: true, disclosure: true }),
     // daemon/environment-capability.ts: the env:bootstrap setup receipt store (system scope).
     env_setup_receipt_store: Object.freeze({ baseRole: 'base_worker', tenantBound: false }),
     // actuators/meeting-browser-driver cookie-store.ts: persisted session cookie jars.
