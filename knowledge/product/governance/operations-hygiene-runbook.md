@@ -1300,7 +1300,8 @@ the catalog`, 2026-10). Every `createSeam({ catalog: coreSeamCatalog })` declare
    - hook rows without a session id;
    - co-session presence, events, leases and receipts;
    - prompt-time memory recall receipts (a `host_session` row in the knowledge delivery log, the
-     usage aggregate rewrite and the session ledger under `feedback-loop/session-ledger/`);
+     usage aggregate rewrite and the session ledger under `feedback-loop/session-ledger/`, or under
+     `feedback-loop/tenants/<tenant>/` for a tenant-bound session);
    - regions above 8 MiB;
    - files replaced during the run (inode changed).
 

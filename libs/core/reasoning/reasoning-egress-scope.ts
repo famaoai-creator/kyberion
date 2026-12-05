@@ -3,11 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { isIP } from 'node:net';
 import { createLogger } from '../logger.js';
 import { evaluateEgressPolicy } from '../governance/egress-policy.js';
-import {
-  findActiveCharter,
-  loadCharterUsage,
-} from '../governance/accountability-charter-registry.js';
-import { evaluateInformationFlow } from '../governance/accountability-charter.js';
+import { evaluateCharterProcessorScope } from '../governance/charter-processor-scope.js';
 import { isLocalOnlyReasoningBackend } from './backend-capability-profile.js';
 import { assertSandboxNetworkAllowed } from '../shell/sandbox-policy.js';
 import {
@@ -385,44 +381,27 @@ function assertCharterProcessorScope(
 ): void {
   if (!scope.tenant_slug) return;
   const rootDir = tenantRegistryRootForTests;
-  const charter = findActiveCharter(
-    { kind: 'organization', tenant_slug: scope.tenant_slug },
-    new Date(),
-    rootDir ? { rootDir } : {}
-  );
-  const flow = charter?.envelope.information_flow;
-  // Older charters with no processor declaration retain the existing provider
-  // egress rules. Once processors are explicitly scoped, this additional
-  // restriction is mandatory and cannot be inferred from an attestation.
-  if (!flow || flow.processor_ids === undefined) return;
   const provider = providerIdForReasoningIdentifier(backendName);
-  const usage = loadCharterUsage(charter!, new Date(), rootDir ? { rootDir } : {});
-  if (usage.tripwires_hit.length) {
-    throw new ReasoningEgressDeniedError(
-      `active charter stop tripwire(s): ${usage.tripwires_hit.join(', ')}`
-    );
-  }
-  const descriptorEndpoint = resolveReasoningProviderDescriptor(backendName)?.endpoint;
-  try {
-    if (!descriptorEndpoint || new URL(endpoint).origin !== new URL(descriptorEndpoint).origin) {
-      throw new Error('endpoint does not match the provider descriptor');
-    }
-  } catch {
-    throw new ReasoningEgressDeniedError(
-      `active charter cannot bind processor ${provider ?? '(unmapped)'} to endpoint ${endpoint}`
-    );
-  }
-  const categories: NonNullable<ReasoningPayloadScope['categories']> = scope.categories?.length
-    ? scope.categories
-    : ['unknown'];
-  const violations = evaluateInformationFlow(charter!.envelope, {
+  const { denial } = evaluateCharterProcessorScope({
+    tenant_slug: scope.tenant_slug,
+    ...(provider ? { processor_id: provider } : {}),
     purpose: scope.purpose ?? '',
-    processor_id: provider ?? '',
-    categories,
+    categories: scope.categories ?? [],
     // Missing attachment facts must not silently become an attachment-free request.
     attachment_count: scope.attachment_count ?? -1,
+    ...(rootDir ? { rootDir } : {}),
+    bindProcessor: () => {
+      const descriptorEndpoint = resolveReasoningProviderDescriptor(backendName)?.endpoint;
+      try {
+        if (!descriptorEndpoint || new URL(endpoint).origin !== new URL(descriptorEndpoint).origin)
+          throw new Error('endpoint does not match the provider descriptor');
+        return undefined;
+      } catch {
+        return `active charter cannot bind processor ${provider ?? '(unmapped)'} to endpoint ${endpoint}`;
+      }
+    },
   });
-  if (violations.length) throw new ReasoningEgressDeniedError(violations.join('; '));
+  if (denial) throw new ReasoningEgressDeniedError(denial);
 }
 
 /**

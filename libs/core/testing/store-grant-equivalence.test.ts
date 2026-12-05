@@ -64,6 +64,7 @@ const STORE_GRANT_MATRIX_SPECS: readonly StoreGrantMatrixSpec[] = [
   { name: 'scope_locale_reader', bind: 'tenant' },
   { name: 'peer_catalog_reader', bind: 'tenant' },
   { name: 'peer_responder_reader', bind: 'tenant' },
+  { name: 'host_session_recall_reader', bind: 'tenant' },
   { name: 'peer_task_artifact_writer', bind: 'tenant' },
   { name: 'metrics_cap_reader', bind: 'none' },
   { name: 'nhi_accountability_reader', bind: 'none' },

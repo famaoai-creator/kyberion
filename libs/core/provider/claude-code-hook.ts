@@ -1,5 +1,5 @@
 import { auditChain } from '../governance/audit-chain.js';
-import { devinHostSession } from '../governance/approval-host-prompt.js';
+import { devinHostSession, isDevinHostEnv } from '../governance/approval-host-prompt.js';
 import {
   approvalDecisionInCommand,
   approvalHostPromptInput,
@@ -116,10 +116,7 @@ export interface StopHookOutput {
  * markers present in its process environment).
  */
 export function resolveHookHostProvider(): 'claude' | 'devin' {
-  const env = process.env;
-  return env.DEVIN_PROJECT_DIR || env.CHISEL_SESSION_DB || /^devin/i.test(env.AI_AGENT ?? '')
-    ? 'devin'
-    : 'claude';
+  return isDevinHostEnv(process.env) ? 'devin' : 'claude';
 }
 
 function hookHostAgentId(): string {

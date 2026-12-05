@@ -599,7 +599,8 @@
         "dot_charter_store",
         "workspace_graph_reader",
         "concierge_management_reader",
-        "peer_responder_reader"
+        "peer_responder_reader",
+        "host_session_recall_reader"
       ],
       "sources": ["role-policy"]
     },
@@ -1124,7 +1125,8 @@
         "decision_ledger_store",
         "dot_lifecycle_runtime_store",
         "ingest_knowledge_store",
-        "peer_responder_reader"
+        "peer_responder_reader",
+        "host_session_recall_reader"
       ],
       "sources": ["role-policy"],
       "note": "The raw policy inventory includes the lifecycle runtime store projection grant. Its physical knowledge access remains denied by raw-purpose operation ceilings; this entry does not confer authority."
@@ -1160,7 +1162,7 @@
       },
       "tiers": ["confidential"],
       "status": "active",
-      "grants": ["decision_ledger_store"],
+      "grants": ["decision_ledger_store", "host_session_recall_reader"],
       "sources": ["role-policy"]
     },
     {

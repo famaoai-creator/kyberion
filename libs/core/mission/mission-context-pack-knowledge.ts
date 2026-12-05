@@ -6,6 +6,7 @@ import {
   findRelevantPromotedKnowledge,
   PROMOTED_KNOWLEDGE_MIN_SCORE,
   type PromotedKnowledgeEntry,
+  mergeTenantKnowledgeHints,
 } from '../knowledge/promoted-knowledge-retrieval.js';
 import {
   resolveKnowledgeSlice,
@@ -344,33 +345,6 @@ export function knowledgeHintFragment(
   };
 }
 
-function mergeTenantKnowledgeHints(input: {
-  promoted: MissionContextPackKnowledgeHint[];
-  tenant: MissionContextPackKnowledgeHint[];
-  cap: number;
-  deliveredPaths: ReadonlySet<string>;
-}): MissionContextPackKnowledgeHint[] {
-  const out: MissionContextPackKnowledgeHint[] = [];
-  const seen = new Set(input.deliveredPaths);
-  let d = 0;
-  let t = 0;
-  while (out.length < input.cap && (d < input.promoted.length || t < input.tenant.length)) {
-    const promotedHead = input.promoted[d];
-    const tenantHead = input.tenant[t];
-    let takeTenant: boolean;
-    if (!promotedHead) takeTenant = true;
-    else if (!tenantHead) takeTenant = false;
-    else takeTenant = (tenantHead.score ?? 0) >= (promotedHead.score ?? 0);
-    const next = takeTenant ? tenantHead! : promotedHead!;
-    if (takeTenant) t += 1;
-    else d += 1;
-    if (seen.has(next.path)) continue;
-    seen.add(next.path);
-    out.push(next);
-  }
-  return out;
-}
-
 /** Provider-wide fit key for the per-candidate `knowledge.relevant.<id>` questions. */
 const KNOWLEDGE_RELEVANCE_QUESTION = 'knowledge.relevant';
 
@@ -644,7 +618,7 @@ export async function loadKnowledgeHintsIfPossible(
     return annotate(await narrow([...pinnedHints, ...promotedHints.slice(0, candidateCap)]));
   }
 
-  const merged = mergeTenantKnowledgeHints({
+  const merged = mergeTenantKnowledgeHints<MissionContextPackKnowledgeHint>({
     promoted: promotedHints,
     tenant: tenantHints,
     cap: candidateCap,
