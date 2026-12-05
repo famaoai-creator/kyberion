@@ -4,7 +4,7 @@ category: Architecture
 tags: [architecture, roadmap, mission, task, intent, classification, gpt-5.4-mini]
 importance: 9
 author: Ecosystem Architect
-last_updated: 2026-06-22
+last_updated: 2026-12-05
 ---
 
 # Mission and Task Classification Improvement Roadmap for GPT-5.4 mini
@@ -89,6 +89,8 @@ Promote work to `mission` when either condition is true:
 
 - Any mandatory trigger is present: external/regulatory evidence, high-stakes action, mission handoff, production release, customer signoff, security-sensitive cross-system change, or the Kyberion dog-food rule.
 - At least two accumulation triggers are present: five or more artifacts, likely replay/variant exploration, the same pattern expected five or more times, multiple legitimate viewpoints, multiple stakeholders, approval-required action, cross-system mutation, or work expected to survive the current session.
+
+In the light lane reported by `pnpm kyberion now`, accumulation triggers alone do not promote. The lane requires public tier, a narrow person-scope charter signed on a surface, and no escalation in the current window; the definition is in `libs/core/governance/work-lane.ts`. The `light-lane-accumulation-pass-through` rule sits after mandatory-trigger promotion and before accumulation promotion. Mandatory triggers, the catalog floor and approval-required work still promote, and `goal` / `done` still record the acceptance condition and verdict. Only an internal caller that evaluated the lane on the server may set the `lightLane` decision input; runtime context and request input never carry it.
 
 Do not demote a catalog intent whose minimum execution shape is already `mission`. Promotion is monotonic:
 
@@ -280,6 +282,7 @@ The resolver must be pure when policy data is injected. Policy loading and schem
 - Customer signoff is a mandatory mission trigger.
 - Two accumulation triggers promote to `mission`.
 - One accumulation trigger alone does not promote.
+- In the light lane, accumulation triggers alone do not promote; a mandatory trigger or a mission catalog floor still does.
 - A catalog minimum of `mission` is never demoted.
 - Invalid policy is rejected.
 

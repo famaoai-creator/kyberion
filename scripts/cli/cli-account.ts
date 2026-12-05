@@ -22,6 +22,7 @@ import {
   loadState,
 } from '@agent/core/mission/mission-state';
 import { readMissionNextTasks } from '@agent/core/mission/mission-lifecycle-completion';
+import { hostSessionFromEnv } from '@agent/core/governance/approval-host-prompt';
 import {
   buildOperatorExplanation,
   buildRationaleAuditRecord,
@@ -204,11 +205,13 @@ export function readExplainSources(target: ExplainTarget): ExplainSources {
     } catch {
       // No readable mission store: explain from the audit chain alone.
     }
+    const hostSession = hostSessionFromEnv(process.env);
     return {
       since: target.since,
       until: target.until,
       entries,
       missions,
+      ...(hostSession ? { host_session: hostSession } : {}),
       ...(target.missionId ? { mission_id: target.missionId } : {}),
     };
   });

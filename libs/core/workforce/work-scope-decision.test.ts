@@ -109,6 +109,87 @@ describe('work-scope-decision', () => {
     expect(decision.accumulation_triggers).toEqual(['artifact_estimate_5plus']);
   });
 
+  it('does not promote on accumulation triggers alone in the light lane', () => {
+    const decision = resolveWorkScopeDecision({
+      catalogMinimumShape: 'task_session',
+      artifactEstimate: 5,
+      stakeholderCount: 3,
+      lightLane: true,
+    });
+
+    expect(decision.execution_shape).toBe('task_session');
+    expect(decision.promotion_required).toBe(false);
+    expect(decision.accumulation_triggers).toEqual(
+      expect.arrayContaining(['artifact_estimate_5plus', 'stakeholder_count_3plus'])
+    );
+    expect(decision.matched_rule_ids).toContain('light-lane-accumulation-pass-through');
+    expect(decision.matched_rule_ids).not.toContain('accumulation-trigger-promotion');
+  });
+
+  it('still promotes a mandatory trigger and keeps the mission floor in the light lane', () => {
+    const mandatory = resolveWorkScopeDecision({
+      catalogMinimumShape: 'task_session',
+      artifactEstimate: 5,
+      stakeholderCount: 3,
+      customerSignoff: true,
+      lightLane: true,
+    });
+    expect(mandatory.execution_shape).toBe('mission');
+    expect(mandatory.matched_rule_ids).toContain('mandatory-trigger-promotion');
+    expect(mandatory.matched_rule_ids).not.toContain('light-lane-accumulation-pass-through');
+
+    const floor = resolveWorkScopeDecision({ catalogMinimumShape: 'mission', lightLane: true });
+    expect(floor.execution_shape).toBe('mission');
+    expect(floor.matched_rule_ids).toContain('catalog-floor');
+    expect(floor.matched_rule_ids).not.toContain('light-lane-accumulation-pass-through');
+  });
+
+  it('promotes on two accumulation triggers when the light lane is off or the policy has no light-lane rule', () => {
+    const input = {
+      catalogMinimumShape: 'task_session' as const,
+      artifactEstimate: 5,
+      stakeholderCount: 3,
+    };
+    expect(resolveWorkScopeDecision({ ...input, lightLane: false }).promotion_required).toBe(true);
+    const policy = loadWorkScopePolicy();
+    const withoutLightLane = {
+      ...policy,
+      rules: policy.rules.filter((rule) => rule.when?.light_lane === undefined),
+    };
+    expect(
+      resolveWorkScopeDecision({ ...input, lightLane: true }, withoutLightLane).promotion_required
+    ).toBe(true);
+  });
+
+  it('never takes the light lane from runtime context: a client value cannot demote', () => {
+    const fromClient = resolveWorkScopeSignalOptions({
+      light_lane: true,
+      lightLane: true,
+      work_scope_signals: { light_lane: true, lightLane: true },
+    });
+    expect(fromClient).not.toHaveProperty('lightLane');
+    const decision = resolveWorkScopeDecision({
+      catalogMinimumShape: 'task_session',
+      artifactEstimate: 5,
+      stakeholderCount: 3,
+      ...fromClient,
+    });
+    expect(decision.promotion_required).toBe(true);
+    expect(decision.matched_rule_ids).not.toContain('light-lane-accumulation-pass-through');
+  });
+
+  it('keeps normal promotion for approval-required work in the light lane', () => {
+    const decision = resolveWorkScopeDecision({
+      catalogMinimumShape: 'task_session',
+      approvalRequired: true,
+      stakeholderCount: 3,
+      lightLane: true,
+    });
+    expect(decision.execution_shape).toBe('mission');
+    expect(decision.matched_rule_ids).toContain('accumulation-trigger-promotion');
+    expect(decision.matched_rule_ids).not.toContain('light-lane-accumulation-pass-through');
+  });
+
   it('reads only explicit work-scope signals from runtime context', () => {
     expect(
       resolveWorkScopeSignalOptions({
@@ -157,7 +238,7 @@ describe('work-scope-decision', () => {
     );
 
     expect(validate(policy)).toBe(true);
-    expect(loadWorkScopePolicy().version).toBe('1.0.0');
+    expect(loadWorkScopePolicy().version).toBe('1.1.0');
 
     const invalidCatalogPath = pathResolver.sharedTmp('work-scope-policy-invalid.json');
     safeWriteFile(invalidCatalogPath, JSON.stringify({ version: 1 }));

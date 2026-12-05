@@ -27,6 +27,15 @@ export interface WorkScopeDecisionInput {
   productionRelease?: boolean;
   missionHandoff?: boolean;
   securitySensitiveCrossSystemChange?: boolean;
+  /**
+   * The light lane reported by `kyberion now` (work-lane.ts): public tier, a
+   * narrow person charter, no escalation. Accumulation triggers alone then do
+   * not promote; mandatory triggers, the catalog floor and approval-required
+   * work still do. Only an internal caller that evaluated the lane server-side
+   * may set it: it is never read from runtime context or request input
+   * (`resolveWorkScopeSignalOptions`), because a client value may only narrow.
+   */
+  lightLane?: boolean;
 }
 
 export interface WorkScopeSignalOptions {
@@ -94,6 +103,7 @@ export interface WorkScopeRule {
     minimum_catalog_shapes?: ExecutionShape[];
     mandatory_trigger_present?: boolean;
     accumulation_trigger_count_at_least?: number;
+    light_lane?: boolean;
   };
   promotion_required: boolean;
   result_shape?: ExecutionShape;
@@ -139,8 +149,21 @@ function findCatalogFloorRule(shape: ExecutionShape, policy: WorkScopePolicy) {
       rule.promotion_required &&
       rule.when?.minimum_catalog_shapes?.includes(shape) &&
       rule.when.mandatory_trigger_present === undefined &&
-      rule.when.accumulation_trigger_count_at_least === undefined
+      rule.when.accumulation_trigger_count_at_least === undefined &&
+      rule.when.light_lane === undefined
   );
+}
+
+/**
+ * The non-promoting light-lane rule: a rule conditioned on `light_lane: true`
+ * that never promotes. work-scope-policy.json orders it after mandatory-trigger
+ * promotion and before accumulation promotion, so in the light lane
+ * accumulation triggers alone do not promote; the gate
+ * (check_work_scope_policy.ts) keeps it from bypassing a mandatory trigger or
+ * the catalog floor.
+ */
+export function findLightLaneRule(policy: WorkScopePolicy): WorkScopeRule | undefined {
+  return policy.rules.find((rule) => !rule.promotion_required && rule.when?.light_lane === true);
 }
 
 /**
@@ -213,10 +236,12 @@ function shouldPromoteToMission(input: {
   minimumCatalogShape: ExecutionShape;
   mandatoryTriggers: string[];
   accumulationTriggers: string[];
+  lightLane: boolean;
   policy: WorkScopePolicy;
 }): boolean {
   if (catalogShapePromotesToMission(input.minimumCatalogShape, input.policy)) return true;
   if (input.mandatoryTriggers.length > 0) return true;
+  if (input.lightLane && findLightLaneRule(input.policy)) return false;
   return input.accumulationTriggers.length >= input.policy.defaults.accumulation_trigger_threshold;
 }
 
@@ -224,6 +249,7 @@ function pickRuleIds(input: {
   minimumCatalogShape: ExecutionShape;
   mandatoryTriggers: string[];
   accumulationTriggers: string[];
+  lightLane: boolean;
   policy: WorkScopePolicy;
   promotionRequired: boolean;
 }): { matched_rule_ids: string[]; rationale: string } {
@@ -232,6 +258,7 @@ function pickRuleIds(input: {
     const minimumCatalogShapes = rule.when?.minimum_catalog_shapes || [];
     const mandatoryTriggerPresent = rule.when?.mandatory_trigger_present;
     const accumulationTriggerCountAtLeast = rule.when?.accumulation_trigger_count_at_least;
+    const lightLane = rule.when?.light_lane;
     const minimumCatalogShapeMatches =
       minimumCatalogShapes.length === 0 || minimumCatalogShapes.includes(input.minimumCatalogShape);
     const mandatoryMatches =
@@ -240,7 +267,10 @@ function pickRuleIds(input: {
     const accumulationMatches =
       typeof accumulationTriggerCountAtLeast !== 'number' ||
       input.accumulationTriggers.length >= accumulationTriggerCountAtLeast;
-    return minimumCatalogShapeMatches && mandatoryMatches && accumulationMatches;
+    const lightLaneMatches = typeof lightLane !== 'boolean' || lightLane === input.lightLane;
+    return (
+      minimumCatalogShapeMatches && mandatoryMatches && accumulationMatches && lightLaneMatches
+    );
   });
 
   const floorRule = findCatalogFloorRule(input.minimumCatalogShape, input.policy);
@@ -250,7 +280,15 @@ function pickRuleIds(input: {
   if (input.mandatoryTriggers.length > 0) {
     matchedRuleIds.push('mandatory-trigger-promotion');
   }
-  if (input.accumulationTriggers.length >= input.policy.defaults.accumulation_trigger_threshold) {
+  const lightLaneRule =
+    input.lightLane && !floorRule && input.mandatoryTriggers.length === 0
+      ? findLightLaneRule(input.policy)
+      : undefined;
+  if (lightLaneRule) {
+    matchedRuleIds.push(lightLaneRule.id);
+  } else if (
+    input.accumulationTriggers.length >= input.policy.defaults.accumulation_trigger_threshold
+  ) {
     matchedRuleIds.push('accumulation-trigger-promotion');
   }
   if (!input.promotionRequired) {
@@ -276,10 +314,13 @@ export function resolveWorkScopeDecision(
   const minimumCatalogShape = normalizeExecutionShape(input.catalogMinimumShape);
   const mandatoryTriggers = deriveMandatoryTriggers(input, policy);
   const accumulationTriggers = deriveAccumulationTriggers(input, policy);
+  // Approval-required work keeps normal promotion even in the light lane.
+  const lightLane = normalizeBoolean(input.lightLane) && !normalizeBoolean(input.approvalRequired);
   const promotionRequired = shouldPromoteToMission({
     minimumCatalogShape,
     mandatoryTriggers,
     accumulationTriggers,
+    lightLane,
     policy,
   });
   const executionShape = promotionRequired
@@ -291,6 +332,7 @@ export function resolveWorkScopeDecision(
     minimumCatalogShape,
     mandatoryTriggers,
     accumulationTriggers,
+    lightLane,
     policy,
     promotionRequired,
   });

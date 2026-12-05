@@ -76,6 +76,10 @@
               "accumulation_trigger_count_at_least": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "light_lane": {
+                "type": "boolean",
+                "description": "Matches the light lane reported by kyberion now (work-lane.ts). Only a non-promoting rule may use it."
               }
             }
           },

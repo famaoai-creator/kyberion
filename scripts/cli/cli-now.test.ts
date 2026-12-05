@@ -31,6 +31,31 @@ describe('runNowCommand', () => {
     expect(parsed.responsible).toEqual({ actor: null, name: 'Owner', basis: 'identity' });
   });
 
+  it('reports the lane and why in JSON, full when the lane facts are missing', async () => {
+    const out: string[] = [];
+    await runNowCommand(['--json'], (text) => out.push(text), { readSources: sources });
+    const parsed = JSON.parse(out[0]);
+    expect(parsed.lane).toBe('full');
+    expect(parsed.lane_reasons).toEqual(['lane_facts_unavailable']);
+    const text: string[] = [];
+    await runNowCommand([], (line) => text.push(line), {
+      locale: 'en',
+      readSources: () => ({
+        ...sources(),
+        lane_facts: {
+          operations_halted: false,
+          tenant_selected: true,
+          active_missions: [],
+          person_charters: [],
+          escalations: [],
+        },
+      }),
+    });
+    expect(text[0]).toContain(
+      'Lane: full — the mission gate applies (a tenant is selected, no personal charter in force)'
+    );
+  });
+
   it('prints usage for --help and rejects unknown arguments', async () => {
     const out: string[] = [];
     await runNowCommand(['--help'], (text) => out.push(text), { readSources: sources });

@@ -1,6 +1,6 @@
 {
   "$schema": "../schemas/work-scope-policy.schema.json",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "defaults": {
     "accumulation_trigger_threshold": 2
   },
@@ -41,6 +41,15 @@
       "promotion_required": true,
       "result_shape": "mission",
       "rationale": "Any mandatory trigger promotes task scope to mission scope."
+    },
+    {
+      "id": "light-lane-accumulation-pass-through",
+      "when": {
+        "mandatory_trigger_present": false,
+        "light_lane": true
+      },
+      "promotion_required": false,
+      "rationale": "In the light lane reported by kyberion now (public tier, narrow person charter, no escalation) accumulation triggers alone do not promote to mission scope; mandatory triggers and the catalog floor still do."
     },
     {
       "id": "accumulation-trigger-promotion",

@@ -11800,6 +11800,106 @@
         "ja": "そのまま進める",
         "qps-ploc": "⟦Ṗřőƈėėḓ ŀőř⟧"
       },
+      "now_lane_light": {
+        "en": "Lane: light — public work, narrow personal charter, nothing escalated; no mission needed unless a mandatory trigger applies (still record goal/done)",
+        "ja": "レーン: 軽量 — 公開ティア・狭い個人チャーター・エスカレーションなし。必須トリガーがない限りミッションは不要です（goal / done は記録します）",
+        "qps-ploc": "⟦Ŀȧñė: ŀïɠħŧ — ṗůƀŀïƈ ẇőřķ, ñȧřřőẇ ṗėřşőñȧŀ ƈħȧřŧėř, ñőŧħïñɠ ėşƈȧŀȧŧėḓ; ñő ɱïşşïőñ ñėėḓėḓ ůñŀėşş ȧ ɱȧñḓȧŧőřẏ ŧřïɠɠėř ȧṗṗŀïėş (şŧïŀŀ řėƈőřḓ ɠőȧŀ/ḓőñė) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧḓïṗïşƈïñɠ ŀ⟧"
+      },
+      "now_lane_full": {
+        "en": "Lane: full — the mission gate applies ({reasons})",
+        "ja": "レーン: 通常 — ミッションの判定を適用します（{reasons}）",
+        "qps-ploc": "⟦Ŀȧñė: ƒůŀŀ — ŧħė ɱïşşïőñ ɠȧŧė ȧṗṗŀïėş ({reasons}) ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "now_lane_reason_lane_facts_unavailable": {
+        "en": "lane facts could not be read",
+        "ja": "判定材料を読めません",
+        "qps-ploc": "⟦ŀȧñė ƒȧƈŧş ƈőůŀḓ ñőŧ ƀė řėȧḓ ŀőřėɱ ïṗş⟧"
+      },
+      "now_lane_reason_operations_halted": {
+        "en": "operations are halted",
+        "ja": "運用停止中",
+        "qps-ploc": "⟦őṗėřȧŧïőñş ȧřė ħȧŀŧėḓ ŀőřėɱ ⟧"
+      },
+      "now_lane_reason_tenant_selected": {
+        "en": "a tenant is selected",
+        "ja": "テナントを選択中",
+        "qps-ploc": "⟦ȧ ŧėñȧñŧ ïş şėŀėƈŧėḓ ŀőřėɱ ⟧"
+      },
+      "now_lane_reason_active_non_public_mission": {
+        "en": "a confidential or personal mission is active",
+        "ja": "機密または個人ティアのミッションが進行中",
+        "qps-ploc": "⟦ȧ ƈőñƒïḓėñŧïȧŀ őř ṗėřşőñȧŀ ɱïşşïőñ ïş ȧƈŧïṽė ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "now_lane_reason_no_person_charter": {
+        "en": "no personal charter in force",
+        "ja": "有効な個人チャーターなし",
+        "qps-ploc": "⟦ñő ṗėřşőñȧŀ ƈħȧřŧėř ïñ ƒőřƈė ŀőřėɱ ïṗş⟧"
+      },
+      "now_lane_reason_charter_allows_external_effects": {
+        "en": "the charter allows external effects",
+        "ja": "チャーターが外部への操作を許可",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř ȧŀŀőẇş ėẋŧėřñȧŀ ėƒƒėƈŧş ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "now_lane_reason_charter_allows_spend": {
+        "en": "the charter allows spending",
+        "ja": "チャーターが支出を許可",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř ȧŀŀőẇş şṗėñḓïñɠ ŀőřėɱ ïṗ⟧"
+      },
+      "now_lane_reason_non_public_tier": {
+        "en": "the process runs outside the public tier",
+        "ja": "公開ティア以外で実行中",
+        "qps-ploc": "⟦ŧħė ṗřőƈėşş řůñş őůŧşïḓė ŧħė ṗůƀŀïƈ ŧïėř ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_lane_reason_charter_agent_relayed": {
+        "en": "the personal charter was agreed through the agent, not signed",
+        "ja": "個人チャーターがエージェント経由の合意で、署名されていない",
+        "qps-ploc": "⟦ŧħė ṗėřşőñȧŀ ƈħȧřŧėř ẇȧş ȧɠřėėḓ ŧħřőůɠħ ŧħė ȧɠėñŧ, ñőŧ şïɠñėḓ ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "now_lane_reason_charter_allows_irreversible": {
+        "en": "the charter allows irreversible actions",
+        "ja": "チャーターが取り消せない操作を許可",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř ȧŀŀőẇş ïřřėṽėřşïƀŀė ȧƈŧïőñş ŀőřėɱ ïṗşůɱ ḓ⟧"
+      },
+      "now_lane_reason_charter_non_public_data": {
+        "en": "the charter covers non-public data",
+        "ja": "チャーターが公開以外のデータを対象にしている",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř ƈőṽėřş ñőñ-ṗůƀŀïƈ ḓȧŧȧ ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "now_lane_reason_charter_supersedes_decision_rights": {
+        "en": "the charter overrides the decision-rights matrix",
+        "ja": "チャーターが決裁権限表より優先される",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř őṽėřřïḓėş ŧħė ḓėƈïşïőñ-řïɠħŧş ɱȧŧřïẋ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
+      "now_lane_reason_charter_delegates_decisions": {
+        "en": "the charter delegates outside or irreversible decisions",
+        "ja": "チャーターが外部向けまたは取り消せない判断を委任",
+        "qps-ploc": "⟦ŧħė ƈħȧřŧėř ḓėŀėɠȧŧėş őůŧşïḓė őř ïřřėṽėřşïƀŀė ḓėƈïşïőñş ŀőřėɱ ïṗşůɱ ḓőŀőř ⟧"
+      },
+      "now_lane_reason_charter_tripwire_hit": {
+        "en": "a charter tripwire was hit",
+        "ja": "チャーターの停止条件に該当",
+        "qps-ploc": "⟦ȧ ƈħȧřŧėř ŧřïṗẇïřė ẇȧş ħïŧ ŀőřėɱ ïṗ⟧"
+      },
+      "now_lane_reason_mandatory_trigger": {
+        "en": "a mandatory trigger applies",
+        "ja": "必須トリガーに該当",
+        "qps-ploc": "⟦ȧ ɱȧñḓȧŧőřẏ ŧřïɠɠėř ȧṗṗŀïėş ŀőřėɱ ïṗ⟧"
+      },
+      "now_lane_reason_escalated_tier_write": {
+        "en": "tenant or confidential activity in the last day",
+        "ja": "直近 1 日にテナント・機密領域への操作あり",
+        "qps-ploc": "⟦ŧėñȧñŧ őř ƈőñƒïḓėñŧïȧŀ ȧƈŧïṽïŧẏ ïñ ŧħė ŀȧşŧ ḓȧẏ ŀőřėɱ ïṗşůɱ ḓőŀ⟧"
+      },
+      "now_lane_reason_escalated_egress_request": {
+        "en": "an outbound request was made in the last day",
+        "ja": "直近 1 日に外部への通信あり",
+        "qps-ploc": "⟦ȧñ őůŧƀőůñḓ řėɋůėşŧ ẇȧş ɱȧḓė ïñ ŧħė ŀȧşŧ ḓȧẏ ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "now_lane_reason_escalated_approval_request": {
+        "en": "an approval was requested or used in the last day",
+        "ja": "直近 1 日に承認を求めた、または使った",
+        "qps-ploc": "⟦ȧñ ȧṗṗřőṽȧŀ ẇȧş řėɋůėşŧėḓ őř ůşėḓ ïñ ŧħė ŀȧşŧ ḓȧẏ ŀőřėɱ ïṗşůɱ ḓőŀő⟧"
+      },
       "cli_cmd_operator_cli_why": {
         "en": "Record why you made a decision, in one line",
         "ja": "判断した理由を1行で記録",
@@ -11875,6 +11975,21 @@
         "ja": "{mission}: 受け入れ条件があなたに確認されていない",
         "qps-ploc": "⟦{mission}: ȧƈƈėṗŧȧñƈė ñőŧ ƈőñƒïřɱėḓ ƀẏ ẏőů ŀőřėɱ ïṗşůɱ ḓő⟧"
       },
+      "explain_session_title": {
+        "en": "This session (light lane, no mission):",
+        "ja": "このセッション（軽量レーン、ミッションなし）:",
+        "qps-ploc": "⟦Ŧħïş şėşşïőñ (ŀïɠħŧ ŀȧñė, ñő ɱïşşïőñ): ŀőřėɱ ïṗşůɱ ⟧"
+      },
+      "explain_session_condition": {
+        "en": "Acceptance condition: {condition}",
+        "ja": "受け入れ条件: {condition}",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ: {condition} ŀőřėɱ ïṗşůɱ⟧"
+      },
+      "explain_remaining_session_verdict": {
+        "en": "This session's acceptance condition has no verdict yet — ask the requester, then kyberion done",
+        "ja": "このセッションの受け入れ条件に判定がまだない（依頼者に確認して kyberion done で記録）",
+        "qps-ploc": "⟦Ŧħïş şėşşïőñ'ş ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ħȧş ñő ṽėřḓïƈŧ ẏėŧ — ȧşķ ŧħė řėɋůėşŧėř, ŧħėñ ķẏƀėřïőñ ḓőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşė⟧"
+      },
       "explain_remaining_no_rationale": {
         "en": "No decision rationale was recorded — record them with kyberion why",
         "ja": "判断の理由が記録されていない（kyberion why で残す）",
@@ -11904,6 +12019,21 @@
         "en": "Already recorded for {mission}: {condition}",
         "ja": "{mission} には記録済みです: {condition}",
         "qps-ploc": "⟦Ȧŀřėȧḓẏ řėƈőřḓėḓ ƒőř {mission}: {condition} ŀőřėɱ ïṗşůɱ ḓő⟧"
+      },
+      "goal_session_recorded": {
+        "en": "Acceptance condition for this session (light lane, no mission): {condition}",
+        "ja": "このセッションの受け入れ条件を記録しました（軽量レーン、ミッションなし）: {condition}",
+        "qps-ploc": "⟦Ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ƒőř ŧħïş şėşşïőñ (ŀïɠħŧ ŀȧñė, ñő ɱïşşïőñ): {condition} ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱė⟧"
+      },
+      "done_session_recorded_human": {
+        "en": "Recorded for this session (light lane, no mission): {verdict}",
+        "ja": "このセッションに記録しました（軽量レーン、ミッションなし）: {verdict}",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř ŧħïş şėşşïőñ (ŀïɠħŧ ŀȧñė, ñő ɱïşşïőñ): {verdict} ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
+      },
+      "done_session_recorded_relayed": {
+        "en": "Recorded for this session (light lane, no mission): {verdict} (relayed — no human named; add --decided-by user:<id>)",
+        "ja": "このセッションに記録しました（軽量レーン、ミッションなし）: {verdict}（伝聞。判断した人の指定なし。--decided-by user:<id> で指定）",
+        "qps-ploc": "⟦Řėƈőřḓėḓ ƒőř ŧħïş şėşşïőñ (ŀïɠħŧ ŀȧñė, ñő ɱïşşïőñ): {verdict} (řėŀȧẏėḓ — ñő ħůɱȧñ ñȧɱėḓ; ȧḓḓ --ḓėƈïḓėḓ-ƀẏ ůşėř:<ïḓ>) ŀőřėɱ ïṗşůɱ ḓőŀőř şïŧ ȧɱėŧ ƈőñşėƈŧėŧůř ȧ⟧"
       },
       "done_recorded_human": {
         "en": "Recorded for {mission}: {verdict}",
@@ -40468,9 +40598,9 @@
         "qps-ploc": "⟦ȧƈƈėṗŧȧñƈė ƈőñḓïŧïőñ ŀőřėɱ ⟧"
       },
       "acceptance_host_prompt_only_active": {
-        "ja": "アクティブなミッション(1 件のみのとき)",
-        "en": "the only active mission",
-        "qps-ploc": "⟦ŧħė őñŀẏ ȧƈŧïṽė ɱïşşïőñ ŀőřėɱ ï⟧"
+        "ja": "アクティブなミッション(1 件のみのとき)。なければこのセッション",
+        "en": "the only active mission, or this session when there is none",
+        "qps-ploc": "⟦ŧħė őñŀẏ ȧƈŧïṽė ɱïşşïőñ, őř ŧħïş şėşşïőñ ẇħėñ ŧħėřė ïş ñőñė ŀőřėɱ ïṗşůɱ ḓőŀőř şï⟧"
       }
     },
     "surface_login": {

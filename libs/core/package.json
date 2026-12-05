@@ -2056,6 +2056,10 @@
       "types": "./dist/governance/work-effect-release-request.d.ts",
       "default": "./dist/governance/work-effect-release-request.js"
     },
+    "./governance/work-lane": {
+      "types": "./dist/governance/work-lane.d.ts",
+      "default": "./dist/governance/work-lane.js"
+    },
     "./graph-run-artifact": {
       "types": "./dist/pipeline/graph-run-artifact.d.ts",
       "default": "./dist/pipeline/graph-run-artifact.js"

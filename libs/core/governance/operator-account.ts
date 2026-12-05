@@ -47,19 +47,35 @@ export interface ExplainSources {
   missions: ExplainMissionSource[];
   /** Restrict the account to one mission (`explain <MISSION_ID>`). */
   mission_id?: string;
+  /** The agent host's session; when set, only this session's session-scoped records show. */
+  host_session?: string;
 }
 
 export type ExplainRemaining =
   | { kind: 'open_tasks'; mission_id: string; count: number }
   | { kind: 'acceptance_unconfirmed'; mission_id: string }
   | { kind: 'awaiting_verdict'; mission_id: string; silent: boolean }
+  /** A session condition (light lane, no mission) with no verdict after it. */
+  | { kind: 'session_awaiting_verdict' }
   | { kind: 'no_rationale' };
+
+/** One session-scoped acceptance record (light lane, no mission). */
+export interface ExplainSessionAcceptance {
+  ts: string;
+  kind: 'condition' | 'verdict';
+  /** The condition, or the verdict word. */
+  text: string;
+  source: 'human' | 'relayed';
+  note: string | null;
+}
 
 export interface OperatorExplanation {
   window: { since: string; until: string };
   requests: Array<{ ts: string; text: string }>;
   rationale: Array<{ ts: string; actor: string; mission_id: string | null; reason: string }>;
   activity: { tool_calls: number; by_tool: Record<string, number>; files_changed: string[] };
+  /** Session-scoped `goal` / `done` records in the window (light lane, no mission). */
+  session_acceptance: ExplainSessionAcceptance[];
   missions: Array<{
     mission_id: string;
     status: string;
@@ -83,6 +99,9 @@ export interface RationaleRecordInput {
 const REQUEST_ACTION = 'claude_code_user_prompt';
 const TOOL_ACTION = 'claude_code_tool';
 const MISSION_VERB_ACTION = 'mission.lifecycle_verb';
+/** mission-acceptance.ts session records; kept as literals so this stays pure. */
+const SESSION_CONDITION_ACTION = 'session.acceptance_condition';
+const SESSION_VERDICT_ACTION = 'session.acceptance_verdict';
 const MAX_TEXT = 120;
 
 function clip(text: string): string {
@@ -155,6 +174,24 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
         .map((e) => ({ ts: e.timestamp, text: clip(String(e.metadata?.prompt_summary)) }))
         .filter((r) => r.text && !r.text.startsWith('<'));
 
+  const sessionAcceptance: ExplainSessionAcceptance[] = sources.mission_id
+    ? []
+    : entries
+        .filter((e) => e.action === SESSION_CONDITION_ACTION || e.action === SESSION_VERDICT_ACTION)
+        .filter((e) => !sources.host_session || e.metadata?.host_session === sources.host_session)
+        .map((e) => {
+          const meta = e.metadata ?? {};
+          const isCondition = e.action === SESSION_CONDITION_ACTION;
+          return {
+            ts: e.timestamp,
+            kind: isCondition ? ('condition' as const) : ('verdict' as const),
+            text: String((isCondition ? meta.condition : meta.verdict) ?? ''),
+            source: meta.source === 'human' ? ('human' as const) : ('relayed' as const),
+            note: typeof meta.note === 'string' && meta.note ? meta.note : null,
+          };
+        })
+        .filter((r) => r.text);
+
   const byTool: Record<string, number> = {};
   const files: string[] = [];
   let toolCalls = 0;
@@ -224,6 +261,8 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
         silent: m.verdict === 'silent',
       });
   }
+  const lastSession = sessionAcceptance[sessionAcceptance.length - 1];
+  if (lastSession?.kind === 'condition') remaining.push({ kind: 'session_awaiting_verdict' });
   const worked = toolCalls > 0 || missions.some((m) => m.events.length > 0);
   if (worked && rationale.length === 0) remaining.push({ kind: 'no_rationale' });
 
@@ -232,6 +271,7 @@ export function buildOperatorExplanation(sources: ExplainSources): OperatorExpla
     requests,
     rationale,
     activity: { tool_calls: toolCalls, by_tool: byTool, files_changed: files },
+    session_acceptance: sessionAcceptance,
     missions,
     remaining,
   };
@@ -260,9 +300,32 @@ function remainingLine(item: ExplainRemaining, locale: SupportedLocale): string 
         { mission: item.mission_id },
         locale
       );
+    case 'session_awaiting_verdict':
+      return t('cli:explain_remaining_session_verdict', undefined, locale);
     case 'no_rationale':
       return t('cli:explain_remaining_no_rationale', undefined, locale);
   }
+}
+
+const SESSION_VERDICT_KEYS = {
+  accepted: 'cli:verdict_accepted',
+  accepted_with_edits: 'cli:verdict_accepted_with_edits',
+  reworked: 'cli:verdict_reworked',
+  rejected: 'cli:verdict_rejected',
+} as const;
+
+function sessionAcceptanceLine(item: ExplainSessionAcceptance, locale: SupportedLocale): string {
+  if (item.kind === 'condition')
+    return t('cli:explain_session_condition', { condition: clip(item.text) }, locale);
+  const key = Object.hasOwn(SESSION_VERDICT_KEYS, item.text)
+    ? SESSION_VERDICT_KEYS[item.text as keyof typeof SESSION_VERDICT_KEYS]
+    : undefined;
+  const verdict = key ? t(key, undefined, locale) : item.text;
+  const line =
+    item.source === 'relayed'
+      ? t('cli:now_verdict_relayed', { verdict }, locale)
+      : t('cli:now_verdict', { verdict }, locale);
+  return `${line.trim()}${item.note ? ` — ${clip(item.note)}` : ''}`;
 }
 
 /** One plain-language account for the human who asked "what were you doing?". */
@@ -315,6 +378,12 @@ export function renderOperatorExplanationText(
           (more > 0 ? ` ${t('cli:explain_more', { count: String(more) }, locale)}` : '')
       );
     }
+  }
+
+  if (account.session_acceptance.length > 0) {
+    lines.push(t('cli:explain_session_title', undefined, locale));
+    for (const item of account.session_acceptance)
+      lines.push(`  - ${hhmm(item.ts)} ${sessionAcceptanceLine(item, locale)}`);
   }
 
   for (const m of account.missions) {

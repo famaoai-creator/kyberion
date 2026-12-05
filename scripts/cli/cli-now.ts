@@ -7,8 +7,9 @@
  * default so a human can type it; `--json` returns the same facts for agents.
  *
  * Read-only projection over existing stores (onboarding identity, charter
- * registry and ledger, operations halt, active missions). It changes nothing
- * and grants nothing.
+ * registry and ledger, operations halt, active missions, and — for the work
+ * lane — the bound tenant and the audit chain since the lane window started).
+ * It changes nothing and grants nothing.
  */
 import * as path from 'node:path';
 import { withExecutionContext } from '@agent/core/authority';
@@ -33,6 +34,7 @@ import {
   type OperatorNowSources,
 } from '@agent/core/governance/operator-now';
 import { ScriptExitError } from '../lib/harness.js';
+import { readWorkLaneFacts } from '../lib/work-lane-facts.js';
 
 export const NOW_USAGE = `Usage: pnpm kyberion now [--json] [--locale <ja|en>]
 
@@ -131,6 +133,7 @@ export function readOperatorNowSources(now: Date = new Date()): OperatorNowSourc
     }
     return {
       now,
+      lane_facts: readWorkLaneFacts(now),
       pending_charter_proposal: pending,
       refused_charter_proposal: refused,
       delegation_demand: demand,
