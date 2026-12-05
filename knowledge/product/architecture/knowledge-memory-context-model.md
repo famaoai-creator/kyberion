@@ -1,7 +1,7 @@
 ---
 title: Knowledge and Memory Context Adapter Model
 tags: [memory, knowledge, context, adapter, promotion, tiering]
-last_updated: 2026-09-26
+last_updated: 2026-12-05
 ---
 
 # Knowledge and Memory Context Adapter Model
@@ -18,3 +18,5 @@ capture -> normalize -> resolve scope/tier -> store -> recall
 The existing `working-memory-actuator` remains the volatile memory implementation, `memory-promotion-queue` remains the promotion proposal store, `KnowledgeProvider` remains scoped read access, and the Cowork bridge remains an external synchronization adapter. The shared context and seam allow those pieces to converge incrementally without replacing them in one migration.
 
 Promotion from personal or confidential material to public requires provenance, redaction, and approval. `training_use` defaults to `local_only`; external use must be explicit.
+
+A published promoted record should be retrievable by recall, not only stored. It carries retrieval frontmatter (`title`, `tags`, `last_updated`, and declared `role_affinity` / `runtime_stages`), which is derived from the record itself when it is published. Reach (`promoted → reachable → retrieved → opened → used`) is measured as described in [Corporate Memory Loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage).

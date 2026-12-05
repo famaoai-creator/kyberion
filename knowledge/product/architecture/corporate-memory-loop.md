@@ -4,7 +4,7 @@ category: Architecture
 tags: [architecture, memory, distillation, sop, patterns, learning]
 importance: 9
 author: Ecosystem Architect
-last_updated: 2026-11-10
+last_updated: 2026-12-05
 kind: evergreen
 ---
 
@@ -229,6 +229,24 @@ The curation/request/apply/publish steps are currently CLI-mediated; the shared 
 approves the presented content. This is not a new graphical editorial workflow.
 The real-store acceptance test is `knowledge-learning-delivery.e2e.test.ts`;
 its worker transport is mocked, so passing it is not live business execution.
+
+### 7.9 Measure reach, not just storage
+
+A promoted record helps only if retrieval can find it. Memory-loop health (`libs/core/knowledge/memory-loop-health.ts`) reports one line, counts only, safe for public surfaces:
+
+`memory_loop: promoted N → reachable N → retrieved N → opened N → used N (last 28 days)`
+
+- **promoted** — promoted record files on disk (product/public lanes plus each registered tenant's evolution lane).
+- **reachable** (title-cue reachability) — live product/public promoted records that a probe built from their own title cue (the first three query words of the indexed title) delivers: the record ranks within the largest context-pack budget (5) at or above the delivery min score (`PROMOTED_KNOWLEDGE_MIN_SCORE`, 0.08), through the same index, ranking, scope admission and retired-record filter as delivery (`measurePromotedKnowledgeReach`). It is a floor, not findability: the probe reuses words from the record's own title, so it cannot measure the effect of tags or how task-shaped queries (mission topics) rank a record. A record that fails it is hidden even from its own words. Only the weekly curation pipeline measures it (`options.measure_memory_reach`); other callers print `reachable n/a`. A second line reports `tagged` and `titled` coverage (records whose frontmatter has at least one tag / a `title`).
+- **retrieved** — distinct promoted records delivered into a context pack in the window (usage aggregate `last_delivered_at`).
+- **opened** — distinct promoted records a worker opened in the window (usage aggregate `opened_count` / `last_opened_at`). The slot exists, but nothing records it yet; it stays 0 until a later change adds the producer.
+- **used** — distinct promoted records a worker reported as used (`last_used_at`).
+
+New records carry retrieval frontmatter. `buildPromotedMemoryRecord` stores `retrieval_metadata` on the record and the Markdown renders it as frontmatter: `title` (the lesson heading; a mission-id-shaped heading falls back to the summary's first sentence), `tags` (kind, tier, domain, then capped content tags: declared tags, matched concept-registry ids, stable tokens for module/file paths named in the text, salient terms; a public record tags only paths under `knowledge/public/`, `knowledge/product/` or product-source roots, and other tiers drop references into a higher tier), `last_updated` (promotion date), and `role_affinity` / `runtime_stages` only when the candidate declares them. Long trigger phrases become short cues; their full text is kept in `## Content` (appended after curated content). Promotion refuses a candidate from which no content tag (declared, path or salient term) can be derived. Records written before this change render byte-identically. Scoped publication verification recomputes the frontmatter from the approved record and rejects any difference; only concept-registry tags may follow registry changes.
+
+Freshness scanning covers `knowledge/product/evolution/` through the taxonomy prefix marked `curation_findings: advisory`: the curation report counts its findings in a separate section and never lists them as breaches or archive advisories.
+
+Next: existing records gain frontmatter only through an approval-gated backfill that applies `proposePromotedMemoryFrontmatter` (the builder's derivation, from the stored record fields only); this change does not rewrite them. Direct CLI sessions do not build context packs, so they do not retrieve promoted records (`retrieved` stays 0). Recall for those sessions is the next step.
 
 ## 8. Success Criteria
 

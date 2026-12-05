@@ -1,7 +1,7 @@
 ---
 title: メモリとナレッジのコンテキスト・アダプタモデル
 tags: [memory, knowledge, context, adapter, promotion, tiering]
-last_updated: 2026-09-26
+last_updated: 2026-12-05
 ---
 
 # メモリとナレッジのコンテキスト・アダプタモデル
@@ -18,3 +18,5 @@ capture → normalize → scope/tier 判定 → store → recall
 既存の `working-memory-actuator` は揮発メモリ、`memory-promotion-queue` は昇格候補、`KnowledgeProvider` は scoped read、Cowork bridge は外部同期を担当する。これらを一度に置き換えず、共通 context と adapter seam に段階的に接続する。
 
 personal / confidential から public への昇格には、provenance、redaction、承認を要求する。`training_use` の既定値は `local_only` とし、外部送信を許す場合だけ明示的に上げる。
+
+昇格した記録は、保存されるだけでなく recall で取り出せる必要がある。記録は公開時に、記録自身の内容から導いた検索用 frontmatter（`title`、`tags`、`last_updated`、候補が宣言した場合だけ `role_affinity` / `runtime_stages`）を持つ。到達度（`promoted → reachable → retrieved → opened → used`）の測り方は [Corporate Memory Loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage) を参照する。

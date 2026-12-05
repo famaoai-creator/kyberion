@@ -2,12 +2,16 @@ import {
   buildPromotedMemoryRecord,
   buildPromotedMemoryMarkdown,
   normalizePromotedMemoryLines as normalizeLines,
+  hasDerivablePromotedMemoryContentTag,
   type PromotedMemoryRecord,
   type PromotedKnowledgeHintRecord,
 } from './promoted-memory-builder.js';
 export {
   buildPromotedMemoryRecord,
   buildPromotedMemoryMarkdown,
+  derivePromotedMemoryRetrievalMetadata,
+  proposePromotedMemoryFrontmatter,
+  loadPromotedMemoryConceptTerms,
 } from './promoted-memory-builder.js';
 export type {
   PromotedMemoryRecord,
@@ -15,6 +19,7 @@ export type {
   PromotedSopRecord,
   PromotedKnowledgeHintRecord,
   PromotedReportTemplateRecord,
+  PromotedMemoryRetrievalMetadata,
 } from './promoted-memory-builder.js';
 import { withLockSync } from '../foundation/lock-utils.js';
 import { STORAGE_DATA_TIERS } from '../storage-layout.js';
@@ -526,6 +531,13 @@ export function isMeaningfulPromotionCandidate(
   const summary = (candidate.summary || '').trim();
   if (summary.length < MIN_SUMMARY_LENGTH) {
     return { ok: false, reason: `summary too short (< ${MIN_SUMMARY_LENGTH} chars)` };
+  }
+  // Retrieval needs at least one content tag (declared, path or salient term).
+  if (!hasDerivablePromotedMemoryContentTag(candidate)) {
+    return {
+      ok: false,
+      reason: 'no retrieval tags derivable — no declared, path or salient-term tag',
+    };
   }
   const md = (candidate.metadata || {}) as Record<string, unknown>;
   if (candidate.target_kind === 'pattern') {

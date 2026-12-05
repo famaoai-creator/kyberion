@@ -45,7 +45,8 @@ import {
 } from '../provider/provider-egress-gate.js';
 import type { WorkItem } from '../workforce/work-coordination.js';
 
-vi.mock('../knowledge/promoted-knowledge-retrieval.js', () => ({
+vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../knowledge/promoted-knowledge-retrieval.js')>()),
   findRelevantPromotedKnowledge: vi.fn(async () => []),
 }));
 

@@ -8,7 +8,11 @@ import { safeLstat, safeRealpath, assertSafeRepositoryPath } from '../secure-io.
 import {
   buildPromotedMemoryRecord,
   buildPromotedMemoryMarkdown,
+  derivePromotedMemoryRetrievalMetadata,
+  loadPromotedMemoryConceptTerms,
+  normalizePromotedMemoryTag,
   type PromotedMemoryRecord,
+  type PromotedMemoryRetrievalMetadata,
 } from './promoted-memory-builder.js';
 import { normalizeMemoryFact } from './memory-notebook.js';
 import type { MemoryCandidate } from './memory-promotion-queue.js';
@@ -140,12 +144,15 @@ export function assertScopedLearningRecord(
       procedure_steps: [candidate.curation?.content || candidate.summary],
     },
   });
-  // Only timestamp and checkout provenance are nonsemantic publisher-generated fields.
+  // Only timestamp and checkout provenance are nonsemantic publisher-generated
+  // fields. Retrieval metadata is compared separately below (it is derived, and
+  // concept-registry matches may legitimately differ over time).
   const semantic = (value: PromotedMemoryRecord) => {
     const normalized = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
     delete normalized.created_at;
     delete normalized.source_branch;
     delete normalized.source_commit;
+    delete normalized.retrieval_metadata;
     return JSON.stringify(
       Object.fromEntries(Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)))
     );
@@ -153,6 +160,45 @@ export function assertScopedLearningRecord(
   if (semantic(record) !== semantic(expected))
     throw new Error(
       '[LEARNING_PUBLICATION_INVALID] Published semantic record differs from approval'
+    );
+  assertScopedRetrievalMetadata(record, expected);
+}
+
+function sortedJson(value: PromotedMemoryRetrievalMetadata): string {
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+  );
+}
+
+/**
+ * The retrieval frontmatter is what workers see as the hint topic and tags,
+ * so it is verified, not trusted: it must equal the derivation from the
+ * approved record — title from the approved heading/summary, `last_updated`
+ * from `created_at`, no role/stage affinities (a scoped build declares none),
+ * and the derived tags. Concept-registry tags are the one tolerated
+ * difference: the derivation uses only the concept ids the record carries
+ * that are valid registry ids, so a registry change after publication does
+ * not invalidate it, while an invented or unmatched tag still fails.
+ * A record published before retrieval metadata existed carries none.
+ */
+function assertScopedRetrievalMetadata(
+  record: PromotedMemoryRecord,
+  expected: PromotedMemoryRecord
+): void {
+  const published = record.retrieval_metadata;
+  if (!published) return;
+  const carried = new Set(Array.isArray(published.tags) ? published.tags : []);
+  const concepts = loadPromotedMemoryConceptTerms().filter((concept) =>
+    carried.has(normalizePromotedMemoryTag(concept.id))
+  );
+  const { retrieval_metadata: _ignored, ...approved } = expected;
+  const derived = derivePromotedMemoryRetrievalMetadata(
+    { ...approved, created_at: record.created_at } as PromotedMemoryRecord,
+    { concepts }
+  );
+  if (sortedJson(published) !== sortedJson(derived))
+    throw new Error(
+      '[LEARNING_PUBLICATION_INVALID] Published retrieval frontmatter differs from approval'
     );
 }
 export function verifyScopedLearningPublication(

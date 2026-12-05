@@ -2,7 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Knowledge Taxonomy",
   "type": "object",
-  "required": ["version", "kinds", "directory_defaults", "overlay_precedence", "retrieval_priority"],
+  "required": [
+    "version",
+    "kinds",
+    "directory_defaults",
+    "overlay_precedence",
+    "retrieval_priority"
+  ],
   "properties": {
     "$schema": { "type": "string" },
     "version": { "type": "string" },
@@ -41,7 +47,8 @@
           "path_prefix": { "type": "string" },
           "kind": { "type": "string" },
           "authority": { "type": "string" },
-          "scope": { "type": "string" }
+          "scope": { "type": "string" },
+          "curation_findings": { "type": "string", "enum": ["breach", "advisory"] }
         },
         "additionalProperties": false
       }

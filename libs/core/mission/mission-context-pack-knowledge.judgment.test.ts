@@ -7,7 +7,8 @@ vi.mock('../reasoning/judgment-provider-bootstrap.js', async (importOriginal) =>
 }));
 const relevance = vi.hoisted(() => ({ selectRelevantKnowledge: vi.fn() }));
 vi.mock('../knowledge/knowledge-relevance-judgment.js', () => relevance);
-vi.mock('../knowledge/promoted-knowledge-retrieval.js', () => ({
+vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../knowledge/promoted-knowledge-retrieval.js')>()),
   findRelevantPromotedKnowledge: vi.fn(async () => []),
 }));
 

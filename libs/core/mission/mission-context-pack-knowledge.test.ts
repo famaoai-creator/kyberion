@@ -20,7 +20,8 @@ vi.mock('../knowledge/knowledge-slices.js', () => ({
   isKnowledgePathExcluded: () => false,
   isKnowledgePathInSearchRoots: () => true,
 }));
-vi.mock('../knowledge/promoted-knowledge-retrieval.js', () => ({
+vi.mock('../knowledge/promoted-knowledge-retrieval.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../knowledge/promoted-knowledge-retrieval.js')>()),
   findRelevantPromotedKnowledge: async () => [],
 }));
 vi.mock('../organization/tenant-knowledge-retrieval.js', () => ({

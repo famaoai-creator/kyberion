@@ -58,8 +58,13 @@ import {
 import {
   computeMemoryLoopHealth,
   formatMemoryLoopHealthLine,
+  formatMemoryLoopReachLine,
   type MemoryLoopHealth,
 } from './memory-loop-health.js';
+import {
+  measurePromotedKnowledgeReach,
+  type PromotedKnowledgeReach,
+} from './promoted-knowledge-retrieval.js';
 import { createLogger } from '../logger.js';
 
 const logger = createLogger('knowledge-curation-report');
@@ -143,6 +148,19 @@ export interface CurationFreshnessBreach {
   reason: 'stale' | 'review_due' | 'missing_last_updated';
 }
 
+/**
+ * Freshness findings under taxonomy prefixes marked `curation_findings:
+ * advisory` (promoted memory under knowledge/product/evolution/). Counts only:
+ * they never enter the breach table, the breach count or archive advisories.
+ */
+export interface CurationAdvisoryFreshness {
+  path_prefixes: string[];
+  scanned_document_count: number;
+  stale: number;
+  review_due: number;
+  missing_last_updated: number;
+}
+
 export interface CurationArchiveAdvisory {
   document_path: string;
   tenant_slug?: string;
@@ -159,12 +177,14 @@ export interface KnowledgeCurationReport {
   /** Low-yield records written before tenant scoping was enforced. */
   legacy_unscoped_hints: CurationLowYieldHint[];
   freshness_breaches: CurationFreshnessBreach[];
+  /** Counts-only freshness of advisory prefixes (promoted memory). */
+  advisory_freshness?: CurationAdvisoryFreshness;
   /** Advisory only: requires knowledge_steward ratification before archival. */
   archive_advisories?: CurationArchiveAdvisory[];
   /** DA-08: per-tenant ingested-asset freshness sections (advisory only). */
   tenant_ingest: TenantIngestCurationSection[];
   scanned_document_count: number;
-  /** D8: promoted → retrieved → used over the loop-health window (advisory). */
+  /** D8: promoted → reachable → retrieved → opened → used over the loop-health window (advisory). */
   memory_loop?: MemoryLoopHealth;
   summary: {
     low_yield_count: number;
@@ -174,7 +194,21 @@ export interface KnowledgeCurationReport {
     tenant_ingest_flagged_count: number;
     /** Age-based `stale` breaches skipped because the text worked in a recent run. */
     stale_suppressed_by_verified_runs?: number;
+    /** Findings under advisory prefixes (counted, not listed as breaches). */
+    advisory_freshness_count?: number;
   };
+}
+
+export interface ComputeCurationReportOptions {
+  now?: Date;
+  /**
+   * Measure promoted-memory reach (`measurePromotedKnowledgeReach`) for the
+   * memory-loop line. It ranks every promoted record, so only the weekly
+   * pipeline turns it on; omitted = `reachable n/a`.
+   */
+  measureMemoryReach?: boolean;
+  /** Test seam: reach measurement (defaults to `measurePromotedKnowledgeReach`). */
+  measureReach?: () => Promise<PromotedKnowledgeReach | undefined>;
 }
 
 type ArchiveHistoryEntry = {
@@ -479,13 +513,13 @@ function extractFrontmatterValue(content: string, key: string): string | undefin
   return value || undefined;
 }
 
-function kindForPath(
+function directoryDefaultForPath(
   relPath: string,
   directoryDefaults: KnowledgeTaxonomyDirectoryDefault[]
-): string | undefined {
+): KnowledgeTaxonomyDirectoryDefault | undefined {
   const normalized = relPath.replace(/\\/g, '/');
   for (const entry of directoryDefaults) {
-    if (normalized.startsWith(entry.path_prefix)) return entry.kind;
+    if (normalized.startsWith(entry.path_prefix)) return entry;
   }
   return undefined;
 }
@@ -495,6 +529,7 @@ interface ScannedDoc {
   kind: string;
   last_updated?: string;
   review_by?: string;
+  advisory?: boolean;
 }
 
 function scanMarkdownDocs(
@@ -534,8 +569,8 @@ function scanMarkdownDocs(
       continue;
     }
     const relSource = path.relative(pathResolver.rootDir(), fullPath).replace(/\\/g, '/');
-    const kind =
-      extractFrontmatterValue(content, 'kind') || kindForPath(relSource, directoryDefaults);
+    const directoryDefault = directoryDefaultForPath(relSource, directoryDefaults);
+    const kind = extractFrontmatterValue(content, 'kind') || directoryDefault?.kind;
     if (!kind) continue; // no declared/inferable kind — not subject to a freshness SLO
     const lastUpdated = extractFrontmatterValue(content, 'last_updated');
     const reviewBy = extractFrontmatterValue(content, 'review_by');
@@ -544,6 +579,7 @@ function scanMarkdownDocs(
       kind,
       ...(lastUpdated ? { last_updated: lastUpdated } : {}),
       ...(reviewBy ? { review_by: reviewBy } : {}),
+      ...(directoryDefault?.curation_findings === 'advisory' ? { advisory: true } : {}),
     });
   }
 }
@@ -555,9 +591,7 @@ function scanMarkdownDocs(
  * `generateKnowledgeCurationReport`) to persist it.
  */
 export async function computeCurationReport(
-  options: {
-    now?: Date;
-  } = {}
+  options: ComputeCurationReportOptions = {}
 ): Promise<KnowledgeCurationReport> {
   const now = options.now || new Date();
   const config = loadCurationSloConfig();
@@ -601,11 +635,25 @@ export async function computeCurationReport(
 
   const freshnessBreaches: CurationFreshnessBreach[] = [];
   let staleSuppressedByVerifiedRuns = 0;
+  const advisoryFreshness: CurationAdvisoryFreshness = {
+    path_prefixes: directoryDefaults
+      .filter((entry) => entry.curation_findings === 'advisory')
+      .map((entry) => entry.path_prefix),
+    scanned_document_count: 0,
+    stale: 0,
+    review_due: 0,
+    missing_last_updated: 0,
+  };
   for (const doc of docs) {
+    if (doc.advisory) advisoryFreshness.scanned_document_count += 1;
+    const pushBreach = (breach: CurationFreshnessBreach) => {
+      if (doc.advisory) advisoryFreshness[breach.reason] += 1;
+      else freshnessBreaches.push(breach);
+    };
     const thresholdDays = config.freshness_days_by_kind[doc.kind] ?? config.default_freshness_days;
     const reviewByMs = doc.review_by ? Date.parse(doc.review_by) : NaN;
     if (Number.isFinite(reviewByMs) && reviewByMs < now.getTime()) {
-      freshnessBreaches.push({
+      pushBreach({
         document_path: doc.document_path,
         kind: doc.kind,
         last_updated: doc.last_updated ?? null,
@@ -618,7 +666,7 @@ export async function computeCurationReport(
     }
     const parsed = doc.last_updated ? Date.parse(doc.last_updated) : NaN;
     if (!doc.last_updated || Number.isNaN(parsed)) {
-      freshnessBreaches.push({
+      pushBreach({
         document_path: doc.document_path,
         kind: doc.kind,
         last_updated: doc.last_updated ?? null,
@@ -636,7 +684,7 @@ export async function computeCurationReport(
       continue;
     }
     if (ageDays > thresholdDays) {
-      freshnessBreaches.push({
+      pushBreach({
         document_path: doc.document_path,
         kind: doc.kind,
         last_updated: doc.last_updated,
@@ -667,12 +715,27 @@ export async function computeCurationReport(
     readArchiveHistory()
   );
 
+  // Reach is advisory and fail-open: a measurement failure leaves `reachable n/a`.
+  let reach: PromotedKnowledgeReach | undefined;
+  if (options.measureMemoryReach) {
+    try {
+      reach = await (options.measureReach ?? (() => measurePromotedKnowledgeReach()))();
+    } catch {
+      reach = undefined;
+    }
+  }
   let memoryLoop: MemoryLoopHealth | undefined;
   try {
-    memoryLoop = computeMemoryLoopHealth({ now, tenants: registeredKnowledgeTenants() });
+    memoryLoop = computeMemoryLoopHealth({
+      now,
+      tenants: registeredKnowledgeTenants(),
+      ...(reach ? { reach } : {}),
+    });
   } catch {
     memoryLoop = undefined;
   }
+  const advisoryFreshnessCount =
+    advisoryFreshness.stale + advisoryFreshness.review_due + advisoryFreshness.missing_last_updated;
 
   return {
     generated_at: now.toISOString(),
@@ -680,6 +743,9 @@ export async function computeCurationReport(
     low_yield_hints: lowYieldHints,
     legacy_unscoped_hints: legacyUnscopedHints,
     freshness_breaches: freshnessBreaches,
+    ...(advisoryFreshness.path_prefixes.length > 0 || advisoryFreshness.scanned_document_count > 0
+      ? { advisory_freshness: advisoryFreshness }
+      : {}),
     archive_advisories: archiveAdvisories,
     tenant_ingest: tenantIngest,
     scanned_document_count: docs.length,
@@ -690,6 +756,7 @@ export async function computeCurationReport(
       archive_advisory_count: archiveAdvisories.length,
       tenant_ingest_flagged_count: tenantIngestFlaggedCount,
       stale_suppressed_by_verified_runs: staleSuppressedByVerifiedRuns,
+      advisory_freshness_count: advisoryFreshnessCount,
     },
   };
 }
@@ -726,6 +793,9 @@ export function renderCurationReportMarkdown(report: KnowledgeCurationReport): s
     `legacy_unscoped_hint_count: ${(report.legacy_unscoped_hints || []).length}`,
     `archive_advisory_count: ${(report.archive_advisories || []).length}`,
     ...(report.memory_loop ? [formatMemoryLoopHealthLine(report.memory_loop)] : []),
+    ...(report.memory_loop && formatMemoryLoopReachLine(report.memory_loop)
+      ? [formatMemoryLoopReachLine(report.memory_loop)!]
+      : []),
     ...(report.memory_loop?.warning ? [`memory_loop_warning: ${report.memory_loop.warning}`] : []),
     '',
     '## Low-Yield Hints',
@@ -786,6 +856,21 @@ export function renderCurationReportMarkdown(report: KnowledgeCurationReport): s
       );
     }
   }
+  if (report.advisory_freshness) {
+    const advisory = report.advisory_freshness;
+    lines.push(
+      '',
+      '## Promoted Memory Freshness (advisory)',
+      '',
+      `Freshness SLO findings under ${advisory.path_prefixes.map((prefix) => `\`${prefix}\``).join(', ') || 'advisory prefixes'} (taxonomy \`curation_findings: advisory\`).`,
+      'Counts only — these documents are not listed as breaches and never feed archive advisories.',
+      '',
+      `scanned: ${advisory.scanned_document_count}`,
+      `missing_last_updated: ${advisory.missing_last_updated}`,
+      `stale: ${advisory.stale}`,
+      `review_due: ${advisory.review_due}`
+    );
+  }
   lines.push(
     '',
     '## Tenant Ingest Freshness (DA-08)',
@@ -830,12 +915,14 @@ export function writeCurationReport(report: KnowledgeCurationReport): { reportPa
  * weekly pipeline behind it) uses. `curation_report` in
  * `wisdom-actuator/src/decision-ops.ts` wraps this 1:1.
  */
-export async function generateKnowledgeCurationReport(options: { now?: Date } = {}): Promise<{
+export async function generateKnowledgeCurationReport(
+  options: ComputeCurationReportOptions = {}
+): Promise<{
   report: KnowledgeCurationReport;
   reportPath: string;
 }> {
   const now = options.now || new Date();
-  const report = await computeCurationReport({ now });
+  const report = await computeCurationReport({ ...options, now });
   const observedAdvisories = observeArchiveHistory(report, now);
   const reportWithAdvisories: KnowledgeCurationReport = {
     ...report,

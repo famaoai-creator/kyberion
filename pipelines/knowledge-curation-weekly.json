@@ -21,7 +21,7 @@
       "role": "transform",
       "op": "wisdom:curation_report",
       "produces": { "channel": "curation_report", "type": "KnowledgeCurationReport" },
-      "params": {}
+      "params": { "options": { "measure_memory_reach": true } }
     },
     {
       "id": "knowledge-validation-sweep",
