@@ -20,3 +20,5 @@ capture → normalize → scope/tier 判定 → store → recall
 personal / confidential から public への昇格には、provenance、redaction、承認を要求する。`training_use` の既定値は `local_only` とし、外部送信を許す場合だけ明示的に上げる。
 
 昇格した記録は、保存されるだけでなく recall で取り出せる必要がある。記録は公開時に、記録自身の内容から導いた検索用 frontmatter（`title`、`tags`、`last_updated`、候補が宣言した場合だけ `role_affinity` / `runtime_stages`）を持つ。到達度（`promoted → reachable → retrieved → opened → used`）の測り方は [Corporate Memory Loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage) を参照する。
+
+recall が作業に届く経路は 2 つある。ミッションは context pack で昇格記録を受け取る。直接のホストセッション（Claude Code、Devin、Codex）は、プロンプト送信時に受け取る。UserPromptSubmit フックが、タイトルかタグがプロンプトと一致する product/public の記録を最大 3 件、参考情報として追加する。配信ごとに受領記録（`recipient_kind: host_session`）を残し、プロンプト自体は保存しない。判定ルール、時間予算、受領記録の詳細は [Corporate Memory Loop §7.9](./corporate-memory-loop.md#79-measure-reach-not-just-storage) を参照する。

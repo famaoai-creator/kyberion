@@ -175,7 +175,8 @@ export const PROMOTED_MEMORY_TAG_LIMITS = {
 export const PROMOTED_MEMORY_CUE_MAX_CHARS = 120;
 const RETRIEVAL_TITLE_MAX_CHARS = 120;
 
-const SALIENT_STOPWORDS = new Set([
+/** Words never taken as a salient cue/tag term; shared with prompt-time recall. */
+export const SALIENT_STOPWORDS: ReadonlySet<string> = new Set([
   'about',
   'after',
   'also',

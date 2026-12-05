@@ -2,7 +2,7 @@
   "$id": "https://kyberion.internal/schemas/knowledge-feedback-policy.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Knowledge feedback policy",
-  "description": "Governed bounds for per-scope knowledge usage aggregates.",
+  "description": "Governed bounds for per-scope knowledge usage aggregates and host-session recall.",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
@@ -12,6 +12,23 @@
     "tenant_overrides": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/caps" }
+    },
+    "host_session_recall": {
+      "description": "Prompt-time recall of promoted product/public memory into direct host sessions (libs/core/knowledge/host-session-recall.ts). KYBERION_MEMORY_RECALL=off disables it per process.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "max_items": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "max_per_session": { "type": "integer", "minimum": 1 },
+        "deadline_ms": { "type": "integer", "minimum": 50, "maximum": 4000 },
+        "rare_term_max_df_ratio": {
+          "description": "Largest share of promoted records a matched term may appear in and still count as rare; one record always counts as rare.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

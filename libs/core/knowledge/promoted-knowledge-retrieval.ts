@@ -80,6 +80,8 @@ export interface PromotedKnowledgeEntry {
   source_sha256?: string;
   /** Lexical relevance from `queryKnowledge` (0..1 band). */
   score: number;
+  /** Record date (frontmatter `last_updated`, else `created_at`), when present. */
+  last_updated?: string;
 }
 
 export interface FindRelevantPromotedKnowledgeInput {
@@ -91,6 +93,20 @@ export interface FindRelevantPromotedKnowledgeInput {
   scope?: ScopeContext;
   /** Test seam: repo root containing a fixture `knowledge/`. */
   rootDir?: string;
+  /**
+   * Receives the document-level promoted records the reader may see, from
+   * the same index pass the ranking uses (no second scan). Called before
+   * ranking; retired records are not filtered here.
+   */
+  onCorpus?: (documents: readonly PromotedCorpusDocument[]) => void;
+}
+
+/** One reader-visible promoted record as the index holds it (title, tags, excerpt). */
+export interface PromotedCorpusDocument {
+  path: string;
+  title: string;
+  tags: string[];
+  excerpt: string;
 }
 
 const EXCERPT_MAX_CHARS = 400;
@@ -106,6 +122,8 @@ const logger = createLogger('promoted-knowledge-retrieval');
 interface PromotedRecordFrontmatter {
   retired: boolean;
   titled: boolean;
+  /** `last_updated`, else `created_at`; empty when neither is present. */
+  dated: string;
 }
 
 /**
@@ -120,7 +138,7 @@ function readPromotedRecordFrontmatter(
   try {
     const text = readTextFile(path.join(knowledgeBase, documentPath.slice('knowledge/'.length)));
     const end = text.startsWith('---\n') ? text.indexOf('\n---', 4) : -1;
-    if (end < 0) return { retired: false, titled: false };
+    if (end < 0) return { retired: false, titled: false, dated: '' };
     const field = (key: string) =>
       text
         .slice(4, end)
@@ -131,14 +149,11 @@ function readPromotedRecordFrontmatter(
       retired:
         Boolean(field('superseded_by')) || ['revoked', 'corrected'].includes(field('validity')),
       titled: Boolean(field('title')),
+      dated: field('last_updated') || field('created_at'),
     };
   } catch {
-    return { retired: true, titled: false };
+    return { retired: true, titled: false, dated: '' };
   }
-}
-
-function isRetiredRecord(knowledgeBase: string, documentPath: string): boolean {
-  return readPromotedRecordFrontmatter(knowledgeBase, documentPath).retired;
 }
 
 function repoRelative(source: string): string | null {
@@ -169,7 +184,9 @@ async function buildPromotedKnowledgeIndex(knowledgeBase: string): Promise<Knowl
 /**
  * Ranks promoted records for `topic` exactly as delivery does: lexical
  * `queryKnowledge`, reader-scope admission, min score, retired records dropped,
- * then score desc / path asc.
+ * then score desc / path asc, at most `limit` (ties at the limit's score are
+ * all ranked first, so the cut is the same as sorting everything). Frontmatter
+ * is read only for hits that can still make the cut.
  */
 function rankPromotedKnowledge(
   index: KnowledgeHintIndex,
@@ -179,25 +196,34 @@ function rankPromotedKnowledge(
     reader: ScopeContext;
     scope?: ScopeContext;
     minScore?: number;
-    isRetired?: (documentPath: string) => boolean;
+    limit: number;
+    recordFacts?: (documentPath: string) => PromotedRecordFrontmatter;
     eligibilityResolver?: KnowledgeQueryOptions['eligibilityResolver'];
   }
 ): PromotedKnowledgeEntry[] {
-  const retired = options.isRetired ?? ((doc: string) => isRetiredRecord(knowledgeBase, doc));
+  const facts =
+    options.recordFacts ?? ((doc: string) => readPromotedRecordFrontmatter(knowledgeBase, doc));
   const ranked = queryKnowledge(index, topic, {
     maxResults: index.hints.length,
     includeScores: true,
     ...(options.scope ? { scopeContext: options.scope } : {}),
     ...(options.eligibilityResolver ? { eligibilityResolver: options.eligibilityResolver } : {}),
   });
+  const limit = Math.max(0, Math.floor(options.limit));
   const out: PromotedKnowledgeEntry[] = [];
+  // `queryKnowledge` returns score desc: once `limit` entries are kept, only
+  // hits tying the lowest kept score can still change the cut.
+  let cutScore: number | undefined;
   for (const hint of ranked) {
+    if (limit === 0) break;
     const documentPath = repoRelative(hint.source);
     if (!documentPath || !isPromotedKnowledgePath(documentPath)) continue;
     if (!memoryScopeAllowsRead(promotedRecordSourceScope(documentPath), options.reader)) continue;
     const score = typeof hint.score === 'number' ? hint.score : 0;
     if (score < (options.minScore ?? Number.MIN_VALUE)) continue;
-    if (retired(documentPath)) continue;
+    if (cutScore !== undefined && score < cutScore) break;
+    const record = facts(documentPath);
+    if (record.retired) continue;
     out.push({
       path: documentPath,
       title: hint.topic,
@@ -205,9 +231,13 @@ function rankPromotedKnowledge(
       tags: hint.tags ?? [],
       ...(hint.source_sha256 ? { source_sha256: hint.source_sha256 } : {}),
       score,
+      ...(record.dated ? { last_updated: record.dated } : {}),
     });
+    if (out.length === limit) cutScore = score;
   }
-  return out.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return out
+    .sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .slice(0, limit);
 }
 
 /**
@@ -223,11 +253,28 @@ export async function findRelevantPromotedKnowledge(
   try {
     const knowledgeBase = knowledgeBaseFor(input.rootDir);
     const index = await buildPromotedKnowledgeIndex(knowledgeBase);
+    if (input.onCorpus) {
+      const documents: PromotedCorpusDocument[] = [];
+      for (const hint of index.hints) {
+        if (hint.parentSource) continue;
+        const documentPath = repoRelative(hint.source);
+        if (!documentPath || !isPromotedKnowledgePath(documentPath)) continue;
+        if (!memoryScopeAllowsRead(promotedRecordSourceScope(documentPath), reader)) continue;
+        documents.push({
+          path: documentPath,
+          title: hint.topic,
+          tags: hint.tags ?? [],
+          excerpt: hint.hint.trim().replace(/\s+/g, ' ').slice(0, EXCERPT_MAX_CHARS),
+        });
+      }
+      input.onCorpus(documents);
+    }
     return rankPromotedKnowledge(index, knowledgeBase, input.topic, {
       reader,
+      limit,
       ...(input.scope ? { scope: input.scope } : {}),
       ...(input.minScore !== undefined ? { minScore: input.minScore } : {}),
-    }).slice(0, limit);
+    });
   } catch (error) {
     logger.warn(
       `[memory-loop] promoted knowledge retrieval skipped — ${
@@ -347,9 +394,10 @@ export async function measurePromotedKnowledgeReach(
       const delivered = rankPromotedKnowledge(index, knowledgeBase, probe, {
         reader,
         minScore,
-        isRetired: (doc) => facts(doc).retired,
+        limit,
+        recordFacts: facts,
         eligibilityResolver,
-      }).slice(0, limit);
+      });
       if (delivered.some((entry) => entry.path === documentPath)) reach.reachable += 1;
     }
     return reach;

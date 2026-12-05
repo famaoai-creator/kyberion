@@ -2568,6 +2568,10 @@
       "types": "./dist/knowledge/golden-scenario-verdict.d.ts",
       "default": "./dist/knowledge/golden-scenario-verdict.js"
     },
+    "./knowledge/host-session-recall": {
+      "types": "./dist/knowledge/host-session-recall.d.ts",
+      "default": "./dist/knowledge/host-session-recall.js"
+    },
     "./knowledge/knowledge-adapter": {
       "types": "./dist/knowledge/knowledge-adapter.d.ts",
       "default": "./dist/knowledge/knowledge-adapter.js"

@@ -11,6 +11,7 @@ import { formatWireError } from '@agent/core/contracts/wire-error';
 import {
   captureSessionCorrection,
   citePromotedKnowledgeForSession,
+  PROMOTED_KNOWLEDGE_MIN_SCORE,
   recallPromotedKnowledgeForSession,
 } from '@agent/core/knowledge';
 import type { MemoryScopeEnvelope } from '@agent/core/knowledge/memory-scope';
@@ -45,7 +46,8 @@ export function registerMcpFacadeMemoryLoopTools(params: {
         .min(1)
         .describe('Interactive session identifier used to correlate recall and cite calls'),
       limit: z.number().int().min(1).max(10).optional().default(5),
-      min_score: z.number().min(0).max(1).optional().default(0.05),
+      // Same floor as context-pack delivery and session recall.
+      min_score: z.number().min(0).max(1).optional().default(PROMOTED_KNOWLEDGE_MIN_SCORE),
     },
     async ({ topic, session_id, limit, min_score }, context) => {
       try {

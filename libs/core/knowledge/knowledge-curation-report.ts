@@ -56,8 +56,14 @@ import {
   enqueueMemoryPromotionCandidate,
 } from './memory-promotion-queue.js';
 import {
+  summarizeHostSessionRecall,
+  type HostSessionRecallChannel,
+} from './host-session-recall.js';
+import {
   computeMemoryLoopHealth,
+  MEMORY_LOOP_DEFAULT_WINDOW_DAYS,
   formatMemoryLoopHealthLine,
+  formatMemoryLoopChannelLine,
   formatMemoryLoopReachLine,
   type MemoryLoopHealth,
 } from './memory-loop-health.js';
@@ -209,6 +215,8 @@ export interface ComputeCurationReportOptions {
   measureMemoryReach?: boolean;
   /** Test seam: reach measurement (defaults to `measurePromotedKnowledgeReach`). */
   measureReach?: () => Promise<PromotedKnowledgeReach | undefined>;
+  /** Test seam: direct-session channel (defaults to `summarizeHostSessionRecall`). */
+  summarizeDirectSessions?: (since: Date) => HostSessionRecallChannel | undefined;
 }
 
 type ArchiveHistoryEntry = {
@@ -724,12 +732,24 @@ export async function computeCurationReport(
       reach = undefined;
     }
   }
+  // The direct-session channel is advisory and fail-open like reach.
+  let directSessions: HostSessionRecallChannel | undefined;
+  try {
+    const since = new Date(now.getTime() - MEMORY_LOOP_DEFAULT_WINDOW_DAYS * MS_PER_DAY);
+    directSessions = (
+      options.summarizeDirectSessions ??
+      ((from: Date) => summarizeHostSessionRecall({ since: from }))
+    )(since);
+  } catch {
+    directSessions = undefined;
+  }
   let memoryLoop: MemoryLoopHealth | undefined;
   try {
     memoryLoop = computeMemoryLoopHealth({
       now,
       tenants: registeredKnowledgeTenants(),
       ...(reach ? { reach } : {}),
+      ...(directSessions ? { directSessions } : {}),
     });
   } catch {
     memoryLoop = undefined;
@@ -795,6 +815,9 @@ export function renderCurationReportMarkdown(report: KnowledgeCurationReport): s
     ...(report.memory_loop ? [formatMemoryLoopHealthLine(report.memory_loop)] : []),
     ...(report.memory_loop && formatMemoryLoopReachLine(report.memory_loop)
       ? [formatMemoryLoopReachLine(report.memory_loop)!]
+      : []),
+    ...(report.memory_loop && formatMemoryLoopChannelLine(report.memory_loop)
+      ? [formatMemoryLoopChannelLine(report.memory_loop)!]
       : []),
     ...(report.memory_loop?.warning ? [`memory_loop_warning: ${report.memory_loop.warning}`] : []),
     '',
